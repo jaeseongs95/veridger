@@ -57,7 +57,10 @@ public class SessionNames {
             return label(author);
         }
         return generations(author).stream()
-                .filter(row -> row.openedAt() == null || !row.openedAt().isAfter(at))
+                .filter(row -> {
+                    Instant opened = row.openedAt();
+                    return opened == null || !opened.isAfter(at);
+                })
                 .max(Comparator.comparingLong(LedgerSession::number)).map(LedgerSession::alias).orElse(author);
     }
 

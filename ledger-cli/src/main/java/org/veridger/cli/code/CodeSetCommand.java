@@ -4,6 +4,7 @@ package org.veridger.cli.code;
 
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.CommonCodeService.CodeResult;
 import org.veridger.cli.CliCommand;
@@ -40,7 +41,7 @@ public class CodeSetCommand implements Command {
     static final String INACTIVE = "inactive";
     static final String DIRECTION = "direction";
 
-    /** The options of the attribute columns: {@code --atrb01} .. {@code --atrb10}. */
+    /** The options of the attribute columns: {@code --atrb01} to {@code --atrb10}. */
     static final List<String> ATTRIBUTES = java.util.stream.IntStream.rangeClosed(1, CodeAttributeSlot.SLOTS)
             .mapToObj(CodeAttributeSlot::column).toList();
 
@@ -82,7 +83,7 @@ public class CodeSetCommand implements Command {
         Integer sort = CliOptions.integerOrNull(arguments, SORT);
         CodeState state = CliOptions.flag(arguments, INACTIVE) ? CodeState.INACTIVE : CodeState.ACTIVE;
         // the direction of a RELATION_KIND code (GIVEN or CANONICAL); absent, a new code is CANONICAL and an existing code
-        // keeps its direction; a value that is neither, or a direction on another group, is refused by the service
+        // keeps its direction; the service refuses any other value, and a direction on another group
         String direction = CliOptions.valueOrNull(arguments, DIRECTION);
         CliLedger target = DatabaseBeans.require(ledger);
         CodeCommand command = new CodeCommand(operands.get(0), operands.get(1), operands.get(2), nameEn, descriptionKo,
@@ -97,8 +98,8 @@ public class CodeSetCommand implements Command {
      * The attribute columns the command names, in the order of the columns: an absent option is null (the code keeps the
      * value), {@code --atrbNN=} with nothing after it is blank (the column is cleared). Null when no column is named.
      */
-    private static List<String> attributes(ApplicationArguments arguments) {
-        List<String> values = new java.util.ArrayList<>();
+    private static @Nullable List<@Nullable String> attributes(ApplicationArguments arguments) {
+        List<@Nullable String> values = new java.util.ArrayList<>();
         boolean named = false;
         for (String option : ATTRIBUTES) {
             List<String> given = arguments.getOptionValues(option);

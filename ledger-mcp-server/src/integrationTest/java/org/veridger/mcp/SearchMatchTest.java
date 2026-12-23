@@ -7,13 +7,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
-import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.Seed;
+import org.veridger.mcp.support.SharedSeed;
 import org.veridger.mcp.tool.ReadOutputs;
 
 /**
@@ -22,6 +24,7 @@ import org.veridger.mcp.tool.ReadOutputs;
  * as an unknown value (VALIDATION_FAILED on {@code match} with the allowed values). The re-registration of the catalogue when
  * the revision of the codes moves is {@code CatalogChangeTest}.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class SearchMatchTest {
 
@@ -30,6 +33,7 @@ class SearchMatchTest {
                 .map(ReadOutputs.Hit::id).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0567")
     @Test
     @DisplayName("MCC-PRN-04: the schema of ledger_search offers the match values ANY and ALL")
     void mccPrn04_theSchemaOffersAnyAndAll(McpSession session) {
@@ -41,8 +45,8 @@ class SearchMatchTest {
 
     @Test
     @DisplayName("MCC-PRN-04: match ANY (also the default) finds an item with one of the keywords, ALL only an item with all of them")
-    void mccPrn04_anyAndAllMatchDifferently(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+    void mccPrn04_anyAndAllMatchDifferently(McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
         Args both = Args.of().with("project", seed.project()).with("keywords", List.of("open", "issue"));
 
         List<String> any = found(session, both.with("match", "ANY"));
@@ -56,8 +60,8 @@ class SearchMatchTest {
 
     @Test
     @DisplayName("MCC-PRN-04: any other match value is refused as VALIDATION_FAILED on match, naming ANY and ALL, and finds nothing")
-    void mccPrn04_anotherValueIsRefused(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+    void mccPrn04_anotherValueIsRefused(McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
 
         for (String value : List.of("NONE", "SOME", "BOTH")) {
             ToolError error = session.failed("ledger_search",

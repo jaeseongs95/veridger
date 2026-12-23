@@ -10,27 +10,48 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.attoparser.ParseException;
+import org.attoparser.config.ParseConfiguration;
+import org.attoparser.dom.DOMMarkupParser;
+import org.attoparser.dom.Element;
+import org.attoparser.dom.INestableNode;
+import org.attoparser.dom.INode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
-import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.AuthorId;
 
+@VeridgerKind("UNIT")
 class FormRecoveryAndSecurityHtmlTest {
 
+    /** The main action of the page of a refusal when it leads to the sign-in, and when it leads to the start page. */
+    private static final String SIGN_IN_ACTION = "<a class=\"button\" href=\"/login\">";
+    private static final String START_ACTION = "<a class=\"button\" href=\"/\">";
+    private static final Pattern DESTRUCTIVE = Pattern.compile("revoke|retire|prune|clear|delete|revert", Pattern.CASE_INSENSITIVE);
+    private static final List<String> CONFIRMATION = List.of("data-confirm-title", "data-confirm-body", "data-confirm-submit");
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5808")
     @Test
     @DisplayName("ProjectAttrDef validation reports exact wire paths name_ko, name_en, and default_val")
     void projectAttrDefReportsExactWirePaths() {
@@ -54,8 +75,10 @@ class FormRecoveryAndSecurityHtmlTest {
                         .isEqualTo("default_val"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5809")
     @Test
-    @DisplayName("SecurityErrorPages renders 403 HTML without creating a session and distinguishes OIDC causes")
+    @DisplayName("SecurityErrorPages renders a refusal as HTML with its status without creating a session: a missing "
+            + "sign-in leads to the sign-in, and the back button goes back in the history")
     void securityErrorPagesRenderSessionFreeHtml403() {
         SecurityErrorPages pages = createPages();
 
@@ -65,31 +88,19 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(csrfResp.getStatusCode().value()).isEqualTo(403);
         assertThat(csrfResp.getHeaders().getContentType()).asString().startsWith("text/html");
         assertThat(csrfReq.getSession(false)).isNull();
-        assertThat(csrfResp.getBody()).asString().contains("CSRF_REJECTED").contains("href=\"/login\"");
+        assertThat(csrfResp.getBody()).asString().contains("CSRF_REJECTED").contains(SIGN_IN_ACTION);
+        assertThat(csrfResp.getBody()).asString().contains("data-go-back").doesNotContain("class=\"button secondary\" href");
 
-        MockHttpServletRequest cancelledReq = new MockHttpServletRequest("GET", "/login/oauth2/code/mock");
-        cancelledReq.addPreferredLocale(Locale.ENGLISH);
-        ResponseEntity<Object> cancelledResp = pages.oidcForbidden(cancelledReq,
-                new OAuth2AuthenticationException(new OAuth2Error("access_denied", "user cancelled", null)));
-        assertThat(cancelledResp.getStatusCode().value()).isEqualTo(403);
-        assertThat(cancelledResp.getBody()).asString().contains("OIDC_CANCELLED").contains("cancelled");
+        MockHttpServletRequest unauthorized = new MockHttpServletRequest("GET", "/projects");
+        unauthorized.addPreferredLocale(Locale.ENGLISH);
+        ResponseEntity<Object> unauthorizedResp = pages.refused(unauthorized, 401, "UNAUTHORIZED", null);
+        assertThat(unauthorizedResp.getStatusCode().value()).isEqualTo(401);
+        assertThat(unauthorizedResp.getHeaders().getCacheControl()).contains("no-store");
+        assertThat(unauthorizedResp.getBody()).asString().contains("UNAUTHORIZED").contains(SIGN_IN_ACTION);
+        assertThat(unauthorized.getSession(false)).isNull();
 
-        MockHttpServletRequest unverifiedReq = new MockHttpServletRequest("GET", "/login/oauth2/code/mock");
-        unverifiedReq.addPreferredLocale(Locale.ENGLISH);
-        ResponseEntity<Object> unverifiedResp = pages.oidcForbidden(unverifiedReq,
-                new OAuth2AuthenticationException(new OAuth2Error("email_unverified", "unverified", null)));
-        assertThat(unverifiedResp.getStatusCode().value()).isEqualTo(403);
-        assertThat(unverifiedResp.getBody()).asString().contains("OIDC_EMAIL_UNVERIFIED").contains("verified email");
-
-        // Description-only unverified and generic fallback (OIDC_NOT_OWNER) with null description
-        ResponseEntity<Object> descUnverified = pages.oidcForbidden(unverifiedReq,
-                new OAuth2AuthenticationException(new OAuth2Error("other_err", "email unverified by IdP", null)));
-        assertThat(descUnverified.getBody()).asString().contains("OIDC_EMAIL_UNVERIFIED");
-        ResponseEntity<Object> notOwner = pages.oidcForbidden(unverifiedReq,
-                new OAuth2AuthenticationException(new OAuth2Error("forbidden_user", null, null)));
-        assertThat(notOwner.getBody()).asString().contains("OIDC_NOT_OWNER");
-
-        // Signed-in CSRF rejection on app page links home ("/"), while on /login/ott links "/login"
+        // the main action of a signed-in CSRF rejection on a page of the console is the start page; on /login/ott, and for
+        // an anonymous request, it is the sign-in
         var prevAuth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
         try {
             org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
@@ -97,24 +108,34 @@ class FormRecoveryAndSecurityHtmlTest {
                             "owner", "n/a", List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_OWNER"))));
             MockHttpServletRequest appCsrf = new MockHttpServletRequest("POST", "/projects");
             appCsrf.addPreferredLocale(Locale.ENGLISH);
-            assertThat(pages.csrfForbidden(appCsrf).getBody()).asString().contains("href=\"/\"");
+            assertThat(pages.csrfForbidden(appCsrf).getBody()).asString().contains(START_ACTION)
+                    .doesNotContain(SIGN_IN_ACTION);
+            // a missing sign-in leads to the sign-in even for a signed-in session
+            assertThat(pages.refused(appCsrf, 401, "UNAUTHORIZED", null).getBody()).asString().contains(SIGN_IN_ACTION);
+            // any other refusal of a signed-in session keeps its status, its code and its detail, and leads to the start
+            ResponseEntity<Object> tooLarge = pages.refused(appCsrf, 413, "PAYLOAD_TOO_LARGE", "The request is too large.");
+            assertThat(tooLarge.getStatusCode().value()).isEqualTo(413);
+            assertThat(tooLarge.getBody()).asString().contains("PAYLOAD_TOO_LARGE", "The request is too large.",
+                    START_ACTION);
 
             MockHttpServletRequest ottCsrf = new MockHttpServletRequest("POST", "/login/ott");
             ottCsrf.addPreferredLocale(Locale.ENGLISH);
-            assertThat(pages.csrfForbidden(ottCsrf).getBody()).asString().contains("href=\"/login\"");
+            assertThat(pages.csrfForbidden(ottCsrf).getBody()).asString().contains(SIGN_IN_ACTION)
+                    .doesNotContain(START_ACTION);
 
             org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
                     new org.springframework.security.authentication.AnonymousAuthenticationToken(
                             "k", "anon", List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ANONYMOUS"))));
-            assertThat(pages.csrfForbidden(appCsrf).getBody()).asString().contains("href=\"/login\"");
+            assertThat(pages.csrfForbidden(appCsrf).getBody()).asString().contains(SIGN_IN_ACTION)
+                    .doesNotContain(START_ACTION);
         } finally {
             org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(prevAuth);
         }
     }
 
     @Test
-    @DisplayName("Admin JS scripts contain zero empty catch blocks and zero parameterless catch blocks")
-    void adminScriptsContainNoEmptyOrParameterlessCatch() throws IOException {
+    @DisplayName("every catch block of the admin scripts takes the failure and logs it or throws it on: none is swallowed")
+    void adminScriptsSwallowNoFailure() throws IOException {
         Path jsDir = Path.of("src/main/resources/static/js");
         List<Path> scripts;
         try (Stream<Path> files = Files.walk(jsDir)) {
@@ -122,87 +143,272 @@ class FormRecoveryAndSecurityHtmlTest {
                     .sorted().toList();
         }
         assertThat(scripts).as("scripts of the application").isNotEmpty();
+        List<String> swallowed = new ArrayList<>();
+        int caught = 0;
         for (Path script : scripts) {
-            String name = jsDir.relativize(script).toString();
-            String src = Files.readString(script, StandardCharsets.UTF_8);
-            assertThat(hasEmptyCatch(src)).as("empty catch in " + name).isFalse();
-            assertThat(hasParameterlessCatch(src)).as("parameterless catch in " + name).isFalse();
+            ScriptSource src = new ScriptSource(Files.readString(script, StandardCharsets.UTF_8));
+            caught += src.catches();
+            src.silentCatches().forEach(body -> swallowed.add(jsDir.relativize(script) + ": " + body));
         }
+        assertThat(caught).as("catch blocks found").isGreaterThan(10);
+        assertThat(swallowed).isEmpty();
     }
 
-    private static boolean hasParameterlessCatch(String src) {
-        int idx = 0;
-        while ((idx = src.indexOf("catch", idx)) >= 0) {
-            boolean leftBoundary = idx == 0 || !Character.isJavaIdentifierPart(src.charAt(idx - 1));
-            int after = idx + 5;
-            boolean rightBoundary = after >= src.length() || !Character.isJavaIdentifierPart(src.charAt(after));
-            if (leftBoundary && rightBoundary) {
-                int p = skipWhitespace(src, after);
-                if (p < src.length() && src.charAt(p) == '{') {
-                    return true;
-                }
-            }
-            idx = after;
-        }
-        return false;
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "try { a(); } catch (e) {" + "}",
+            "try { a(); } catch (e) { /* console.error(e) */ }",
+            "try { a(); } catch (e) {\n  // throw e;\n  show();\n}",
+            "try { a(); } catch { console.error('failed'); }",
+            "try { a(); } catch (e) { if (e) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (e.stale) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (e instanceof Error) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (e.name === 'AbortError') { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (busy) { console.error('failed', e); } }",
+            "try { a(); } catch (e) { show('throw away'); }",
+            "try { a(); } catch (e) { return; console.error('failed', e); }",
+            "try { a(); } catch (e) { console.error('failed e'); }",
+            "try { a(); } catch (e) { console.error(`failed e`); }",
+            "try { a(); } catch (e) { console.error('failed', o.e); }",
+            "try { a(); } catch ({ message }) { console.error('failed', message); }",
+            "const r = /a\\/\\/b/; try { a(); } catch (e) {" + "}",
+            "const open = '/*'; try { a(); } catch (e) {" + "} const close = '*/';",
+            "const text = `${b(`}`)}`; try { a(); } catch (e) { show(e); }",
+            "load().catch(() => null);",
+            "load().catch(e => null);",
+            "load().catch((e) => { show(e); });"})
+    @DisplayName("a failure is swallowed when a way through its handler neither logs the failure itself nor throws, whatever the "
+            + "texts and comments around it look like")
+    void theCatchCheckFindsASwallowedFailure(String script) {
+        assertThat(new ScriptSource(script).silentCatches()).hasSize(1);
     }
 
-    private static boolean hasEmptyCatch(String src) {
-        int idx = 0;
-        while ((idx = src.indexOf("catch", idx)) >= 0) {
-            boolean leftBoundary = idx == 0 || !Character.isJavaIdentifierPart(src.charAt(idx - 1));
-            int after = idx + 5;
-            boolean rightBoundary = after >= src.length() || !Character.isJavaIdentifierPart(src.charAt(after));
-            if (leftBoundary && rightBoundary) {
-                int p = skipWhitespace(src, after);
-                if (p < src.length() && src.charAt(p) == '(') {
-                    int close = src.indexOf(')', p + 1);
-                    if (close < 0) {
-                        return false;
-                    }
-                    p = skipWhitespace(src, close + 1);
-                }
-                if (p < src.length() && src.charAt(p) == '{') {
-                    int body = skipWhitespaceAndComments(src, p + 1);
-                    if (body < src.length() && src.charAt(body) == '}') {
-                        return true;
-                    }
-                }
-            }
-            idx = after;
-        }
-        return false;
-    }
-
-    private static int skipWhitespace(String s, int pos) {
-        int i = pos;
-        while (i < s.length() && Character.isWhitespace(s.charAt(i))) {
-            i++;
-        }
-        return i;
-    }
-
-    private static int skipWhitespaceAndComments(String s, int pos) {
-        int i = skipWhitespace(s, pos);
-        while (i + 1 < s.length() && s.charAt(i) == '/' && s.charAt(i + 1) == '*') {
-            int end = s.indexOf("*/", i + 2);
-            if (end < 0) {
-                return s.length();
-            }
-            i = skipWhitespace(s, end + 2);
-        }
-        return i;
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "try { a(); } catch (e) { console.error('failed', e); }",
+            "try { a(); } catch (e) { const brace = '}'; console.error('failed', e); }",
+            "try { a(); } catch (e) { console.warn(`failed ${b}`, e); show(); }",
+            "try { a(); } catch (e) { if (b) { console.error('one', e); } else { throw e; } }",
+            "try { a(); } catch (e) { if (e instanceof URIError) { return b; } throw e; }",
+            "try { a(); } catch (e) { if (!(e instanceof SyntaxError)) { throw e; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (call.signal.aborted && e?.name === 'AbortError') { return; } console.error('failed', e); }",
+            "load().catch((e) => console.error('failed', e));",
+            "load().catch(e => { throw e; });",
+            "const word = 'catch (e) {" + "}';"})
+    @DisplayName("a failure is told when every way through its handler logs it or throws, or names the one failure it expects")
+    void theCatchCheckAcceptsAToldFailure(String script) {
+        assertThat(new ScriptSource(script).silentCatches()).isEmpty();
     }
 
     @Test
-    @DisplayName("Destructive revoke/retire/prune console forms carry confirmation dialog metadata")
-    void destructiveFormsCarryConfirmationMetadata() throws IOException {
-        Path tplDir = Path.of("src/main/resources/templates");
-        for (String tpl : List.of("project-ci.html", "rule-sets.html", "passkeys.html", "sessions.html",
-                "oauth.html")) {
-            String html = Files.readString(tplDir.resolve(tpl), StandardCharsets.UTF_8);
-            assertThat(html).as("data-confirm-title in " + tpl).contains("data-confirm-title=");
+    @DisplayName("every table of the pages is told by its name: its wrap is a region with a name that the keyboard can reach, "
+            + "and the table has a caption")
+    void everyTableIsANamedRegionWithACaption() throws IOException {
+        Pattern table = Pattern.compile("(<div\\b(?:[^>\"]|\"[^\"]*\")*>)?\\s*<table\\b(?:[^>\"]|\"[^\"]*\")*>(.*?)</table>",
+                Pattern.DOTALL);
+        List<String> unnamed = new ArrayList<>();
+        int tables = 0;
+        try (Stream<Path> files = Files.list(Path.of("src/main/resources/templates"))) {
+            for (Path tpl : files.filter(path -> path.toString().endsWith(".html")).sorted().toList()) {
+                Matcher found = table.matcher(Files.readString(tpl, StandardCharsets.UTF_8));
+                while (found.find()) {
+                    tables++;
+                    String wrap = found.group(1) == null ? "" : found.group(1);
+                    boolean region = wrap.contains("role=\"region\"") && wrap.contains("tabindex=\"0\"")
+                            && (wrap.contains("aria-label=#{") || wrap.contains("aria-labelledby="));
+                    if (!region || !found.group(2).contains("<caption")) {
+                        unnamed.add(tpl.getFileName() + ": " + (wrap.isEmpty() ? "no wrap" : wrap.replaceAll("\\s+", " ")));
+                    }
+                }
+            }
         }
+        assertThat(tables).as("tables found").isGreaterThan(30);
+        assertThat(unnamed).isEmpty();
+    }
+
+    @Test
+    @DisplayName("no admin script holds a version of the product: the pages give it, so a release changes it in one place")
+    void adminScriptsHoldNoProductVersion() throws IOException {
+        Pattern version = Pattern.compile("[\"'`]v?\\d+\\.\\d+\\.\\d+[\"'`]");
+        List<String> held = new ArrayList<>();
+        try (Stream<Path> files = Files.list(Path.of("src/main/resources/static/js/admin"))) {
+            for (Path script : files.filter(path -> path.toString().endsWith(".js")).sorted().toList()) {
+                String src = new ScriptSource(Files.readString(script, StandardCharsets.UTF_8)).withoutComments();
+                version.matcher(src).results().forEach(found -> held.add(script.getFileName() + ": " + found.group()));
+            }
+        }
+        assertThat(held).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5811")
+    @Test
+    @DisplayName("every form that revokes, retires, prunes, clears, deletes or reverts something, or whose button is a danger "
+            + "button, asks first: in the confirmation dialog, in a dialog of its own, or for a reason to be typed")
+    void destructiveFormsCarryConfirmationMetadata() throws Exception {
+        List<String> unasked = new ArrayList<>();
+        int destructive = 0;
+        try (Stream<Path> files = Files.list(Path.of("src/main/resources/templates"))) {
+            for (Path tpl : files.filter(path -> path.toString().endsWith(".html")).sorted().toList()) {
+                String html = Files.readString(tpl, StandardCharsets.UTF_8);
+                destructive += destructiveForms(elements(html)).size();
+                unasked(html).forEach(form -> unasked.add(tpl.getFileName() + ": " + form));
+            }
+        }
+        assertThat(destructive).as("forms that destroy something").isGreaterThanOrEqualTo(20);
+        assertThat(unasked).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "<form action='/keys/retire'><button>Go</button></form>",
+            "<form th:action='@{/keys/retire}'><button>Go</button></form>",
+            "<form action='/keys'><button formaction='/keys/delete'>Go</button></form>",
+            "<form action='/keys'><button th:formaction='@{/keys/delete}'>Go</button></form>",
+            "<form action='/keys'><button class='secondary danger-outline'>Go</button></form>",
+            "<form id='f' action='/keys'></form><button form='f' class='danger'>Go</button>",
+            "<form action='/keys/retire'><input name='reason' required minlength='1'><button>Go</button></form>",
+            "<form action='/keys/retire'><input name='label' required minlength='10'><button>Go</button></form>",
+            "<form action='/keys/retire'><input name='reason' minlength='10'><button>Go</button></form>",
+            "<form action='/keys/retire' data-confirm-title='Sure?'><button>Go</button></form>",
+            "<form action='/keys/retire'><!-- data-confirm-title= data-confirm-body= data-confirm-submit= --><button>Go</button></form>",
+            "<dialog><form action='/keys/retire'><button type='button' data-modal-close>No</button><button>Go</button></form></dialog>"})
+    @DisplayName("a form that destroys something without asking is found, wherever its address and its button stand")
+    void theConfirmationCheckFindsAFormThatDoesNotAsk(String html) throws Exception {
+        assertThat(unasked(html)).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "<form action='/keys'><button>Save</button></form>",
+            "<form action='/keys/retire' data-confirm-title='a' data-confirm-body='b' data-confirm-submit='c'><button>Go</button></form>",
+            "<form action='/keys/retire' th:attr='data-confirm-title=#{a},data-confirm-body=#{b},data-confirm-submit=#{c}'></form>",
+            "<form action='/keys/retire'><input name='reason' required minlength='10'><button>Go</button></form>",
+            "<dialog><form action='/keys/retire' data-confirm-form><button>Go</button></form></dialog>",
+            "<dialog><button data-modal-close data-initial-focus>No</button><form action='/keys/retire'></form></dialog>"})
+    @DisplayName("a form asks first with the confirmation dialog, with a dialog that opens on its cancel button or wants a name "
+            + "typed, or with a reason of some length")
+    void theConfirmationCheckAcceptsAFormThatAsks(String html) throws Exception {
+        assertThat(unasked(html)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("one error is one alert: the sentence next to an input is described by the input and the note of a refused "
+            + "limit by its preview, and neither is an alert beside the alert of the form")
+    void aFieldErrorIsNoAlertOfItsOwn() throws Exception {
+        List<String> twice = new ArrayList<>();
+        int sentences = 0;
+        try (Stream<Path> files = Files.list(Path.of("src/main/resources/templates"))) {
+            for (Path tpl : files.filter(path -> path.toString().endsWith(".html")).sorted().toList()) {
+                for (Element element : elements(Files.readString(tpl, StandardCharsets.UTF_8))) {
+                    boolean note = Objects.requireNonNullElse(element.getAttributeValue("th:if"), "").contains("limitExceeded()");
+                    if (note || "field-error".equals(element.getAttributeValue("class"))) {
+                        sentences++;
+                        if ("alert".equals(element.getAttributeValue("role"))) {
+                            twice.add(tpl.getFileName() + ": " + element.getAttributeMap());
+                        }
+                    }
+                }
+            }
+        }
+        assertThat(sentences).as("sentences next to an input").isGreaterThan(30);
+        assertThat(twice).isEmpty();
+    }
+
+    private static List<Element> destructiveForms(List<Element> all) {
+        return all.stream().filter(element -> named(element, "form")).filter(form -> {
+            List<Element> submits = all.stream().filter(element -> named(element, "button")
+                    && !"button".equals(element.getAttributeValue("type"))
+                    && (inside(element, form) || element.hasAttribute("form")
+                    && Objects.equals(element.getAttributeValue("form"), form.getAttributeValue("id")))).toList();
+            return destroys(form, "action") || submits.stream().anyMatch(button -> destroys(button, "formaction")
+                    || Arrays.stream(Objects.requireNonNullElse(button.getAttributeValue("class"), "").split("\\s+"))
+                            .anyMatch(name -> name.startsWith("danger")));
+        }).toList();
+    }
+
+    /** The forms of a page that destroy something and send it without a question. */
+    private static List<String> unasked(String html) throws ParseException {
+        List<Element> all = elements(html);
+        List<String> unasked = new ArrayList<>();
+        for (Element form : destructiveForms(all)) {
+            boolean confirmed = CONFIRMATION.stream().allMatch(name -> form.hasAttribute(name)
+                    || Objects.requireNonNullElse(form.getAttributeValue("th:attr"), "").contains(name + "="));
+            boolean typed = all.stream().anyMatch(field -> inside(field, form)
+                    && "reason".equals(field.getAttributeValue("name")) && field.hasAttribute("required")
+                    && field.hasAttribute("minlength") && Integer.parseInt(field.getAttributeValue("minlength")) >= 10);
+            boolean dialog = all.stream().anyMatch(element -> named(element, "dialog") && inside(form, element)
+                    && (form.hasAttribute("data-confirm-form") || all.stream().anyMatch(button -> inside(button, element)
+                    && button.hasAttribute("data-modal-close") && button.hasAttribute("data-initial-focus"))));
+            if (!confirmed && !typed && !dialog) {
+                unasked.add("form " + form.getAttributeMap());
+            }
+        }
+        return unasked;
+    }
+
+    private static boolean destroys(Element element, String attribute) {
+        return Stream.of(attribute, "th:" + attribute).map(element::getAttributeValue)
+                .anyMatch(address -> address != null && DESTRUCTIVE.matcher(address).find());
+    }
+
+    private static boolean named(Element element, String name) {
+        return name.equalsIgnoreCase(element.getElementName());
+    }
+
+    private static boolean inside(INode node, Element ancestor) {
+        for (INode at = node.getParent(); at != null; at = at.getParent()) {
+            if (at == ancestor) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<Element> elements(String html) throws ParseException {
+        List<Element> found = new ArrayList<>();
+        collect(new DOMMarkupParser(ParseConfiguration.htmlConfiguration()).parse(html), found);
+        return found;
+    }
+
+    private static void collect(INestableNode parent, List<Element> found) {
+        for (Element child : parent.getChildrenOfType(Element.class)) {
+            found.add(child);
+            collect(child, found);
+        }
+    }
+
+    @Test
+    @DisplayName("a dialog that would open with the focus on its submit (nothing to type into), or on a one-line input "
+            + "that Enter submits while the submit is dangerous, opens on its cancel button: Enter pressed again never "
+            + "sends it")
+    void aDangerousDialogOpensOnItsCancelButton() throws IOException {
+        Pattern dialog = Pattern.compile("<dialog\\b[^>]*>.*?</dialog>", Pattern.DOTALL);
+        Pattern editable = Pattern.compile("<input\\b(?![^>]*type=\"(?:hidden|submit|button)\")[^>]*>|<textarea\\b|<select\\b");
+        Pattern dangerousSubmit = Pattern.compile("<button\\b[^>]*type=\"submit\"[^>]*class=\"[^\"]*\\bdanger\\b"
+                + "|<button\\b[^>]*class=\"[^\"]*\\bdanger\\b[^\"]*\"[^>]*type=\"submit\"");
+        Pattern cancelFirst = Pattern.compile("<button\\b[^>]*data-modal-close[^>]*data-initial-focus"
+                + "|<button\\b[^>]*data-initial-focus[^>]*data-modal-close");
+        Path tplDir = Path.of("src/main/resources/templates");
+        List<String> unguarded = new ArrayList<>();
+        try (Stream<Path> files = Files.list(tplDir)) {
+            for (Path tpl : files.filter(path -> path.toString().endsWith(".html")).sorted().toList()) {
+                Matcher found = dialog.matcher(Files.readString(tpl, StandardCharsets.UTF_8));
+                while (found.find()) {
+                    String body = found.group();
+                    boolean submits = body.contains("type=\"submit\"");
+                    // the dialog opens on its first input (modal.js); Enter in a textarea or a select sends nothing
+                    Matcher first = editable.matcher(body);
+                    boolean hasInput = first.find();
+                    boolean enterSubmits = hasInput && first.group().startsWith("<input");
+                    boolean risky = !hasInput || (enterSubmits && dangerousSubmit.matcher(body).find());
+                    if (submits && risky && !cancelFirst.matcher(body).find()) {
+                        Matcher id = Pattern.compile("id=\"([^\"]+)\"").matcher(body);
+                        unguarded.add(tpl.getFileName() + "#" + (id.find() ? id.group(1) : "?"));
+                    }
+                }
+            }
+        }
+        assertThat(unguarded).as("dialogs that open with the focus on their submit").isEmpty();
     }
 
     private static SecurityErrorPages createPages() {

@@ -12,17 +12,21 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SqlScriptSplitter;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
 /**
- * (, edition 12.0.0): the reader that splits the schema file of the owner key into the statements that
+ * The reader that splits the schema file of the owner key (edition 12.0.0) into the statements that
  * the migration runs and the import of an older ledger runs again. It is no wider than the constructs of the files (comments,
  * strings, quoted names) and every one of them is held here.
  */
+@VeridgerKind("UNIT")
 class SqlScriptSplitterTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6509")
     @Test
     @DisplayName("splitter: statements end at the semicolon, in the order of the script, with the white space inside a "
             + "statement kept and none around it; the last statement needs no semicolon, and empty pieces are no statements")
@@ -33,6 +37,7 @@ class SqlScriptSplitterTest {
         assertThat(SqlScriptSplitter.split(" \n ; ;\n")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6510")
     @Test
     @DisplayName("splitter: a comment is dropped with the semicolons in it, a whole-line one and one after a statement, and a "
             + "script of comments only has no statement")
@@ -43,6 +48,7 @@ class SqlScriptSplitterTest {
         assertThat(SqlScriptSplitter.split("SELECT 1 -- no newline at the end; of the script")).containsExactly("SELECT 1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6511")
     @Test
     @DisplayName("splitter: a block comment is dropped with the semicolons in it and leaves a space where it was; it does not nest")
     void aBlockCommentHidesItsSemicolons() {
@@ -52,6 +58,7 @@ class SqlScriptSplitterTest {
         assertThat(SqlScriptSplitter.split("/* a /* b */ SELECT 1; */ SELECT 2")).containsExactly("SELECT 1", "*/ SELECT 2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6512")
     @Test
     @DisplayName("splitter: a semicolon, two hyphens or a comment mark inside a string or a quoted name is text, and a doubled "
             + "quote does not end the string")
@@ -62,10 +69,11 @@ class SqlScriptSplitterTest {
         assertThat(SqlScriptSplitter.split("SELECT \"a;b\"\"c\" FROM t; SELECT 'it''s'")).containsExactly("SELECT \"a;b\"\"c\" FROM t",
                 "SELECT 'it''s'");
         assertThat(SqlScriptSplitter.split("SELECT '''';")).containsExactly("SELECT ''''");
-        // 'a''' is the string a' (a doubled quote, then the closing one): closed, so the semicolon after it ends the statement
+        // a letter, a doubled quote and the closing quote make a closed string, so the semicolon after it ends the statement
         assertThat(SqlScriptSplitter.split("SELECT 'a'''; SELECT 2")).containsExactly("SELECT 'a'''", "SELECT 2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6513")
     @Test
     @DisplayName("splitter: a string, a quoted name or a block comment that is not closed is refused with the line where it "
             + "opens, never read to the end of the script as one statement")
@@ -80,6 +88,7 @@ class SqlScriptSplitterTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6514")
     @Test
     @DisplayName("splitter: the schema file of the owner key reads as one ALTER, the fill statements and one CREATE INDEX, "
             + "although its comments hold semicolons")
@@ -92,8 +101,8 @@ class SqlScriptSplitterTest {
 
         long lines = Pattern.compile("(?m)^(ALTER|UPDATE|CREATE) ").matcher(text).results().count();
         assertThat(statements).hasSize((int) lines).hasSizeGreaterThan(3);
-        assertThat(statements.get(0)).startsWith("ALTER TABLE history ADD COLUMN owner_key");
-        assertThat(statements.get(statements.size() - 1)).startsWith("CREATE INDEX ix_history_owner");
+        assertThat(statements.getFirst()).startsWith("ALTER TABLE history ADD COLUMN owner_key");
+        assertThat(statements.getLast()).startsWith("CREATE INDEX ix_history_owner");
         assertThat(statements.subList(1, statements.size() - 1)).allSatisfy(s -> assertThat(s).startsWith("UPDATE history SET owner_key = "));
     }
 }

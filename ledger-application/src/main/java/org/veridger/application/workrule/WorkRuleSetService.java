@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,7 +28,6 @@ import org.veridger.database.repository.WorkRuleMutationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.WorkRuleReadRepository.HeadRow;
 import org.veridger.database.repository.WorkRuleReadRepository.LinkedSetRow;
-import org.veridger.database.repository.WorkRuleReadRepository.SetRevRow;
 import org.veridger.database.repository.WorkRuleReadRepository.SetRow;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -39,6 +39,8 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.Reason;
+import org.veridger.domain.workrule.RulesRevision;
 import org.veridger.domain.workrule.WorkRuleCanonical;
 import org.veridger.domain.workrule.WorkRuleSetCode;
 import org.veridger.domain.workrule.WorkRuleSetKind;
@@ -59,9 +61,16 @@ public class WorkRuleSetService {
             boolean limitExceeded, int maxObservedBytes, List<String> exceededProjects,
             List<ProjectLimitStatus> projects) {
 
-        public TogglePreview {
-            exceededProjects = exceededProjects == null ? List.of() : List.copyOf(exceededProjects);
-            projects = projects == null ? List.of() : List.copyOf(projects);
+        public TogglePreview(String setCode, boolean targetAllProjects, int affectedProjectCount,
+                boolean limitExceeded, int maxObservedBytes, @Nullable List<String> exceededProjects,
+                @Nullable List<ProjectLimitStatus> projects) {
+            this.setCode = setCode;
+            this.targetAllProjects = targetAllProjects;
+            this.affectedProjectCount = affectedProjectCount;
+            this.limitExceeded = limitExceeded;
+            this.maxObservedBytes = maxObservedBytes;
+            this.exceededProjects = exceededProjects == null ? List.of() : List.copyOf(exceededProjects);
+            this.projects = projects == null ? List.of() : List.copyOf(projects);
         }
     }
 
@@ -94,10 +103,10 @@ public class WorkRuleSetService {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("code " + projectCode.value()), e);
         }
         mut.lockSentinel();
-        mut.insertSet(projectCode.value(), WorkRuleSetKind.PROJECT, projectId.value(), projectCode.value(), false);
+        mut.insertProjectSet(projectCode.value(), projectId.value(), projectCode.value());
         ProjectComposition initial = planner.computeProjectComposition(projectId.value());
         if (initial.sets().isEmpty()) {
-            mut.insertHead(projectId.value(), 0L, null);
+            mut.insertHead(projectId.value(), new RulesRevision(0L, null));
             return;
         }
         planner.requireCompositionWithinLimit(initial);
@@ -108,7 +117,7 @@ public class WorkRuleSetService {
             SetSnapshot s = sets.get(pos);
             mut.insertProjectRevSet(projectId.value(), 1L, pos, s.setCode(), s.revNo(), s.sha256());
         }
-        mut.insertHead(projectId.value(), 1L, initial.sha256());
+        mut.insertHead(projectId.value(), new RulesRevision(1L, initial.sha256()));
     }
 
     /** Creates a new {@code SHARED} rule set. Code shares the namespace with project codes. */
@@ -120,7 +129,7 @@ public class WorkRuleSetService {
         } catch (DuplicateKeyException e) {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("work_rule_set " + code.value()), e);
         }
-        mut.insertSet(code.value(), WorkRuleSetKind.SHARED, null, name, false);
+        mut.insertSharedSet(code.value(), name);
         audit.record(actor, OwnerAction.RULE_SET_EDIT, code.value(), "action=add, name=" + name);
         return new RuleSetView(code.value(), WorkRuleSetKind.SHARED, null, name, false, 0L, WorkRuleSetState.ACTIVE,
                 0L, null, null, 0);
@@ -130,29 +139,17 @@ public class WorkRuleSetService {
     public RuleSetView renameSharedSet(String rawCode, String rawName, OwnerIdentity actor) {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawCode);
         String name = WorkRuleText.requiredSetName(rawName);
-        if (!mut.lockSet(code.value())) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", code.value()));
-        }
-        SetRow row = read.findSet(code.value()).orElseThrow();
-        if (row.kind() != WorkRuleSetKind.SHARED) {
-            throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
-        }
+        lockShared(code);
         mut.updateSetName(code.value(), name);
         audit.record(actor, OwnerAction.RULE_SET_EDIT, code.value(), "action=rename, name=" + name);
-        return toView(read.findSet(code.value()).orElseThrow());
+        return currentView(code);
     }
 
     /** Retires a {@code SHARED} rule set (refused if PROJECT, linked to any project, or {@code all_projects = 1}). */
     public RuleSetView retireSharedSet(String rawCode, OwnerIdentity actor) {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawCode);
         mut.lockSentinel();
-        if (!mut.lockSet(code.value())) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", code.value()));
-        }
-        SetRow row = read.findSet(code.value()).orElseThrow();
-        if (row.kind() != WorkRuleSetKind.SHARED) {
-            throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
-        }
+        SetRow row = lockShared(code);
         if (row.allProjects() || !read.linkedProjectsOfSet(code.value()).isEmpty()) {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
@@ -160,31 +157,24 @@ public class WorkRuleSetService {
             mut.updateSetState(code.value(), WorkRuleSetState.RETIRED);
             audit.record(actor, OwnerAction.RULE_SET_EDIT, code.value(), "action=retire");
         }
-        return toView(read.findSet(code.value()).orElseThrow());
+        return currentView(code);
     }
 
     /**
      * Links an active, non-global {@code SHARED} set to {@code projectId}. Advances the project head by +1 only when
      * the shared set already has a published revision.
      */
-    public Optional<AffectedProjectRev> linkSharedSet(String rawProjectId, String rawSetCode, Integer sortOrder,
-            OwnerIdentity actor) {
+    public Optional<AffectedProjectRev> linkSharedSet(String rawProjectId, String rawSetCode,
+            @Nullable Integer sortOrder, OwnerIdentity actor) {
         ProjectId projectId = ProjectId.of(rawProjectId);
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
-        if (!projects.existsById(projectId)) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId.value()));
-        }
+        requireProject(projectId);
         mut.lockSentinel();
-        if (!mut.lockSet(code.value())) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", code.value()));
-        }
-        SetRow set = read.findSet(code.value()).orElseThrow();
-        if (set.kind() != WorkRuleSetKind.SHARED || set.allProjects() || set.state() != WorkRuleSetState.ACTIVE) {
+        SetRow set = lockShared(code);
+        if (set.allProjects() || set.state() != WorkRuleSetState.ACTIVE) {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
-        if (!mut.lockHead(projectId.value())) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId.value()));
-        }
+        lockHead(projectId);
         List<LinkedSetRow> currentLinks = read.linkedSetsOfProject(projectId.value());
         int nextOrder = sortOrder != null ? sortOrder
                 : currentLinks.stream().mapToInt(LinkedSetRow::sortOrder).max().orElse(0) + 10;
@@ -213,16 +203,10 @@ public class WorkRuleSetService {
     public Optional<AffectedProjectRev> unlinkSharedSet(String rawProjectId, String rawSetCode, OwnerIdentity actor) {
         ProjectId projectId = ProjectId.of(rawProjectId);
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
-        if (!projects.existsById(projectId)) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId.value()));
-        }
+        requireProject(projectId);
         mut.lockSentinel();
-        if (!mut.lockSet(code.value())) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", code.value()));
-        }
-        if (!mut.lockHead(projectId.value())) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId.value()));
-        }
+        lockSet(code.value());
+        lockHead(projectId);
         boolean deleted = mut.deleteSetLink(projectId.value(), code.value());
         if (!deleted) {
             throw new LookupException(LookupCode.NOT_FOUND,
@@ -241,12 +225,10 @@ public class WorkRuleSetService {
      * Reorders the linked shared sets of {@code projectId}. Advances the project head by +1 whenever the effective
      * published composition changes.
      */
-    public Optional<AffectedProjectRev> reorderLinkedSets(String rawProjectId, List<String> orderedSetCodes,
+    public Optional<AffectedProjectRev> reorderLinkedSets(String rawProjectId, @Nullable List<String> orderedSetCodes,
             OwnerIdentity actor) {
         ProjectId projectId = ProjectId.of(rawProjectId);
-        if (!projects.existsById(projectId)) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId.value()));
-        }
+        requireProject(projectId);
         if (orderedSetCodes == null) {
             throw ValidationException.invalid("set_codes", ValidationReason.REQUIRED);
         }
@@ -261,13 +243,9 @@ public class WorkRuleSetService {
         TreeSet<String> sortedToLock = new TreeSet<>(WorkRuleCanonical.BYTE_ORDER);
         sortedToLock.addAll(requested);
         for (String code : sortedToLock) {
-            if (!mut.lockSet(code)) {
-                throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", code));
-            }
+            lockSet(code);
         }
-        if (!mut.lockHead(projectId.value())) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId.value()));
-        }
+        lockHead(projectId);
         List<LinkedSetRow> existing = read.linkedSetsOfProject(projectId.value());
         Set<String> existingCodes = new LinkedHashSet<>();
         for (LinkedSetRow link : existing) {
@@ -304,7 +282,7 @@ public class WorkRuleSetService {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
         List<String> allProjects = read.allProjectIds();
-        Map<String, SetSnapshot> cache = new HashMap<>();
+        Map<String, @Nullable SetSnapshot> cache = new HashMap<>();
         Set<String> addGlobal = targetAllProjects ? Set.of(code.value()) : Set.of();
         Set<String> removeGlobal = targetAllProjects ? Set.of() : Set.of(code.value());
 
@@ -319,7 +297,7 @@ public class WorkRuleSetService {
         }
         List<ProjectLimitStatus> statuses = new ArrayList<>(allProjects.size());
         for (String pid : allProjects) {
-            ProjectComposition comp = planner.computeProjectComposition(pid, cache, addGlobal, removeGlobal, null);
+            ProjectComposition comp = planner.computeProjectComposition(pid, cache, addGlobal, removeGlobal);
             boolean over = comp.totalCanonicalBytes() > WorkRuleText.MAX_CANONICAL_BYTES;
             maxBytes = Math.max(maxBytes, comp.totalCanonicalBytes());
             statuses.add(new ProjectLimitStatus(pid, comp.sets().size(), comp.totalCanonicalBytes(), over));
@@ -336,16 +314,13 @@ public class WorkRuleSetService {
      * that set (so it enters each composition once), checks canonical byte limits across all projects and the
      * global-only set even when 0 projects exist, and bumps every affected project head when the set is published.
      */
-    public List<AffectedProjectRev> setAllProjects(String rawSetCode, boolean allProjects, String rawReason,
+    public List<AffectedProjectRev> setAllProjects(String rawSetCode, boolean allProjects, @Nullable String rawReason,
             OwnerIdentity actor) {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
-        String reason = WorkRuleText.requiredReason("reason", rawReason);
+        String reason = Reason.validated(rawReason);
         mut.lockSentinel();
-        if (!mut.lockSet(code.value())) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", code.value()));
-        }
-        SetRow set = read.findSet(code.value()).orElseThrow();
-        if (set.kind() != WorkRuleSetKind.SHARED || set.state() != WorkRuleSetState.ACTIVE) {
+        SetRow set = lockShared(code);
+        if (set.state() != WorkRuleSetState.ACTIVE) {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
         if (set.allProjects() == allProjects) {
@@ -353,7 +328,7 @@ public class WorkRuleSetService {
         }
         boolean published = read.latestSetRev(code.value()).isPresent();
         List<String> projectIds = read.allProjectIds();
-        Map<String, SetSnapshot> cache = new HashMap<>();
+        Map<String, @Nullable SetSnapshot> cache = new HashMap<>();
 
         if (allProjects) {
             int globalBytes = planner.computeGlobalOnlyBytes(cache, Set.of(code.value()), Set.of());
@@ -364,7 +339,7 @@ public class WorkRuleSetService {
             }
             for (String pid : projectIds) {
                 ProjectComposition candidate = planner.computeProjectComposition(pid, cache, Set.of(code.value()),
-                        Set.of(), null);
+                        Set.of());
                 planner.requireCompositionWithinLimit(candidate);
             }
             mut.deleteAllLinksOfSet(code.value());
@@ -378,7 +353,7 @@ public class WorkRuleSetService {
             for (String pid : projectIds) {
                 mut.lockHead(pid);
                 HeadRow head = read.findHead(pid).orElseThrow();
-                ProjectComposition after = planner.computeProjectComposition(pid, cache, Set.of(), Set.of(), null);
+                ProjectComposition after = planner.computeProjectComposition(pid, cache, Set.of(), Set.of());
                 if (head.revNo() == 0 || !Objects.equals(head.sha256(), after.sha256())) {
                     bumped.add(advanceHead(pid, after, now));
                 }
@@ -398,16 +373,39 @@ public class WorkRuleSetService {
             SetSnapshot s = sets.get(pos);
             mut.insertProjectRevSet(projectId, nextRev, pos, s.setCode(), s.revNo(), s.sha256());
         }
-        mut.updateHead(projectId, nextRev, after.sha256());
+        mut.updateHead(projectId, new RulesRevision(nextRev, after.sha256()));
         return new AffectedProjectRev(projectId, nextRev, after.sha256());
     }
 
-    private RuleSetView toView(SetRow s) {
-        Optional<SetRevRow> latest = read.latestSetRev(s.setCode());
-        int linkedCount = s.kind() == WorkRuleSetKind.SHARED ? read.linkedProjectsOfSet(s.setCode()).size() : 1;
-        Long revNo = latest.isPresent() ? latest.orElseThrow().revNo() : null;
-        String sha = latest.isPresent() ? latest.orElseThrow().sha256() : null;
-        return new RuleSetView(s.setCode(), s.kind(), s.projectId(), s.name(), s.allProjects(), s.draftRev(),
-                s.state(), s.version(), revNo, sha, linkedCount);
+    private RuleSetView currentView(WorkRuleSetCode code) {
+        return WorkRuleReadService.setView(read, read.findSet(code.value()).orElseThrow());
+    }
+
+    private void requireProject(ProjectId projectId) {
+        if (!projects.existsById(projectId)) {
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId.value()));
+        }
+    }
+
+    private void lockSet(String code) {
+        if (!mut.lockSet(code)) {
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", code));
+        }
+    }
+
+    /** Locks the rule set and reads it under the lock; the set of a project is not one that this service changes. */
+    private SetRow lockShared(WorkRuleSetCode code) {
+        lockSet(code.value());
+        SetRow row = read.findSet(code.value()).orElseThrow();
+        if (row.kind() != WorkRuleSetKind.SHARED) {
+            throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
+        }
+        return row;
+    }
+
+    private void lockHead(ProjectId projectId) {
+        if (!mut.lockHead(projectId.value())) {
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId.value()));
+        }
     }
 }

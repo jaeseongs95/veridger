@@ -35,7 +35,7 @@ public class CiApiSecurityConfiguration {
 
     @Bean
     @Order(3)
-    SecurityFilterChain ciApiSecurity(HttpSecurity http, TransportOriginAuthorization origin) throws Exception {
+    SecurityFilterChain ciApiSecurity(HttpSecurity http, TransportOriginAuthorization origin) {
         return http
                 .securityMatcher("/api/ci/**")
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

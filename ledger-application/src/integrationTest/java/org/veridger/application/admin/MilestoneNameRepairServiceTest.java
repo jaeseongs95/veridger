@@ -16,8 +16,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneNameRepairService.Renamed;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.read.ListService;
@@ -40,16 +43,17 @@ import org.veridger.testing.database.LockWaits;
  * milestones leaves: a version name of up to 120 characters and release criterion milestone names with white space at an end or
  * of white space only, next to milestones whose names already hold.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class MilestoneNameRepairServiceTest {
 
     private static final String LONG = "L".repeat(110);
 
-    private static void insertMilestone(Scenario s, String id, String name, String description, String status) {
+    private static void insertMilestone(Scenario s, String id, String name, @Nullable String description, String status) {
         insertMilestone(s, s.projectId(), id, name, description, status);
     }
 
-    private static void insertMilestone(Scenario s, String project, String id, String name, String description,
+    private static void insertMilestone(Scenario s, String project, String id, String name, @Nullable String description,
             String status) {
         s.ctx().jdbc().sql("""
                 INSERT INTO milestone (id, project_id, name, description, status, sort_order)
@@ -58,15 +62,16 @@ class MilestoneNameRepairServiceTest {
                 .param("description", description).param("status", status).update();
     }
 
-    private static void insertCriterion(Scenario s, String id, String milestoneId, String code) {
+    private static void insertCriterion(Scenario s, String id) {
         s.ctx().jdbc().sql("""
                 INSERT INTO milestone_criterion (id, id_key, project_id, code, criterion_text, state, version,
                                                  created_by, milestone_id)
                 VALUES (:id, :idKey, :project, :code, 'carried gate', 'UNKNOWN', 1, 'claude:legacy', :milestoneId)
                 """).param("id", id).param("idKey", id.toUpperCase(Locale.ROOT)).param("project", s.projectId())
-                .param("code", code).param("milestoneId", milestoneId).update();
+                .param("code", "GATE-A").param("milestoneId", "ms-ws-lead").update();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8856")
     @Test
     @DisplayName("carried-over names that the name rule cannot address get deterministic unique names, criteria follow, the old names are audited, and the milestones are managed by name afterwards")
     void carriedOverNamesBecomeAddressable(Scenario s) {
@@ -83,8 +88,8 @@ class MilestoneNameRepairServiceTest {
         insertMilestone(s, "ms-trail", "1.0 ", null, "CLOSED");
         insertMilestone(s, "ms-ws-lead", " 1.0", null, "ACTIVE");
         String carried = s.criterionId("carried");
-        insertCriterion(s, carried, "ms-ws-lead", "GATE-A");
-        // before the repair a lookup by the normalised name reaches another milestone than the carried one
+        insertCriterion(s, carried);
+        // before the repair a lookup by the normalized name reaches another milestone than the carried one
         assertThat(milestones.find(project, TextRule.MILESTONE_NAME.required(" 1.0")).orElseThrow().id()).isEqualTo(current);
 
         List<Renamed> renamed = s.bean(MilestoneNameRepairService.class).repair(TestOwners.OWNER);
@@ -130,6 +135,7 @@ class MilestoneNameRepairServiceTest {
                 .filter(row -> row.operation() == OwnerAction.MILESTONE_RENAMED)).hasSize(5);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8857")
     @Test
     @DisplayName("the name is stripped and cut by code points, blank becomes the fallback, and the lowest free suffix keeps it unique within the limit")
     void namesAreNormalisedByTheRule() {
@@ -148,6 +154,7 @@ class MilestoneNameRepairServiceTest {
         assertThat(TextRule.MILESTONE_NAME.isNormalized(unique)).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8858")
     @Test
     @DisplayName("the repair of two projects and an owner command that pins the second project and then takes the counter of the audit trail both complete: the repair pins every project before it takes the counter, so the two never wait for each other")
     void repairTakesTheLocksInTheOrderOfTheOwnerCommands(Scenario s)

@@ -11,8 +11,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
@@ -28,9 +31,11 @@ import org.veridger.domain.value.JsonDocument;
 /**
  * Boundary tests for {@link InLists} multi-occurrence chunking and repository IN-list chunking / empty-list guards.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class InListsAndParamLimitTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0319")
     @Test
     @DisplayName("InLists.chunks accounts for repeated bindings per query so total bound parameters stay within portable limits")
     void chunksAccountsForRepeatedBindingsAndGuardsEmptyOrInvalidInput() {
@@ -46,6 +51,7 @@ class InListsAndParamLimitTest {
         assertThat(fiveBindings.stream().mapToInt(List::size).sum()).isEqualTo(1200);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0317")
     @Test
     @DisplayName("repositories handle empty and large (>500) IN-list inputs via portable chunking without exceeding parameter limits")
     void repositoriesChunkLargeListsAndGuardEmptyLists(LedgerTestContext ctx) {
@@ -78,10 +84,7 @@ class InListsAndParamLimitTest {
         assertThat(historyQueries.deliverableTargetInProjects(DeliverableTarget.ISSUE, issue.id().value(), manyProjects))
                 .isTrue();
 
-        ctx.tx(() -> {
-            milestones.insert(project.id().value(), "ms-" + UUID.randomUUID(), "M1", "desc");
-            return null;
-        });
+        ctx.txVoid(() -> milestones.insert(project.id().value(), "ms-" + UUID.randomUUID(), "M1", "desc"));
         ctx.spy().clear();
         Map<String, List<MilestoneRepository.Readiness>> readiness = milestones.readinessForProjects(manyProjects, true);
         assertThat(readiness).containsKey(project.id().value());
@@ -93,14 +96,13 @@ class InListsAndParamLimitTest {
         // OAuth clients & tokens with > 500 client IDs
         String clientId = "oc_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
         Instant now = Instant.parse("2026-12-08T10:00:00Z");
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             oauthClients.insert(new OAuthClientRepository.ClientRow(clientId, null, "Batch Client",
                     JsonDocument.of("[\"https://client.example/cb\"]"), OAuthRegistrationKind.MANUAL,
                     OAuthClientAuthMethod.NONE, now, "passkey:owner", null, null));
             oauthTokens.insertFamily(new OAuthTokenFamily(UUID.randomUUID().toString(), clientId,
                     AuthorId.of("oauth:chunk-test"), "https://mcp.example/mcp", "mcp:tools",
                     "passkey:owner", now, now, now.plusSeconds(3600), null, null, null));
-            return null;
         });
         List<String> manyClients = new ArrayList<>();
         for (int i = 0; i < 550; i++) {
@@ -113,7 +115,7 @@ class InListsAndParamLimitTest {
 
         // LedgerSessionRepository listedPage and countListed with > 500 project IDs
         String author = "claude:chunk-sess-" + UUID.randomUUID().toString().substring(0, 8);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             sessions.insert(AuthorId.of(author), 1L, "Chunk Session", true, now);
             jdbc.sql("INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, "
                     + "active_key, session_no) VALUES (:id, :author, :project, 'ISSUE', 'passkey:owner', :at, "
@@ -124,7 +126,6 @@ class InListsAndParamLimitTest {
                     .param("at", org.veridger.database.time.UtcTime.toDb(now))
                     .param("activeKey", author + "|" + project.id().value() + "|ISSUE")
                     .update();
-            return null;
         });
         SessionFilter wideFilter = new SessionFilter(null, null, manyProjects, List.of("ISSUE"));
         assertThat(sessions.countListed(wideFilter, now)).isGreaterThanOrEqualTo(1);
@@ -133,6 +134,7 @@ class InListsAndParamLimitTest {
                 .contains(author);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0318")
     @Test
     @DisplayName("listedPage and countListed guard empty filters and non-positive limits, deduplicate across chunks, and sort by ALIAS, RECENT, and EXPIRY")
     void listedPageMultiChunkSortsDeduplicatesAndTruncates(LedgerTestContext ctx) {
@@ -160,21 +162,20 @@ class InListsAndParamLimitTest {
         String sC = "claude:mc-c-" + suffix;
         String sD = "claude:mc-d-" + suffix;
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             sessions.insert(AuthorId.of(sA), 1L, "Beta", true, now);
             sessions.insert(AuthorId.of(sB), 1L, "Alpha", true, now);
             sessions.insert(AuthorId.of(sC), 1L, "Alpha", true, now);
             sessions.insert(AuthorId.of(sD), 1L, "Gamma", true, now);
 
             // sA spans p1 (chunk 0) and p2 (chunk 2) so multi-chunk merge must deduplicate it
-            insertGrant(jdbc, ids, sA, p1.id().value(), "ISSUE", now, now.minusSeconds(60), now.plusSeconds(300));
-            insertGrant(jdbc, ids, sA, p2.id().value(), "ISSUE", now, null, now.plusSeconds(600));
+            insertGrant(jdbc, ids, sA, p1.id().value(), now, now.minusSeconds(60), now.plusSeconds(300));
+            insertGrant(jdbc, ids, sA, p2.id().value(), now, null, now.plusSeconds(600));
             // sB and sD tie on last_used_at and earliest expiry to verify author tie-breaking
-            insertGrant(jdbc, ids, sB, p2.id().value(), "ISSUE", now, now.minusSeconds(10), now.plusSeconds(100));
-            insertGrant(jdbc, ids, sD, p3.id().value(), "ISSUE", now, now.minusSeconds(10), now.plusSeconds(100));
+            insertGrant(jdbc, ids, sB, p2.id().value(), now, now.minusSeconds(10), now.plusSeconds(100));
+            insertGrant(jdbc, ids, sD, p3.id().value(), now, now.minusSeconds(10), now.plusSeconds(100));
             // sC has null last_used_at and null expires_at (nulls-last ordering for both RECENT and EXPIRY)
-            insertGrant(jdbc, ids, sC, p1.id().value(), "ISSUE", now, null, null);
-            return null;
+            insertGrant(jdbc, ids, sC, p1.id().value(), now, null, null);
         });
 
         // Build 3 chunks: chunk 0 contains p1, chunk 1 matches nothing, chunk 2 contains p2 and p3
@@ -224,18 +225,18 @@ class InListsAndParamLimitTest {
     }
 
     private static void insertGrant(org.springframework.jdbc.core.simple.JdbcClient jdbc, IdAllocator ids,
-            String author, String projectId, String scope, Instant grantedAt, Instant lastUsedAt, Instant expiresAt) {
+            String author, String projectId, Instant grantedAt, @Nullable Instant lastUsedAt,
+            @Nullable Instant expiresAt) {
         jdbc.sql("INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, "
-                + "last_used_at, expires_at, active_key, session_no) VALUES (:id, :author, :project, :scope, "
+                + "last_used_at, expires_at, active_key, session_no) VALUES (:id, :author, :project, 'ISSUE', "
                 + "'passkey:owner', :grantedAt, :lastUsedAt, :expiresAt, :activeKey, 1)")
                 .param("id", ids.next(Counter.SESSION_GRANT))
                 .param("author", author)
                 .param("project", projectId)
-                .param("scope", scope)
                 .param("grantedAt", org.veridger.database.time.UtcTime.toDb(grantedAt))
                 .param("lastUsedAt", lastUsedAt == null ? null : org.veridger.database.time.UtcTime.toDb(lastUsedAt))
                 .param("expiresAt", expiresAt == null ? null : org.veridger.database.time.UtcTime.toDb(expiresAt))
-                .param("activeKey", author + "|" + projectId + "|" + scope)
+                .param("activeKey", author + "|" + projectId + "|ISSUE")
                 .update();
     }
 }

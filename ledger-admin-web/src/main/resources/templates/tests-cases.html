@@ -4,7 +4,6 @@
 <!--/*@thymesVar id="caseStates" type="java.util.List<java.lang.String>"*/-->
 <!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
 <!--/*@thymesVar id="filter" type="org.veridger.admin.console.TestsController.CasesFilter"*/-->
-<!--/*@thymesVar id="frameworks" type="java.util.List<java.lang.String>"*/-->
 <!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="listHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="milestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
@@ -73,16 +72,8 @@
                     th:selected="${pr.token() == filter.priority()}">P1</option>
           </select>
         </div>
-        <div class="filter-field filter-field-sm">
-          <label for="framework" th:text="#{tests.cases.framework}">Framework</label>
-          <select id="framework" name="framework">
-            <option value="" th:text="#{common.any}">Any</option>
-            <option th:each="fw : ${frameworks}" th:value="${fw}" th:text="${@labels.testFramework(fw)}"
-                    th:selected="${fw == filter.framework()}">JUnit</option>
-          </select>
-        </div>
         <div class="filter-field">
-          <label for="q" th:text="#{tests.cases.search}">Title, purpose, or ref</label>
+          <label for="q" th:text="#{tests.cases.search}">Number, title, or purpose</label>
           <input id="q" name="q" type="text" th:value="${filter.q()}" maxlength="200">
         </div>
         <div class="filter-field filter-field-sm">
@@ -94,6 +85,12 @@
       </th:block>
     </div>
     <div class="filter-controls">
+      <div th:if="${testsEnabled}" class="filter-field-check">
+        <div class="filter-check-row">
+          <input id="withoutTest" name="withoutTest" type="checkbox" value="true" th:checked="${filter.withoutTest() == true}">
+          <label for="withoutTest" th:text="#{tests.cases.withoutTest}">No linked test</label>
+        </div>
+      </div>
       <div class="filter-actions">
         <button type="submit" th:text="#{common.search}">Search</button>
         <a th:if="${testsEnabled and hasFilters}" th:href="${resetHref}" class="button secondary" th:text="#{common.resetFilters}">Reset filters</a>
@@ -130,7 +127,7 @@
               <span class="cell-label" th:text="#{col.title}">Title</span>
               <div>
                 <a th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:text="${c.title()}">Title</a>
-                <span th:if="${c.priority() != null}" th:class="${@testPages.badgeClass(c.priority())}"
+                <span th:if="${c.priority() != null}" class="badge" th:data-state="${c.priority()}"
                       th:text="${@labels.testCasePriority(c.priority())}">P1</span>
               </div>
             </td>

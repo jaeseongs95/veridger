@@ -20,13 +20,16 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * RUN-005, RUN-018 and RUN-030: what the schema work no longer has is named nowhere in the sources of the product: not in the code, the
  * tests, the settings, the installers, the READMEs and the documents. These are source scans (the text of every file under the
- * repository but the build output and this file), so a module that still names a removed setting, or a document that still
+ * repository but the build output and this file). A module that still names a removed setting, or a document that still
  * describes it, is found here and not by a reader.
  */
+@VeridgerKind("UNIT")
 class SchemaSettingsSourceTest {
 
     /** The key of the long text type and its option, the environment variable of the binding, and the old spelling of the placeholder. */
@@ -81,12 +84,14 @@ class SchemaSettingsSourceTest {
         return found;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6484")
     @Test
     @DisplayName("RUN-005 no source, setting, document or installer of the repository names the setting of the long text type or the old placeholder")
     void run005_noSettingForTheLongTextType() throws IOException {
-        assertThat(filesMatching(LONG_TEXT_SETTING, file -> true)).as("files that still name a removed setting").isEmpty();
+        assertThat(filesMatching(LONG_TEXT_SETTING, _ -> true)).as("files that still name a removed setting").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6485")
     @Test
     @DisplayName("RUN-030 the encoding is proved by the probe of the dialect: no main source reads the character set view or compares a character set name, and the probe queries are in SqlBuilder only")
     void run030_theEncodingIsProvedByTheProbeOfTheDialect() throws IOException {
@@ -99,10 +104,11 @@ class SchemaSettingsSourceTest {
                 .containsExactly("ledger-database/src/main/java/org/veridger/database/repository/SqlBuilder.java");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6486")
     @Test
     @DisplayName("RUN-018 the runners never wait for each other themselves: no setting or constant of a wait for a peer anywhere, and no sleep in the schema code")
     void run018_theDatabaseWaitsNotTheRunner() throws IOException {
-        assertThat(filesMatching(PEER_WAIT, file -> true)).as("files that still name the wait for another runner").isEmpty();
+        assertThat(filesMatching(PEER_WAIT, _ -> true)).as("files that still name the wait for another runner").isEmpty();
         assertThat(filesMatching(SLEEP, file -> file.startsWith("ledger-database/src/main/java/org/veridger/database/schema/")))
                 .as("files of the schema code that sleep").isEmpty();
     }

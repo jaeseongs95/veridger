@@ -9,6 +9,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Fields;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.RecordVerificationCommand;
@@ -17,6 +19,7 @@ import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.json.JsonMapper;
 
 /** DOM-025 (application side): wire records of a batch carry the exact keys of {@link BatchOpKind}. */
+@VeridgerKind("UNIT")
 class BatchWireTest {
 
     private static final JsonMapper JSON = JsonMapper.builder()
@@ -43,15 +46,17 @@ class BatchWireTest {
                     List.of(new RecordVerificationCommand.ItemInput("what", "how", "expected", "actual", "PASS")), "PASS",
                     "reason", "time", "environment", List.of("attachment"));
             case TEST_SCOPE -> new BatchOpInput.TestScope("project", "task", "P-T-0001", "add", "ms-id", "1.0.0",
-                    "INCLUDE", "PREFIX", "com.example.", 1, "reason");
+                    "INCLUDE", "TAG", "fast", 1, "reason");
             case TEST_WAIVER -> new BatchOpInput.TestWaiver("project", "request", "ms-id", "1.0.0", "P-TC-UNIT-0001",
-                    "com.example.FooTest#bar", "FAIL", "waiver-id", 0L, "reason");
+                    "FAIL", "waiver-id", 0L, "reason");
+            case TEST_TAG -> new BatchOpInput.TestTag("project", "rename", "FAST", "fast", 1L, "reason");
             case TEST_CASE_SAVE -> new BatchOpInput.TestCaseSave("project", "P-TC-UNIT-0001", 1L, "UNIT", "Title",
-                    "Verify behavior", "Pre", "Steps", "Expected", "P1", "com.example.FooTest#bar", "junit",
-                    "src/test/FooTest.java", List.of("fast"), "ACTIVE", List.of("ms-id"), List.of("1.0.0"), "reason");
+                    "Verify behavior", "Pre", "Inputs", "Steps", "Expected", "Post", "Environment", "P1", List.of("fast"),
+                    "ACTIVE", List.of("ms-id"), List.of("1.0.0"), List.of("P-S-0001"), "reason");
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1036")
     @ParameterizedTest
     @EnumSource(BatchOpKind.class)
     @DisplayName("DOM-025: an operation record has the keys of its BatchOpKind and the op discriminator")

@@ -12,11 +12,15 @@ import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.ProcessAccount;
 
 /** Process-environment and CLI entry-point error contract tests for {@link Main}. */
+@VeridgerKind("CLI")
 class MainEnvironmentTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1421")
     @Test
     @DisplayName("Main environment populates home, process account, java executable, temp folder, and client code location")
     void environmentPopulatesExpectedFields() throws URISyntaxException {
@@ -30,6 +34,7 @@ class MainEnvironmentTest {
         assertThat(env.clientJar()).isAbsolute();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1422")
     @Test
     @DisplayName("Main process exits with code 2 and writes availability error to stderr when resident jar is absent beside client location")
     void mainSubprocessExitsTwoWhenResidentJarMissing() throws IOException, InterruptedException, URISyntaxException {

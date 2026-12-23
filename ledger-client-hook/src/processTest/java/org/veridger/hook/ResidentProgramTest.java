@@ -34,7 +34,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -43,13 +42,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
 import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.StateFolder;
 import org.veridger.testing.ChildEnvironment;
-import org.veridger.testing.HostShells;
 import org.veridger.testing.Waits;
 import tools.jackson.databind.JsonNode;
 
@@ -58,6 +58,7 @@ import tools.jackson.databind.JsonNode;
  * {@code ledger-client-hook.jar}. Every test has its own home folder, key folder and resident program, and ends the program with
  * the workspace.
  */
+@VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
 class ResidentProgramTest {
 
@@ -79,7 +80,7 @@ class ResidentProgramTest {
         Run run = jar.run(stdin, "codex");
         assertThat(run.err()).as("stderr").isEmpty();
         assertThat(run.exit()).as("exit code").isZero();
-        Attestations.Stamp stamp = jar.stamp(codex, "issue_save", INPUT, run);
+        Attestations.Stamp stamp = jar.stamp(codex, INPUT, run);
         assertThat(run.document()).isEqualTo(codex.allowed(INPUT, stamp.token()));
     }
 
@@ -102,21 +103,22 @@ class ResidentProgramTest {
         return lib;
     }
 
-    // ---- the light client loads java.base only ----
+    // ---- a call of the light client loads java.base, its own classes and ledger-files only ----
 
     private static final Pattern CLASS_LOAD = Pattern.compile("^\\[[^]]*]\\[[^]]*]\\[[^]]*] (\\S+) source: (.*)$");
     private static final Pattern FORBIDDEN_CLASS = Pattern.compile("org\\.springframework\\.|tools\\.jackson\\.|com\\.fasterxml\\."
             + "|org\\.slf4j\\.|ch\\.qos\\.logback\\.|jakarta\\.|org\\.apache\\.|java\\.util\\.logging\\.");
     /**
-     * The JDK modules besides java.base that the JDK itself loads for a TCP connection through HttpURLConnection: jdk.net (the
-     * socket options of every java.net socket) and java.logging (the platform logger of HttpURLConnection: one provider class and
-     * no java.util.logging class). The code of the client is java.base only (ArchitectureTest of the client module).
+     * The JDK modules besides {@code java.base} that the JDK itself loads for a TCP connection through {@code HttpURLConnection}:
+     * {@code jdk.net} (the socket options of every {@code java.net} socket) and {@code java.logging} (the platform logger of
+     * {@code HttpURLConnection}: one provider class and no {@code java.util.logging} class). Of the JDK the code of the client uses
+     * {@code java.base} only (ArchitectureTest of the client module).
      */
     private static final Set<String> JDK_MODULES = Set.of("jrt:/java.base", "jrt:/jdk.net", "jrt:/java.logging");
 
     /**
      * The classes that a call of the light client loads: none of Spring, Jackson, SLF4J or Logback, none of a JDK module beyond
-     * java.base (and the two the JDK itself needs for a connection), and from its jar only its own classes and the file
+     * {@code java.base} (and the two the JDK itself needs for a connection), and from its jar only its own classes and the file
      * protection of ledger-files. Needs a running program that has answered a call.
      */
     private void theLightClientLoadsOnlyJavaBase(HookJar jar, TestWorkspace workspace) throws IOException {
@@ -161,8 +163,9 @@ class ResidentProgramTest {
 
     // ---- the resident program outlives the call ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1382")
     @Test
-    @DisplayName("when an enclosing caller (PowerShell on a host with ACLs, a Java relay elsewhere) invokes the light client via pipes and the client starts the resident program (the start path: the word start, changed in 15.0.0 from a host call so that no deadline of a host call decides the case), the program does not inherit and hold the enclosing caller's stdout/stderr pipes open: the pipes of the relay end, the program runs on and answers the next call")
+    @DisplayName("when an enclosing Java relay invokes the light client via pipes and the client starts the resident program (the start path: the word start, changed in 15.0.0 from a host call so that no deadline of a host call decides the case), the program does not inherit and hold the enclosing caller's stdout/stderr pipes open: the pipes of the relay end, the program runs on and answers the next call")
     void theResidentProgramDoesNotHoldAnEnclosingCallersPipe(HookJar jar, TestWorkspace workspace) throws Exception {
         Path cwd = Files.createTempDirectory(workspace.work(), "relay-pipes");
         ProcessBuilder target = jar.builder(HookJar.JAVA, List.of(), Map.of(), cwd, "start");
@@ -207,17 +210,6 @@ class ResidentProgramTest {
     }
 
     private static List<String> enclosingCommand(List<String> targetCommand) {
-        if (HostShells.findPowerShellExe().isPresent()) {
-            // PowerShell wraps the client in a native command invocation with inheritable stdout/stderr pipe handles, matching
-            // real host execution when Windows PowerShell is available.
-            String invocation = targetCommand.stream()
-                    .map(arg -> "'" + arg.replace("'", "''") + "'")
-                    .collect(Collectors.joining(" "));
-            String script = "[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false); "
-                    + "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
-                    + "& " + invocation + "; exit $LASTEXITCODE";
-            return List.of("powershell.exe", "-NoProfile", "-Command", script);
-        }
         List<String> command = new ArrayList<>();
         command.add(HookJar.JAVA.toString());
         command.add("-cp");
@@ -253,6 +245,7 @@ class ResidentProgramTest {
                                 + "\nbuild=1-1-1\nsecret=" + secret + "\n"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1383")
     @ParameterizedTest
     @MethodSource("staleFiles")
     @DisplayName("a stale address file (garbage, cut, a dead pid, a reused pid) is no address: the client (the word start, the start path of a call) starts a resident program, a call is answered by it, the file is replaced, and the process of a reused pid is left alone")
@@ -270,6 +263,7 @@ class ResidentProgramTest {
         assertThat(ProcessHandle.current().isAlive()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1384")
     @Test
     @DisplayName("a resident program that is killed (no chance to remove its address file) leaves a stale file: the client (the word start, the start path of a call) finds the pid dead and starts a new program, and the next call is answered by it")
     void aKilledResidentProgramIsReplaced(HookJar jar) throws Exception {
@@ -288,6 +282,7 @@ class ResidentProgramTest {
 
     // ---- another build is replaced ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1385")
     @Test
     @DisplayName("a client whose resident program file is another build (a plugin that was updated) replaces the running program (the word start, the start path of a call): the old one ends, a new one answers, only one runs, and the copy of the old build is removed")
     void anotherBuildReplacesTheRunningProgram(HookJar original, TestWorkspace workspace) throws Exception {
@@ -313,6 +308,7 @@ class ResidentProgramTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1386")
     @Test
     @DisplayName("a program of another build that does not answer (a stale file that names a live process) is ended by the client that replaces it (the word start, the start path of a call), and only that process; a call is then answered by the new program")
     void aProgramOfAnotherBuildThatDoesNotAnswerIsEnded(HookJar jar) throws Exception {
@@ -339,6 +335,7 @@ class ResidentProgramTest {
 
     // ---- the plugin folder is not locked ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1387")
     @Test
     @DisplayName("the running resident program does not hold the jars of the plugin folder: both can be overwritten and deleted, with the folder, while it runs (an update or an uninstall is never blocked)")
     void thePluginFolderIsNotLocked(HookJar original, TestWorkspace workspace) throws Exception {
@@ -475,7 +472,7 @@ class ResidentProgramTest {
 
     /**
      * The state folder, its address file, its lock files, its log and the folder of the program copy are open to no other
-     * account (POSIX rwx------ / rw-------, or an ACL with the owner only on a file system that has ACLs).
+     * account. The POSIX modes are {@code rwx------} and {@code rw-------}; a file system that has ACLs names the owner only.
      */
     private static void theStateIsOwnerOnly(HookJar jar, TestWorkspace workspace) throws Exception {
         StateFolder state = stateOf(jar);
@@ -542,6 +539,7 @@ class ResidentProgramTest {
         assertThat(Residents.startsOf(jar.home())).as("one start in all").isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1388")
     @Test
     @DisplayName("a start with a resident program file that cannot run fails the way a call does (exit 2, the message names the log of the state folder, nothing on stdout) and leaves nothing running")
     void theStartCommandFailsWhenTheProgramCannotRun(HookJar original, TestWorkspace workspace) throws Exception {
@@ -558,6 +556,7 @@ class ResidentProgramTest {
 
     // ---- no program, no start ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1389")
     @Test
     @DisplayName("with no resident program file next to the client the call fails the way every unanswerable call does (exit 2, a line on stderr, nothing on stdout) and starts nothing")
     void noProgramFileIsAFailedCall(HookJar original, TestWorkspace workspace) throws Exception {
@@ -571,6 +570,7 @@ class ResidentProgramTest {
         assertThat(Residents.startsOf(original.home())).as("nothing was started").isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1390")
     @Test
     @DisplayName("a resident program file that cannot run (not a jar) makes the call fail when it sees the program end, not at its deadline (the message of an end, not of a deadline; changed in 15.0.0: the time at which it fails is HTD-10 on the clock of the test): exit 2, the message names the log of the state folder, nothing on stdout")
     void aProgramThatCannotRunIsAFailedCall(HookJar original, TestWorkspace workspace) throws Exception {
@@ -586,6 +586,7 @@ class ResidentProgramTest {
 
     // ---- the stop command ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1391")
     @Test
     @DisplayName("the word stop ends the running resident program (exit 0, no output) and does nothing, with exit 0, when none runs")
     void theStopCommand(HookJar jar) throws Exception {
@@ -678,6 +679,7 @@ class ResidentProgramTest {
 
     // ---- the key folder decides the program ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1392")
     @Test
     @DisplayName("a client with another key folder gets another resident program (and another state folder): the program that holds the keys of one folder never signs with another")
     void oneResidentProgramPerKeyFolder(HookJar jar, TestWorkspace workspace) throws Exception {

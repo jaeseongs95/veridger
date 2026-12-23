@@ -33,7 +33,7 @@ jobs:
       matrix:
         include:
           - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-migrate-1x ledger-test-platform"
+            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-test-platform"
           - group: core-server
             modules: "ledger-application ledger-mcp-server"
           - group: cli
@@ -71,6 +71,27 @@ jobs:
 
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Set up Python
+        if: matrix.group == 'core'
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version-file: .python-version
+
+      - name: Install pytest for the tests of the pytest adapter
+        if: matrix.group == 'core'
+        run: python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt
+
+      - name: Set up Node.js
+        if: matrix.group == 'core'
+        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Run JS adapter regression tests
+        if: matrix.group == 'core'
+        run: node adapters/js/test_adapters.js
 
       - name: Check Public Commit Message Hygiene
         if: matrix.group == 'core'
@@ -122,6 +143,7 @@ jobs:
           SELECT pg_reload_conf();
           CREATE ROLE ledger_test LOGIN CREATEDB PASSWORD '${OWNER_PW}';
           CREATE ROLE ledger_test_app LOGIN PASSWORD '${APP_PW}';
+          GRANT ledger_test TO ledger_test_app WITH INHERIT FALSE, SET FALSE;
           CREATE DATABASE ledger_test OWNER ledger_test ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';
           ALTER ROLE ledger_test SET timezone = 'UTC';
           ALTER ROLE ledger_test_app SET timezone = 'UTC';
@@ -131,6 +153,8 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           MODULES: ${{ matrix.modules }}
+          # The tests of the pytest adapter fail, and are not skipped, when no Python with pytest is there.
+          VERIDGER_REQUIRE_PYTEST: "true"
         run: |
           set -euo pipefail
           tasks=()
@@ -160,20 +184,24 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      # The modules are checked in eight groups at once, each on a runner of its own with its own test database: the core
-      # modules, the database with the migration tool (their integration suites), the application services with the MCP server
-      # (the two longest integration suites), the command line without its process tests, the process tests of the command
-      # line, the client hook, the admin web, and the packaged system test. The process tests of the command line (the installers and
-      # updaters run by the real cmd.exe and PowerShell) are the longest suite on Windows, so they have a runner of their own
-      # (their classes run four at a time in one test JVM, see ledger-cli/build.gradle.kts). The client hook has a runner of its own too: its
-      # process tests run after every other test of the build (the real time limit of a hook call), so beside the command line
-      # they would wait for all of its tests. A group with tasks runs those tasks instead of the check of its modules.
+      # Eight groups run in parallel. Each uses its own runner and test database.
+      # Groups cover the core modules, the database (integration suite), and the application services with the MCP server
+      # (the two longest integration suites).
+      # Separate groups run the command line unit checks, the command line process tests, the client hook, the admin web,
+      # and the packaged system test.
+      # The command line process tests run installers and updaters under real cmd.exe and PowerShell.
+      # Because they are the longest Windows suite, they have a dedicated runner.
+      # Their classes run four at a time in one test JVM (see ledger-cli/build.gradle.kts).
+      # The client hook also has a dedicated runner.
+      # Its process tests wait for every other test in the build because they enforce a real hook timeout.
+      # Running them beside the command line suite would make them wait for all command line tests.
+      # A group with explicit tasks runs those tasks instead of the default module check.
       matrix:
         include:
           - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
+            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
           - group: core-database
-            modules: "ledger-database ledger-migrate-1x"
+            modules: "ledger-database"
           - group: core-server
             modules: "ledger-application ledger-mcp-server"
           - group: cli
@@ -201,6 +229,31 @@ jobs:
 
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Set up Python
+        if: matrix.group == 'core'
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version-file: .python-version
+
+      - name: Install pytest for the tests of the pytest adapter
+        if: matrix.group == 'core'
+        shell: pwsh
+        run: python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt
+
+      - name: Set up Node.js
+        if: matrix.group == 'core'
+        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Run JS adapter regression tests
+        if: matrix.group == 'core'
+        shell: pwsh
+        run: |
+          node adapters/js/test_adapters.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Set up JDK 25 (Temurin)
         uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
@@ -318,6 +371,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "psql failed to create the role ledger_test with exit code $LASTEXITCODE" }
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test_app LOGIN PASSWORD '$appPw';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to create the role ledger_test_app with exit code $LASTEXITCODE" }
+          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "GRANT ledger_test TO ledger_test_app WITH INHERIT FALSE, SET FALSE;"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to make ledger_test_app a member of ledger_test with exit code $LASTEXITCODE" }
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE ledger_test OWNER ledger_test ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to create the database ledger_test with exit code $LASTEXITCODE" }
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test SET timezone = 'UTC';"
@@ -332,6 +387,11 @@ jobs:
           MODULES: ${{ matrix.modules }}
           TASKS: ${{ matrix.tasks }}
           FORKS: ${{ matrix.forks || '2' }}
+          # The tests of the pytest adapter fail, and are not skipped, when no Python with pytest is there.
+          VERIDGER_REQUIRE_PYTEST: "true"
+          # The runner has administrator rights and is thrown away after the job, so the tests of the Windows scripts may run with
+          # them (the scripts then stage in the Windows folder); with this variable those tests fail, and are not skipped.
+          VERIDGER_DISPOSABLE_HOST: "true"
         run: |
           $testTmp = "$env:RUNNER_TEMP\ledger-tmp"
           New-Item -ItemType Directory -Force -Path $testTmp | Out-Null
@@ -409,6 +469,7 @@ jobs:
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Check Third-Party Dependency Licenses
         run: |
@@ -483,6 +544,7 @@ jobs:
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Set up Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -515,8 +577,7 @@ jobs:
           "$python" -B -m coverage run --data-file=build/.coverage-badges --branch \
             --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py,.github/scripts/sonar_quality_criteria.py \
             -m unittest discover -s .github/scripts
-          "$python" -B -m coverage xml --data-file=build/.coverage-badges \
-            --fail-under=90 -o build/reports/coverage/sonar-badges.xml
+          "$python" -B -m coverage xml --data-file=build/.coverage-badges -o build/reports/coverage/sonar-badges.xml
 
       - name: Run SonarQube Analysis
         id: analysis

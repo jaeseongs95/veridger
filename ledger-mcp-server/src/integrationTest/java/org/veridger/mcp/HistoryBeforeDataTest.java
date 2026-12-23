@@ -4,46 +4,37 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.WriteOutputs.Saved;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 
 /** The {@code before_data} of {@code ledger_history} through the MCP tools: its keys are snake_case. */
+@VeridgerKind("INT")
 @McpServerTest
 class HistoryBeforeDataTest {
 
-    /** The issue row before the edit, read with its snake_case keys: a key that is not on the wire stays null. */
+    /** The part of a history row this case looks at, with the keys of before_data as they are on the wire. */
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    record BeforeIssue(String id, String projectId, String title, String category, String severity, String status,
-            String mergedInto, String symptom, String rootCause, String ownerActorId, Long caseSeq, Long version,
-            Instant createdAt, Instant updatedAt, String createdBy) {
+    record Row(long id, String op, @Nullable Map<String, @Nullable Object> beforeData) {
     }
 
-    /** The part of a history row this case looks at. */
-    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    record Row(long id, String op, BeforeIssue beforeData) {
-    }
-
-    /** The same row read with the camelCase keys: they must not be on the wire. */
-    record CamelBefore(@JsonProperty("projectId") String projectId, @JsonProperty("rootCause") String rootCause,
-            @JsonProperty("caseSeq") Long caseSeq, @JsonProperty("createdBy") String createdBy) {
-    }
-
-    /** A history row of which only the camelCase keys of before_data are read. */
-    record CamelRow(String op, @JsonProperty("before_data") CamelBefore beforeData) {
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0518")
     @Test
     @DisplayName("MCR-H13: the before_data of an EDIT row has snake_case keys and holds the row before the edit; "
             + "the CREATE row has none")
@@ -56,18 +47,40 @@ class HistoryBeforeDataTest {
 
         CallToolResult result = session.call("ledger_history", new Calls.History(scenario.projectId(), true, null));
         List<Row> rows = session.readItems(result, Row.class).items();
-        List<CamelRow> camel = session.readItems(result, CamelRow.class).items();
 
-        BeforeIssue expected = new BeforeIssue(created.id(), scenario.projectId(), "first title", "ARC", "P2",
-                "OPEN", null, "symptom of first title", "cause of first title", null, 0L, 1L, null, null,
-                Scenario.AUTHOR);
         assertThat(rows).extracting(Row::op).containsExactly("CREATE", "EDIT");
         assertThat(rows.getFirst().beforeData()).isNull();
-        assertThat(rows.getLast().beforeData()).usingRecursiveComparison()
-                .ignoringFields("createdAt", "updatedAt").isEqualTo(expected);
-        assertThat(rows.getLast().beforeData().createdAt()).isNotNull();
-        assertThat(rows.getLast().beforeData().updatedAt()).isNotNull();
-        assertThat(camel.getLast().beforeData()).isEqualTo(new CamelBefore(null, null, null, null));
+        Map<String, @Nullable Object> before = Objects.requireNonNull(rows.getLast().beforeData());
+        assertThat(before).containsEntry("id", created.id()).containsEntry("project_id", scenario.projectId())
+                .containsEntry("title", "first title").containsEntry("category", "ARC").containsEntry("severity", "P2")
+                .containsEntry("status", "OPEN").containsEntry("symptom", "symptom of first title")
+                .containsEntry("root_cause", "cause of first title").containsEntry("case_seq", 0)
+                .containsEntry("version", 1).containsEntry("created_by", Scenario.AUTHOR);
+        assertThat(before.get("merged_into")).isNull();
+        assertThat(before.get("owner_actor_id")).isNull();
+        assertThat(session.mapper().convertValue(before.get("created_at"), Instant.class)).isNotNull();
+        assertThat(session.mapper().convertValue(before.get("updated_at"), Instant.class)).isNotNull();
+        // the camelCase names of the same fields are not on the wire
+        assertThat(before).doesNotContainKeys("projectId", "rootCause", "caseSeq", "createdBy");
+    }
+
+    @Test
+    @DisplayName("a history call without at_from is answered with the start of the last seven days, also with a selection of fields; one for a single record has no period")
+    void theAppliedPeriodIsInTheAnswer(McpSession session, Scenario scenario) {
+        Saved created = session.ok("ledger_issue_save",
+                Calls.IssueSave.create(scenario.projectId(), "a title", Scenario.AUTHOR), Saved.class);
+
+        JsonNode listed = session.ok("ledger_history", Map.of("project", scenario.projectId(), "fields", List.of("items.id")),
+                JsonNode.class);
+        Instant from = Instant.parse(listed.at("/at_from").asString());
+        JsonNode later = session.ok("ledger_history", Map.of("project", scenario.projectId(), "at_to",
+                from.plus(Duration.ofDays(5)).toString()), JsonNode.class);
+        assertThat(Instant.parse(later.at("/at_from").asString())).isEqualTo(from.minus(Duration.ofDays(2)));
+        assertThat(Instant.parse(later.at("/at_to").asString())).isEqualTo(from.plus(Duration.ofDays(5)));
+
+        JsonNode ofRecord = session.ok("ledger_history", Map.of("entity_id", created.id()), JsonNode.class);
+        assertThat(ofRecord.at("/items")).hasSize(1);
+        assertThat(ofRecord.has("at_from")).isFalse();
     }
 
     /** The part of a history row this case looks at: the changes as the wire shows them, field to [before, after]. */
@@ -75,6 +88,7 @@ class HistoryBeforeDataTest {
     record ChangeRow(String op, Map<String, List<String>> changes) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0517")
     @Test
     @DisplayName("MCR-H14: the changes of a history row are written with the snake_case field names and as "
             + "[before, after] pairs")

@@ -20,7 +20,8 @@
   the owning record's update scope. Independent review requires `verify`. Moves, links and issue merges across projects require
   the matching grant on both projects. A milestone belongs to one project: moving a specification or task to another project
   removes its links to the milestones of the project it leaves and records one `UNLINK` history entry for each of those milestones.
-  Existing bundled grants retain their permissions and can be narrowed in the admin web.
+  The product offers three presets of permissions, for viewing, for doing the work and for reviewing it. A preset only fills in the
+  choice: a grant stores the single permissions, and the admin web names the preset when a session holds exactly those.
 - **Completion and verification are separate across all entities.** Authors record deliverables (`ledger_record_deliverable`) on an
   `issue`, `spec` or `task` and report completion (`RESOLVED` on an `issue`, `COMPLETED` on a `spec`, `task` or criterion). `VERIFIED`,
   `MET` and `NOT_MET` are set only through the reviewer tools `ledger_review` and `ledger_review_correct`, which need the scope
@@ -28,8 +29,11 @@
   seal them with `artifact_finish` before recording. An issue requires at least one deliverable and an independent reviewer. A session that
   only registered the issue can review another session's resolution. A session that contributed to the resolution or its evidence cannot. A
   specification or task is verified only by a session that did not create it, does not own it, never recorded a deliverable on it and
-  never reported it completed; a milestone criterion is set `MET` or `NOT_MET` only by a session that did not register or complete it
-  (otherwise `SAME_SESSION`). Verification and rework follow-ups route to `owner_actor_id` rather than `created_by`. Check metadata
+  never reported it completed; a milestone criterion is set `MET` or `NOT_MET` only by a session that did not register or complete it,
+  did not link an item to it or unlink one from it, and did not take part in the work of the issues, specifications and tasks linked
+  to it (otherwise `SAME_SESSION`). A session that only reviewed them, and the owner in the admin web, can judge it. A deliverable
+  reports completion only with `mark_done=true`, which also needs the update scope of the record; only then does the session that
+  recorded it become the owner of the record. Verification and rework follow-ups route to `owner_actor_id` rather than `created_by`. Check metadata
   (`check_ref`, `check_result`) is optional and vendor-neutral. A `VERIFIED` entity takes no `ledger_record_deliverable` and no edit
   (`VERIFIED_ENTITY`): a reviewer reopens it first with `ledger_review`. A reviewer who returned reported work for rework may undo
   the return with `ledger_review` as long as no one but a reviewer has changed the record since (no edit, transition, correction,
@@ -50,7 +54,7 @@
   to another project. Proposing needs `adr_create`; deciding, superseding, linking and correcting a row of their history need
   `adr_update`, and the owner may also decide in the admin console. A record is not a verification record: one says what was decided,
   the other how work was checked. See [architecture decision records](mcp.md#architecture-decision-records).
-- **Project work rules are immutable revisions.** Project-local, shared, and all-project rule sets share the code namespace with project codes; publishing creates an immutable numbered revision (`rules_rev`) with canonical SHA-256 digests (`rules_sha256`), delivered through `ledger_rules`. Each project sets `rules_enforce` to `NONE`, `ACK` (author writes require `ledger_rules_ack` on the current revision, else `RULES_NOT_ACKNOWLEDGED`), or `CHECK` (coupled to `verification_required`, additionally requiring passing verification check items for applicable `BEFORE_COMPLETE` rules or `rules_waived_reason`, else `RULES_UNCHECKED`). Because enforcement reads the project rule head without row locks under MVCC `READ COMMITTED`, concurrent writes racing the publication of a revision on the same project can commit against the prior revision, while publications on disjoint projects do not block each other. Agents with `rule_propose` submit proposals only; a session granted `rule_publish` can review proposals and publish only the project's own rule set through `ledger_reviewer`, with session-level `SAME_SESSION` self-approval checks (two separate sessions of one person are not blocked, owner-authored or owner-edited drafts can be published by a delegated session, owner-only overrides remain owner-only, and revoking `rule_publish` keeps prior immutable revisions). See [work rules](mcp.md#work-rules).
+- **Project work rules are immutable revisions.** Project-local, shared, and all-project rule sets share the code namespace with project codes. Publishing creates an immutable numbered revision (`rules_rev`) with canonical SHA-256 digests (`rules_sha256`), delivered through `ledger_rules`. Each project sets `rules_enforce` to `NONE`, `ACK`, or `CHECK`. Under `ACK`, author writes require `ledger_rules_ack` on the current revision, else `RULES_NOT_ACKNOWLEDGED`. Under `CHECK` (coupled to `verification_required`), completion also requires passing verification check items for applicable `BEFORE_COMPLETE` rules or `rules_waived_reason`, else `RULES_UNCHECKED`. Enforcement reads the project rule head without row locks under MVCC `READ COMMITTED`. Concurrent writes racing a publication on the same project can therefore commit against the prior revision, while publications on disjoint projects do not block each other. Agents with `rule_propose` submit proposals only. A session granted `rule_publish` can review proposals and publish only the project's own rule set through `ledger_reviewer`. Self-approval checks (`SAME_SESSION`) apply per session: two separate sessions of one person are not blocked. Owner-authored or owner-edited drafts can be published by a delegated session, while owner-only overrides remain owner-only. Revoking `rule_publish` keeps prior immutable revisions intact. See [work rules](mcp.md#work-rules).
 - **History is append-only.** Every write adds a history row: when, author, channel, operation, state change and reason. The
   application has no path that updates or deletes a history row, and the grant template of the database module (`migrate` applies it to
   the application account) gives that account no `UPDATE` or `DELETE` on it. A mistake is marked with a `CORRECT` row. An operation
@@ -93,22 +97,16 @@
   the database session must run in UTC, and a server that finds otherwise does not start (`ledger.schema.require-utc`). Each program
   sets the default time zone of its own JVM to UTC when it starts. A command given as in this README therefore needs no
   `-Duser.timezone=UTC`, whatever time zone the host has; the service definitions of the installers pass the option as well.
-- **ANSI SQL.** The product does not bundle a JDBC driver: the user obtains the JDBC driver of the database of their choice
-  and registers it with `driver-register`. The SQL is ANSI and uses the JDBC standard, and no DBMS-specific feature is used: the
-  schema files have no triggers, procedures, views, sequences, identity columns or boolean columns, and the rules that the database
-  used to enforce are enforced by the application services. A few places differ by product: the row limit of a list, the
-  declaration of the long text column type, the probe that proves the encoding of the database, the write lock of a table, and the
-  insert of a row whose key another row may already hold (insert unless the key is taken, or insert or update). `SqlBuilder` chooses
-  each of them from the product of the connection. The insert unless the key is taken waits for a transaction that is writing the
-  same key and leaves the transaction usable on every product. The insert or update is one statement that cannot fail on a key
-  written at the same moment on PostgreSQL; on a product where it is a `MERGE`, of two transactions that insert the same new
-  key at once one can fail with a duplicate key. PostgreSQL is the
-  database that is tested and guaranteed in this edition. Other products may work but are not tested, and outside these places
-  this edition contains no tailoring for a particular product (collations, session settings). The database must use UTF-8 and compare text case- and accent-sensitively; `migrate` and the startup check refuse a database whose text columns compare identifiers without telling case or accents apart (`DATABASE_COLLATION_INSENSITIVE`).
-  `migrate` proves the encoding before it changes anything: it sends a text of three characters (two Korean letters and an emoji) through a query of the dialect and
+- **PostgreSQL 18 or later, in plain SQL.** The ledger runs on PostgreSQL only. A connection to another product
+  (`DATABASE_PRODUCT_UNSUPPORTED`) or to an earlier version (`DATABASE_VERSION_TOO_OLD`) is refused before anything is
+  created or changed. The product does not bundle a JDBC driver: you obtain the
+  JDBC driver of the database and register it with `driver-register`.
+  The SQL is ANSI SQL through the JDBC standard wherever the standard has a form for it, and the schema files use no DBMS-specific
+  programming: they have no triggers, procedures, views, sequences, identity columns or boolean columns, and the application
+  services enforce the rules instead. The few statements that ANSI SQL has no safe form for are kept in one class, `SqlBuilder`:
+  among them the write lock of a table and the insert of a row whose key another row may already hold.
+  The database must use UTF-8 and compare text case- and accent-sensitively; `migrate` and the startup check refuse a database whose text columns compare identifiers without telling case or accents apart (`DATABASE_COLLATION_INSENSITIVE`).
+  `migrate` proves the encoding before it changes anything: it sends a text of three characters (two Korean letters and an emoji) through a query and
   refuses to go on when the database gives back another length or another text; it does not read the list of character sets of the database.
-  Where a database keeps a default character set for each schema and a character set for the server as well as one for the connection (MariaDB
-  and MySQL do), all three must be utf8mb4: the default character set of the database of the JDBC URL (the schema that is checked), the variable
-  character_set_server and the character set of the connection. `migrate` refuses to go on, before it changes anything, when the first two are not.
 
 A direct MCP caller is authenticated on HTTP by the configured `Bearer` token `ledger.mcp.token`, paired with the host-signed `_hostAttestation`, or, with OAuth turned on, by an OAuth access token that names its `oauth:` author and needs no `_hostAttestation`.

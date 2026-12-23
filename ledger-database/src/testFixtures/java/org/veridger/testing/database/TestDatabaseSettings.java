@@ -9,7 +9,8 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Optional;
-import java.util.function.UnaryOperator;
+import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Where the tests find their database: the local PostgreSQL instance. The settings are
@@ -24,8 +25,8 @@ import java.util.function.UnaryOperator;
  *                         PostgreSQL driver reads the pass file of the user ({@code ledger.test.jdbc-password-file})
  * @param appPasswordFile  the same for the application account ({@code ledger.test.app-password-file})
  */
-public record TestDatabaseSettings(String url, String user, String appUser, String ownerPasswordFile,
-        String appPasswordFile) {
+public record TestDatabaseSettings(String url, String user, String appUser, @Nullable String ownerPasswordFile,
+        @Nullable String appPasswordFile) {
 
     public static final String URL_PROPERTY = "ledger.test.jdbc-url";
     public static final String USER_PROPERTY = "ledger.test.jdbc-user";
@@ -39,7 +40,7 @@ public record TestDatabaseSettings(String url, String user, String appUser, Stri
     }
 
     /** The settings read through {@code properties} (the system properties, or a map of a test). */
-    public static TestDatabaseSettings from(UnaryOperator<String> properties) {
+    public static TestDatabaseSettings from(Function<String, @Nullable String> properties) {
         return new TestDatabaseSettings(required(properties, URL_PROPERTY), required(properties, USER_PROPERTY),
                 required(properties, APP_USER_PROPERTY), optional(properties, OWNER_PASSWORD_FILE_PROPERTY),
                 optional(properties, APP_PASSWORD_FILE_PROPERTY));
@@ -67,7 +68,7 @@ public record TestDatabaseSettings(String url, String user, String appUser, Stri
      * @throws IllegalStateException naming the property and the path (never the content) when the file is missing,
      *         unreadable or empty
      */
-    static Optional<String> read(String property, String path) {
+    static Optional<String> read(String property, @Nullable String path) {
         if (path == null) {
             return Optional.empty();
         }
@@ -93,7 +94,7 @@ public record TestDatabaseSettings(String url, String user, String appUser, Stri
         return Optional.of(line);
     }
 
-    private static String required(UnaryOperator<String> properties, String name) {
+    private static String required(Function<String, @Nullable String> properties, String name) {
         String value = properties.apply(name);
         if (value == null || value.isBlank()) {
             throw new IllegalStateException("the test property " + name + " is not set (the root build.gradle.kts passes "
@@ -102,7 +103,7 @@ public record TestDatabaseSettings(String url, String user, String appUser, Stri
         return value;
     }
 
-    private static String optional(UnaryOperator<String> properties, String name) {
+    private static @Nullable String optional(Function<String, @Nullable String> properties, String name) {
         String value = properties.apply(name);
         return value == null || value.isBlank() ? null : value;
     }

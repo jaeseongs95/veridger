@@ -25,7 +25,7 @@ public final class CommitRefusingDataSource {
 
     public static DataSource around(DataSource target) {
         return (DataSource) Proxy.newProxyInstance(CommitRefusingDataSource.class.getClassLoader(),
-                new Class<?>[] {DataSource.class}, (proxy, method, arguments) -> {
+                new Class<?>[] {DataSource.class}, (_, method, arguments) -> {
                     Object result = call(target, method, arguments);
                     return result instanceof Connection connection ? refusingCommit(connection) : result;
                 });
@@ -33,7 +33,7 @@ public final class CommitRefusingDataSource {
 
     private static Connection refusingCommit(Connection connection) {
         return (Connection) Proxy.newProxyInstance(CommitRefusingDataSource.class.getClassLoader(),
-                new Class<?>[] {Connection.class}, (proxy, method, arguments) -> {
+                new Class<?>[] {Connection.class}, (_, method, arguments) -> {
                     if ("commit".equals(method.getName())) {
                         // a database that refuses a commit has ended the transaction (the work is gone); Spring does not roll
                         // back after a failed commit by default, and leaving the work pending would let the reset of the

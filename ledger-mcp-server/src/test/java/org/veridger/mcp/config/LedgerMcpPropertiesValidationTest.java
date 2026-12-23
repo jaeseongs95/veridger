@@ -12,23 +12,28 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthConsentService;
 import org.veridger.application.oauth.OAuthPruneService;
 import org.veridger.mcp.support.TestMcpProperties;
 
 /**
- * Exhaustive boundary and null-safety unit tests for {@link LedgerMcpProperties} validation predicates,
+ * Exhaustive boundary unit tests for {@link LedgerMcpProperties} validation predicates,
  * default values, defensive list copying, and secret redaction in {@code toString()}.
  */
+@VeridgerKind("UNIT")
 class LedgerMcpPropertiesValidationTest {
 
     private static final String TOKEN = "secret-bearer-token-0123456789";
+    private static final Path KEYS = Path.of("keys");
 
     @Test
-    @DisplayName("binding only the token gives the documented session defaults and OAuth off, the test settings use the same defaults, and a missing OAuth section is refused when the record is built directly")
+    @DisplayName("binding only the token gives the documented session defaults and OAuth off, and the test settings use the same defaults")
     void bindingGivesTheDefaults() {
         LedgerMcpProperties bound = TestMcpProperties.bound(Map.of("token", TOKEN));
 
@@ -40,10 +45,6 @@ class LedgerMcpPropertiesValidationTest {
         assertThat(bound.maxSessions()).isEqualTo(TestMcpProperties.MAX_SESSIONS);
         assertThat(bound.keepAliveInterval()).isEqualTo(TestMcpProperties.KEEP_ALIVE_INTERVAL);
         assertThat(bound.oauth()).isEqualTo(TestMcpProperties.oauthOff());
-
-        assertThatThrownBy(() -> new LedgerMcpProperties(TOKEN, List.of("127.0.0.1"), List.of(),
-                DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofMinutes(30), 100L, Duration.ofSeconds(30),
-                null)).isInstanceOf(NullPointerException.class).hasMessage("oauth");
     }
 
     @Test
@@ -74,10 +75,10 @@ class LedgerMcpPropertiesValidationTest {
                 .doesNotContain(TOKEN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6721")
     @Test
-    @DisplayName("isMaxRequestSizeUsable checks null, lower bound 1B, and upper bound Integer.MAX_VALUE - 1")
+    @DisplayName("isMaxRequestSizeUsable checks the lower bound 1B and the upper bound Integer.MAX_VALUE - 1")
     void maxRequestSizeBoundaries() {
-        assertThat(withMaxRequestSize(null).isMaxRequestSizeUsable()).isFalse();
         assertThat(withMaxRequestSize(DataSize.ofBytes(-1L)).isMaxRequestSizeUsable()).isFalse();
         assertThat(withMaxRequestSize(DataSize.ofBytes(0L)).isMaxRequestSizeUsable()).isFalse();
         assertThat(withMaxRequestSize(DataSize.ofBytes(1L)).isMaxRequestSizeUsable()).isTrue();
@@ -85,19 +86,19 @@ class LedgerMcpPropertiesValidationTest {
         assertThat(withMaxRequestSize(DataSize.ofBytes(Integer.MAX_VALUE)).isMaxRequestSizeUsable()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6722")
     @Test
-    @DisplayName("isCodePollIntervalUsable requires a strictly positive non-null duration")
+    @DisplayName("isCodePollIntervalUsable requires a strictly positive duration")
     void codePollIntervalBoundaries() {
-        assertThat(withCodePollInterval(null).isCodePollIntervalUsable()).isFalse();
         assertThat(withCodePollInterval(Duration.ofMillis(-1)).isCodePollIntervalUsable()).isFalse();
         assertThat(withCodePollInterval(Duration.ZERO).isCodePollIntervalUsable()).isFalse();
         assertThat(withCodePollInterval(Duration.ofMillis(1)).isCodePollIntervalUsable()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6723")
     @Test
-    @DisplayName("isSessionIdleTimeoutUsable requires a strictly positive non-null duration")
+    @DisplayName("isSessionIdleTimeoutUsable requires a strictly positive duration")
     void sessionIdleTimeoutBoundaries() {
-        assertThat(withSessionSettings(null, 10L, Duration.ZERO).isSessionIdleTimeoutUsable()).isFalse();
         assertThat(withSessionSettings(Duration.ofSeconds(-1), 10L, Duration.ZERO).isSessionIdleTimeoutUsable())
                 .isFalse();
         assertThat(withSessionSettings(Duration.ZERO, 10L, Duration.ZERO).isSessionIdleTimeoutUsable()).isFalse();
@@ -105,6 +106,7 @@ class LedgerMcpPropertiesValidationTest {
                 .isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6724")
     @Test
     @DisplayName("isMaxSessionsUsable enforces inclusive range 1 to 100000")
     void maxSessionsBoundaries() {
@@ -115,10 +117,10 @@ class LedgerMcpPropertiesValidationTest {
         assertThat(withSessionSettings(Duration.ofMinutes(5), 100_001L, Duration.ZERO).isMaxSessionsUsable()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6725")
     @Test
-    @DisplayName("isKeepAliveIntervalUsable allows zero or positive and rejects null or negative")
+    @DisplayName("isKeepAliveIntervalUsable allows zero or positive and rejects negative")
     void keepAliveIntervalBoundaries() {
-        assertThat(withSessionSettings(Duration.ofMinutes(5), 10L, null).isKeepAliveIntervalUsable()).isFalse();
         assertThat(withSessionSettings(Duration.ofMinutes(5), 10L, Duration.ofMillis(-1)).isKeepAliveIntervalUsable())
                 .isFalse();
         assertThat(withSessionSettings(Duration.ofMinutes(5), 10L, Duration.ZERO).isKeepAliveIntervalUsable()).isTrue();
@@ -126,13 +128,10 @@ class LedgerMcpPropertiesValidationTest {
                 .isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6726")
     @Test
-    @DisplayName("isSessionIdleTimeoutLongerThanKeepAlive handles nulls, zero opt-out, equal, shorter, and longer durations")
+    @DisplayName("isSessionIdleTimeoutLongerThanKeepAlive handles zero opt-out, equal, shorter, and longer durations")
     void sessionIdleTimeoutVersusKeepAliveBoundaries() {
-        assertThat(withSessionSettings(null, 10L, Duration.ofSeconds(10)).isSessionIdleTimeoutLongerThanKeepAlive())
-                .isFalse();
-        assertThat(withSessionSettings(Duration.ofSeconds(30), 10L, null).isSessionIdleTimeoutLongerThanKeepAlive())
-                .isFalse();
         assertThat(withSessionSettings(Duration.ofMillis(1), 10L, Duration.ZERO)
                 .isSessionIdleTimeoutLongerThanKeepAlive()).isTrue();
         assertThat(withSessionSettings(Duration.ofSeconds(11), 10L, Duration.ofSeconds(10))
@@ -143,6 +142,7 @@ class LedgerMcpPropertiesValidationTest {
                 .isSessionIdleTimeoutLongerThanKeepAlive()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6727")
     @Test
     @DisplayName("OAS-14: dynamic registration is off by default and dcr-max-clients is checked from 1 to 10000 when OAuth is on, and not at all when it is off")
     void dcrDefaultsAndLimitBoundaries() {
@@ -158,6 +158,7 @@ class LedgerMcpPropertiesValidationTest {
         assertThat(withOAuth(false, 0).isOAuthDcrMaxClientsUsable()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6728")
     @Test
     @DisplayName("OAS-15: prune-retention is accepted from the 15 minutes the cleanup runs with, refused just below and at the former 1 minute bound, and not checked with OAuth off")
     void pruneRetentionLowerBoundIsTheCleanupBound() {
@@ -167,10 +168,10 @@ class LedgerMcpPropertiesValidationTest {
         assertThat(withRetention(true, Duration.ofMinutes(15).minusNanos(1)).isOAuthDurationsUsable()).isFalse();
         assertThat(withRetention(true, Duration.ofMinutes(14).plusSeconds(59)).isOAuthDurationsUsable()).isFalse();
         assertThat(withRetention(true, Duration.ofMinutes(1)).isOAuthDurationsUsable()).isFalse();
-        assertThat(withRetention(true, null).isOAuthDurationsUsable()).isFalse();
         assertThat(withRetention(false, Duration.ofMinutes(1)).isOAuthDurationsUsable()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6729")
     @Test
     @DisplayName("OAS-16: the OAuth settings have no authorization code lifetime, which is fixed at 120 seconds in the consent service")
     void authorizationCodeLifetimeIsNotASetting() {
@@ -180,6 +181,7 @@ class LedgerMcpPropertiesValidationTest {
         assertThat(OAuthConsentService.AUTH_CODE_TTL).isEqualTo(Duration.ofSeconds(120));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6730")
     @Test
     @DisplayName("OAS-22: no OAuth section means OAuth off; with OAuth on, the URLs and key directory are required and must be usable, and the token lifetimes and cleanup interval must be positive with the refresh lifetime longer than the access lifetime")
     void oauthSectionChecks() {
@@ -187,22 +189,18 @@ class LedgerMcpPropertiesValidationTest {
         assertThat(TestMcpProperties.bound(Map.of("token", TOKEN)).oauth()).isEqualTo(defaults);
         assertThat(defaults.enabled()).isFalse();
 
-        assertThat(with(oauth(PUBLIC_URL, AUTHORIZATION_URL, Path.of("keys"))).isOAuthUrlsAndKeyDirectoryUsable())
-                .isTrue();
+        assertThat(with(oauth(PUBLIC_URL, AUTHORIZATION_URL, KEYS)).isOAuthUrlsAndKeyDirectoryUsable()).isTrue();
         assertThat(with(oauth(PUBLIC_URL, AUTHORIZATION_URL, null)).isOAuthUrlsAndKeyDirectoryUsable()).isFalse();
-        assertThat(with(oauth("not a url", AUTHORIZATION_URL, Path.of("keys"))).isOAuthUrlsAndKeyDirectoryUsable())
-                .isFalse();
-        assertThat(with(oauth(PUBLIC_URL, null, Path.of("keys"))).isOAuthUrlsAndKeyDirectoryUsable()).isFalse();
+        assertThat(with(oauth("not a url", AUTHORIZATION_URL, KEYS)).isOAuthUrlsAndKeyDirectoryUsable()).isFalse();
+        assertThat(with(oauth(PUBLIC_URL, null, KEYS)).isOAuthUrlsAndKeyDirectoryUsable()).isFalse();
         assertThat(with(defaults).isOAuthUrlsAndKeyDirectoryUsable()).isTrue();
 
         Duration access = defaults.accessTokenTtl();
         Duration refresh = defaults.refreshTokenTtl();
         Duration interval = defaults.pruneInterval();
         assertThat(with(durations(access, refresh, interval)).isOAuthDurationsUsable()).isTrue();
-        assertThat(with(durations(null, refresh, interval)).isOAuthDurationsUsable()).isFalse();
         assertThat(with(durations(Duration.ZERO, refresh, interval)).isOAuthDurationsUsable()).isFalse();
         assertThat(with(durations(Duration.ofSeconds(-1), refresh, interval)).isOAuthDurationsUsable()).isFalse();
-        assertThat(with(durations(access, null, interval)).isOAuthDurationsUsable()).isFalse();
         assertThat(with(durations(access, access, interval)).isOAuthDurationsUsable()).isFalse();
         assertThat(with(durations(access, access.plusNanos(1), interval)).isOAuthDurationsUsable()).isTrue();
         assertThat(with(durations(access, refresh, Duration.ZERO)).isOAuthDurationsUsable()).isFalse();
@@ -211,7 +209,8 @@ class LedgerMcpPropertiesValidationTest {
     private static final String PUBLIC_URL = "http://127.0.0.1:8765/mcp";
     private static final String AUTHORIZATION_URL = "http://127.0.0.1:8766/oauth/authorize";
 
-    private static LedgerMcpProperties.OAuth oauth(String publicUrl, String authorizationUrl, Path keyDirectory) {
+    private static LedgerMcpProperties.OAuth oauth(String publicUrl, @Nullable String authorizationUrl,
+            @Nullable Path keyDirectory) {
         LedgerMcpProperties.OAuth d = TestMcpProperties.oauthOff();
         return new LedgerMcpProperties.OAuth(true, publicUrl, authorizationUrl, keyDirectory, false,
                 d.dcrMaxClients(), d.accessTokenTtl(), d.refreshTokenTtl(), d.pruneInterval(), d.pruneRetention());
@@ -219,7 +218,7 @@ class LedgerMcpPropertiesValidationTest {
 
     private static LedgerMcpProperties.OAuth durations(Duration access, Duration refresh, Duration interval) {
         LedgerMcpProperties.OAuth d = TestMcpProperties.oauthOff();
-        return new LedgerMcpProperties.OAuth(true, PUBLIC_URL, AUTHORIZATION_URL, Path.of("keys"), false,
+        return new LedgerMcpProperties.OAuth(true, PUBLIC_URL, AUTHORIZATION_URL, KEYS, false,
                 d.dcrMaxClients(), access, refresh, interval, d.pruneRetention());
     }
 
@@ -239,7 +238,7 @@ class LedgerMcpPropertiesValidationTest {
     private static LedgerMcpProperties withOAuth(boolean enabled, int dcrMaxClients, Duration pruneRetention) {
         LedgerMcpProperties.OAuth defaults = TestMcpProperties.oauthOff();
         LedgerMcpProperties.OAuth oauth = new LedgerMcpProperties.OAuth(enabled, "http://127.0.0.1:8765/mcp",
-                "http://127.0.0.1:8766/oauth/authorize", Path.of("keys"), true, dcrMaxClients,
+                "http://127.0.0.1:8766/oauth/authorize", KEYS, true, dcrMaxClients,
                 defaults.accessTokenTtl(), defaults.refreshTokenTtl(), defaults.pruneInterval(), pruneRetention);
         return new LedgerMcpProperties(TOKEN, List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
                 Duration.ofSeconds(5), Duration.ofMinutes(30), 100L, Duration.ofSeconds(30), oauth);

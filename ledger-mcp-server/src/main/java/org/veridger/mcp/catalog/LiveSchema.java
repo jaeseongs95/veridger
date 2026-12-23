@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * tool. The catalog therefore registers a tool once with this map and, when the codes change, switches the map; every
  * reader (the serialization of a {@code tools/list}) sees the old or the new schema, never neither.
  *
- * <p>The schema that is switched in must not be changed afterwards (the catalog builds a new one each time).
+ * <p>The schema that is switched in must not be changed afterward (the catalog builds a new one each time).
  */
 final class LiveSchema extends AbstractMap<String, Object> {
 

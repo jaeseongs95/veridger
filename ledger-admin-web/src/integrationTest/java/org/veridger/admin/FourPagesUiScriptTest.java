@@ -20,6 +20,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -42,10 +44,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * UIP-01 .. UIP-05: real-browser layout, geometry, regression, and pointer-cursor checks for the four console screens
+ * UIP-01 to UIP-05: real-browser layout, geometry, regression, and pointer-cursor checks for the four console screens
  * ({@code /verifications}, {@code /projects}, {@code /grants}, {@code /oauth}) rendered by MockMvc and executed in
  * headless Chrome or Edge at desktop and mobile viewports.
  */
+@VeridgerKind("INT")
 @AdminTest
 class FourPagesUiScriptTest {
 
@@ -107,6 +110,7 @@ class FourPagesUiScriptTest {
     @TempDir
     private Path work;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7673")
     @Test
     @DisplayName("UIP-01: /verifications renders one timestamp per row, keeps targets in a real table-cell, aligns the latest checkbox horizontally in filter controls, marks the active count pill, and hides empty single-page pagers")
     void uip01_verificationsLayoutAndSingleTimestamp() throws Exception {
@@ -137,8 +141,8 @@ class FourPagesUiScriptTest {
                     const waiverRows = grid ? [...grid.querySelectorAll(".tabulator-row[data-verification-row='waiver']")] : [];
                     const wrap = document.querySelector(".table-wrap");
                     const tableScroll = wrap ? wrap.scrollWidth - wrap.clientWidth : 0;
-                    const sheetTrigger = document.querySelector(".filter-sheet-trigger");
-                    const compactMode = Boolean(sheetTrigger && getComputedStyle(sheetTrigger.closest(".filter-compact-bar")).display !== "none");
+                    const sheetTrigger = document.querySelector("[data-filter-sheet-open]");
+                    const compactMode = Boolean(sheetTrigger && getComputedStyle(sheetTrigger.closest("[data-filter-compact-bar]")).display !== "none");
                     if (compactMode) { sheetTrigger.click(); }
                     const latestInput = document.getElementById("latest");
                     const latestLabel = document.querySelector("label[for='latest']");
@@ -155,7 +159,8 @@ class FourPagesUiScriptTest {
                       recordIds: recordRows.map((row) => row.querySelector(".verification-link .verification-id")?.textContent.trim()),
                       waiverTimeCounts: waiverRows.map((row) => row.querySelectorAll(".cell-time time").length),
                       waiverHasLink: waiverRows.some((row) => row.querySelector("a.verification-link") !== null),
-                      waiverHasInlineNote: waiverRows.every((row) => row.querySelector(".waiver-inline-note") !== null),
+                      waiverHasInlineNote: waiverRows.length > 0
+                        && waiverRows.every((row) => row.querySelector("[data-vg-waiver-note]") !== null),
                       targetCellCount: targetCells.length,
                       targetCellsVisible: targetCells.length > 0 && targetCells.every((el) => {
                         const r = el.getBoundingClientRect();
@@ -198,6 +203,7 @@ class FourPagesUiScriptTest {
         assertThat(emptyHtml).doesNotContain("class=\"pager\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7674")
     @Test
     @DisplayName("UIP-02: /projects separates verification policy into its own column, keeps toggle buttons single-line inside their cells, and styles quick-links as a sibling button without nested card chrome")
     void uip02_projectsDedicatedVerificationColumnAndActions() throws Exception {
@@ -257,12 +263,13 @@ class FourPagesUiScriptTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7675")
     @Test
     @DisplayName("UIP-03: /grants renders the filter fold summary as a button, aligns the permission label and dropdown trigger with sibling selects, and shows the detail placeholder heading")
     void uip03_grantsFilterSummaryButtonAndScopeAlignment() throws Exception {
         Seeded project = seeds.project();
         String host = "uip" + SEQUENCE.incrementAndGet();
-        aliases.grant(new GrantCommand(host + ":s1", project.project(), List.of("issue"), null, null), "Alias One",
+        aliases.grant(new GrantCommand(host + ":s1", project.project(), List.of("issue_create"), null, null), "Alias One",
                 TestOwners.OWNER);
         Browser owner = Browser.signedIn(mvc);
         String html = render(owner, "/grants?host=" + host);
@@ -339,6 +346,7 @@ class FourPagesUiScriptTest {
         assertThat(emptyGrantsHtml).doesNotContain("class=\"pager\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7676")
     @Test
     @DisplayName("UIP-04: /oauth folds the OAuth-off enable steps so sections and the client list appear above the fold, renders section links as pills, and hides dead pagers on empty page 1")
     void uip04_oauthCompactStatusAndEmptyPagers() throws Exception {
@@ -387,13 +395,14 @@ class FourPagesUiScriptTest {
         assertThat(mobileOauth.get("sectionPillCount").asInt()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7677")
     @Test
     @DisplayName("UIP-05: interactive controls across /oauth, /grants, /projects, and /verifications use cursor:pointer while disabled controls use cursor:not-allowed")
     void uip05_interactiveElementsUsePointerCursorAndDisabledUseNotAllowed() throws Exception {
         Seeded project = seeds.project();
         seeds.requireVerification(project);
         String host = "cur" + SEQUENCE.incrementAndGet();
-        aliases.grant(new GrantCommand(host + ":s1", project.project(), List.of("issue", "verification_record"), null, null),
+        aliases.grant(new GrantCommand(host + ":s1", project.project(), List.of("issue_create", "verification_record"), null, null),
                 "Cursor Session", TestOwners.OWNER);
         String task = seeds.task(project, "Cursor task");
         verifications.recordVerification(host + ":s1", new RecordVerificationCommand(UUID.randomUUID().toString(),
@@ -495,6 +504,7 @@ class FourPagesUiScriptTest {
         assertThat(verificationsCursors.get("verificationLink").asString()).isEqualTo("pointer");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7678")
     @Test
     @DisplayName("Criteria milestone links never nest details/summary inside anchors even for 80-character milestone names")
     void criteriaLongMilestoneLinkHasNoNestedDetails() throws Exception {
@@ -546,6 +556,7 @@ class FourPagesUiScriptTest {
         assertThat(res.get("detailsOpenCount").asInt()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7679")
     @Test
     @DisplayName("the passkey script respects prefers-reduced-motion: reduce when scrolling the status banner into view")
     void passkeyRespectsReducedMotionPreference() throws Exception {

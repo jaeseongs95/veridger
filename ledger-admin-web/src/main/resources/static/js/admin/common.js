@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Small behaviours that any page may use: the back button of the error page, one-click copy to the clipboard, the UTF-8
+// Small behaviors that any page may use: the back button of the error page, one-click copy to the clipboard, the UTF-8
 // length limit of an input, and the collapse of a very long code or JSON block.
 
-import { appBase, message, showToast } from "./dom.js";
+import { appBase, isSafeInternalHref, message, showToast } from "./dom.js";
 
-// The back button of the error page: back in the history, or to its fallback (the start page) when there is none.
+// The back button of the error page: back in the history while the entry before this page is of this origin (the browser
+// tells it as canGoBack), else to its fallback, the start page. The history may also lead back to another site.
 function connectBackButtons() {
   document.querySelectorAll("[data-go-back]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      if (window.history.length > 1) { window.history.back(); }
-      else { window.location.href = btn.dataset.fallback || appBase().href; }
+      if (window.navigation?.canGoBack) {
+        window.history.back();
+        return;
+      }
+      const fallback = btn.dataset.fallback;
+      window.location.assign(isSafeInternalHref(fallback) ? fallback : appBase());
     });
   });
 }
@@ -31,7 +36,10 @@ function connectCopy(signal) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(
         () => showToast(copiedMsg),
-        () => showToast(failedMsg)
+        (err) => {
+          console.warn("The browser refused the copy to the clipboard", err);
+          showToast(failedMsg);
+        }
       );
     } else {
       showToast(failedMsg);
@@ -43,22 +51,6 @@ function connectCopy(signal) {
 export function connectCommon(signal) {
   connectBackButtons();
   connectCopy(signal);
-}
-
-/** Validates the UTF-8 length of the inputs that carry data-max-utf8-bytes (e.g. test_ref <= 512 bytes). */
-export function connectUtf8Limits(signal) {
-  if (typeof TextEncoder !== "function") { return; }
-  const utf8Encoder = new TextEncoder();
-  document.querySelectorAll("input[data-max-utf8-bytes], textarea[data-max-utf8-bytes]").forEach((input) => {
-    const limit = Number.parseInt(input.dataset.maxUtf8Bytes || "", 10);
-    if (!Number.isFinite(limit) || limit <= 0) { return; }
-    const validateBytes = () => {
-      const bytes = utf8Encoder.encode(input.value || "").length;
-      input.setCustomValidity(bytes > limit ? (input.dataset.maxUtf8Msg || ("Maximum " + limit + " UTF-8 bytes.")) : "");
-    };
-    input.addEventListener("input", validateBytes, { signal });
-    validateBytes();
-  });
 }
 
 /** Shows only the first 40 lines of a block of more than 400 lines, with a toggle; no nested vertical scroll. */

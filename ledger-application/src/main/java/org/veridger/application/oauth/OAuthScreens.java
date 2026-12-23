@@ -18,11 +18,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.GrantPresetService;
+import org.veridger.application.admin.GrantPresetService.CreateCommand;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
 import org.veridger.application.admin.StepUpState;
@@ -50,6 +53,7 @@ import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CiToken;
+import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.OAuthClient;
 import org.veridger.domain.model.OAuthKeyRequest;
@@ -61,8 +65,11 @@ import org.veridger.domain.model.OwnerAuditEntry;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.rule.OidcTrustState;
+import org.veridger.domain.rule.ProvidedPreset;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.DurationText;
+import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
 
@@ -79,23 +86,31 @@ import org.veridger.domain.value.Tokens;
 public class OAuthScreens {
 
     /** Form payload submitted from {@code POST /oauth/authorize/consent}. */
-    public record ConsentSubmission(AuthorizeQuery query, String author, List<String> projectScopes, String note,
-            String decision, String handoffMode, String consentId) {
+    public record ConsentSubmission(AuthorizeQuery query, @Nullable String author,
+            @Nullable List<@Nullable String> projectScopes, @Nullable String note, @Nullable String decision,
+            @Nullable String handoffMode, @Nullable String consentId) {
 
-        public ConsentSubmission(AuthorizeQuery query, String author, List<String> projectScopes, String note,
-                String decision, String handoffMode) {
+        public ConsentSubmission(AuthorizeQuery query, @Nullable String author,
+                @Nullable List<@Nullable String> projectScopes, @Nullable String note, @Nullable String decision,
+                @Nullable String handoffMode) {
             this(query, author, projectScopes, note, decision, handoffMode, null);
         }
     }
 
+    /** The name of a new preset, and the project of the consent form whose chosen permissions it takes. */
+    public record ConsentPreset(@Nullable String name, @Nullable String project) {
+    }
+
     /** Preserved consent form state rendered on {@code oauth-consent.html}. */
-    public record ConsentFormState(String clientId, String redirectUri, String responseType, String state,
-            String codeChallenge, String codeChallengeMethod, String resource, String scope, String author,
+    public record ConsentFormState(@Nullable String clientId, @Nullable String redirectUri,
+            @Nullable String responseType, @Nullable String state, @Nullable String codeChallenge,
+            @Nullable String codeChallengeMethod, @Nullable String resource, @Nullable String scope, String author,
             Set<String> selectedProjectScopes, String note, String consentId) {
 
-        public ConsentFormState(String clientId, String redirectUri, String responseType, String state,
-                String codeChallenge, String codeChallengeMethod, String resource, String scope, String author,
-                Set<String> selectedProjectScopes, String note) {
+        public ConsentFormState(@Nullable String clientId, @Nullable String redirectUri, @Nullable String responseType,
+                @Nullable String state, @Nullable String codeChallenge, @Nullable String codeChallengeMethod,
+                @Nullable String resource, @Nullable String scope, String author, Set<String> selectedProjectScopes,
+                String note) {
             this(clientId, redirectUri, responseType, state, codeChallenge, codeChallengeMethod, resource, scope,
                     author, selectedProjectScopes, note, "");
         }
@@ -115,34 +130,37 @@ public class OAuthScreens {
     }
 
     /** Request parameters received on {@code GET /oauth/authorize/ready} and {@code GET /oauth/complete}. */
-    public record CompleteRequest(String handoff, String denied, String clientId, String redirectUri, String state,
-            String expectedResourceUri) {
+    public record CompleteRequest(@Nullable String handoff, @Nullable String denied, @Nullable String clientId,
+            @Nullable String redirectUri, @Nullable String state, @Nullable String expectedResourceUri) {
     }
 
     /** Form payload for manual client registration on {@code /oauth}. */
-    public record ManualClientInput(String clientName, String redirectUrisText, String authMethod) {
+    public record ManualClientInput(@Nullable String clientName, @Nullable String redirectUrisText,
+            @Nullable String authMethod) {
     }
 
     /** Form payload for editing a live manual client on {@code /oauth}. */
-    public record EditManualClientInput(String clientId, String clientName, String redirectUrisText) {
+    public record EditManualClientInput(@Nullable String clientId, @Nullable String clientName,
+            @Nullable String redirectUrisText) {
     }
 
     /** Form payload for updating the OAuth access and refresh token lifetimes on {@code /oauth}. */
-    public record TokenPolicyInput(String accessTokenTtl, String refreshTokenTtl) {
+    public record TokenPolicyInput(@Nullable String accessTokenTtl, @Nullable String refreshTokenTtl) {
     }
 
     /** Form payload for updating {@code oauth_setting} within the server YAML ceiling. */
-    public record SettingInput(String opState, String dcrEnabled, String dcrMaxClients, String pruneRetention,
-            String dcrRedirectHostsText) {
+    public record SettingInput(@Nullable String opState, @Nullable String dcrEnabled, @Nullable String dcrMaxClients,
+            @Nullable String pruneRetention, @Nullable String dcrRedirectHostsText) {
     }
 
     /**
      * What the console lists show: each list all its rows or only the live ones, the cursor of its page, optional
      * connection filters, audit cursor, and the rows a page holds.
      */
-    public record ConsoleQuery(boolean allClients, String clientCursor, boolean allConnections, String connectionCursor,
-            int limit, String tab, String filterClientId, String filterAuthorId, String filterProjectId,
-            String filterRefreshedSince, Long auditAfterId) {
+    public record ConsoleQuery(boolean allClients, @Nullable String clientCursor, boolean allConnections,
+            @Nullable String connectionCursor, int limit, @Nullable String tab, @Nullable String filterClientId,
+            @Nullable String filterAuthorId, @Nullable String filterProjectId, @Nullable String filterRefreshedSince,
+            @Nullable Long auditAfterId) {
 
         /** Rows a page holds when no size is asked for. */
         public static final int DEFAULT_LIMIT = 50;
@@ -150,8 +168,8 @@ public class OAuthScreens {
         /** The live rows of both lists, on their first pages. */
         public static final ConsoleQuery NONE = new ConsoleQuery(false, null, false, null, DEFAULT_LIMIT);
 
-        public ConsoleQuery(boolean allClients, String clientCursor, boolean allConnections, String connectionCursor,
-                int limit) {
+        public ConsoleQuery(boolean allClients, @Nullable String clientCursor, boolean allConnections,
+                @Nullable String connectionCursor, int limit) {
             this(allClients, clientCursor, allConnections, connectionCursor, limit, null, null, null, null, null, null);
         }
 
@@ -164,7 +182,8 @@ public class OAuthScreens {
     }
 
     /** One-time result shown to the owner immediately after manual client registration. */
-    public record CreatedManualClient(String clientId, String clientName, String authMethod, String clientSecret) {
+    public record CreatedManualClient(String clientId, String clientName, String authMethod,
+            @Nullable String clientSecret) {
     }
 
     private final OAuthConsentService consentService;
@@ -187,20 +206,20 @@ public class OAuthScreens {
             OAuthSettingService settingService, OAuthKeyAdminService keyAdminService,
             OAuthKeyBootstrapService keyBootstrapService, OAuthKeyStore keyStore, CiTokenService ciTokenService,
             OidcTrustService oidcTrustService, LedgerJson json, GrantPresetService grantPresetService) {
-        this.consentService = Objects.requireNonNull(consentService, "consentService");
-        this.adminService = Objects.requireNonNull(adminService, "adminService");
-        this.tokenPolicyService = Objects.requireNonNull(tokenPolicyService, "tokenPolicyService");
-        this.choices = Objects.requireNonNull(choices, "choices");
-        this.pageSessions = Objects.requireNonNull(pageSessions, "pageSessions");
-        this.clock = Objects.requireNonNull(clock, "clock");
-        this.settingService = Objects.requireNonNull(settingService, "settingService");
-        this.keyAdminService = Objects.requireNonNull(keyAdminService, "keyAdminService");
-        this.keyBootstrapService = Objects.requireNonNull(keyBootstrapService, "keyBootstrapService");
-        this.keyStore = Objects.requireNonNull(keyStore, "keyStore");
-        this.ciTokenService = Objects.requireNonNull(ciTokenService, "ciTokenService");
-        this.oidcTrustService = Objects.requireNonNull(oidcTrustService, "oidcTrustService");
-        this.json = Objects.requireNonNull(json, "json");
-        this.grantPresetService = Objects.requireNonNull(grantPresetService, "grantPresetService");
+        this.consentService = consentService;
+        this.adminService = adminService;
+        this.tokenPolicyService = tokenPolicyService;
+        this.choices = choices;
+        this.pageSessions = pageSessions;
+        this.clock = clock;
+        this.settingService = settingService;
+        this.keyAdminService = keyAdminService;
+        this.keyBootstrapService = keyBootstrapService;
+        this.keyStore = keyStore;
+        this.ciTokenService = ciTokenService;
+        this.oidcTrustService = oidcTrustService;
+        this.json = json;
+        this.grantPresetService = grantPresetService;
     }
 
     /**
@@ -245,32 +264,13 @@ public class OAuthScreens {
      * Processes {@code POST /oauth/authorize/consent} (owner approval or denial) enforcing {@code consentId} binding
      * and returns the internal {@code 303} redirect target.
      */
-    public String submitConsent(ConsentSubmission submission, OwnerIdentity actor, FailurePage<PageModel> failure) {
+    public String submitConsent(@Nullable ConsentSubmission submission, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
         if (submission == null) {
             throw ValidationException.invalid("authorize", ValidationReason.REQUIRED);
         }
         ValidatedAuthorizeRequest checked = consentService.validateAuthorizeRequest(submission.query());
-        ConsentFormState preserved = new ConsentFormState(
-                submission.query().clientId(),
-                submission.query().redirectUri(),
-                submission.query().responseType(),
-                submission.query().state(),
-                submission.query().codeChallenge(),
-                submission.query().codeChallengeMethod(),
-                submission.query().resource(),
-                submission.query().scope(),
-                submission.author() == null ? "" : submission.author(),
-                normalizeSelectedTokens(submission.projectScopes()),
-                submission.note() == null ? "" : submission.note(),
-                submission.consentId() == null ? "" : submission.consentId());
-        failure.show(() -> {
-            String liveId = consentService.ensureLiveConsentId(submission.query(), submission.consentId(), actor);
-            ConsentFormState recovered = new ConsentFormState(preserved.clientId(), preserved.redirectUri(),
-                    preserved.responseType(), preserved.state(), preserved.codeChallenge(),
-                    preserved.codeChallengeMethod(), preserved.resource(), preserved.scope(), preserved.author(),
-                    preserved.selectedProjectScopes(), preserved.note(), liveId);
-            return PageModel.of(consentModel(checked, recovered));
-        });
+        failure.show(() -> PageModel.of(consentModel(checked, keptConsentForm(submission, actor))));
 
         boolean pageMode = "page".equals(submission.handoffMode());
         if ("deny".equals(submission.decision())) {
@@ -294,11 +294,50 @@ public class OAuthScreens {
     }
 
     /**
+     * Saves the permissions chosen for one project of the consent form as a preset of the owner, and shows the consent page
+     * again with everything that was typed and chosen. It neither approves nor denies the request.
+     */
+    public PageModel saveConsentPreset(ConsentSubmission submission, ConsentPreset preset, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        ValidatedAuthorizeRequest checked = consentService.validateAuthorizeRequest(submission.query());
+        failure.show(() -> {
+            Map<String, Object> model = consentModel(checked, keptConsentForm(submission, actor));
+            model.put("consentPreset", preset);
+            return PageModel.of(model);
+        });
+        List<String> scopes = parseProjectScopeSelections(submission.projectScopes()).stream()
+                .filter(selection -> Objects.equals(selection.project(), preset.project()))
+                .flatMap(selection -> Stream.ofNullable(selection.scopes()).flatMap(List::stream))
+                .flatMap(Stream::ofNullable)
+                .toList();
+        grantPresetService.create(new CreateCommand(preset.name(), null, scopes, null), actor);
+        return PageModel.of(consentModel(checked, keptConsentForm(submission, actor)));
+    }
+
+    /** The consent form as it was sent, bound to a consent that can still be approved. */
+    private ConsentFormState keptConsentForm(ConsentSubmission submission, OwnerIdentity actor) {
+        AuthorizeQuery query = submission.query();
+        return new ConsentFormState(
+                query.clientId(),
+                query.redirectUri(),
+                query.responseType(),
+                query.state(),
+                query.codeChallenge(),
+                query.codeChallengeMethod(),
+                query.resource(),
+                query.scope(),
+                submission.author() == null ? "" : submission.author(),
+                normalizeSelectedTokens(submission.projectScopes()),
+                submission.note() == null ? "" : submission.note(),
+                consentService.ensureLiveConsentId(query, submission.consentId(), actor));
+    }
+
+    /**
      * Renders the same-origin completion bridge page ({@code GET /oauth/authorize/ready}) that navigates via a top-level
      * {@code GET} link to {@code /oauth/complete} without consuming the single-use handoff prematurely.
      */
     @Transactional(readOnly = true)
-    public PageModel readyPage(CompleteRequest request) {
+    public PageModel readyPage(@Nullable CompleteRequest request) {
         if (request == null) {
             throw ValidationException.invalid("handoff", ValidationReason.OAUTH_HANDOFF_INVALID);
         }
@@ -323,7 +362,7 @@ public class OAuthScreens {
      * Executes {@code GET /oauth/complete}: redeems a single-use {@code handoff} token into an authorization code (or
      * completes a verified {@code access_denied} response) and returns the exact client redirect URI.
      */
-    public CompletedRedirect complete(CompleteRequest request, OwnerIdentity actor) {
+    public CompletedRedirect complete(@Nullable CompleteRequest request, OwnerIdentity actor) {
         if (request != null && "true".equals(request.denied())) {
             return consentService.deny(new AuthorizeQuery(request.clientId(), request.redirectUri(), "code",
                     request.state(), null, "S256", null, null, request.expectedResourceUri()));
@@ -339,8 +378,8 @@ public class OAuthScreens {
     }
 
     /** Registers a manual OAuth client from {@code POST /oauth/clients} and returns its one-time credentials. */
-    public CreatedManualClient createManualClient(ManualClientInput form, YamlCeiling ceiling, String mcpResourceUrl,
-            ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
+    public CreatedManualClient createManualClient(@Nullable ManualClientInput form, YamlCeiling ceiling,
+            String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
         ManualClientInput preserved = form == null
                 ? new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue())
                 : new ManualClientInput(
@@ -372,8 +411,8 @@ public class OAuthScreens {
     }
 
     /** Updates a live manual OAuth client's display name and redirect URIs from the owner console. */
-    public OAuthClient updateManualClient(EditManualClientInput form, YamlCeiling ceiling, String mcpResourceUrl,
-            ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
+    public OAuthClient updateManualClient(@Nullable EditManualClientInput form, YamlCeiling ceiling,
+            String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
         if (form == null || form.clientId() == null || form.clientId().isBlank()) {
             throw ValidationException.invalid("clientId", ValidationReason.REQUIRED);
@@ -381,11 +420,12 @@ public class OAuthScreens {
         if (form.clientName() == null || form.clientName().isBlank()) {
             throw ValidationException.invalid("clientName", ValidationReason.REQUIRED);
         }
-        List<String> uris = splitLines(form.redirectUrisText());
-        if (uris.isEmpty()) {
+        String redirectUrisText = form.redirectUrisText();
+        List<String> uris = splitLines(redirectUrisText);
+        if (redirectUrisText == null || uris.isEmpty()) {
             throw ValidationException.invalid("redirectUrisText", ValidationReason.REQUIRED);
         }
-        requireValidLines(form.redirectUrisText());
+        requireValidLines(redirectUrisText);
         return adminService.updateManualClient(
                 new UpdateManualClientCommand(form.clientId(), form.clientName(), uris), actor);
     }
@@ -395,27 +435,26 @@ public class OAuthScreens {
      * the client; any other text refuses the revocation and changes nothing. A client that does not exist is left to the
      * revocation, which refuses it.
      */
-    public void revokeClient(String clientId, String confirmName, YamlCeiling ceiling, String mcpResourceUrl,
-            ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
+    public void revokeClient(@Nullable String clientId, @Nullable String confirmName, YamlCeiling ceiling,
+            String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        boolean otherName = adminService.findClient(clientId).map(OAuthClient::clientName)
-                .filter(name -> confirmName == null || !Objects.equals(confirmName.strip(), name.strip())).isPresent();
-        if (otherName) {
-            throw ValidationException.invalid("confirmName", ValidationReason.MUST_MATCH);
-        }
+        adminService.findClient(clientId).map(client -> client.clientName().strip())
+                .filter(name -> confirmName == null || !Objects.equals(confirmName.strip(), name)).ifPresent(name -> {
+                    throw ValidationException.invalid("confirmName", ValidationReason.MUST_MATCH, name);
+                });
         adminService.revokeClient(clientId, actor);
     }
 
     /** Revokes an individual OAuth token family immediately. */
-    public void revokeFamily(String familyId, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
+    public void revokeFamily(@Nullable String familyId, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
             OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
         adminService.revokeTokenFamily(familyId, actor);
     }
 
     /** Saves owner-configured OAuth access and refresh token lifetimes from {@code POST /oauth/token-policy}. */
-    public StoredTokenPolicy updateTokenPolicy(TokenPolicyInput form, YamlCeiling ceiling, String mcpResourceUrl,
-            ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
+    public StoredTokenPolicy updateTokenPolicy(@Nullable TokenPolicyInput form, YamlCeiling ceiling,
+            String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
         TokenPolicyInput preserved = form == null
                 ? new TokenPolicyInput("", "")
                 : new TokenPolicyInput(
@@ -434,7 +473,7 @@ public class OAuthScreens {
     }
 
     /** Updates {@code oauth_setting} within {@code ceiling}; changing DCR settings requires step-up re-authentication. */
-    public void updateSetting(SettingInput form, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
+    public void updateSetting(@Nullable SettingInput form, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
             OwnerIdentity actor, StepUpState stepUp, FailurePage<PageModel> failure) {
         SettingInput preserved = form == null ? new SettingInput("ON", "", "", "", "") : form;
         failure.show(() -> consoleModel(mcpResourceUrl, query,
@@ -469,14 +508,15 @@ public class OAuthScreens {
     }
 
     /** Revokes the selected OAuth token families in canonical lock order. */
-    public void revokeSelectedFamilies(List<String> familyIds, YamlCeiling ceiling, String mcpResourceUrl,
+    public void revokeSelectedFamilies(@Nullable List<@Nullable String> familyIds, YamlCeiling ceiling,
+            String mcpResourceUrl,
             ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
         adminService.revokeSelectedFamilies(familyIds, actor);
     }
 
     /** Revokes all live OAuth token families; requires mandatory reason and step-up re-authentication. */
-    public void revokeAllFamilies(String reason, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
+    public void revokeAllFamilies(@Nullable String reason, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
             OwnerIdentity actor, StepUpState stepUp, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
         stepUp.requireAndConsume();
@@ -484,35 +524,35 @@ public class OAuthScreens {
     }
 
     /** Retires a {@code VERIFY_ONLY} signing key after exact typed-key-ID confirmation. */
-    public void retireKey(String keyId, String confirmKeyId, YamlCeiling ceiling,
+    public void retireKey(@Nullable String keyId, @Nullable String confirmKeyId, YamlCeiling ceiling,
             String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
         if (keyId == null || keyId.isBlank()) {
             throw ValidationException.invalid("keyId", ValidationReason.REQUIRED);
         }
         if (confirmKeyId == null || !Objects.equals(confirmKeyId.strip(), keyId.strip())) {
-            throw ValidationException.invalid("confirmKeyId", ValidationReason.MUST_MATCH);
+            throw ValidationException.invalid("confirmKeyId", ValidationReason.MUST_MATCH, keyId.strip());
         }
         keyAdminService.retire(keyId, actor);
     }
 
     /** Queues a signing-key rotation request for the MCP server's next startup (no private key access here). */
-    public void requestKeyRotation(String note, YamlCeiling ceiling, String mcpResourceUrl,
+    public void requestKeyRotation(@Nullable String note, YamlCeiling ceiling, String mcpResourceUrl,
             ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
         keyAdminService.requestRotation(note, actor);
     }
 
     /** Revokes a project CI upload token from the cross-project CI Credentials tab. */
-    public void revokeCiToken(String tokenId, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
+    public void revokeCiToken(@Nullable String tokenId, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
             OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
         ciTokenService.revoke(tokenId, actor);
     }
 
     /** Pauses, resumes, or revokes a project OIDC trust policy from the cross-project CI Credentials tab. */
-    public void setCiTrustState(String policyId, String stateText, String versionText, YamlCeiling ceiling,
-            String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, StepUpState stepUp,
+    public void setCiTrustState(@Nullable String policyId, @Nullable String stateText, @Nullable String versionText,
+            YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, StepUpState stepUp,
             FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
         stepUp.requireAndConsume();
@@ -529,7 +569,9 @@ public class OAuthScreens {
         putRequestFacts(model, checked);
         model.put("projects", activeProjects);
         model.put("scopes", Scope.assignable());
+        model.put("providedPresets", List.of(ProvidedPreset.values()));
         model.put("presets", grantPresetService.list());
+        model.put("presetLimit", GrantPreset.MAX_PRESETS);
         model.put("consentForm", form);
         return model;
     }
@@ -555,8 +597,8 @@ public class OAuthScreens {
     }
 
     private PageModel consoleModel(String mcpResourceUrl, ConsoleQuery query, ManualClientInput form,
-            TokenPolicyInput tokenPolicyOverrideForm, SettingInput settingOverrideForm, YamlCeiling ceiling) {
-        Objects.requireNonNull(ceiling, "ceiling");
+            @Nullable TokenPolicyInput tokenPolicyOverrideForm, @Nullable SettingInput settingOverrideForm,
+            YamlCeiling ceiling) {
         Instant now = clock.instant();
         ConsolePage<OAuthClient> clients = CreatedCursor.decode(query.clientCursor())
                 .map(after -> adminService.clientPage(!query.allClients(), after, query.limit()))
@@ -572,7 +614,7 @@ public class OAuthScreens {
             familyLive.put(family.familyId(), family.isLiveAt(now) && client != null && client.isLive());
         }
         List<LedgerSession> sessions = pageSessions.of(families.rows().stream().map(f -> f.authorId().value()));
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("now", now);
         model.put("clients", clients.rows());
         model.put("clientTotal", clients.total());
@@ -590,23 +632,24 @@ public class OAuthScreens {
         model.put("authMethods", List.of(OAuthClientAuthMethod.values()));
         model.put("manualClientForm", form);
         StoredTokenPolicy storedPolicy = tokenPolicyService.currentStoredPolicy();
-        TokenPolicyInput policyForm = tokenPolicyOverrideForm != null
-                ? tokenPolicyOverrideForm
-                : new TokenPolicyInput(
-                        storedPolicy.overridden()
-                                ? OAuthTokenPolicyService.formatDuration(storedPolicy.accessTokenTtl())
-                                : OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.DEFAULT_ACCESS_TTL),
-                        storedPolicy.overridden()
-                                ? OAuthTokenPolicyService.formatDuration(storedPolicy.refreshTokenTtl())
-                                : OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.DEFAULT_REFRESH_TTL));
         model.put("tokenPolicy", storedPolicy);
-        model.put("tokenPolicyForm", policyForm);
-        model.put("tokenPolicyAccessRange", OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.MIN_ACCESS_TTL)
-                + " – " + OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.MAX_ACCESS_TTL));
-        model.put("tokenPolicyRefreshRange", OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.MIN_REFRESH_TTL)
-                + " – " + OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.MAX_REFRESH_TTL));
+        model.put("tokenPolicyForm", tokenPolicyOverrideForm != null ? tokenPolicyOverrideForm : formOf(storedPolicy));
+        model.put("tokenPolicyAccessRange", DurationText.format(OAuthTokenLifetimes.MIN_ACCESS)
+                + " – " + DurationText.format(OAuthTokenLifetimes.MAX_ACCESS));
+        model.put("tokenPolicyRefreshRange", DurationText.format(OAuthTokenLifetimes.MIN_REFRESH)
+                + " – " + DurationText.format(OAuthTokenLifetimes.MAX_REFRESH));
         putExtendedConsoleModel(model, query, settingOverrideForm, ceiling);
         return new PageModel(model, sessions);
+    }
+
+    /** The form of the stored policy, which shows the defaults while none is stored. */
+    private static TokenPolicyInput formOf(StoredTokenPolicy stored) {
+        Duration access = stored.accessTokenTtl();
+        Duration refresh = stored.refreshTokenTtl();
+        return access == null || refresh == null
+                ? new TokenPolicyInput(DurationText.format(OAuthTokenPolicyService.DEFAULT_ACCESS_TTL),
+                        DurationText.format(OAuthTokenPolicyService.DEFAULT_REFRESH_TTL))
+                : new TokenPolicyInput(DurationText.format(access), DurationText.format(refresh));
     }
 
     private ConsolePage<OAuthTokenFamily> loadFamilies(ConsoleQuery query, Instant now) {
@@ -627,8 +670,8 @@ public class OAuthScreens {
                 .orElseGet(() -> adminService.familyPageFiltered(filter, null, query.limit()));
     }
 
-    private void putExtendedConsoleModel(Map<String, Object> model, ConsoleQuery query,
-            SettingInput settingOverrideForm, YamlCeiling ceiling) {
+    private void putExtendedConsoleModel(Map<String, @Nullable Object> model, ConsoleQuery query,
+            @Nullable SettingInput settingOverrideForm, YamlCeiling ceiling) {
         model.put("yamlCeiling", ceiling);
         model.put("maxPendingConsentsGlobal", OAuthConsentService.MAX_PENDING_CONSENTS_GLOBAL);
         model.put("maxPendingConsentsPerClient", OAuthConsentService.MAX_PENDING_CONSENTS_PER_CLIENT);
@@ -649,11 +692,11 @@ public class OAuthScreens {
                                 : Boolean.toString(storedSetting.dcrEnabledFlag() == 1),
                         storedSetting.dcrMaxClients() == null ? "" : Integer.toString(storedSetting.dcrMaxClients()),
                         storedSetting.pruneRetentionSec() == null ? ""
-                                : OAuthTokenPolicyService.formatDuration(
+                                : DurationText.format(
                                         Duration.ofSeconds(storedSetting.pruneRetentionSec())),
                         String.join("\n", storedSetting.dcrRedirectHosts()));
         model.put("settingForm", settingForm);
-        model.put("ceilingPruneRetentionText", OAuthTokenPolicyService.formatDuration(ceiling.pruneRetention()));
+        model.put("ceilingPruneRetentionText", DurationText.format(ceiling.pruneRetention()));
 
         List<OAuthSigningKey> keys = keyAdminService.listAllKeys();
         List<OAuthKeyRequest> pendingKeyReqs = keyAdminService.listPendingRequests();
@@ -662,7 +705,7 @@ public class OAuthScreens {
         model.put("pendingKeyRequests", pendingKeyReqs);
         model.put("recentKeyRequests", recentKeyReqs);
         List<OAuthKeyStore.JwkKey> jwks = keyStore.toJwks(
-                keyBootstrapService.listVerifyingKeys(OAuthTokenPolicyService.MAX_ACCESS_TTL));
+                keyBootstrapService.listVerifyingKeys(OAuthTokenLifetimes.MAX_ACCESS));
         model.put("jwksPreviewJson", json.write(Map.of("keys", jwks)).text());
 
         List<CiToken> ciTokens = ciTokenService.listAll(200);
@@ -691,9 +734,6 @@ public class OAuthScreens {
     }
 
     private static String signInMethodLabel(String actor) {
-        if (actor == null) {
-            return "unknown";
-        }
         if (actor.startsWith("passkey:")) {
             return "PASSKEY";
         }
@@ -712,21 +752,21 @@ public class OAuthScreens {
         return "OTHER";
     }
 
-    private static OAuthOperationalState parseOpState(String raw) {
+    private static OAuthOperationalState parseOpState(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid("opState", ValidationReason.REQUIRED);
         }
         return Tokens.parseName("opState", raw.strip().toUpperCase(Locale.ROOT), OAuthOperationalState.values());
     }
 
-    private static OidcTrustState parseTrustState(String raw) {
+    private static OidcTrustState parseTrustState(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid("state", ValidationReason.REQUIRED);
         }
         return Tokens.parseName("state", raw.strip().toUpperCase(Locale.ROOT), OidcTrustState.values());
     }
 
-    private static Boolean parseOptionalBoolean(String raw) {
+    private static @Nullable Boolean parseOptionalBoolean(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
@@ -740,7 +780,7 @@ public class OAuthScreens {
         throw ValidationException.invalid("dcrEnabled", ValidationReason.UNKNOWN_VALUE, List.of("true", "false"), raw);
     }
 
-    private static Integer parseDcrMaxClients(String raw) {
+    private static @Nullable Integer parseDcrMaxClients(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
@@ -751,7 +791,7 @@ public class OAuthScreens {
         }
     }
 
-    private static long parseOptionalLong(String raw, long fallback) {
+    private static long parseOptionalLong(@Nullable String raw, long fallback) {
         if (raw == null || raw.isBlank()) {
             return fallback;
         }
@@ -762,7 +802,7 @@ public class OAuthScreens {
         }
     }
 
-    private static List<String> splitLines(String rawText) {
+    private static List<String> splitLines(@Nullable String rawText) {
         if (rawText == null || rawText.isBlank()) {
             return List.of();
         }
@@ -776,7 +816,7 @@ public class OAuthScreens {
         return List.copyOf(lines);
     }
 
-    private static String blankToNull(String raw) {
+    private static @Nullable String blankToNull(@Nullable String raw) {
         return raw == null || raw.isBlank() ? null : raw.strip();
     }
 
@@ -785,13 +825,13 @@ public class OAuthScreens {
      * marks the field (the prefix {@code oauth:} itself is the consent service's rule, reported on the same input). A blank
      * author is left to the service, which suggests one.
      */
-    private static void requireSessionAuthorFormat(String author) {
+    private static void requireSessionAuthorFormat(@Nullable String author) {
         if (author != null && !author.isBlank() && !AuthorId.isSessionId(author.strip())) {
             throw ValidationException.invalid("author", ValidationReason.MUST_MATCH, "oauth:<session-id>");
         }
     }
 
-    private static Set<String> normalizeSelectedTokens(List<String> projectScopes) {
+    private static Set<String> normalizeSelectedTokens(@Nullable List<@Nullable String> projectScopes) {
         if (projectScopes == null || projectScopes.isEmpty()) {
             return Set.of();
         }
@@ -804,7 +844,8 @@ public class OAuthScreens {
         return Set.copyOf(normalized);
     }
 
-    private static List<ProjectGrantSelection> parseProjectScopeSelections(List<String> projectScopes) {
+    private static List<ProjectGrantSelection> parseProjectScopeSelections(
+            @Nullable List<@Nullable String> projectScopes) {
         if (projectScopes == null || projectScopes.isEmpty()) {
             return List.of();
         }
@@ -863,7 +904,8 @@ public class OAuthScreens {
         return sb.toString();
     }
 
-    private static String buildDenyQuery(String clientId, String redirectUri, String state) {
+    private static String buildDenyQuery(@Nullable String clientId, @Nullable String redirectUri,
+            @Nullable String state) {
         StringBuilder sb = new StringBuilder();
         char sep = 0;
         sep = appendRawParam(sb, sep, "denied", "true");
@@ -873,7 +915,7 @@ public class OAuthScreens {
         return sb.toString();
     }
 
-    private static char appendQueryParam(StringBuilder sb, char sep, String name, String value) {
+    private static char appendQueryParam(StringBuilder sb, char sep, String name, @Nullable String value) {
         if (value == null || value.isBlank()) {
             return sep;
         }
@@ -881,7 +923,7 @@ public class OAuthScreens {
         return '&';
     }
 
-    private static char appendRawParam(StringBuilder sb, char sep, String name, String value) {
+    private static char appendRawParam(StringBuilder sb, char sep, String name, @Nullable String value) {
         if (value == null || value.isBlank()) {
             return sep;
         }

@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -13,6 +14,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.AuditPage;
 import org.veridger.application.oauth.OAuthAdminService.ConnectionFilter;
@@ -61,6 +64,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * allowlist, pending consent binding and capacity caps, 24h unused DCR pruning, bulk family revocation, and audit
  * paging.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthAdminAndDcrHardeningTest {
 
@@ -69,11 +73,18 @@ class OAuthAdminAndDcrHardeningTest {
     private static final YamlCeiling FULL_CEILING = new YamlCeiling(true, true, 50, Duration.ofDays(7));
     private static final YamlCeiling DISABLED_CEILING = new YamlCeiling(false, false, 100, Duration.ofDays(7));
 
+    /** The audit rows that name the client, as their subject or in their detail. */
+    private static long auditRowsNaming(Scenario s, String clientId) {
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = :client OR detail LIKE '%' || :client || '%'")
+                .param("client", clientId).query(Long.class).single();
+    }
+
     private static void resetSettings(OAuthSettingService settings) {
         settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
                 FULL_CEILING, OWNER);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8391")
     @Test
     @DisplayName("OAuthSettingService enforces YAML ceiling narrowing and CLI local recovery narrowing")
     void oauthSettingCeilingAndNarrowing(Scenario s) {
@@ -140,6 +151,7 @@ class OAuthAdminAndDcrHardeningTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8392")
     @Test
     @DisplayName("DCR redirect-host allowlist is enforced at register and authorize; removing host blocks existing DCR client but not manual client")
     void dcrRedirectHostAllowlistRegisterAndAuthorize(Scenario s) {
@@ -176,7 +188,7 @@ class OAuthAdminAndDcrHardeningTest {
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_DCR_HOST_NOT_ALLOWED));
 
-            // PAUSED refuses authorize with OAUTH_PAUSED; OFF refuses with NOT_FOUND
+            // PAUSED refuses the authorization request with OAUTH_PAUSED; OFF refuses it with NOT_FOUND
             settings.narrowOperationalState(OAuthOperationalState.PAUSED, OWNER);
             assertThatThrownBy(() -> consent.validateAuthorizeRequest(OAuthFlows.query(manualId, remoteCallback, null)))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
@@ -190,6 +202,7 @@ class OAuthAdminAndDcrHardeningTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8393")
     @Test
     @DisplayName("Pending consent binding enforces consentId match, 409 OAUTH_CONSENT_CHANGED without consumption, per-client cap without audit flood, and clear")
     void pendingConsentBindingAndCaps(Scenario s) {
@@ -242,12 +255,11 @@ class OAuthAdminAndDcrHardeningTest {
             for (int i = 0; i < OAuthConsentService.MAX_PENDING_CONSENTS_PER_CLIENT; i++) {
                 consent.createPendingConsent(cappedQuery, OWNER);
             }
-            long auditBefore = s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single();
+            long auditBefore = auditRowsNaming(s, cappedClient);
             assertThatThrownBy(() -> consent.createPendingConsent(cappedQuery, OWNER))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_PAUSED));
-            long auditAfter = s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single();
-            assertThat(auditAfter).isEqualTo(auditBefore);
+            assertThat(auditRowsNaming(s, cappedClient)).isEqualTo(auditBefore);
 
             // Clearing pending consents removes them and writes OAUTH_CONSENT_CLEAR audit
             assertThat(consent.clearPendingConsents(OWNER))
@@ -258,6 +270,7 @@ class OAuthAdminAndDcrHardeningTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8394")
     @Test
     @DisplayName("Signing-key rotation request is rate-limited and fulfilled on next startup while prior key keeps verifying")
     void signingKeyRotationRequestAndStartupFulfillment(Scenario s, @TempDir Path keyDir) {
@@ -316,6 +329,7 @@ class OAuthAdminAndDcrHardeningTest {
         keyStore.selectActiveKey(key3.keyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8395")
     @Test
     @DisplayName("Unused DCR clients are pruned after 24h even with 7d retention, immediate prune works, and revoke-all/filters/audit work")
     void unusedDcrPruneBulkRevokeAndAudit(Scenario s, @TempDir Path keyDir) {
@@ -355,7 +369,7 @@ class OAuthAdminAndDcrHardeningTest {
         assertThat(tokens.authenticateAccessToken(t2.accessToken(), OAuthFlows.POLICY)).isPresent();
 
         assertThatThrownBy(() -> admin.revokeAllFamilies("   ", OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("reason", ValidationReason.REQUIRED));
         assertThat(admin.revokeAllFamilies("emergency revoke " + UUID.randomUUID(), OWNER)).isGreaterThanOrEqualTo(1);
         assertThat(tokens.authenticateAccessToken(t2.accessToken(), OAuthFlows.POLICY)).isEmpty();
 

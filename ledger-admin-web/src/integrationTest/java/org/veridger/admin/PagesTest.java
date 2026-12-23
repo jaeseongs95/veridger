@@ -23,14 +23,22 @@ import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.write.AdrSaveCommand;
+import org.veridger.application.write.AdrService;
+import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-003, 004, 006, 016, 017, 018, 039, 044: what the pages show for a seeded project. The rows are made through the
  * real services; the pages are read through the real security chain.
  */
+@VeridgerKind("INT")
 @AdminTest
 class PagesTest {
 
@@ -40,11 +48,18 @@ class PagesTest {
     @Autowired
     private Seeds seeds;
 
+    @Autowired
+    private GrantService grants;
+
+    @Autowired
+    private AdrService adrs;
+
     private String page(Browser browser, String uri) throws Exception {
         return browser.perform(browser.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7814")
     @Test
     @DisplayName("a task whose id has the characters / # ? : and an id of 109 characters (free-text ids) are opened from the task list, and the history filter takes the long id")
     void reh3Adm01_freeTextIds() throws Exception {
@@ -58,7 +73,7 @@ class PagesTest {
         String list = page(browser, "/tasks?project=" + project.project());
 
         for (String[] row : new String[][] {{odd, "odd id task"}, {longId, "long id task"}}) {
-            Matcher link = Pattern.compile("<a href=\"([^\"]+)\"[^>]*>" + Pattern.quote(row[0]) + "</a>").matcher(list);
+            Matcher link = Pattern.compile("<a [^>]*href=\"([^\"]+)\"[^>]*>" + Pattern.quote(row[0]) + "</a>").matcher(list);
             assertThat(link.find()).as("the list links the task %s", row[0]).isTrue();
             String id = org.springframework.web.util.UriUtils.decode(Objects.requireNonNull(org.springframework.web.util.UriComponentsBuilder
                     .fromUriString(link.group(1).replace("&amp;", "&")).build().getQueryParams().getFirst("id")),
@@ -74,6 +89,7 @@ class PagesTest {
         assertThat(page(browser, "/history?project=" + project.project() + "&entityId=" + longId)).contains(longId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7815")
     @Test
     @DisplayName("ADM-016: the overview, projects, issues, an issue, specs, a spec, tasks, criteria, history, grants and codes each show the seeded rows")
     void adm016_everyPageShowsItsRows() throws Exception {
@@ -95,7 +111,8 @@ class PagesTest {
         assertThat(page(browser, "/specs/detail?id=" + spec)).contains("summary of the first spec",
                 "acceptance of the first spec");
         assertThat(page(browser, "/tasks?project=" + project.project())).contains(task, "the first task");
-        assertThat(page(browser, "/tasks/detail?id=" + task)).contains("purpose of the first task");
+        assertThat(page(browser, "/tasks/detail?id=" + task)).contains("purpose of the first task", "Recent changes",
+                "Created");
         assertThat(page(browser, "/criteria?project=" + project.project())).contains("criterion C1", "2.0");
         assertThat(page(browser, "/history?project=" + project.project())).contains(issue, "CREATE");
         assertThat(page(browser, "/grants?q=" + Seeds.AUTHOR)).contains(Seeds.AUTHOR, project.project());
@@ -106,6 +123,7 @@ class PagesTest {
                 .andExpect(jsonPath("$.mcp.state").value("NOT_CONFIGURED"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7816")
     @Test
     @DisplayName("ADM-017: the history of a project that does not exist is an empty list with status 200")
     void adm017_unknownProjectHistory() throws Exception {
@@ -114,6 +132,33 @@ class PagesTest {
         assertThat(page(browser, "/history?project=nosuchproject")).contains("No rows.");
     }
 
+    @Test
+    @DisplayName("the target column of the history links each change to the record it changed, by the id of that record "
+            + "(an issue, a spec, a task, a criterion, an ADR), and shows the number of the change apart from it")
+    void historyTargetsNameTheirRecords() throws Exception {
+        Seeded project = seeds.project();
+        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("adr_create"), null, null),
+                TestOwners.OWNER);
+        String issue = seeds.issue(project, "history issue");
+        String spec = seeds.spec(project, "history spec");
+        String task = seeds.task(project, "history task");
+        String criterion = seeds.criterion(project, "H1", "1.0.0", "HC-1");
+        String adr = adrs.save(Seeds.AUTHOR, new AdrSaveCommand(java.util.UUID.randomUUID().toString(), null, null,
+                project.project(), "history adr", "Context", "Decision", null, null, null, null, null, null, null,
+                null, Seeds.REASON)).id();
+        Browser browser = Browser.signedIn(mvc);
+
+        String html = page(browser, "/history?project=" + project.project());
+
+        for (String id : List.of(issue, spec, task, criterion, adr)) {
+            assertThat(html).as("the link of the change of %s", id)
+                    .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
+                            + "<a class=\"code\" href=\"[^\"]+\">" + Pattern.quote(id) + "</a>\\s*"
+                            + "<span class=\"code muted\">#\\d+</span>");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7817")
     @Test
     @DisplayName("ADM-018: an issue that does not exist is 404 NOT_FOUND (a page for a browser, a problem for a client)")
     void adm018_unknownIssue() throws Exception {
@@ -126,6 +171,7 @@ class PagesTest {
         assertThat(html).contains("NOT_FOUND").contains("class=\"skip-link\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7818")
     @Test
     @DisplayName("ADM-003: skip link, page info, page-size select, previous and next (disabled on the first and the last page), :focus-visible in the CSS")
     void adm003_pagingControls() throws Exception {
@@ -141,6 +187,7 @@ class PagesTest {
         assertThat(css()).contains(":focus-visible");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7819")
     @Test
     @DisplayName("ADM-016/044: tasks with limit 1 show one row, the total and a next control; next and previous move by cursor; a row inserted meanwhile does not repeat or skip a row")
     void adm016_adm044_pagingByCursor() throws Exception {
@@ -174,6 +221,7 @@ class PagesTest {
         return Stream.of("https://x.example/e", "http://x.example/e");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7820")
     @ParameterizedTest
     @MethodSource("evidenceAddresses")
     @DisplayName("ADM-004: an http or https evidence address is a link")
@@ -189,6 +237,7 @@ class PagesTest {
         return Stream.of("javascript:alert(1)", "data:text/html,x", "file:///etc/passwd");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7821")
     @ParameterizedTest
     @MethodSource("otherAddresses")
     @DisplayName("ADM-004: any other scheme stays plain, escaped text and never becomes a link")
@@ -205,6 +254,7 @@ class PagesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7822")
     @Test
     @DisplayName("ADM-006: markup in titles, observations and reasons is escaped on every page; no script is made")
     void adm006_escaping() throws Exception {
@@ -221,6 +271,7 @@ class PagesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7823")
     @Test
     @DisplayName("ADM-039: instants are <time datetime=...Z> in UTC; the page is the same under another JVM zone and names no zone")
     void adm039_utcInstants() throws Exception {

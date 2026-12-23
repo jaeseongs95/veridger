@@ -8,11 +8,14 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -45,9 +48,10 @@ import org.veridger.domain.value.OperationKey;
  *       {@code project_id IS NULL} rows exist, and falls back only once unkeyed rows appear.</li>
  *   <li>{@link SearchQueryRepository} skips {@code milestone_criterion} when timestamped rows fill the page, skips
  *       timestamped tables when continuing at {@code Instant.EPOCH}, and prepends {@code created_at <= ?} on seek.</li>
- *   <li>{@link IssueQueryRepository} emits the {@code ix_deliverable_rec} pre-filter on owner fallback.</li>
+ *   <li>{@link IssueQueryRepository} compares an owner filter with the stored owner and reads no deliverable for it.</li>
  * </ul>
  */
+@VeridgerKind("INT")
 @LedgerDataJdbcTest
 class HistoryProjectQueryJdbcTest {
 
@@ -81,26 +85,24 @@ class HistoryProjectQueryJdbcTest {
         seed = new Seed(context);
     }
 
-    private HistoryEntry insertHistory(HistoryEntity entity, String entityId, String ownerKey, String projectId,
-            Instant at) {
+    private HistoryEntry insertHistory(HistoryEntity entity, String entityId, @Nullable String projectId, Instant at) {
         return historyRepo.insert(new HistoryEntry(ids.next(Counter.HISTORY), at, Seed.ALICE,
                 Channel.AUTHOR.login(), ActorAssurance.DECLARED, entity, entityId, HistoryOp.CREATE, null, null,
                 JsonDocument.EMPTY_OBJECT, null, "query shape test reason", null, null, null,
-                new OperationKey(UUID.randomUUID().toString()), null, null, ownerKey, projectId));
+                new OperationKey(UUID.randomUUID().toString()), null, null, null, projectId));
     }
 
     @Test
-    @DisplayName("HistoryQueryRepository skips subqueries when project_id is populated and falls back when NULL rows exist")
-    void historyQueryUsesDirectProjectIdUnlessUnkeyedRowsExist() {
+    @DisplayName("the history of a project is the rows that store it: a row without a project is of none, only a list of all projects has it")
+    void aProjectHasTheRowsThatStoreIt() {
         Project p1 = seed.project();
         Project p2 = seed.project();
         Issue i1 = seed.issue(p1, 1, "h1", T0);
         Issue i2 = seed.issue(p2, 1, "h2", T0.plusSeconds(1));
 
-        HistoryEntry e1 = insertHistory(HistoryEntity.ISSUE, i1.id().value(), null, p1.id().value(), T0);
-        insertHistory(HistoryEntity.ISSUE, i2.id().value(), null, p2.id().value(), T0.plusSeconds(1));
-
-        assertThat(historyQueries.hasUnkeyedProjectRows()).isFalse();
+        HistoryEntry e1 = insertHistory(HistoryEntity.ISSUE, i1.id().value(), p1.id().value(), T0);
+        HistoryEntry e2 = insertHistory(HistoryEntity.ISSUE, i2.id().value(), p2.id().value(), T0.plusSeconds(1));
+        HistoryEntry unkeyed = insertHistory(HistoryEntity.ISSUE_CASE, i1.id().value() + "|1", null, T0.plusSeconds(2));
 
         Filter p1Filter = new Filter(List.of(), null, null, null, null, p1.id(), null, null, null, null);
         spy.clear();
@@ -111,25 +113,19 @@ class HistoryProjectQueryJdbcTest {
                 .filteredOn(s -> s.contains("FROM history h WHERE"))
                 .hasSize(2)
                 .allSatisfy(sql -> assertThat(sql)
-                        .contains("AND h.project_id = ?")
+                        .contains("h.project_id = ?")
                         .doesNotContain("h.project_id IS NULL")
                         .doesNotContain("SUBSTRING"));
 
-        // Inserting a legacy/unkeyed row activates the fallback without breaking keyed rows
-        HistoryEntry unkeyed = insertHistory(HistoryEntity.ISSUE_CASE, i1.id().value() + "|1", null, null,
-                T0.plusSeconds(2));
-        assertThat(historyQueries.hasUnkeyedProjectRows()).isTrue();
-
-        spy.clear();
-        assertThat(historyQueries.count(p1Filter, DateQuery.NONE, null)).isEqualTo(2L);
-        assertThat(historyQueries.positions(p1Filter, MaxRows.DEFAULT, DateQuery.NONE, null).rows())
-                .extracting(HistoryQueryRepository.Position::id).containsExactly(e1.id(), unkeyed.id());
-        assertThat(spy.statements())
-                .filteredOn(s -> s.contains("FROM history h WHERE"))
-                .hasSize(2)
-                .allSatisfy(sql -> assertThat(sql).contains("h.project_id IS NULL"));
+        Filter both = new Filter(List.of(), null, null, null, null, null, null, null, null, null,
+                Set.of(p1.id(), p2.id()));
+        assertThat(historyQueries.positions(both, MaxRows.DEFAULT, DateQuery.NONE, null).rows())
+                .extracting(HistoryQueryRepository.Position::id).containsExactly(e1.id(), e2.id());
+        assertThat(historyQueries.positions(Filter.NONE, MaxRows.DEFAULT, DateQuery.NONE, null).rows())
+                .extracting(HistoryQueryRepository.Position::id).contains(e1.id(), e2.id(), unkeyed.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0372")
     @Test
     @DisplayName("SearchQueryRepository split execution skips milestone_criterion or timestamped tables and bounds created_at")
     void searchQuerySplitExecutionStatementShapes() {
@@ -168,14 +164,14 @@ class HistoryProjectQueryJdbcTest {
     }
 
     @Test
-    @DisplayName("IssueQueryRepository owner filter includes deliverable recorded_by EXISTS pre-filter")
-    void issueOwnerFilterEmitsDeliverableExistsPrefilter() {
+    @DisplayName("IssueQueryRepository owner filter compares the stored owner and reads no deliverable")
+    void issueOwnerFilterComparesTheStoredOwner() {
         Project p1 = seed.project();
         spy.clear();
         issueQueries.count(p1.id(),
                 new IssueQueryRepository.Filter(null, null, null, null, null, Seed.ALICE.value(), null),
                 DateQuery.NONE, null);
         assertThat(spy.statements()).singleElement().asString()
-                .contains("d3.target_entity = 'ISSUE' AND d3.recorded_by = ? AND d3.target_id = issue.id");
+                .contains("owner_actor_id = ?").doesNotContain("deliverable");
     }
 }

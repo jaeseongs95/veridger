@@ -24,6 +24,7 @@ dependencies {
 // from one place and compare major versions with one rule (ProductVersion).
 val productVersion = project.version.toString()
 val generateProductVersion = tasks.register<WriteProperties>("generateProductVersion") {
+    description = "Writes product-version.properties with the current build version."
     destinationFile.set(layout.buildDirectory.file("generated/product-version/org/veridger/attestation/product-version.properties"))
     property("version", productVersion)
 }

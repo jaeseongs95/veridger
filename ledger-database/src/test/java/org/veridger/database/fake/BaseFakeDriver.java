@@ -8,12 +8,13 @@ import java.sql.DriverPropertyInfo;
 import java.sql.SQLFeatureNotSupportedException;
 import java.util.Properties;
 import java.util.logging.Logger;
+import org.jspecify.annotations.Nullable;
 
 /** A driver that connects to nothing and accepts URLs that start with {@code jdbc:fake:}. */
 public abstract class BaseFakeDriver implements Driver {
 
     @Override
-    public Connection connect(String url, Properties info) {
+    public @Nullable Connection connect(String url, Properties info) {
         return null;
     }
 

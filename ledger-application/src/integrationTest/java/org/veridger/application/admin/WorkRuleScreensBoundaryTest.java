@@ -4,13 +4,18 @@ package org.veridger.application.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.WorkRuleScreens.CreateSetForm;
 import org.veridger.application.admin.WorkRuleScreens.DraftForm;
@@ -34,21 +39,23 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleSetState;
 import org.veridger.testing.TestOwners;
 
 /**
- * Boundary tests for {@link WorkRuleScreens}: tab normalization, multi-dimensional rule filtering,
+ * Boundary tests for {@link WorkRuleScreens}: tab normalization, multidimensional rule filtering,
  * override markers, revision diff clamping, failure-page recovery callbacks, and shared-set mutations.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class WorkRuleScreensBoundaryTest {
 
     private static final String PUBLISH_REASON = "publish rules for screens boundary test";
 
     private static final class CapturingFailure implements FailurePage<PageModel> {
-        private final AtomicReference<Supplier<PageModel>> registered = new AtomicReference<>();
+        private final AtomicReference<@Nullable Supplier<PageModel>> registered = new AtomicReference<>();
 
         @Override
         public void show(Supplier<PageModel> page) {
@@ -62,6 +69,7 @@ class WorkRuleScreensBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8861")
     @Test
     @DisplayName("projectRulesPage handles filters, overrides, tab/rev clamping, draft delete, reorder CSV, and proposal decisions")
     void projectRulesPageFilteringOverridesReorderAndDecisions(Scenario s) {
@@ -112,7 +120,7 @@ class WorkRuleScreensBoundaryTest {
 
             // Reorder with null CSV -> fails validation; reorder with valid CSV (with blanks/spaces) -> succeeds
             assertThatThrownBy(() -> screens.reorderProjectSets(s.projectId(), null, TestOwners.OWNER, fail))
-                    .isInstanceOf(ValidationException.class);
+                    .satisfies(refusal("set_codes", ValidationReason.UNKNOWN_VALUE, ""));
             screens.reorderProjectSets(s.projectId(), " " + setB + " , , " + setA + " ", TestOwners.OWNER, fail);
             assertThat(read.linkedSetsOfProject(s.projectId())).extracting(LinkedSetView::setCode).containsExactly(setB, setA);
 
@@ -155,7 +163,8 @@ class WorkRuleScreensBoundaryTest {
 
             // Overridden IDs and availableSharedSets verified
             PageModel fullPage = screens.projectRulesPage(s.projectId(), "rules", RuleFilter.EMPTY, null, null);
-            assertThat(((Set<?>) fullPage.attributes().get("overriddenIds")).contains(sharedA1.ruleId())).isTrue();
+            assertThat(((Set<?>) Objects.requireNonNull(fullPage.attributes().get("overriddenIds")))
+                    .contains(sharedA1.ruleId())).isTrue();
 
             // RuleFilter dimensions individually and combined (level, phase, role, kind + invalid token + group omission when filtered out)
             assertThat(new RuleFilter("  ", "  ", "  ", "  ").hasAny()).isFalse();
@@ -215,6 +224,7 @@ class WorkRuleScreensBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8862")
     @Test
     @DisplayName("sharedSetsPage and sharedSetDetailPage cover lifecycle mutations, retired sets, project-set refusal, and failure recovery")
     void sharedSetsLifecycleAndFailureRecovery(Scenario s) {
@@ -235,7 +245,7 @@ class WorkRuleScreensBoundaryTest {
         screens.createSharedSet(new CreateSetForm(sharedCode, "Initial Shared"), TestOwners.OWNER, fail);
         CreateSetForm badForm = new CreateSetForm("BAD-CODE", "Bad");
         assertThatThrownBy(() -> screens.createSharedSet(badForm, TestOwners.OWNER, fail))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.MUST_MATCH, ProjectCode.FORMAT.pattern()));
         PageModel failedCreatePage = fail.render();
         assertThat(failedCreatePage.attributes().get("createSetForm")).isSameAs(badForm);
 
@@ -252,7 +262,7 @@ class WorkRuleScreensBoundaryTest {
         DraftForm badDraft = new DraftForm(null, "ADD", "MUST", List.of("GENERAL"), "ALL", "PROCESS", null, null, null,
                 10, "   ", "Body");
         assertThatThrownBy(() -> screens.saveSharedDraft(sharedCode, badDraft, TestOwners.OWNER, fail))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("title", ValidationReason.REQUIRED));
         PageModel failedDraftPage = fail.render();
         assertThat(failedDraftPage.attributes().get("draftForm")).isSameAs(badDraft);
 
@@ -265,12 +275,14 @@ class WorkRuleScreensBoundaryTest {
         assertThat(read.draftsOfSet(sharedCode)).isEmpty();
 
         screens.saveSharedDraft(sharedCode, goodDraft, TestOwners.OWNER, fail);
-        screens.publishSharedSet(sharedCode, null, PUBLISH_REASON, TestOwners.OWNER, fail);
+        screens.publishSharedSet(sharedCode, null, PUBLISH_REASON, TestOwners.OWNER, fail, () -> {
+            throw new AssertionError("a set that not every project has needs no new sign-in");
+        });
         RevertResult reverted = screens.revertSharedDrafts(sharedCode, 1L, TestOwners.OWNER, fail);
         assertThat(reverted.createdDrafts()).isEqualTo(1);
         screens.deleteSharedDraft(sharedCode, read.draftsOfSet(sharedCode).getFirst().ruleId(), TestOwners.OWNER, fail);
 
-        // Link -> propose -> decide (accept) + another proposal left pending -> unlink -> retire -> verify retired views
+        // Link, propose, accept the proposal, leave another one pending, unlink, retire, then verify the retired views
         screens.linkSetToProject(s.projectId(), sharedCode, 10, TestOwners.OWNER, fail);
         grants.grant(new GrantCommand(Scenario.AUTHOR, s.projectId(), List.of("rule_propose"), null, null),
                 TestOwners.OWNER);

@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Runs the two child processes required by the privileged host updater, each within a time limit: a backup or a migration that
@@ -18,18 +17,21 @@ import java.util.concurrent.TimeUnit;
  */
 final class HostUpdateProcess {
     private static final Set<String> JAVA_OPTIONS = Set.of("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS");
-    /** How long a child asked to end is given before it is ended forcibly. */
-    private static final Duration GRACE = Duration.ofSeconds(10);
 
     private HostUpdateProcess() {
     }
 
     static void backup(List<String> arguments, Map<String, String> environment, Path log, Duration limit)
             throws IOException, InterruptedException {
+        backup(arguments, environment, log, limit, Process::waitFor);
+    }
+
+    static void backup(List<String> arguments, Map<String, String> environment, Path log, Duration limit,
+            SystemHostCommands.Waiter waiter) throws IOException, InterruptedException {
         var process = new ProcessBuilder(arguments);
         process.environment().keySet().removeIf(key -> key.toUpperCase(Locale.ROOT).startsWith("PG"));
         process.environment().putAll(environment);
-        execute(process, log, limit, "PostgreSQL backup failed");
+        execute(process, log, limit, "PostgreSQL backup failed", waiter);
     }
 
     static void migrate(List<String> arguments, Path directory, Path secret, Path log, Duration limit)
@@ -41,37 +43,18 @@ final class HostUpdateProcess {
             return name.startsWith("LEDGER_") || name.startsWith("SPRING_") || JAVA_OPTIONS.contains(name);
         });
         process.redirectInput(secret.toFile());
-        execute(process, log, limit, "Database migration failed");
+        execute(process, log, limit, "Database migration failed", Process::waitFor);
     }
 
-    private static void execute(ProcessBuilder process, Path log, Duration limit, String error)
-            throws IOException, InterruptedException {
+    private static void execute(ProcessBuilder process, Path log, Duration limit, String error,
+            SystemHostCommands.Waiter waiter) throws IOException, InterruptedException {
         Process running = process.redirectErrorStream(true).redirectOutput(log.toFile()).start();
-        try {
-            if (!running.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {
-                // the finally below ends it, with what it started
-                throw new IOException(error + ": it did not finish within " + describe(limit) + " and was ended (see " + log + ")");
-            }
-            if (running.exitValue() != 0) {
-                throw new IOException(error + " (see " + log + ")");
-            }
-        } finally {
-            if (running.isAlive()) {
-                end(running);
-            }
+        if (!SystemHostCommands.awaitExit(running, limit, false, waiter)) {
+            throw new IOException(error + ": it did not finish within " + describe(limit) + " and was ended (see " + log + ")");
         }
-    }
-
-    /** Asks the child and what it started to end, then ends what is left after the grace. */
-    private static void end(Process running) throws InterruptedException {
-        List<ProcessHandle> tree = running.descendants().toList();
-        tree.forEach(ProcessHandle::destroy);
-        running.destroy();
-        if (!running.waitFor(GRACE.toMillis(), TimeUnit.MILLISECONDS)) {
-            running.destroyForcibly();
+        if (running.exitValue() != 0) {
+            throw new IOException(error + " (see " + log + ")");
         }
-        tree.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
-        running.waitFor(GRACE.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     private static String describe(Duration limit) {

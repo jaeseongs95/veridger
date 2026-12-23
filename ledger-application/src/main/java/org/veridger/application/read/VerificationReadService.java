@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckRow;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.write.VerificationGate;
@@ -59,7 +60,8 @@ public class VerificationReadService {
     }
 
     /** A target of a record with the title and state it has now; {@code found} is false when the row is not there. */
-    public record TargetView(String entity, String id, String title, String state, boolean found) {
+    public record TargetView(String entity, String id, @Nullable String title, @Nullable String state,
+            boolean found) {
     }
 
     /** One record in short. */
@@ -78,15 +80,24 @@ public class VerificationReadService {
      * completion is not checked, the status says only what its records are), the latest standing record, the newest records
      * (retracted ones included), how many it has, and its waivers.
      */
-    public record ForTarget(boolean required, boolean enforced, String status, Summary latest, List<Summary> recent,
-            long total, List<WaiverView> waivers, List<RuleCheckRow> ruleChecks) {
+    public record ForTarget(boolean required, boolean enforced, String status, @Nullable Summary latest,
+            List<Summary> recent, long total, List<WaiverView> waivers, List<RuleCheckRow> ruleChecks) {
 
-        public ForTarget {
-            ruleChecks = ruleChecks == null ? List.of() : List.copyOf(ruleChecks);
+        public ForTarget(boolean required, boolean enforced, String status, @Nullable Summary latest,
+                List<Summary> recent, long total, List<WaiverView> waivers,
+                @Nullable List<RuleCheckRow> ruleChecks) {
+            this.required = required;
+            this.enforced = enforced;
+            this.status = status;
+            this.latest = latest;
+            this.recent = recent;
+            this.total = total;
+            this.waivers = waivers;
+            this.ruleChecks = ruleChecks == null ? List.of() : List.copyOf(ruleChecks);
         }
 
-        public ForTarget(boolean required, boolean enforced, String status, Summary latest, List<Summary> recent,
-                long total, List<WaiverView> waivers) {
+        public ForTarget(boolean required, boolean enforced, String status, @Nullable Summary latest,
+                List<Summary> recent, long total, List<WaiverView> waivers) {
             this(required, enforced, status, latest, recent, total, waivers, List.of());
         }
 
@@ -101,10 +112,11 @@ public class VerificationReadService {
         }
     }
 
-    public record ItemView(int no, String what, String how, String expected, String actual, String outcome,
-            String ruleId, Long ruleVerNo) {
+    public record ItemView(int no, String what, @Nullable String how, @Nullable String expected,
+            @Nullable String actual, String outcome, @Nullable String ruleId, @Nullable Long ruleVerNo) {
 
-        public ItemView(int no, String what, String how, String expected, String actual, String outcome) {
+        public ItemView(int no, String what, @Nullable String how, @Nullable String expected,
+                @Nullable String actual, String outcome) {
             this(no, what, how, expected, actual, outcome, null, null);
         }
     }
@@ -113,17 +125,35 @@ public class VerificationReadService {
     }
 
     /** One record in full. */
-    public record Detail(String id, String projectId, String result, String methodSummary, String environment,
-            Instant performedAt, Instant recordedAt, String performedBy, List<TargetView> targets, List<ItemView> items,
-            List<String> attachmentIds, RetractionView retraction, Long historyId, List<RuleCheckRow> ruleChecks) {
+    public record Detail(String id, String projectId, String result, String methodSummary,
+            @Nullable String environment, Instant performedAt, Instant recordedAt, String performedBy,
+            List<TargetView> targets, List<ItemView> items, List<String> attachmentIds,
+            @Nullable RetractionView retraction, @Nullable Long historyId, List<RuleCheckRow> ruleChecks) {
 
-        public Detail {
-            ruleChecks = ruleChecks == null ? List.of() : List.copyOf(ruleChecks);
+        public Detail(String id, String projectId, String result, String methodSummary, @Nullable String environment,
+                Instant performedAt, Instant recordedAt, String performedBy, List<TargetView> targets,
+                List<ItemView> items, List<String> attachmentIds, @Nullable RetractionView retraction,
+                @Nullable Long historyId, @Nullable List<RuleCheckRow> ruleChecks) {
+            this.id = id;
+            this.projectId = projectId;
+            this.result = result;
+            this.methodSummary = methodSummary;
+            this.environment = environment;
+            this.performedAt = performedAt;
+            this.recordedAt = recordedAt;
+            this.performedBy = performedBy;
+            this.targets = targets;
+            this.items = items;
+            this.attachmentIds = attachmentIds;
+            this.retraction = retraction;
+            this.historyId = historyId;
+            this.ruleChecks = ruleChecks == null ? List.of() : List.copyOf(ruleChecks);
         }
 
-        public Detail(String id, String projectId, String result, String methodSummary, String environment,
+        public Detail(String id, String projectId, String result, String methodSummary, @Nullable String environment,
                 Instant performedAt, Instant recordedAt, String performedBy, List<TargetView> targets,
-                List<ItemView> items, List<String> attachmentIds, RetractionView retraction, Long historyId) {
+                List<ItemView> items, List<String> attachmentIds, @Nullable RetractionView retraction,
+                @Nullable Long historyId) {
             this(id, projectId, result, methodSummary, environment, performedAt, recordedAt, performedBy, targets,
                     items, attachmentIds, retraction, historyId, List.of());
         }
@@ -135,9 +165,10 @@ public class VerificationReadService {
     }
 
     /** One row of the list: a record (with its targets) or a waived completion. */
-    public record Row(String kind, Instant at, String id, Long historyId, String projectId, String result, boolean retracted,
-            String actor, Instant performedAt, int items, int passed, int failed, int notApplicable, int evidence,
-            List<TargetView> targets, String toState, String reason) {
+    public record Row(String kind, Instant at, @Nullable String id, @Nullable Long historyId, String projectId,
+            @Nullable String result, boolean retracted, String actor, @Nullable Instant performedAt, int items,
+            int passed, int failed, int notApplicable, int evidence, List<TargetView> targets,
+            @Nullable String toState, @Nullable String reason) {
 
         /** Whether this row represents a waived completion rather than a verification record. */
         public boolean isWaiver() {
@@ -146,8 +177,8 @@ public class VerificationReadService {
     }
 
     /** A page of the list with the counts of every kind for the same filters. */
-    public record ListPage(List<Row> rows, boolean truncated, String nextCursor, long passed, long failed, long retracted,
-            long waived) {
+    public record ListPage(List<Row> rows, boolean truncated, @Nullable String nextCursor, long passed, long failed,
+            long retracted, long waived) {
     }
 
     /**
@@ -155,11 +186,13 @@ public class VerificationReadService {
      * {@code RETRACTED} or {@code WAIVED}; {@code targetKind} is {@code issue}, {@code spec} or {@code task}; {@code from} and
      * {@code until} are times with a zone.
      */
-    public record Query(String project, String targetId, String targetKind, String show, String actor, String from,
-            String until, Integer maxRows, String cursor, boolean latestOnly) {
+    public record Query(@Nullable String project, @Nullable String targetId, @Nullable String targetKind,
+            @Nullable String show, @Nullable String actor, @Nullable String from, @Nullable String until,
+            @Nullable Integer maxRows, @Nullable String cursor, boolean latestOnly) {
 
-        public Query(String project, String targetId, String targetKind, String show, String actor, String from,
-                String until, Integer maxRows, String cursor) {
+        public Query(@Nullable String project, @Nullable String targetId, @Nullable String targetKind,
+                @Nullable String show, @Nullable String actor, @Nullable String from, @Nullable String until,
+                @Nullable Integer maxRows, @Nullable String cursor) {
             this(project, targetId, targetKind, show, actor, from, until, maxRows, cursor, false);
         }
     }
@@ -220,7 +253,7 @@ public class VerificationReadService {
     }
 
     /** The retraction of a record, or null while it stands. */
-    private RetractionView retractionOf(String id) {
+    private @Nullable RetractionView retractionOf(String id) {
         Optional<VerificationRepository.Retraction> found = verifications.retraction(id);
         if (found.isEmpty()) {
             return null;
@@ -235,7 +268,7 @@ public class VerificationReadService {
     }
 
     /** One record in full, refusing records outside {@code allowedProjects} with {@code NOT_FOUND}. */
-    public Detail detail(String rawId, Set<ProjectId> allowedProjects) {
+    public Detail detail(String rawId, @Nullable Set<ProjectId> allowedProjects) {
         VerificationId id = VerificationId.of(rawId);
         VerificationRepository.Stored stored = verifications.find(id.value())
                 .filter(row -> allowedProjects == null || allowedProjects.contains(ProjectId.of(row.projectId())))
@@ -264,18 +297,25 @@ public class VerificationReadService {
     }
 
     /** The records and waived completions that match within {@code allowedProjects}, newest first. */
-    public ListPage list(Query q, Set<ProjectId> allowedProjects) {
+    public ListPage list(Query q, @Nullable Set<ProjectId> allowedProjects) {
         VerificationQueryRepository.Filter filter = filter(q, allowedProjects);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         Optional<Cursors.Position> position = cursors.decode(q.cursor(), PageCursor.Kind.VERIFICATIONS, filter);
         VerificationQueryRepository.Cursor after = position.isPresent() ? cursor(position.orElseThrow()) : null;
         KeysetPage<VerificationQueryRepository.Row> page = queries.page(filter, maxRows, after);
-        Map<String, List<VerificationRepository.Target>> targets = verifications.targetsOf(page.rows().stream()
-                .filter(row -> !row.waiver()).map(VerificationQueryRepository.Row::id).toList());
+        List<String> recordIds = new ArrayList<>();
+        for (VerificationQueryRepository.Row row : page.rows()) {
+            if (!row.waiver()) {
+                recordIds.add(Objects.requireNonNull(row.id(), "id"));
+            }
+        }
+        Map<String, List<VerificationRepository.Target>> targets = verifications.targetsOf(recordIds);
         List<VerificationRepository.Target> allTargets = new ArrayList<>();
         for (VerificationQueryRepository.Row row : page.rows()) {
             if (row.waiver()) {
-                allTargets.add(new VerificationRepository.Target(row.targetEntity(), row.targetId()));
+                allTargets.add(new VerificationRepository.Target(
+                        Objects.requireNonNull(row.targetEntity(), "targetEntity"),
+                        Objects.requireNonNull(row.targetId(), "targetId")));
             } else {
                 allTargets.addAll(targets.getOrDefault(row.id(), List.of()));
             }
@@ -293,7 +333,7 @@ public class VerificationReadService {
                 counts.waived());
     }
 
-    private VerificationQueryRepository.Filter filter(Query q, Set<ProjectId> allowedProjects) {
+    private VerificationQueryRepository.Filter filter(Query q, @Nullable Set<ProjectId> allowedProjects) {
         String project = blankToNull(q.project());
         if (project != null) {
             ProjectId id = ProjectId.of(project);
@@ -345,10 +385,12 @@ public class VerificationReadService {
     }
 
     private Row row(VerificationQueryRepository.Row row, Map<String, List<VerificationRepository.Target>> targets,
-            Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated, Set<ProjectId> allowedProjects) {
+            Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated,
+            @Nullable Set<ProjectId> allowedProjects) {
         if (row.waiver()) {
-            VerificationRepository.Target waiverTarget = new VerificationRepository.Target(row.targetEntity(),
-                    row.targetId());
+            VerificationRepository.Target waiverTarget = new VerificationRepository.Target(
+                    Objects.requireNonNull(row.targetEntity(), "targetEntity"),
+                    Objects.requireNonNull(row.targetId(), "targetId"));
             List<TargetView> waiverViews = isTargetAllowed(waiverTarget, hydrated, allowedProjects)
                     ? List.of(targetView(waiverTarget, hydrated)) : List.of();
             return new Row(VerificationRowKind.WAIVER.wireValue(), row.at(), null, row.historyId(), row.projectId(),
@@ -357,7 +399,7 @@ public class VerificationReadService {
                     row.toState(), row.reason());
         }
         return new Row(VerificationRowKind.VERIFICATION.wireValue(), row.at(), row.id(), null, row.projectId(),
-                row.verdict().name(), row.retracted(), row.actor(),
+                Objects.requireNonNull(row.verdict(), "verdict").name(), row.retracted(), row.actor(),
                 row.performedAt(), row.items(), row.passed(), row.failed(), row.notApplicable(), row.evidence(),
                 targets.getOrDefault(row.id(), List.of()).stream()
                         .filter(t -> isTargetAllowed(t, hydrated, allowedProjects))
@@ -365,7 +407,8 @@ public class VerificationReadService {
     }
 
     private static boolean isTargetAllowed(VerificationRepository.Target target,
-            Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated, Set<ProjectId> allowedProjects) {
+            Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated,
+            @Nullable Set<ProjectId> allowedProjects) {
         if (allowedProjects == null) {
             return true;
         }
@@ -416,7 +459,7 @@ public class VerificationReadService {
                 w.reason(), w.waivedBy(), w.waivedAt());
     }
 
-    private static String blankToNull(String text) {
+    private static @Nullable String blankToNull(@Nullable String text) {
         return text == null || text.isBlank() ? null : text.strip();
     }
 }

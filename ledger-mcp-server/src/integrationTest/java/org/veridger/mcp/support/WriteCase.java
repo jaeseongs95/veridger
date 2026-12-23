@@ -4,6 +4,7 @@ package org.veridger.mcp.support;
 
 import java.util.List;
 import java.util.function.BiFunction;
+import org.jspecify.annotations.Nullable;
 import org.veridger.mcp.support.Calls.Fields;
 import org.veridger.mcp.tool.AdrOutputs;
 import org.veridger.mcp.tool.WorkRuleOutputs;
@@ -12,7 +13,8 @@ import org.veridger.mcp.tool.WriteOutputs;
 /**
  * One write (or signed-read) tool with a valid call against {@link Seed} rows when attested.
  */
-public record WriteCase(String tool, Class<?> output, String actor, BiFunction<Seed, String, Object> arguments) {
+public record WriteCase(String tool, Class<?> output, String actor,
+        BiFunction<Seed, @Nullable String, Object> arguments) {
 
     @Override
     public String toString() {
@@ -68,17 +70,17 @@ public record WriteCase(String tool, Class<?> output, String actor, BiFunction<S
                 new WriteCase("ledger_review_correct", WriteOutputs.Corrected.class, Scenario.REVIEWER,
                         (seed, actor) -> Calls.Correct.of(seed.verificationRow(), actor)),
                 new WriteCase("ledger_whoami", WriteOutputs.Whoami.class, Scenario.AUTHOR,
-                        (seed, actor) -> new Calls.Whoami(actor)),
+                        (_, actor) -> new Calls.Whoami(actor)),
                 new WriteCase("ledger_adr_save", AdrOutputs.AdrSaved.class, Scenario.AUTHOR,
                         (seed, actor) -> Calls.AdrSave.create(seed.project(), "another decision", actor)),
                 new WriteCase("ledger_test_case_save", WriteOutputs.TestCaseSaved.class, Scenario.AUTHOR,
                         (seed, actor) -> Calls.TestCaseSave.create(seed.project(), "UNIT", "another test case",
                                 "Verify contract write call for test cases", actor)),
                 new WriteCase("ledger_test_sync", WriteOutputs.TestSynced.class, Scenario.AUTHOR,
-                        (seed, actor) -> Calls.TestSync.of(seed.project(), Seed.TEST_MILESTONE, Seed.TEST_CASES, actor)),
+                        (seed, actor) -> Calls.TestSync.of(seed.project(), Seed.TEST_MILESTONE, seed.testCases(), actor)),
                 new WriteCase("ledger_test_results", WriteOutputs.TestResultsRecorded.class, Scenario.AUTHOR,
                         (seed, actor) -> Calls.TestResults.pass(seed.project(), Seed.TEST_MILESTONE,
-                                Seed.TEST_CASES.getFirst(), actor)),
+                                seed.testCases().getFirst(), actor)),
                 new WriteCase("ledger_rule_propose", WorkRuleOutputs.RuleProposed.class, Scenario.RULE_PROPOSER,
                         (seed, actor) -> Calls.RulePropose.add(seed.project(), seed.setCode(), "proposed rule", actor)),
                 new WriteCase("ledger_rules_ack", WorkRuleOutputs.RulesAcked.class, Scenario.AUTHOR,

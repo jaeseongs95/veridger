@@ -4,9 +4,9 @@ package org.veridger.application.write;
 
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.gate.Resolution;
-import org.veridger.application.gate.Target;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.ProjectRepository;
@@ -72,24 +72,24 @@ public class Rows {
         return criteria.findById(id);
     }
 
-    public Resolution issueTarget(IssueId id, Scope scope) {
-        return issues.findById(id).map(row -> Resolution.of(new Target(row.projectId(), scope)))
-                .orElseGet(() -> Resolution.unresolved(notFound(HistoryEntity.ISSUE.token(), id.value())));
+    public Resolution issueTarget(IssueId id, Scope... scopes) {
+        return issues.findById(id).map(row -> Resolution.found(row.projectId(), HistoryEntity.ISSUE.token(), id.value(), scopes))
+                .orElseGet(() -> Resolution.failed(notFound(HistoryEntity.ISSUE.token(), id.value())));
     }
 
-    public Resolution specTarget(SpecId id, Scope scope) {
-        return specs.findById(id).map(row -> Resolution.of(new Target(row.projectId(), scope)))
-                .orElseGet(() -> Resolution.unresolved(notFound(HistoryEntity.SPEC.token(), id.value())));
+    public Resolution specTarget(SpecId id, Scope... scopes) {
+        return specs.findById(id).map(row -> Resolution.found(row.projectId(), HistoryEntity.SPEC.token(), id.value(), scopes))
+                .orElseGet(() -> Resolution.failed(notFound(HistoryEntity.SPEC.token(), id.value())));
     }
 
-    public Resolution taskTarget(TaskId id, Scope scope) {
-        return tasks.findById(id).map(row -> Resolution.of(new Target(row.projectId(), scope)))
-                .orElseGet(() -> Resolution.unresolved(notFound(HistoryEntity.TASK.token(), id.value())));
+    public Resolution taskTarget(TaskId id, Scope... scopes) {
+        return tasks.findById(id).map(row -> Resolution.found(row.projectId(), HistoryEntity.TASK.token(), id.value(), scopes))
+                .orElseGet(() -> Resolution.failed(notFound(HistoryEntity.TASK.token(), id.value())));
     }
 
-    public Resolution criterionTarget(CriterionId id, Scope scope) {
-        return criteria.findById(id).map(row -> Resolution.of(new Target(row.projectId(), scope)))
-                .orElseGet(() -> Resolution.unresolved(notFound(HistoryEntity.CRITERION.token(), id.value())));
+    public Resolution criterionTarget(CriterionId id, Scope... scopes) {
+        return criteria.findById(id).map(row -> Resolution.found(row.projectId(), HistoryEntity.CRITERION.token(), id.value(), scopes))
+                .orElseGet(() -> Resolution.failed(notFound(HistoryEntity.CRITERION.token(), id.value())));
     }
 
     public Project project(ProjectId id) {
@@ -183,25 +183,25 @@ public class Rows {
         return issues.guardReturnedCandidate(id);
     }
 
-    public Issue issueForWrite(IssueId id, Long expectedVersion) {
+    public Issue issueForWrite(IssueId id, @Nullable Long expectedVersion) {
         Issue row = issues.findById(id).orElseThrow(() -> notFound(HistoryEntity.ISSUE.token(), id.value()));
         requireVersion(HistoryEntity.ISSUE.token(), id.value(), expectedVersion, row.version());
         return row;
     }
 
-    public Spec specForWrite(SpecId id, Long expectedVersion) {
+    public Spec specForWrite(SpecId id, @Nullable Long expectedVersion) {
         Spec row = specs.findById(id).orElseThrow(() -> notFound(HistoryEntity.SPEC.token(), id.value()));
         requireVersion(HistoryEntity.SPEC.token(), id.value(), expectedVersion, row.version());
         return row;
     }
 
-    public Task taskForWrite(TaskId id, Long expectedVersion) {
+    public Task taskForWrite(TaskId id, @Nullable Long expectedVersion) {
         Task row = tasks.findById(id).orElseThrow(() -> notFound(HistoryEntity.TASK.token(), id.value()));
         requireVersion(HistoryEntity.TASK.token(), id.value(), expectedVersion, row.version());
         return row;
     }
 
-    public Criterion criterionForWrite(CriterionId id, Long expectedVersion) {
+    public Criterion criterionForWrite(CriterionId id, @Nullable Long expectedVersion) {
         Criterion row = criteria.findById(id)
                 .orElseThrow(() -> notFound(HistoryEntity.CRITERION.token(), id.value()));
         requireVersion(HistoryEntity.CRITERION.token(), id.value(), expectedVersion, row.version());
@@ -264,7 +264,7 @@ public class Rows {
         return new LookupException(LookupCode.NOT_FOUND, List.of(what, id));
     }
 
-    static void requireVersion(String entity, String id, Long expected, long current) {
+    static void requireVersion(String entity, String id, @Nullable Long expected, long current) {
         if (expected != null && expected != current) {
             throw new ConflictException(ConflictCode.VERSION_CONFLICT,
                     List.of(entity, id, Long.toString(expected), Long.toString(current)));

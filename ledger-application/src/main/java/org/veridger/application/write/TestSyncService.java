@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.ci.CiCaller;
@@ -10,7 +11,7 @@ import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.domain.rule.Channel;
 
-/** Saves single test cases, syncs automated test case manifests, and records test runs. */
+/** Saves single test cases, syncs the tests of a suite, and records test runs. */
 @Service
 @Transactional
 public class TestSyncService {
@@ -25,15 +26,15 @@ public class TestSyncService {
         this.results = results;
     }
 
-    public TestCaseSaveResult saveCase(String actor, TestCaseSaveCommand command) {
+    public TestCaseSaveResult saveCase(@Nullable String actor, TestCaseSaveCommand command) {
         return saveCase.run(actor, Channel.AUTHOR, command);
     }
 
-    public TestSyncResult sync(String actor, TestSyncCommand command) {
+    public TestSyncResult sync(@Nullable String actor, TestSyncCommand command) {
         return sync.run(actor, Channel.AUTHOR, command);
     }
 
-    public TestResultsResult results(String actor, TestResultsCommand command) {
+    public TestResultsResult results(@Nullable String actor, TestResultsCommand command) {
         return results.run(actor, Channel.AUTHOR, command);
     }
 

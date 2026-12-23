@@ -4,6 +4,11 @@ package org.veridger.admin.passkey;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.List;
@@ -26,6 +31,8 @@ import org.springframework.security.web.webauthn.api.CredentialRecord;
 import org.springframework.security.web.webauthn.api.ImmutableCredentialRecord;
 import org.springframework.security.web.webauthn.api.ImmutablePublicKeyCose;
 import org.springframework.security.web.webauthn.api.PublicKeyCredentialType;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.domain.model.OwnerPasskey;
@@ -35,6 +42,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * Verifies {@link LedgerUserCredentialRepository} credential mapping, delete refusal, attestation and counter
  * validation, transport serialization, and security-context actor resolution.
  */
+@VeridgerKind("UNIT")
 class LedgerUserCredentialRepositoryTest {
 
     private static final Instant REGISTERED_AT = Instant.parse("2026-11-30T08:00:00Z");
@@ -63,10 +71,11 @@ class LedgerUserCredentialRepositoryTest {
                 .build();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5996")
     @Test
     @DisplayName("Credential repository refuses delete and requires attestation object on save")
     void deleteIsRefusedAndNullAttestationIsRejected() {
-        PasskeyService unused = new PasskeyService(null, null, null, null, null);
+        PasskeyService unused = mock(PasskeyService.class);
         LedgerUserCredentialRepository repository = new LedgerUserCredentialRepository(unused, new OwnerActorResolver());
 
         assertThatThrownBy(() -> repository.delete(Bytes.fromBase64("AQID")))
@@ -80,6 +89,7 @@ class LedgerUserCredentialRepositoryTest {
                 .hasMessageContaining("attestation object");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5997")
     @Test
     @DisplayName("Credential repository saves flags, sorted transports, and actors, and translates counter rejection")
     void saveMapsFlagsTransportsActorAndTranslatesCounterRejection() {
@@ -136,6 +146,7 @@ class LedgerUserCredentialRepositoryTest {
     private static final Map<String, OwnerPasskey> STORED = Map.of("AQID", WITH_FLAGS_AND_TRANSPORTS,
             "DQ4P", WITHOUT_FLAGS_OR_TRANSPORTS, "ERIT", BLANK_TRANSPORTS_OTHER_USER);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5998")
     @Test
     @DisplayName("Credential repository loads live credentials by id and user id across flag and transport variants")
     void findByCredentialIdAndFindByUserIdMapStoredPasskeys() {
@@ -173,33 +184,25 @@ class LedgerUserCredentialRepositoryTest {
     /** A repository over a passkey service that records what it saves, or throws {@code failure} once it is set. */
     private static LedgerUserCredentialRepository savingInto(AtomicReference<PasskeyService.@Nullable NewPasskey> capturedPasskey,
             AtomicReference<@Nullable OwnerIdentity> capturedActor, AtomicReference<@Nullable RuntimeException> failure) {
-        PasskeyService stub = new PasskeyService(null, null, null, null, null) {
-            @Override
-            public void save(NewPasskey passkey, OwnerIdentity actor) {
-                RuntimeException toThrow = failure.get();
-                if (toThrow != null) {
-                    throw toThrow;
-                }
-                capturedPasskey.set(passkey);
-                capturedActor.set(actor);
+        PasskeyService stub = mock(PasskeyService.class);
+        doAnswer(saved -> {
+            RuntimeException toThrow = failure.get();
+            if (toThrow != null) {
+                throw toThrow;
             }
-        };
+            capturedPasskey.set(saved.getArgument(0));
+            capturedActor.set(saved.getArgument(1));
+            return null;
+        }).when(stub).save(any(), any());
         return new LedgerUserCredentialRepository(stub, new OwnerActorResolver());
     }
 
     /** A repository over a passkey service whose live passkeys are {@link #STORED}. */
     private static LedgerUserCredentialRepository storedRepository() {
-        PasskeyService stub = new PasskeyService(null, null, null, null, null) {
-            @Override
-            public Optional<OwnerPasskey> findLive(String credentialId) {
-                return Optional.ofNullable(STORED.get(credentialId));
-            }
-
-            @Override
-            public List<OwnerPasskey> live() {
-                return List.of(WITH_FLAGS_AND_TRANSPORTS, WITHOUT_FLAGS_OR_TRANSPORTS, BLANK_TRANSPORTS_OTHER_USER);
-            }
-        };
+        PasskeyService stub = mock(PasskeyService.class);
+        when(stub.findLive(anyString())).thenAnswer(asked -> Optional.ofNullable(STORED.get(asked.<String>getArgument(0))));
+        when(stub.live()).thenReturn(
+                List.of(WITH_FLAGS_AND_TRANSPORTS, WITHOUT_FLAGS_OR_TRANSPORTS, BLANK_TRANSPORTS_OTHER_USER));
         return new LedgerUserCredentialRepository(stub, new OwnerActorResolver());
     }
 }

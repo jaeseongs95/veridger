@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.domain.error.TrustCode;
@@ -55,7 +56,7 @@ public class ReadGate {
      *
      * @throws TrustException {@code HOST_ATTESTATION_REQUIRED} / attestation failure or {@code SESSION_NOT_GRANTED}
      */
-    public ReadSession openAnyRead(String actor) {
+    public ReadSession openAnyRead(@Nullable String actor) {
         AuthorId author = callerResolver.verify(actor, ToolCall.current(), "");
         Set<ProjectId> allowed = grants.liveReadProjectIds(author, clock.instant());
         if (allowed.isEmpty()) {
@@ -68,7 +69,7 @@ public class ReadGate {
      * Verifies caller identity and requires a live {@link Scope#READ} grant on {@code rawProject} BEFORE any project
      * existence lookup so ungranted and nonexistent projects produce identical {@code SESSION_NOT_GRANTED} refusals.
      */
-    public ReadSession openProjectRead(String actor, String rawProject) {
+    public ReadSession openProjectRead(@Nullable String actor, @Nullable String rawProject) {
         AuthorId author = callerResolver.verify(actor, ToolCall.current(), "");
         if (rawProject == null || rawProject.isBlank()) {
             throw ValidationException.invalid("project", ValidationReason.REQUIRED);
@@ -84,7 +85,7 @@ public class ReadGate {
      * Opens a read session for a tool with an optional {@code project} filter: enforces {@link #openProjectRead} when
      * {@code optionalProject} is non-blank, otherwise {@link #openAnyRead}.
      */
-    public ReadSession openProjectsRead(String actor, String optionalProject) {
+    public ReadSession openProjectsRead(@Nullable String actor, @Nullable String optionalProject) {
         if (optionalProject != null && !optionalProject.isBlank()) {
             return openProjectRead(actor, optionalProject);
         }

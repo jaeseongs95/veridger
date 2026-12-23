@@ -79,6 +79,7 @@
             <th scope="col" role="columnheader" class="col-p1" th:text="#{common.status}">Status</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{adrs.col.number}">Number</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{adrs.col.decided}">Decided</th>
+            <th scope="col" role="columnheader" class="col-time col-p3" th:text="#{col.created}">Registered</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
@@ -88,7 +89,7 @@
             <td class="cell-nowrap col-p1" role="cell">
               <span class="cell-label" th:text="#{common.status}">Status</span>
               <span>
-                <span th:class="'badge badge-' + ${a.status()}" th:text="${@labels.adrStatus(a.status())}">Accepted</span>
+                <span class="badge" th:data-state="${a.status()}" th:text="${@labels.adrStatus(a.status())}">Accepted</span>
                 <a th:if="${a.supersededBy() != null}" class="code adr-successor" th:href="@{/adrs/{id}(id=${a.supersededBy()})}"
                    th:text="|&rarr; ${a.supersededBy()}|" th:attr="aria-label=#{adrs.supersededBy(${a.supersededBy()})}">&rarr; ID</a>
               </span>
@@ -100,6 +101,10 @@
                 <time th:replace="~{fragments :: time(${a.decidedAt()})}">t</time>
                 <span th:if="${a.decidedAt() == null}" class="muted" th:text="#{common.noneValue}">-</span>
               </span>
+            </td>
+            <td class="cell-time col-p3" role="cell">
+              <span class="cell-label" th:text="#{col.created}">Registered</span>
+              <span><time th:replace="~{fragments :: time(${a.createdAt()})}">t</time></span>
             </td>
           </tr>
         </tbody>

@@ -30,12 +30,12 @@ final class CodexHost extends FlatHost {
 
     @Override
     public Optional<JsonNode> allowed(JsonNode sent, String token) {
-        return answer(new Specific(EVENT_NAME, "allow", null, Json.stamped(sent, token)));
+        return answer(new Specific("allow", null, Json.stamped(sent, token)));
     }
 
     @Override
     public Optional<JsonNode> denied(Refusal reason) {
-        return answer(new Specific(EVENT_NAME, "deny", reason.message(), null));
+        return answer(new Specific("deny", reason.message(), null));
     }
 
     @Override

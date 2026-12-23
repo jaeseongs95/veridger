@@ -4,10 +4,6 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import java.security.KeyPair;
 import java.time.Instant;
 import java.util.Base64;
@@ -18,13 +14,15 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.gate.ToolCall;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.LogCapture;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
@@ -41,17 +39,18 @@ import org.veridger.attestation.PublicKeys;
 import org.veridger.domain.context.ToolScope;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
-import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
+import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.testing.TestOwners;
 
 /**
- * SVC-GATE-27 .. SVC-GATE-39: the attestation gate of the writes, asserted through the services with tokens that the test
+ * SVC-GATE-27 to SVC-GATE-39: the attestation gate of the writes, asserted through the services with tokens that the test
  * makes one by one (the signing stand-in of the other service tests is not used for them). A call is made "as a tool" the
  * way the tool binding of the MCP server makes it: the tool name and the digest of the arguments are bound around the call.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class AttestationGateRowsTest {
 
@@ -64,8 +63,8 @@ class AttestationGateRowsTest {
     /** A host key pair that the owner registered under a label of its own (so it can be revoked without the test host). */
     private record Host(KeyPair pair, String keyId, String label) {
 
-        String token(String author, String tool, String operationKey, String digest, Instant issuedAt) {
-            return TestKeyRing.token(pair, keyId, author, tool, operationKey, digest, issuedAt);
+        String saveToken(String author, String operationKey, Instant issuedAt) {
+            return TestKeyRing.token(pair, keyId, author, SAVE_TOOL, operationKey, DIGEST, issuedAt);
         }
     }
 
@@ -105,8 +104,8 @@ class AttestationGateRowsTest {
         return new SaveCommand(operationKey, "issue", null, 0L, Fields.of(fields), Scenario.REASON);
     }
 
-    private static SaveResult save(Scenario s, String token, String tool, String digest, SaveCommand command) {
-        return asTool(tool, digest, () -> s.bean(SaveService.class).save(token, command));
+    private static SaveResult save(Scenario s, String token, String digest, SaveCommand command) {
+        return asTool(SAVE_TOOL, digest, () -> s.bean(SaveService.class).save(token, command));
     }
 
     private static List<BatchOpInput> oneSave(Scenario s) {
@@ -114,13 +113,14 @@ class AttestationGateRowsTest {
     }
 
     private static long issues(Scenario s) {
-        return s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        return s.issueCountInProject();
     }
 
     private static long receipts(Scenario s, String operationKey) {
-        return s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", operationKey);
+        return s.requestReceiptCountForKey(operationKey);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8083")
     @Test
     @DisplayName("SVC-GATE-27: an issue time 0, 1, 299 and 300 seconds either side of the server clock is accepted, 301 seconds, 1 hour and 1 day either side is ATTESTATION_TIME_WINDOW (arg 300), and the server clock decides when it moves after the token was made")
     void gate27_serverClockDecidesTheWindow(Scenario s) {
@@ -145,7 +145,7 @@ class AttestationGateRowsTest {
             }
         }
 
-        // the token is made now; the clock of the server moves afterwards and decides
+        // the token is made now; the clock of the server moves afterward and decides
         String token = keys.token(author.value(), SAVE_TOOL, KEY, now);
         s.ctx().clock().set(now.plusSeconds(300));
         assertThat(verifier.verifyForWrite(token, SAVE_CALL, KEY)).isEqualTo(author);
@@ -157,6 +157,7 @@ class AttestationGateRowsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8084")
     @Test
     @DisplayName("SVC-GATE-29: after a host key is revoked a save with it is ATTESTATION_SIGNATURE_INVALID and writes nothing; after another key is registered the old key is still refused and the new key writes")
     void gate29_revokedKeyThenAnotherKey(Scenario s) {
@@ -164,30 +165,31 @@ class AttestationGateRowsTest {
         String author = s.actorWith("issue");
 
         String firstKey = newKey();
-        SaveResult first = save(s, old.token(author, SAVE_TOOL, firstKey, DIGEST, now(s)), SAVE_TOOL, DIGEST,
+        SaveResult first = save(s, old.saveToken(author, firstKey, now(s)), DIGEST,
                 create(s, firstKey, "written while the key is live"));
         assertThat(first.author()).isEqualTo(author);
         assertThat(issues(s)).isEqualTo(1);
 
         s.bean(HostKeyService.class).revoke(old.label(), TestOwners.OWNER);
         String revokedKey = newKey();
-        String revokedToken = old.token(author, SAVE_TOOL, revokedKey, DIGEST, now(s));
-        Expect.fails(() -> save(s, revokedToken, SAVE_TOOL, DIGEST, create(s, revokedKey, "revoked")),
+        String revokedToken = old.saveToken(author, revokedKey, now(s));
+        Expect.fails(() -> save(s, revokedToken, DIGEST, create(s, revokedKey, "revoked")),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
         assertThat(issues(s)).isEqualTo(1);
         assertThat(receipts(s, revokedKey)).isZero();
 
         Host fresh = register(s);
-        Expect.fails(() -> save(s, revokedToken, SAVE_TOOL, DIGEST, create(s, revokedKey, "old key again")),
+        Expect.fails(() -> save(s, revokedToken, DIGEST, create(s, revokedKey, "old key again")),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
         assertThat(issues(s)).isEqualTo(1);
         String newKey = newKey();
-        SaveResult written = save(s, fresh.token(author, SAVE_TOOL, newKey, DIGEST, now(s)), SAVE_TOOL, DIGEST,
+        SaveResult written = save(s, fresh.saveToken(author, newKey, now(s)), DIGEST,
                 create(s, newKey, "written with the new key"));
         assertThat(written.author()).isEqualTo(author);
         assertThat(issues(s)).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8085")
     @Test
     @DisplayName("SVC-GATE-30: after a signed save succeeded, the same call again is the stored answer, the same key with other content is OPERATION_CONFLICT, and the same token with another operation key is ATTESTATION_BINDING_MISMATCH; one issue in total")
     void gate30_capturedSignatureWritesNothingNew(Scenario s) {
@@ -197,13 +199,13 @@ class AttestationGateRowsTest {
         String token = keys.token(author, SAVE_TOOL, key, DIGEST, now(s));
         SaveCommand original = create(s, key, "original");
 
-        SaveResult first = save(s, token, SAVE_TOOL, DIGEST, original);
-        assertThat(save(s, token, SAVE_TOOL, DIGEST, original)).isEqualTo(first);
-        Expect.fails(() -> save(s, token, SAVE_TOOL, DIGEST, create(s, key, "different content")),
+        SaveResult first = save(s, token, DIGEST, original);
+        assertThat(save(s, token, DIGEST, original)).isEqualTo(first);
+        Expect.fails(() -> save(s, token, DIGEST, create(s, key, "different content")),
                 ConflictCode.OPERATION_CONFLICT);
         String otherKey = newKey();
         LedgerException other = Expect.failure(
-                () -> save(s, token, SAVE_TOOL, DIGEST, create(s, otherKey, "another key")),
+                () -> save(s, token, DIGEST, create(s, otherKey, "another key")),
                 TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(other.details()).containsEntry("field", List.of("operationKey"));
 
@@ -211,8 +213,9 @@ class AttestationGateRowsTest {
         assertThat(receipts(s, otherKey)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8086")
     @Test
-    @DisplayName("SVC-GATE-31: when several checks fail at once the gate answers in the order signature, binding (tool, operation key, arguments), window, project, grant, and a verification through the author channel with a garbage attestation is VERIFY_NEEDS_REVIEWER_LOGIN")
+    @DisplayName("SVC-GATE-31: when several checks fail at once the gate answers in the order signature, binding (tool, operation key, arguments), window, grant, an unknown project is refused as one without a grant, and a verification through the author channel with a garbage attestation is refused for the attestation")
     void gate31_pairsOfSimultaneousFailures(Scenario s) {
         TestKeyRing keys = host(s);
         String granted = s.actorWith("issue");
@@ -224,50 +227,50 @@ class AttestationGateRowsTest {
         // forged signature + unknown project + no grant
         String k1 = newKey();
         String forged = TestKeyRing.token(stranger, keys.keyId(), ungranted, SAVE_TOOL, k1, DIGEST, now(s));
-        Expect.fails(() -> save(s, forged, SAVE_TOOL, DIGEST, createInUnknownProject(s, k1)),
+        Expect.fails(() -> save(s, forged, DIGEST, createInUnknownProject(s, k1)),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
 
         // unregistered key + wrong tool + stale time
         String k2 = newKey();
         String unregistered = TestKeyRing.token(stranger, strangerId, granted, "ledger_link", k2, DIGEST, stale);
-        Expect.fails(() -> save(s, unregistered, SAVE_TOOL, DIGEST, create(s, k2, "unregistered")),
+        Expect.fails(() -> save(s, unregistered, DIGEST, create(s, k2, "unregistered")),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
 
         // wrong arguments digest + stale time: the digest is checked before the window
         String k3 = newKey();
         String wrongDigest = keys.token(granted, SAVE_TOOL, k3, "a".repeat(64), stale);
-        LedgerException digest = Expect.failure(() -> save(s, wrongDigest, SAVE_TOOL, DIGEST, create(s, k3, "digest")),
+        LedgerException digest = Expect.failure(() -> save(s, wrongDigest, DIGEST, create(s, k3, "digest")),
                 TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(digest.details()).containsEntry("field", List.of("arguments"));
 
         // wrong tool + stale time
         String k4 = newKey();
         String wrongTool = keys.token(granted, "ledger_link", k4, DIGEST, stale);
-        LedgerException tool = Expect.failure(() -> save(s, wrongTool, SAVE_TOOL, DIGEST, create(s, k4, "tool")),
+        LedgerException tool = Expect.failure(() -> save(s, wrongTool, DIGEST, create(s, k4, "tool")),
                 TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(tool.details()).containsEntry("field", List.of("tool"));
 
         // stale time + unknown project
         String k5 = newKey();
         String staleToken = keys.token(granted, SAVE_TOOL, k5, DIGEST, stale);
-        Expect.fails(() -> save(s, staleToken, SAVE_TOOL, DIGEST, createInUnknownProject(s, k5)),
+        Expect.fails(() -> save(s, staleToken, DIGEST, createInUnknownProject(s, k5)),
                 TrustCode.ATTESTATION_TIME_WINDOW);
 
         // valid attestation + unknown project
         String k6 = newKey();
         String valid = keys.token(granted, SAVE_TOOL, k6, DIGEST, now(s));
-        Expect.fails(() -> save(s, valid, SAVE_TOOL, DIGEST, createInUnknownProject(s, k6)), LookupCode.NOT_FOUND);
+        Expect.fails(() -> save(s, valid, DIGEST, createInUnknownProject(s, k6)), TrustCode.SESSION_NOT_GRANTED);
 
         // valid attestation + no grant
         String k7 = newKey();
         String noGrant = keys.token(ungranted, SAVE_TOOL, k7, DIGEST, now(s));
-        Expect.fails(() -> save(s, noGrant, SAVE_TOOL, DIGEST, create(s, k7, "no grant")),
+        Expect.fails(() -> save(s, noGrant, DIGEST, create(s, k7, "no grant")),
                 TrustCode.SESSION_NOT_GRANTED);
 
         // verification through the author channel + garbage attestation
         TransitionCommand verify = s.move("issue", s.newIssue("to verify").id(), 1, "VERIFIED", Scenario.EVIDENCE);
         Expect.fails(() -> s.bean(TransitionService.class).transition("garbage", s.withEvidence("garbage", verify)),
-                TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
+                TrustCode.AUTHOR_ID_FORMAT);
 
         // none of the refused calls wrote anything (the issue of the verification case is the only one)
         assertThat(issues(s)).isEqualTo(1);
@@ -276,6 +279,7 @@ class AttestationGateRowsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8087")
     @Test
     @DisplayName("SVC-GATE-32: a batch token signed for another operation key or for another tool is ATTESTATION_BINDING_MISMATCH with no op_index, and nothing is written")
     void gate32_batchTokenForAnotherKeyOrTool(Scenario s) {
@@ -301,11 +305,12 @@ class AttestationGateRowsTest {
         assertThat(receipts(s, batchId)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8088")
     @Test
     @DisplayName("SVC-GATE-33: whoami lists the grants of the proven author; a token for another tool, outside a tool call, with a wrong key or an unregistered key is its trust code, a malformed author is still answered (author_format_ok=false), null is HOST_ATTESTATION_REQUIRED, and a review is signed for the tool ledger_review, not for ledger_transition")
     void gate33_whoamiAndReviewBindings(Scenario s) {
         TestKeyRing keys = host(s);
-        String author = s.actorWith("issue");
+        String author = s.actorWith("issue_create");
         WhoamiService whoami = s.bean(WhoamiService.class);
         Supplier<String> signed = () -> keys.token(author, WHOAMI, "", DIGEST, now(s));
 
@@ -355,6 +360,7 @@ class AttestationGateRowsTest {
                 .author()).isEqualTo(reviewer);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8089")
     @Test
     @DisplayName("SVC-GATE-35: the signature and time-window failures carry no token, no signature and no private key in their message, args, details or toString")
     void gate35_failuresDoNotEchoTheToken(Scenario s) {
@@ -392,60 +398,70 @@ class AttestationGateRowsTest {
         }
     }
 
+    private static final String SIGNED_DIGEST = "a".repeat(64);
+    private static final String OTHER_DIGEST = "b".repeat(64);
+
+    /** A save of an author with a grant, signed for its operation key and {@link #SIGNED_DIGEST}. */
+    private record SignedSave(String author, String key, String token) {
+
+        static SignedSave create(Scenario s) {
+            String author = s.actorWith("issue");
+            String key = newKey();
+            return new SignedSave(author, key, host(s).token(author, SAVE_TOOL, key, SIGNED_DIGEST, now(s)));
+        }
+
+        /** The same token under another digest is refused at the arguments. */
+        void assertRefusedUnderAnotherDigest(Scenario s, SaveCommand command) {
+            LedgerException refused = Expect.failure(() -> save(s, token, OTHER_DIGEST, command),
+                    TrustCode.ATTESTATION_BINDING_MISMATCH);
+            assertThat(refused.details()).containsEntry("field", List.of("arguments"));
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8090")
     @Test
     @DisplayName("SVC-GATE-37: a signed save (key R, digest D) under the digest D' is ATTESTATION_BINDING_MISMATCH arguments with no receipt, before and after the legitimate call, and the legitimate call under D still succeeds")
     void gate37_otherPayloadCannotWinTheRaceForTheKey(Scenario s) {
-        TestKeyRing keys = host(s);
-        String author = s.actorWith("issue");
-        String key = newKey();
-        String signedDigest = "a".repeat(64);
-        String otherDigest = "b".repeat(64);
-        String token = keys.token(author, SAVE_TOOL, key, signedDigest, now(s));
+        SignedSave signed = SignedSave.create(s);
+        String key = signed.key();
         SaveCommand command = create(s, key, "legitimate");
 
-        LedgerException before = Expect.failure(() -> save(s, token, SAVE_TOOL, otherDigest, command),
-                TrustCode.ATTESTATION_BINDING_MISMATCH);
-        assertThat(before.details()).containsEntry("field", List.of("arguments"));
+        signed.assertRefusedUnderAnotherDigest(s, command);
         assertThat(receipts(s, key)).isZero();
         assertThat(issues(s)).isZero();
 
-        SaveResult written = save(s, token, SAVE_TOOL, signedDigest, command);
-        assertThat(written.author()).isEqualTo(author);
+        SaveResult written = save(s, signed.token(), SIGNED_DIGEST, command);
+        assertThat(written.author()).isEqualTo(signed.author());
         assertThat(receipts(s, key)).isEqualTo(1);
 
-        LedgerException after = Expect.failure(
-                () -> save(s, token, SAVE_TOOL, otherDigest, create(s, key, "another payload")),
-                TrustCode.ATTESTATION_BINDING_MISMATCH);
-        assertThat(after.details()).containsEntry("field", List.of("arguments"));
+        signed.assertRefusedUnderAnotherDigest(s, create(s, key, "another payload"));
         assertThat(issues(s)).isEqualTo(1);
         assertThat(receipts(s, key)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8091")
     @Test
     @DisplayName("SVC-GATE-38: a signed save (R, D) whose business rule fails leaves no receipt; the captured token under D' is ATTESTATION_BINDING_MISMATCH arguments, and only the call with D can be retried with it")
     void gate38_failedSaveLeavesTheTokenBoundToItsDigest(Scenario s) {
-        TestKeyRing keys = host(s);
-        String author = s.actorWith("issue");
-        String key = newKey();
-        String signedDigest = "a".repeat(64);
-        String otherDigest = "b".repeat(64);
-        String token = keys.token(author, SAVE_TOOL, key, signedDigest, now(s));
-        SaveCommand failing = createInUnknownProject(s, key);
+        SignedSave signed = SignedSave.create(s);
+        String key = signed.key();
+        Map<String, String> fields = s.issueFields("no such category");
+        fields.put("category", "NO_SUCH_CATEGORY");
+        SaveCommand failing = new SaveCommand(key, "issue", null, 0L, Fields.of(fields), Scenario.REASON);
 
-        Expect.fails(() -> save(s, token, SAVE_TOOL, signedDigest, failing), LookupCode.NOT_FOUND);
+        Expect.fails(() -> save(s, signed.token(), SIGNED_DIGEST, failing), ValidationCode.CODE_INVALID);
         assertThat(receipts(s, key)).isZero();
 
-        LedgerException captured = Expect.failure(() -> save(s, token, SAVE_TOOL, otherDigest, create(s, key, "other")),
-                TrustCode.ATTESTATION_BINDING_MISMATCH);
-        assertThat(captured.details()).containsEntry("field", List.of("arguments"));
+        signed.assertRefusedUnderAnotherDigest(s, create(s, key, "other"));
         assertThat(receipts(s, key)).isZero();
         assertThat(issues(s)).isZero();
 
         // the call with D is the only one that gets further: it is the same refusal of the business rule again
-        Expect.fails(() -> save(s, token, SAVE_TOOL, signedDigest, failing), LookupCode.NOT_FOUND);
+        Expect.fails(() -> save(s, signed.token(), SIGNED_DIGEST, failing), ValidationCode.CODE_INVALID);
         assertThat(receipts(s, key)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8092")
     @Test
     @DisplayName("SVC-GATE-39: no key for an author, a key made up for a registered key id, a zero signature and a signature of another key pair are one answer, ATTESTATION_SIGNATURE_INVALID, for save and whoami (the same code, args, message and details, the author text in none of them); only the server log tells no live key from a wrong signature")
     void gate39_oneAnswerWhateverTheReason(Scenario s) {
@@ -456,13 +472,7 @@ class AttestationGateRowsTest {
         String strangerId = PublicKeys.fingerprint(stranger.getPublic());
         String zeroSignature = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[64]);
 
-        Logger logger = (Logger) LoggerFactory.getLogger(SignedAttestationVerifier.class);
-        Level previous = logger.getLevel();
-        ListAppender<ILoggingEvent> events = new ListAppender<>();
-        events.start();
-        logger.addAppender(events);
-        logger.setLevel(Level.INFO);
-        try {
+        try (LogCapture log = LogCapture.of(SignedAttestationVerifier.class)) {
             record Case(String author, String unsigned, String expectedLog) {
             }
             // author A: a key id that no host key has; author B: the key id of the registered host key
@@ -481,9 +491,9 @@ class AttestationGateRowsTest {
                         token = token.substring(0, token.lastIndexOf('.') + 1) + zeroSignature;
                     }
                     String presented = token;
-                    events.list.clear();
+                    log.clear();
                     LedgerException failure = SAVE_TOOL.equals(tool)
-                            ? Expect.failure(() -> save(s, presented, SAVE_TOOL, DIGEST, create(s, operationKey, "x")),
+                            ? Expect.failure(() -> save(s, presented, DIGEST, create(s, operationKey, "x")),
                                     TrustCode.ATTESTATION_SIGNATURE_INVALID)
                             : Expect.failure(() -> asTool(WHOAMI, DIGEST,
                                     () -> s.bean(WhoamiService.class).whoami(presented, Channel.AUTHOR)),
@@ -498,17 +508,15 @@ class AttestationGateRowsTest {
                             failure.toString())) {
                         assertThat(surface).doesNotContain(c.author());
                     }
-                    assertThat(events.list).as("the server log has the line of the refusal").isNotEmpty()
-                            .allSatisfy(event -> assertThat(event.getFormattedMessage()).contains(c.expectedLog()));
+                    assertThat(log.lines()).as("the server log has the line of the refusal").isNotEmpty()
+                            .allSatisfy(line -> assertThat(line).contains(c.expectedLog()));
                 }
             }
-        } finally {
-            logger.detachAppender(events);
-            logger.setLevel(previous);
         }
         assertThat(issues(s)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8093")
     @Test
     @DisplayName("OPK-010: a token signed for the operation key A under the key B is ATTESTATION_BINDING_MISMATCH with details.field=operationKey and nothing written; the save with the key A and the same token is written once")
     void opk010_aTokenOfOneKeyCannotCarryAnother(Scenario s) {
@@ -518,14 +526,14 @@ class AttestationGateRowsTest {
         String keyB = newKey();
         String token = keys.token(author, SAVE_TOOL, keyA, DIGEST, now(s));
 
-        LedgerException withB = Expect.failure(() -> save(s, token, SAVE_TOOL, DIGEST, create(s, keyB, "under the key B")),
+        LedgerException withB = Expect.failure(() -> save(s, token, DIGEST, create(s, keyB, "under the key B")),
                 TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(withB.details()).containsEntry("field", List.of("operationKey"));
         assertThat(issues(s)).isZero();
         assertThat(receipts(s, keyB)).isZero();
         assertThat(receipts(s, keyA)).isZero();
 
-        SaveResult written = save(s, token, SAVE_TOOL, DIGEST, create(s, keyA, "under the key A"));
+        SaveResult written = save(s, token, DIGEST, create(s, keyA, "under the key A"));
         assertThat(written.author()).isEqualTo(author);
         assertThat(issues(s)).isEqualTo(1);
         assertThat(receipts(s, keyA)).isEqualTo(1);

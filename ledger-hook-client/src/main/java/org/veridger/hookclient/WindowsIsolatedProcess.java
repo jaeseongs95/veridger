@@ -6,7 +6,6 @@ import com.sun.jna.IntegerType;
 import com.sun.jna.Memory;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
-import com.sun.jna.Structure;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
 import java.io.IOException;
@@ -18,8 +17,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Starts the detached resident hook program on Windows with an explicit inheritable handle list
- * ({@code CreateProcessW} + {@code STARTUPINFOEXW} + {@code PROC_THREAD_ATTRIBUTE_HANDLE_LIST}) so it inherits only NUL
- * for standard input and the state folder log file for standard output/error, never extra pipe handles held by an
+ * ({@code CreateProcessW} + {@code STARTUPINFOEXW} + {@code PROC_THREAD_ATTRIBUTE_HANDLE_LIST}). The program inherits only
+ * NUL for standard input and the state folder log file for standard output/error, never extra pipe handles held by an
  * enclosing caller.
  *
  * <p>Package-private and reached only by {@link ResidentLauncher}; {@link #isSupported()} directly probes whether the
@@ -48,59 +47,72 @@ final class WindowsIsolatedProcess {
 
     private WindowsIsolatedProcess() {}
 
-    /** Win32 {@code SECURITY_ATTRIBUTES} structure. */
-    @Structure.FieldOrder({"nLength", "lpSecurityDescriptor", "bInheritHandle"})
-    public static class SecurityAttributes extends Structure {
+    /**
+     * Win32 {@code SECURITY_ATTRIBUTES} that lets a child process inherit the opened handle. The security descriptor between the
+     * length and the flag stays null: the handle gets the default one.
+     */
+    static final class SecurityAttributes extends Memory {
 
-        public int nLength;
-        public @Nullable Pointer lpSecurityDescriptor;
-        public int bInheritHandle;
+        SecurityAttributes() {
+            super(3L * Native.POINTER_SIZE);
+            clear();
+            setInt(0, (int) size());
+            setInt(2L * Native.POINTER_SIZE, 1);
+        }
     }
 
-    /** Win32 {@code STARTUPINFOW} structure. */
-    @Structure.FieldOrder({
-            "cb", "lpReserved", "lpDesktop", "lpTitle", "dwX", "dwY", "dwXSize", "dwYSize",
-            "dwXCountChars", "dwYCountChars", "dwFillAttribute", "dwFlags", "wShowWindow", "cbReserved2",
-            "lpReserved2", "hStdInput", "hStdOutput", "hStdError"
-    })
-    public static class StartupInfoW extends Structure {
+    /**
+     * Win32 {@code STARTUPINFOEXW} that gives a process its standard handles and the list of the handles that it inherits. The
+     * members that place a window (desktop, title, position, size, colors) and the reserved ones stay zero, as Win32 asks of
+     * members that are not used.
+     */
+    static final class StartupInfoEx extends Memory {
 
-        public int cb;
-        public @Nullable Pointer lpReserved;
-        public @Nullable Pointer lpDesktop;
-        public @Nullable Pointer lpTitle;
-        public int dwX;
-        public int dwY;
-        public int dwXSize;
-        public int dwYSize;
-        public int dwXCountChars;
-        public int dwYCountChars;
-        public int dwFillAttribute;
-        public int dwFlags;
-        public short wShowWindow;
-        public short cbReserved2;
-        public @Nullable Pointer lpReserved2;
-        public @Nullable Pointer hStdInput;
-        public @Nullable Pointer hStdOutput;
-        public @Nullable Pointer hStdError;
+        /** {@code dwFlags}, after the length, the three texts and the seven numbers of the window. */
+        private static final long FLAGS = 4L * Native.POINTER_SIZE + 7L * Integer.BYTES;
+        /** {@code hStdInput}, after the flags, one more number and the reserved pointer on its boundary. */
+        private static final long STANDARD_INPUT = pointerBoundary(FLAGS + 2L * Integer.BYTES) + Native.POINTER_SIZE;
+        private static final long STANDARD_OUTPUT = STANDARD_INPUT + Native.POINTER_SIZE;
+        private static final long STANDARD_ERROR = STANDARD_OUTPUT + Native.POINTER_SIZE;
+        /** {@code lpAttributeList}, the one member beyond {@code STARTUPINFOW}. */
+        private static final long ATTRIBUTE_LIST = STANDARD_ERROR + Native.POINTER_SIZE;
+
+        StartupInfoEx(Pointer input, Pointer output, Pointer error, Pointer attributeList) {
+            super(ATTRIBUTE_LIST + Native.POINTER_SIZE);
+            clear();
+            setInt(0, (int) size());
+            setInt(FLAGS, STARTF_USESTDHANDLES);
+            setPointer(STANDARD_INPUT, input);
+            setPointer(STANDARD_OUTPUT, output);
+            setPointer(STANDARD_ERROR, error);
+            setPointer(ATTRIBUTE_LIST, attributeList);
+        }
+
+        private static long pointerBoundary(long offset) {
+            return (offset + Native.POINTER_SIZE - 1) / Native.POINTER_SIZE * Native.POINTER_SIZE;
+        }
     }
 
-    /** Win32 {@code STARTUPINFOEXW} structure. */
-    @Structure.FieldOrder({"startupInfo", "lpAttributeList"})
-    public static class StartupInfoExW extends Structure {
+    /**
+     * Win32 {@code PROCESS_INFORMATION} that {@code CreateProcessW} fills in: the handles of the process and of its first thread,
+     * then their two ids, which nothing here needs.
+     */
+    static final class ProcessInformation extends Memory {
 
-        public StartupInfoW startupInfo = new StartupInfoW();
-        public @Nullable Pointer lpAttributeList;
-    }
+        private static final long THREAD = Native.POINTER_SIZE;
 
-    /** Win32 {@code PROCESS_INFORMATION} structure. */
-    @Structure.FieldOrder({"hProcess", "hThread", "dwProcessId", "dwThreadId"})
-    public static class ProcessInformation extends Structure {
+        ProcessInformation() {
+            super(2L * Native.POINTER_SIZE + 2L * Integer.BYTES);
+            clear();
+        }
 
-        public @Nullable Pointer hProcess;
-        public @Nullable Pointer hThread;
-        public int dwProcessId;
-        public int dwThreadId;
+        @Nullable Pointer process() {
+            return getPointer(0);
+        }
+
+        @Nullable Pointer thread() {
+            return getPointer(THREAD);
+        }
     }
 
     /** Pointer-sized unsigned Win32 integer type ({@code SIZE_T} / {@code DWORD_PTR}). */
@@ -129,7 +141,7 @@ final class WindowsIsolatedProcess {
      */
     static ResidentLauncher.StartedResident spawn(List<String> command, Path workingDirectory, Path logFile)
             throws IOException {
-        String commandLine = formatCommandLine(command);
+        String commandLine = WindowsCommandLine.of(command);
         if (Functions.KERNEL32 == null) {
             throw new IOException("kernel32 native boundary is not available on this host");
         }
@@ -139,7 +151,7 @@ final class WindowsIsolatedProcess {
     /** Package-private seam allowing deterministic unit tests with a fake {@link Kernel32} implementation. */
     static StartedProcess spawn(Kernel32 kernel, List<String> command, Path workingDirectory, Path logFile)
             throws IOException {
-        return spawnFormatted(kernel, formatCommandLine(command), workingDirectory, logFile);
+        return spawnFormatted(kernel, WindowsCommandLine.of(command), workingDirectory, logFile);
     }
 
     private static StartedProcess spawnFormatted(Kernel32 kernel, String commandLine, Path workingDirectory,
@@ -147,18 +159,20 @@ final class WindowsIsolatedProcess {
         String workDirText = workingDirectory.toAbsolutePath().normalize().toString();
         String logFileText = logFile.toAbsolutePath().normalize().toString();
 
-        Pointer hProcess = Pointer.NULL;
-        try {
-            try (SpawnResources resources = new SpawnResources(kernel)) {
+        // the blocks close their resources in the reverse order: the attribute list, the log, NUL, and last the process, which
+        // is closed only when the start failed (it is handed over otherwise); a failure of a close is added to the failure
+        // that ended the block
+        try (OwnedHandle process = new OwnedHandle(kernel)) {
+            try (OwnedHandle nul = new OwnedHandle(kernel);
+                    OwnedHandle log = new OwnedHandle(kernel);
+                    AttributeList attributes = new AttributeList(kernel)) {
                 SecurityAttributes sa = new SecurityAttributes();
-                sa.nLength = sa.size();
-                sa.bInheritHandle = 1;
 
                 Pointer hNul = openFile(kernel, "NUL", GENERIC_READ, OPEN_EXISTING, sa);
-                resources.setNul(hNul);
+                nul.hold(hNul);
 
                 Pointer hLog = openFile(kernel, logFileText, FILE_APPEND_DATA | SYNCHRONIZE, OPEN_ALWAYS, sa);
-                resources.setLog(hLog);
+                log.hold(hLog);
 
                 Memory attrListSize = new Memory(Native.POINTER_SIZE);
                 attrListSize.clear();
@@ -176,27 +190,21 @@ final class WindowsIsolatedProcess {
                 if (kernel.InitializeProcThreadAttributeList(attrList, 1, 0, attrListSize) == 0) {
                     throw failure("InitializeProcThreadAttributeList", Native.getLastError());
                 }
-                resources.setAttrList(attrList);
+                attributes.initialized(attrList);
 
                 // Deduplicated handle list: UpdateProcThreadAttribute rejects duplicate entries with ERROR_INVALID_PARAMETER.
-                // Keep the buffer strongly reachable in SpawnResources until DeleteProcThreadAttributeList runs.
+                // Keep the buffer strongly reachable in the attribute list until DeleteProcThreadAttributeList runs.
                 Memory handles = new Memory(2L * Native.POINTER_SIZE);
                 handles.setPointer(0, hNul);
                 handles.setPointer(Native.POINTER_SIZE, hLog);
-                resources.setHandles(handles);
+                attributes.keep(handles);
                 if (kernel.UpdateProcThreadAttribute(
                         attrList, 0, new SizeT(PROC_THREAD_ATTRIBUTE_HANDLE_LIST), handles,
                         new SizeT(handles.size()), Pointer.NULL, Pointer.NULL) == 0) {
                     throw failure("UpdateProcThreadAttribute", Native.getLastError());
                 }
 
-                StartupInfoExW startupInfoEx = new StartupInfoExW();
-                startupInfoEx.startupInfo.cb = startupInfoEx.size();
-                startupInfoEx.startupInfo.dwFlags = STARTF_USESTDHANDLES;
-                startupInfoEx.startupInfo.hStdInput = hNul;
-                startupInfoEx.startupInfo.hStdOutput = hLog;
-                startupInfoEx.startupInfo.hStdError = hLog;
-                startupInfoEx.lpAttributeList = attrList;
+                StartupInfoEx startupInfoEx = new StartupInfoEx(hNul, hLog, hLog, attrList);
 
                 Memory commandBuffer = toWideStringMemory(commandLine);
                 Memory workDirBuffer = toWideStringMemory(workDirText);
@@ -208,78 +216,15 @@ final class WindowsIsolatedProcess {
                     throw failure("CreateProcessW", Native.getLastError());
                 }
 
-                hProcess = processInfo.hProcess;
-                closeHandleChecked(kernel, processInfo.hThread);
+                process.hold(processInfo.process());
+                closeHandleChecked(kernel, processInfo.thread());
             }
+            Pointer hProcess = process.handOver();
             if (hProcess == null) {
                 throw new IOException("CreateProcessW gave no handle of the process");
             }
             return new StartedProcess(kernel, hProcess);
-        } catch (IOException | RuntimeException failure) {
-            closeHandleBestEffort(kernel, hProcess, failure);
-            throw failure;
         }
-    }
-
-    /** Formats {@code command} according to Windows CRT {@code CommandLineToArgvW} escaping rules. */
-    static String formatCommandLine(List<String> command) {
-        if (command.isEmpty()) {
-            throw new IllegalArgumentException("command must not be empty");
-        }
-        StringBuilder out = new StringBuilder();
-        for (int i = 0; i < command.size(); i++) {
-            String arg = command.get(i);
-            if (arg.indexOf('\0') >= 0) {
-                throw new IllegalArgumentException("command argument must not contain NUL characters");
-            }
-            if (i > 0) {
-                out.append(' ');
-            }
-            appendQuotedArgument(out, arg);
-        }
-        return out.toString();
-    }
-
-    private static void appendQuotedArgument(StringBuilder out, String arg) {
-        if (!needsQuoting(arg)) {
-            out.append(arg);
-            return;
-        }
-        out.append('"');
-        int backslashes = 0;
-        for (int i = 0; i < arg.length(); i++) {
-            char c = arg.charAt(i);
-            if (c == '\\') {
-                backslashes++;
-            } else if (c == '"') {
-                appendBackslashes(out, backslashes * 2 + 1);
-                out.append('"');
-                backslashes = 0;
-            } else {
-                appendBackslashes(out, backslashes);
-                out.append(c);
-                backslashes = 0;
-            }
-        }
-        appendBackslashes(out, backslashes * 2);
-        out.append('"');
-    }
-
-    private static boolean needsQuoting(String arg) {
-        if (arg.isEmpty()) {
-            return true;
-        }
-        for (int i = 0; i < arg.length(); i++) {
-            char c = arg.charAt(i);
-            if (c == ' ' || c == '\t' || c == '"') {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static void appendBackslashes(StringBuilder out, int count) {
-        out.repeat("\\", count);
     }
 
     private static Memory toWideStringMemory(String text) {
@@ -321,95 +266,72 @@ final class WindowsIsolatedProcess {
         }
     }
 
-    private static void closeHandleBestEffort(Kernel32 kernel, @Nullable Pointer handle, Throwable primary) {
-        if (handle == null || Pointer.nativeValue(handle) == 0L) {
-            return;
-        }
-        try {
-            closeHandleChecked(kernel, handle);
-        } catch (IOException | RuntimeException suppressed) {
-            primary.addSuppressed(suppressed);
-        }
-    }
-
     private static IOException failure(String operation, int lastError) {
         return new IOException(operation + " failed with error " + lastError);
     }
 
-    private static final class SpawnResources implements AutoCloseable {
+    /** A Win32 handle that is closed at the end of its block, unless it was handed over to its next owner before. */
+    private static final class OwnedHandle implements AutoCloseable {
 
         private final Kernel32 kernel;
-        private @Nullable Pointer hNul = Pointer.NULL;
-        private @Nullable Pointer hLog = Pointer.NULL;
-        private @Nullable Memory attrList;
-        private @Nullable Memory handles;
+        private @Nullable Pointer handle;
 
-        SpawnResources(Kernel32 kernel) {
+        OwnedHandle(Kernel32 kernel) {
             this.kernel = kernel;
         }
 
-        void setNul(Pointer handle) {
-            this.hNul = handle;
+        void hold(@Nullable Pointer opened) {
+            this.handle = opened;
         }
 
-        void setLog(Pointer handle) {
-            this.hLog = handle;
-        }
-
-        void setAttrList(Memory segment) {
-            this.attrList = segment;
-        }
-
-        void setHandles(Memory handles) {
-            this.handles = handles;
+        /** The handle, which the block no longer closes. */
+        @Nullable Pointer handOver() {
+            Pointer held = handle;
+            handle = null;
+            return held;
         }
 
         @Override
         public void close() throws IOException {
-            Throwable failure = null;
-            Memory list = attrList;
-            if (list != null) {
-                try {
-                    kernel.DeleteProcThreadAttributeList(list);
-                } catch (RuntimeException ex) {
-                    failure = ex;
-                }
-                list.close();
-            }
-            Memory inherited = handles;
-            if (inherited != null) {
-                inherited.close();
-            }
+            closeHandleChecked(kernel, handOver());
+        }
+    }
+
+    /**
+     * The attribute list of the start, once it is initialized, and the buffer of the handles that it points to, which must stay
+     * reachable until the list is deleted.
+     */
+    private static final class AttributeList implements AutoCloseable {
+
+        private final Kernel32 kernel;
+        private @Nullable Memory list;
+        private @Nullable Memory handles;
+
+        AttributeList(Kernel32 kernel) {
+            this.kernel = kernel;
+        }
+
+        void initialized(Memory initializedList) {
+            this.list = initializedList;
+        }
+
+        void keep(Memory handleBuffer) {
+            this.handles = handleBuffer;
+        }
+
+        @Override
+        public void close() {
+            Memory initialized = list;
+            Memory kept = handles;
+            list = null;
             handles = null;
-            attrList = null;
-            failure = closeOne(kernel, hLog, failure);
-            failure = closeOne(kernel, hNul, failure);
-            if (failure != null) {
-                if (failure instanceof IOException io) {
-                    throw io;
+            try (kept) {
+                if (initialized != null) {
+                    try (initialized) {
+                        kernel.DeleteProcThreadAttributeList(initialized);
+                    }
                 }
-                if (failure instanceof RuntimeException runtime) {
-                    throw runtime;
-                }
-                throw new IOException("failed releasing Windows spawn resources", failure);
             }
-        }
-
-        private static @Nullable Throwable closeOne(Kernel32 kernel, @Nullable Pointer handle, @Nullable Throwable failure) {
-            try {
-                closeHandleChecked(kernel, handle);
-            } catch (IOException | RuntimeException ex) {
-                return record(failure, ex);
-            }
-            return failure;
-        }
-
-        private static Throwable record(@Nullable Throwable first, Throwable next) {
-            if (first == null) {
-                return next;
-            }
-            first.addSuppressed(next);
-            return first;
         }
     }
 
@@ -473,6 +395,24 @@ final class WindowsIsolatedProcess {
         }
     }
 
+    /** What links the {@code kernel32} functions; a seam for the tests of a host without them. */
+    @FunctionalInterface
+    interface Linker {
+        Kernel32 link();
+    }
+
+    /**
+     * The {@code kernel32} functions, or null on a host that has no {@code kernel32} to link ({@link UnsatisfiedLinkError}). Any
+     * other failure is a fault of the program, not the absence of the functions, and is thrown.
+     */
+    static @Nullable Kernel32 linkKernel32(Linker linker) {
+        try {
+            return linker.link();
+        } catch (UnsatisfiedLinkError unavailable) {
+            return null;
+        }
+    }
+
     /**
      * Lazy native lookup holder so hosts where {@code /bin/sh} is executable never load {@code kernel32}. The Win32 call cannot
      * be avoided on Windows: {@code ProcessBuilder} of JDK 25 calls {@code CreateProcessW} with {@code bInheritHandles} TRUE
@@ -481,16 +421,16 @@ final class WindowsIsolatedProcess {
      */
     private static final class Functions {
 
-        static final @Nullable Kernel32 KERNEL32 = loadKernel32();
+        static final @Nullable Kernel32 KERNEL32 = linkKernel32(new NativeKernel32());
 
         private Functions() {}
+    }
 
-        private static @Nullable Kernel32 loadKernel32() {
-            try {
-                return Native.load("kernel32", Kernel32.class);
-            } catch (UnsatisfiedLinkError | RuntimeException unavailable) {
-                return null;
-            }
+    /** Links the {@code kernel32} of the host through JNA. */
+    private static final class NativeKernel32 implements Linker {
+        @Override
+        public Kernel32 link() {
+            return Native.load("kernel32", Kernel32.class);
         }
     }
 
@@ -501,7 +441,7 @@ final class WindowsIsolatedProcess {
                 Pointer lpFileName,
                 int dwDesiredAccess,
                 int dwShareMode,
-                @Nullable SecurityAttributes lpSecurityAttributes,
+                SecurityAttributes lpSecurityAttributes,
                 int dwCreationDisposition,
                 int dwFlagsAndAttributes,
                 @Nullable Pointer hTemplateFile);
@@ -532,7 +472,7 @@ final class WindowsIsolatedProcess {
                 int dwCreationFlags,
                 @Nullable Pointer lpEnvironment,
                 Pointer lpCurrentDirectory,
-                StartupInfoExW lpStartupInfo,
+                StartupInfoEx lpStartupInfo,
                 ProcessInformation lpProcessInformation);
 
         int WaitForSingleObject(Pointer hHandle, int dwMilliseconds);

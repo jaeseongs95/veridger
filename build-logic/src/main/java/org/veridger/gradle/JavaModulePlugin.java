@@ -61,7 +61,7 @@ public class JavaModulePlugin implements Plugin<Project> {
                 sonar.properties(properties -> properties.property("sonar.coverage.jacoco.xmlReportPaths",
                         aggregatedXml.get().getAsFile().getAbsolutePath()));
                 if (project.getPath().equals(VerifyRuntimeClasspath.TEST_PLATFORM)) {
-                    // test code: analysed as tests, not counted as product code that the tests must cover
+                    // test code: analyzed as tests, not counted as product code that the tests must cover
                     sonar.properties(properties -> {
                         properties.property("sonar.sources", "");
                         properties.property("sonar.tests", project.getLayout().getProjectDirectory().dir("src").getAsFile()
@@ -134,7 +134,7 @@ public class JavaModulePlugin implements Plugin<Project> {
 
     /**
      * The test suites by size, next to the built-in test suite (small tests). Each is a source set of its own (src/&lt;suite&gt;/java) that
-     * sees the main classes and the dependencies of the main code (the BOMs and patched versions with them) and adds the test libraries
+     * sees the main classes and the dependencies of the main code (the BOMs and patched versions with them). It adds the test libraries
      * of the built-in suite, with a test task of its own wired to check. Plain source sets, not JVM Test Suites: a JVM Test Suite adds
      * Gradle's own default JUnit Jupiter, whose metadata the dependency verification does not hold, next to the version of the Boot BOM.
      * The suites hold no test until a module's tests are moved into them; an empty suite costs nothing (NO-SOURCE).
@@ -243,7 +243,7 @@ public class JavaModulePlugin implements Plugin<Project> {
             task.getRuntimeArtifacts().addAll(externalArtifacts(project.getConfigurations().getByName("runtimeClasspath"))
                     .map(ids -> ids.stream().map(id -> id.getGroup() + ":" + id.getModule() + ":" + id.getVersion()).toList()));
         });
-        // The notices cover what a release ships; the test platform is test code that no release artifact holds, so it has no such check.
+        // The notices cover what a release ships; the test platform holds code used only for tests, which no release artifact holds, so it has no such check.
         if (!project.getPath().equals(VerifyRuntimeClasspath.TEST_PLATFORM)) {
             var checkThirdPartyNotices = project.getTasks().register("checkThirdPartyNotices", VerifyThirdPartyNotices.class, task -> {
                 task.setGroup("verification");

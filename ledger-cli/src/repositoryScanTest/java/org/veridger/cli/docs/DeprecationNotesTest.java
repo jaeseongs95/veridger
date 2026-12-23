@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.Deprecation;
 import org.veridger.domain.rule.Deprecation.Kind;
 import org.veridger.domain.rule.Deprecations;
@@ -17,6 +19,7 @@ import org.veridger.domain.rule.Deprecations;
  * of both parts names the deprecated part (in a code span) and its replacement, as the format requires
  * ({@code docs/RELEASE_NOTES_FORMAT.md}), and the format states that rule in both languages.
  */
+@VeridgerKind("UNIT")
 class DeprecationNotesTest {
 
     /** The languages whose {@code Deprecated} section does not name the part and its replacement. */
@@ -32,6 +35,7 @@ class DeprecationNotesTest {
         return missing;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6078")
     @Test
     @DisplayName("CMP-23 every deprecation of this release is in the Deprecated section of both parts of the note of the release that made it, with its replacement")
     void everyDeprecationIsInItsNote() {
@@ -42,6 +46,7 @@ class DeprecationNotesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6079")
     @Test
     @DisplayName("CMP-23 the check finds a deprecation named in both Deprecated sections, and misses one that a part leaves out or names in another section")
     void theCheckReadsTheDeprecatedSections() {
@@ -81,6 +86,7 @@ class DeprecationNotesTest {
                 .containsExactly(Language.EN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6080")
     @Test
     @DisplayName("CMP-24 the sections of the format hold the Deprecated section in both languages; the release note format states in both languages that a deprecation names its replacement and the major version that removes it, and points to the compatibility policy")
     void theFormatStatesTheRule() {

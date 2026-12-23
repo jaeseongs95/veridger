@@ -3,7 +3,6 @@
 package org.veridger.admin.console;
 
 import java.util.List;
-import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.GrantService.SyncResult;
@@ -38,19 +37,42 @@ final class FlashKeys {
         }
     }
 
+    /**
+     * Where a form goes once its operation is done: the page {@code address} of the console, which shows {@code message}. A
+     * {@code {name}} of the address is filled in from the attributes of {@code flash} or from the path of the request.
+     */
+    static String redirect(RedirectAttributes flash, FlashMessage message, String address) {
+        apply(flash, message);
+        return "redirect:" + address;
+    }
+
+    /** As {@link #redirect(RedirectAttributes, FlashMessage, String)} for a message without arguments. */
+    static String redirect(RedirectAttributes flash, String key, String address) {
+        return redirect(flash, FlashMessage.of(key), address);
+    }
+
     static FlashMessage milestoneStatus(BulkStatusResult result) {
         int changed = result.changed().size();
         if (changed == 0) {
             return FlashMessage.of("milestones.statusUnchanged");
         }
         if (result.unchangedCount() > 0) {
-            return new FlashMessage("milestones.bulkStatusPartial." + result.status().name(),
-                    List.of(changed, result.unchangedCount()));
+            String key = switch (result.status()) {
+                case ACTIVE -> "milestones.bulkStatusPartial.ACTIVE";
+                case CLOSED -> "milestones.bulkStatusPartial.CLOSED";
+                case ARCHIVED -> "milestones.bulkStatusPartial.ARCHIVED";
+            };
+            return new FlashMessage(key, List.of(changed, result.unchangedCount()));
         }
         if (changed == 1) {
             return FlashMessage.of("milestones.statusSaved");
         }
-        return new FlashMessage("milestones.bulkStatusSaved." + result.status().name(), List.of(changed));
+        String key = switch (result.status()) {
+            case ACTIVE -> "milestones.bulkStatusSaved.ACTIVE";
+            case CLOSED -> "milestones.bulkStatusSaved.CLOSED";
+            case ARCHIVED -> "milestones.bulkStatusSaved.ARCHIVED";
+        };
+        return new FlashMessage(key, List.of(changed));
     }
 
     static String milestoneSingleStatus(boolean changed) {
@@ -84,9 +106,11 @@ final class FlashKeys {
                 List.of(affected.size(), affectedSummary));
     }
 
-    /** Records status-changed flash plus a non-blocking warning flash when owner completion bypassed CHECK rules. */
-    static void afterOwnerStatusChange(RedirectAttributes flash, List<MissingRule> unchecked) {
-        flash.addFlashAttribute("flashKey", "status.changed");
+    /**
+     * Goes to {@code address} after the owner changed a status: the page says so, and it also warns, without blocking, when
+     * the completion bypassed CHECK rules.
+     */
+    static String afterOwnerStatusChange(RedirectAttributes flash, List<MissingRule> unchecked, String address) {
         if (!unchecked.isEmpty()) {
             String summary = unchecked.stream()
                     .map(m -> m.ruleId() + " v" + m.verNo() + " (" + m.title() + ")")
@@ -95,16 +119,25 @@ final class FlashKeys {
             flash.addFlashAttribute("flashWarningKey", "status.rulesUncheckedWarning");
             flash.addFlashAttribute("flashWarningArgs", new Object[] {unchecked.size(), summary});
         }
+        return redirect(flash, "status.changed", address);
     }
 
     /** What a synchronization of the scopes of a session did: nothing, or something. */
     static String grantSync(SyncResult result) {
-        return result.added() == 0 && result.revoked() == 0 ? "flash.grantUnchanged" : "flash.grantSynced";
+        return result.added() + result.revoked() + result.changed() == 0 ? "flash.grantUnchanged" : "flash.grantSynced";
     }
 
     /** The sentence of the choice of the place of the new attachment files. */
     static String storageChoice(Change result) {
-        return "attachments.storage." + result.name().toLowerCase(Locale.ROOT);
+        return switch (result) {
+            case SAVED -> "attachments.storage.saved";
+            case UNCHANGED -> "attachments.storage.unchanged";
+            case NOT_ALLOWED -> "attachments.storage.not_allowed";
+            case UNAVAILABLE -> "attachments.storage.unavailable";
+            case OVERLAPPING -> "attachments.storage.overlapping";
+            case INVALID_NAME -> "attachments.storage.invalid_name";
+            case NOT_EMPTY -> "attachments.storage.not_empty";
+        };
     }
 
     /**

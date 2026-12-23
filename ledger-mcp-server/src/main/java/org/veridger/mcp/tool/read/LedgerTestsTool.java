@@ -44,12 +44,14 @@ public class LedgerTestsTool implements ToolAdapter {
             @Choice(from = TestCaseState.class) String state,
             @McpToolParam(description = "param.tc_priority_filter", required = false)
             @Choice(from = TestCasePriority.class) String priority,
+            @McpToolParam(description = "param.tc_spec_filter", required = false) String spec_id,
+            @McpToolParam(description = "param.tc_without_test", required = false) Boolean without_test,
             @McpToolParam(description = "param.test_contains", required = false) String contains,
             @McpToolParam(description = "param.test_unmet_only", required = false) Boolean unmet_only,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return TestOutputs.of(reads.tests(_hostAttestation, new TestReadService.Query(project, milestone_id, milestone,
-                view, id, kind, state, priority, contains, unmet_only, max_rows, cursor)));
+                view, id, kind, state, priority, spec_id, without_test, contains, unmet_only, max_rows, cursor)));
     }
 }

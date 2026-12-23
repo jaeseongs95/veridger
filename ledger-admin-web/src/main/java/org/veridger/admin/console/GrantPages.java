@@ -20,6 +20,7 @@ import org.veridger.application.admin.SessionListStatus;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.model.LedgerSession;
+import org.veridger.domain.rule.ProvidedPreset;
 import org.veridger.domain.rule.Scope;
 
 /**
@@ -76,10 +77,12 @@ public class GrantPages {
      * @param earliestExpiry the earliest end of one of its live grants, or null
      * @param card           its live grants by project
      */
-    public record SessionDetail(LedgerSession session, Instant lastUsedAt, Instant earliestExpiry, SessionCard card) {
+    public record SessionDetail(LedgerSession session, @Nullable Instant lastUsedAt, @Nullable Instant earliestExpiry,
+            SessionCard card) {
 
         public String label() {
-            return session.alias() == null ? session.author() : session.alias();
+            String alias = session.alias();
+            return alias == null ? session.author() : alias;
         }
     }
 
@@ -140,6 +143,7 @@ public class GrantPages {
         model.put("filterProjects", access.allProjects());
         model.put("scopes", Scope.assignable());
         model.put("scopeGroups", SessionAccessView.GROUPS);
+        model.put("providedPresets", List.of(ProvidedPreset.values()));
         model.put("presets", access.presets());
         model.put("presetLimit", GrantPreset.MAX_PRESETS);
         model.put("statuses", List.of(SessionListStatus.values()));

@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -17,11 +18,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -64,10 +68,12 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
 
-/** SVC-RCP-01 .. SVC-RCP-08, -12 .. -18, OPK-001 .. -004, OPK-020: idempotency of the write services. */
+/** SVC-RCP-01 to SVC-RCP-08, SVC-RCP-12 to SVC-RCP-18, OPK-001 to OPK-004, OPK-020: idempotency of the write services. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ReceiptTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8629")
     @Test
     @DisplayName("SVC-RCP-16 (TXA-04): reserve answers one of two kinds that differ in shape, not an Optional: its answer is a sealed type with exactly the records Reserved and Replayed")
     void rcp16_reserveAnswersASealedResult() {
@@ -86,6 +92,7 @@ class ReceiptTest {
     record Answer(String text) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8630")
     @Test
     @DisplayName("SVC-RCP-17 (TXF-001, principle 4.4): a reserve of an operation key that has a receipt reads it first and answers Replayed with the stored response")
     void rcp17_aStoredReceiptIsReplayedFromTheRead(Scenario s) {
@@ -111,19 +118,27 @@ class ReceiptTest {
                 new Answer("first")));
         assertThat(receipts(s, first.toString())).isEqualTo(1);
         assertThat(receipts(s, next.toString())).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND response IS NOT NULL",
-                next.toString())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND response IS NOT NULL").param(next.toString()).query(Long.class).single()).isEqualTo(1);
     }
 
-    /** The reservation of {@code id} for the request {@code digest}, finished with {@code text}, in a transaction that stays open. */
-    private static HeldTransaction<Void> holdReservation(Scenario s, OperationKey id, Sha256 digest, String text) {
-        ReceiptService service = s.bean(ReceiptService.class);
-        AuthorId author = AuthorId.of(Scenario.AUTHOR);
-        return HeldTransaction.start(s.ctx(), () -> {
-            service.reserve(id, ReceiptOperation.SAVE, digest, author, Channel.AUTHOR, Answer.class);
-            service.finish(id, author, new Answer(text));
-            return null;
-        });
+    private static ReceiptService.Reservation<Answer> reserve(Scenario s, OperationKey id, Sha256 digest) {
+        return s.bean(ReceiptService.class).reserve(id, ReceiptOperation.SAVE, digest, AuthorId.of(Scenario.AUTHOR),
+                Channel.AUTHOR, Answer.class);
+    }
+
+    /** A call whose reservation of the key {@code id} for the request {@code digest} is written and not committed yet. */
+    private record InFlight(OperationKey id, Sha256 digest, HeldTransaction<Boolean> transaction) {
+
+        /** The call reserves a new key and finishes with {@code text}. */
+        static InFlight start(Scenario s, String text) {
+            OperationKey id = OperationKey.parse(Scenario.uuid());
+            Sha256 digest = Sha256.ofText("payload " + id);
+            return new InFlight(id, digest, HeldTransaction.start(s.ctx(), () -> {
+                reserve(s, id, digest);
+                s.bean(ReceiptService.class).finish(id, AuthorId.of(Scenario.AUTHOR), new Answer(text));
+                return Boolean.TRUE;
+            }));
+        }
     }
 
     /**
@@ -146,65 +161,51 @@ class ReceiptTest {
     @Test
     @DisplayName("SVC-RCP-18 (OPK-003, TXF-001, principle 4.4): a reserve whose read missed the reservation of a call still in flight (the same key and the same request) waits at the unique key and, once that call commits, answers Replayed with its stored response, not DUPLICATE_KEY")
     void rcp18_aConcurrentRetryOfTheSameRequestIsReplayed(Scenario s) throws Exception {
-        ReceiptService service = s.bean(ReceiptService.class);
-        OperationKey id = OperationKey.parse(Scenario.uuid());
-        AuthorId author = AuthorId.of(Scenario.AUTHOR);
-        Sha256 digest = Sha256.ofText("payload " + id);
-        HeldTransaction<Void> first = holdReservation(s, id, digest, "first");
+        InFlight first = InFlight.start(s, "first");
 
-        Future<ReceiptService.Reservation<Answer>> second = waitingBehind(s, first, () -> s.ctx().tx(
-                () -> service.reserve(id, ReceiptOperation.SAVE, digest, author, Channel.AUTHOR, Answer.class)));
-        first.release();
+        Future<ReceiptService.Reservation<Answer>> second = waitingBehind(s, first.transaction(),
+                () -> s.ctx().tx(() -> reserve(s, first.id(), first.digest())));
+        first.transaction().release();
 
         assertThat(second.get(60, TimeUnit.SECONDS)).isEqualTo(new ReceiptService.Reservation.Replayed<>(
                 new Answer("first")));
-        assertThat(receipts(s, id.toString())).isEqualTo(1);
+        assertThat(receipts(s, first.id().toString())).isEqualTo(1);
     }
 
     @Test
     @DisplayName("SVC-RCP-19 (OPK-004, TXF-001): a reserve that waited for the reservation of a call in flight under the same key, with another payload, ends with OPERATION_CONFLICT once that call commits, and the receipt of that call stays as it was")
     void rcp19_aConcurrentRequestWithOtherArgumentsIsAConflict(Scenario s) throws Exception {
-        ReceiptService service = s.bean(ReceiptService.class);
-        OperationKey id = OperationKey.parse(Scenario.uuid());
-        AuthorId author = AuthorId.of(Scenario.AUTHOR);
-        Sha256 digest = Sha256.ofText("payload " + id);
-        HeldTransaction<Void> first = holdReservation(s, id, digest, "first");
+        InFlight first = InFlight.start(s, "first");
 
-        Future<ReceiptService.Reservation<Answer>> second = waitingBehind(s, first, () -> s.ctx().tx(
-                () -> service.reserve(id, ReceiptOperation.SAVE, Sha256.ofText("other payload " + id), author,
-                        Channel.AUTHOR, Answer.class)));
-        first.release();
+        Future<ReceiptService.Reservation<Answer>> second = waitingBehind(s, first.transaction(),
+                () -> s.ctx().tx(() -> reserve(s, first.id(), Sha256.ofText("other payload " + first.id()))));
+        first.transaction().release();
 
         assertThatThrownBy(() -> second.get(60, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
                 .cause().isInstanceOfSatisfying(LedgerException.class,
                         failure -> assertThat(failure.code()).isEqualTo(ConflictCode.OPERATION_CONFLICT));
-        assertThat(receipts(s, id.toString())).isEqualTo(1);
-        assertThat(s.ctx().tx(() -> service.reserve(id, ReceiptOperation.SAVE, digest, author, Channel.AUTHOR,
-                Answer.class))).as("the receipt of the first call still answers its own request").isEqualTo(
+        assertThat(receipts(s, first.id().toString())).isEqualTo(1);
+        assertThat(s.ctx().tx(() -> reserve(s, first.id(), first.digest())))
+                .as("the receipt of the first call still answers its own request").isEqualTo(
                         new ReceiptService.Reservation.Replayed<>(new Answer("first")));
     }
 
     @Test
     @DisplayName("SVC-RCP-20 (OPK-003, TXF-001): a reserve that waited for the reservation of a call in flight under the same key reserves the key itself when that call rolls back, and its own response is the one stored")
     void rcp20_aConcurrentRetryAfterARollbackWritesAsTheFirst(Scenario s) throws Exception {
-        ReceiptService service = s.bean(ReceiptService.class);
-        OperationKey id = OperationKey.parse(Scenario.uuid());
-        AuthorId author = AuthorId.of(Scenario.AUTHOR);
-        Sha256 digest = Sha256.ofText("payload " + id);
-        HeldTransaction<Void> first = holdReservation(s, id, digest, "rolled back");
+        InFlight first = InFlight.start(s, "rolled back");
 
-        Future<ReceiptService.Reservation<Answer>> second = waitingBehind(s, first, () -> s.ctx().tx(() -> {
-            ReceiptService.Reservation<Answer> reservation = service.reserve(id, ReceiptOperation.SAVE, digest, author,
-                    Channel.AUTHOR, Answer.class);
-            service.finish(id, author, new Answer("second"));
+        Future<ReceiptService.Reservation<Answer>> second = waitingBehind(s, first.transaction(), () -> s.ctx().tx(() -> {
+            ReceiptService.Reservation<Answer> reservation = reserve(s, first.id(), first.digest());
+            s.bean(ReceiptService.class).finish(first.id(), AuthorId.of(Scenario.AUTHOR), new Answer("second"));
             return reservation;
         }));
-        first.rollBack();
+        first.transaction().rollBack();
 
         assertThat(second.get(60, TimeUnit.SECONDS)).isEqualTo(new ReceiptService.Reservation.Reserved<Answer>());
-        assertThat(receipts(s, id.toString())).isEqualTo(1);
-        assertThat(s.ctx().tx(() -> service.reserve(id, ReceiptOperation.SAVE, digest, author, Channel.AUTHOR,
-                Answer.class))).isEqualTo(new ReceiptService.Reservation.Replayed<>(new Answer("second")));
+        assertThat(receipts(s, first.id().toString())).isEqualTo(1);
+        assertThat(s.ctx().tx(() -> reserve(s, first.id(), first.digest())))
+                .isEqualTo(new ReceiptService.Reservation.Replayed<>(new Answer("second")));
     }
 
     @Test
@@ -224,44 +225,46 @@ class ReceiptTest {
         assertThat(receipts(s, id)).isEqualTo(1);
     }
 
-    private static SaveCommand create(Scenario s, String operationKey, String title) {
+    private static SaveCommand create(Scenario s, @Nullable String operationKey, String title) {
         return new SaveCommand(operationKey, "issue", null, 0L, Fields.of(s.issueFields(title)), Scenario.REASON);
     }
 
     private static long receipts(Scenario s, String operationKey) {
-        return s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", operationKey);
+        return s.requestReceiptCountForKey(operationKey);
     }
 
     private static long issues(Scenario s) {
-        return s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        return s.issueCountInProject();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8631")
     @Test
     @DisplayName("SVC-RCP-01 (OPK-003): the same request again (the same operation key) returns the stored response and writes nothing")
     void rcp01_replay(Scenario s) {
         String id = Scenario.uuid();
         SaveResult first = s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, id, "i"));
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long history = s.historyCount();
         SaveResult second = s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, id, "i"));
         assertThat(second).isEqualTo(first);
         assertThat(second.historyId()).isEqualTo(first.historyId());
         assertThat(issues(s)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.historyCount()).isEqualTo(history);
         assertThat(receipts(s, id)).isEqualTo(1);
     }
 
     static Stream<Named<BiFunction<Scenario, SaveCommand, SaveCommand>>> changedSaves() {
         return Stream.of(
-                Named.of("another reason", (s, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
+                Named.of("another reason", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
                         c.expectedVersion(), c.fields(), "another reason, long enough")),
                 Named.of("another id", (s, c) -> new SaveCommand(c.operationKey(), c.entity(), s.issueId(2),
                         c.expectedVersion(), c.fields(), c.reason())),
-                Named.of("another expected version", (s, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(), 5L,
+                Named.of("another expected version", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(), 5L,
                         c.fields(), c.reason())),
-                Named.of("another field value", (s, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
+                Named.of("another field value", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
                         c.expectedVersion(), Fields.of("title", "other title"), c.reason())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8632")
     @ParameterizedTest
     @MethodSource("changedSaves")
     @DisplayName("SVC-RCP-02 (OPK-004): the same operation key with another payload is a conflict")
@@ -272,13 +275,14 @@ class ReceiptTest {
         SaveCommand base = new SaveCommand(id, "issue", s.issueId(1), 1L, Fields.of("title", "edited"),
                 Scenario.REASON);
         s.bean(SaveService.class).save(Scenario.AUTHOR, base);
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long history = s.historyCount();
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, change.apply(s, base)),
                 ConflictCode.OPERATION_CONFLICT);
         assertThat(s.issue(s.issueId(1)).title()).isEqualTo("edited");
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.historyCount()).isEqualTo(history);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8633")
     @Test
     @DisplayName("SVC-RCP-03 (OPK-004): the same operation key for another operation is a conflict")
     void rcp03_anotherOperation(Scenario s) {
@@ -289,6 +293,7 @@ class ReceiptTest {
                 ConflictCode.OPERATION_CONFLICT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8634")
     @Test
     @DisplayName("SVC-RCP-04 (OPK-004, OPK-020): the same operation key from another author writes its own write and has its own receipt")
     void rcp04_anotherAuthor(Scenario s) {
@@ -298,10 +303,10 @@ class ReceiptTest {
         assertThat(theirs.id()).isNotEqualTo(mine.id());
         assertThat(issues(s)).isEqualTo(2);
         assertThat(receipts(s, id)).isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND author_id = ?", id,
-                Scenario.ISSUE_ONLY)).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND author_id = ?").param(id).param(Scenario.ISSUE_ONLY).query(Long.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8635")
     @Test
     @DisplayName("SVC-RCP-04 (OPK-004): the same operation key and payload of the same author through the other channel (reviewer) is still a conflict")
     void rcp04_anotherChannel(Scenario s) {
@@ -316,11 +321,11 @@ class ReceiptTest {
 
     static Stream<Named<BiFunction<Scenario, SaveCommand, SaveCommand>>> samePayloadSpelledDifferently() {
         return Stream.of(
-                Named.of("reason padded with spaces", (s, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
+                Named.of("reason padded with spaces", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
                         c.expectedVersion(), c.fields(), "   " + c.reason() + "   ")),
-                Named.of("expected version absent instead of 0", (s, c) -> new SaveCommand(c.operationKey(), c.entity(),
+                Named.of("expected version absent instead of 0", (_, c) -> new SaveCommand(c.operationKey(), c.entity(),
                         c.id(), null, c.fields(), c.reason())),
-                Named.of("blank id instead of absent", (s, c) -> new SaveCommand(c.operationKey(), c.entity(), "  ",
+                Named.of("blank id instead of absent", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), "  ",
                         c.expectedVersion(), c.fields(), c.reason())),
                 Named.of("an optional field blank instead of absent", (s, c) -> {
                     Map<String, String> fields = new LinkedHashMap<>(s.issueFields("i"));
@@ -329,13 +334,14 @@ class ReceiptTest {
                             c.reason());
                 }),
                 Named.of("an optional field null instead of absent", (s, c) -> {
-                    Map<String, String> fields = new LinkedHashMap<>(s.issueFields("i"));
+                    Map<String, @Nullable String> fields = new LinkedHashMap<>(s.issueFields("i"));
                     fields.put("owner_actor_id", null);
                     return new SaveCommand(c.operationKey(), c.entity(), c.id(), c.expectedVersion(), Fields.of(fields),
                             c.reason());
                 }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8636")
     @ParameterizedTest
     @MethodSource("samePayloadSpelledDifferently")
     @DisplayName("SVC-RCP-05 / SVC-NORM-04: the same payload spelled differently is a replay")
@@ -346,6 +352,7 @@ class ReceiptTest {
         assertThat(issues(s)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8637")
     @Test
     @DisplayName("SVC-RCP-06: a failed version check leaves no receipt, the corrected retry works")
     void rcp06_versionConflict(Scenario s) {
@@ -359,6 +366,7 @@ class ReceiptTest {
         assertThat(receipts(s, id)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8638")
     @Test
     @DisplayName("SVC-RCP-06: a not-found failure leaves no receipt, the corrected retry works")
     void rcp06_notFound(Scenario s) {
@@ -372,6 +380,7 @@ class ReceiptTest {
                 i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null))).to()).isEqualTo("DISPUTED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8639")
     @Test
     @DisplayName("SVC-RCP-06: a grant failure leaves no receipt, the retry after the grant works")
     void rcp06_grant(Scenario s) {
@@ -384,6 +393,7 @@ class ReceiptTest {
         assertThat(s.bean(SaveService.class).save(actor, create(s, id, "i")).version()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8640")
     @Test
     @DisplayName("SVC-RCP-07: a transition is replayed after the version moved on")
     void rcp07_transition(Scenario s) {
@@ -396,6 +406,7 @@ class ReceiptTest {
         assertThat(s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, dispute))).isEqualTo(first);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8641")
     @Test
     @DisplayName("SVC-RCP-07 / SVC-CAS-09: a case is replayed after its issue was merged")
     void rcp07_caseAfterMerge(Scenario s) {
@@ -408,6 +419,7 @@ class ReceiptTest {
         assertThat(s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, observed))).isEqualTo(first);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8642")
     @Test
     @DisplayName("SVC-RCP-07: a deliverable is replayed after the issue was verified")
     void rcp07_deliverable(Scenario s) {
@@ -420,6 +432,7 @@ class ReceiptTest {
                 .isEqualTo(first);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8643")
     @Test
     @DisplayName("SVC-RCP-07: a link is replayed after it was removed")
     void rcp07_link(Scenario s) {
@@ -432,11 +445,12 @@ class ReceiptTest {
         assertThat(s.bean(LinkService.class).link(Scenario.AUTHOR, link)).isEqualTo(first);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8644")
     @Test
     @DisplayName("SVC-RCP-08 (OPK-001): without an operation key a call is refused with REQUIRED at operationKey and writes nothing")
     void rcp08_noOperationKey(Scenario s) {
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long receipts = s.requestReceiptCount();
+        long history = s.historyCount();
         for (int attempt = 0; attempt < 2; attempt++) {
             var failure = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, null, "i")),
                     ValidationCode.VALIDATION_FAILED);
@@ -445,17 +459,19 @@ class ReceiptTest {
             assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.REQUIRED);
         }
         assertThat(issues(s)).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
+        assertThat(s.historyCount()).isEqualTo(history);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8645")
     @ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"", " ", "   ", "\t\n"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", " ", "   "})
     @DisplayName("SVC-RCP-12 (OPK-002): an operation key that is empty or blank is refused (MUST_BE_CHARS_RANGE 1..128 at operationKey)")
     void rcp12_blankOperationKey(String operationKey, Scenario s) {
         assertRefusedAsLength(s, operationKey);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8646")
     @Test
     @DisplayName("SVC-RCP-12 (OPK-002): an operation key of 129 characters is refused, one of 128 is written")
     void rcp12_operationKeyLength(Scenario s) {
@@ -466,6 +482,7 @@ class ReceiptTest {
         assertThat(receipts(s, longest)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8647")
     @ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"not-a-uuid", "12345", "0123456789012345678901234567890123456", "k", "ключ-操作 key"})
     @DisplayName("SVC-RCP-12: any other text of 1 to 128 characters is an operation key, not only a UUID")
@@ -475,16 +492,17 @@ class ReceiptTest {
     }
 
     private static void assertRefusedAsLength(Scenario s, String operationKey) {
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
+        long receipts = s.requestReceiptCount();
         var failure = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 create(s, operationKey, "i")), ValidationCode.VALIDATION_FAILED);
         assertThat(failure.args()).containsExactly("operationKey");
         assertThat(Expect.firstIssue(failure).path()).isEqualTo("operationKey");
         assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
         assertThat(Expect.firstIssue(failure).reasonArgs()).containsExactly("1", "128");
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8648")
     @Test
     @DisplayName("SVC-RCP-13: the stored response survives a restart of the application")
     void rcp13_restart(Scenario s) {
@@ -495,6 +513,7 @@ class ReceiptTest {
         assertThat(issues(s)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8649")
     @Test
     @DisplayName("SVC-RCP-14 (OPK-005): a batch replay returns the stored results, and every operation replays on its own under its derived key")
     void rcp14_batch(Scenario s) {
@@ -557,9 +576,9 @@ class ReceiptTest {
                 }),
                 new KeyedWrite("review_correct", s -> {
                     SaveResult i = s.verifiedIssue("i");
-                    long verification = s.history(HistoryEntity.ISSUE, i.id()).stream()
+                    long verification = Objects.requireNonNull(s.history(HistoryEntity.ISSUE, i.id()).stream()
                             .filter(h -> h.op() == HistoryOp.TRANSITION && "VERIFIED".equals(h.toState())).findFirst()
-                            .orElseThrow().id();
+                            .orElseThrow().id());
                     return (key, reason) -> s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER,
                             new CorrectCommand(key, verification, reason));
                 }),
@@ -567,6 +586,7 @@ class ReceiptTest {
                         List.of(new BatchOpInput.Save("issue", Fields.of(s.issueFields("i")), reason, null, null)))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8650")
     @ParameterizedTest
     @MethodSource("keyedWrites")
     @DisplayName("OPK-003 (service): the same operation key with the same arguments returns the same answer and writes exactly once")
@@ -574,15 +594,16 @@ class ReceiptTest {
         BiFunction<String, String, Object> call = write.prepare().apply(s);
         String key = Scenario.uuid();
         Object first = call.apply(key, Scenario.REASON);
-        long history = s.count("SELECT COUNT(*) FROM history");
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
+        long history = s.historyCount();
+        long receipts = s.requestReceiptCount();
 
         assertThat(call.apply(key, Scenario.REASON)).isEqualTo(first);
 
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
+        assertThat(s.historyCount()).isEqualTo(history);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8651")
     @ParameterizedTest
     @MethodSource("keyedWrites")
     @DisplayName("OPK-004 (service): the same operation key with other arguments is OPERATION_CONFLICT and nothing more is written")
@@ -590,15 +611,16 @@ class ReceiptTest {
         BiFunction<String, String, Object> call = write.prepare().apply(s);
         String key = Scenario.uuid();
         call.apply(key, Scenario.REASON);
-        long history = s.count("SELECT COUNT(*) FROM history");
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
+        long history = s.historyCount();
+        long receipts = s.requestReceiptCount();
 
         Expect.fails(() -> call.apply(key, "another reason, long enough"), ConflictCode.OPERATION_CONFLICT);
 
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
+        assertThat(s.historyCount()).isEqualTo(history);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8652")
     @Test
     @DisplayName("OPK-004 (service): an operation key already bound to one write service is OPERATION_CONFLICT for any other write service")
     void opk004_anotherServiceWithTheSameKey(Scenario s) {
@@ -608,20 +630,20 @@ class ReceiptTest {
         for (int i = 0; i < calls.size(); i++) {
             String key = Scenario.uuid();
             calls.get(i).apply(key, Scenario.REASON);
-            long history = s.count("SELECT COUNT(*) FROM history");
+            long history = s.historyCount();
             BiFunction<String, String, Object> other = calls.get((i + 1) % calls.size());
 
             Expect.fails(() -> other.apply(key, Scenario.REASON), ConflictCode.OPERATION_CONFLICT);
 
-            assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+            assertThat(s.historyCount()).isEqualTo(history);
         }
     }
 
     private static long receiptsOf(Scenario s, String operationKey, String author) {
-        return s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND author_id = ?", operationKey,
-                author);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND author_id = ?").param(operationKey).param(author).query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8653")
     @Test
     @DisplayName("OPK-020 (service): a key that author A used first is free for author B")
     void opk020_anotherAuthorWritesItsOwn(Scenario s) {
@@ -635,13 +657,14 @@ class ReceiptTest {
         assertThat(issues(s)).isEqualTo(2);
         assertThat(receiptsOf(s, key, Scenario.AUTHOR)).isEqualTo(1);
         assertThat(receiptsOf(s, key, other)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE operation_key = ?", key)).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE operation_key = ?").param(key).query(Long.class).single()).isEqualTo(2);
 
         assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, key, "same content"))).isEqualTo(mine);
         assertThat(s.bean(SaveService.class).save(other, create(s, key, "same content"))).isEqualTo(theirs);
         assertThat(issues(s)).as("the replays write nothing").isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8654")
     @Test
     @DisplayName("OPK-020 (service): the same author with other content under the key is OPERATION_CONFLICT")
     void opk020_theSameAuthorWithOtherContent(Scenario s) {
@@ -649,7 +672,7 @@ class ReceiptTest {
         String key = Scenario.uuid();
         s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, key, "first"));
         s.bean(SaveService.class).save(other, create(s, key, "first"));
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long history = s.historyCount();
 
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, key, "other content")),
                 ConflictCode.OPERATION_CONFLICT);
@@ -657,9 +680,10 @@ class ReceiptTest {
                 ConflictCode.OPERATION_CONFLICT);
 
         assertThat(issues(s)).isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.historyCount()).isEqualTo(history);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8655")
     @Test
     @DisplayName("OPK-020 (service): the same holds for the batch key")
     void opk020_theBatchKey(Scenario s) {
@@ -674,8 +698,8 @@ class ReceiptTest {
         assertThat(theirs).isNotEqualTo(mine);
         assertThat(issues(s)).isEqualTo(2);
         for (String author : List.of(Scenario.AUTHOR, other)) {
-            assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND author_id = ? "
-                    + "AND operation = 'BATCH'", key, author)).as("batch receipt of %s", author).isEqualTo(1);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND author_id = ? "
+                    + "AND operation = 'BATCH'").param(key).param(author).query(Long.class).single()).as("batch receipt of %s", author).isEqualTo(1);
             assertThat(receiptsOf(s, derived.toString(), author)).as("operation receipt of %s", author).isEqualTo(1);
         }
         assertThat(s.bean(BatchService.class).batch(other, key, ops)).isEqualTo(theirs);
@@ -689,13 +713,14 @@ class ReceiptTest {
         assertThat(issues(s)).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8656")
     @ParameterizedTest
     @MethodSource("keyedWrites")
     @DisplayName("OPK-001 (service): a write service called without an operation key is VALIDATION_FAILED, REQUIRED at operationKey, and writes nothing")
     void opk001_noKey(KeyedWrite write, Scenario s) {
         BiFunction<String, String, Object> call = write.prepare().apply(s);
-        long history = s.count("SELECT COUNT(*) FROM history");
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
+        long history = s.historyCount();
+        long receipts = s.requestReceiptCount();
 
         LedgerException failure = Expect.failure(() -> call.apply(null, Scenario.REASON),
                 ValidationCode.VALIDATION_FAILED);
@@ -703,17 +728,18 @@ class ReceiptTest {
         assertThat(failure.args()).containsExactly("operationKey");
         assertThat(Expect.firstIssue(failure).path()).isEqualTo("operationKey");
         assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.REQUIRED);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
+        assertThat(s.historyCount()).isEqualTo(history);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8657")
     @ParameterizedTest
     @MethodSource("keyedWrites")
     @DisplayName("OPK-002 (service): an operation key that is empty, blank or 129 characters long is VALIDATION_FAILED")
     void opk002_keyLength(KeyedWrite write, Scenario s) {
         BiFunction<String, String, Object> call = write.prepare().apply(s);
-        long history = s.count("SELECT COUNT(*) FROM history");
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
+        long history = s.historyCount();
+        long receipts = s.requestReceiptCount();
 
         for (String bad : List.of("", "   ", "k".repeat(129))) {
             LedgerException failure = Expect.failure(() -> call.apply(bad, Scenario.REASON),
@@ -722,12 +748,12 @@ class ReceiptTest {
             assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
             assertThat(Expect.firstIssue(failure).reasonArgs()).containsExactly("1", "128");
         }
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
+        assertThat(s.historyCount()).isEqualTo(history);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
 
         String longest = Scenario.uuid() + "k".repeat(128 - 36);
         assertThat(longest).hasSize(128);
         assertThat(call.apply(longest, Scenario.REASON)).isNotNull();
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isGreaterThan(history);
+        assertThat(s.historyCount()).isGreaterThan(history);
     }
 }

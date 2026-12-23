@@ -16,12 +16,15 @@ import org.veridger.application.support.Uploads;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-010: {@code max-file-bytes} 1 KiB, {@code staging-budget-bytes} 2 KiB and {@code max-open-per-owner} 2 (the settings of the
- * context). A begin over a limit or the budget is refused with ARTIFACT_LIMIT and no row, and nothing is cut: what was accepted keeps its
+ * context). An upload over a limit or the budget is refused with ARTIFACT_LIMIT and no row, and nothing is cut: what was accepted keeps its
  * declared size.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 @TestPropertySource(properties = {"ledger.attachments.max-file-bytes=1KB", "ledger.attachments.staging-budget-bytes=2KB",
         "ledger.attachments.max-open-per-owner=2"})
@@ -33,6 +36,7 @@ class AttachmentLimitsTest {
         return failure.args().stream().anyMatch(arg -> arg.contains(text));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8029")
     @Test
     @DisplayName("ATA-010: a file over the limit, a third open upload and a begin over the budget of the open uploads are refused with ARTIFACT_LIMIT and no row; the accepted ones keep their size")
     void ata010_limitsAndTheStagingBudget(Scenario s) {
@@ -47,7 +51,7 @@ class AttachmentLimitsTest {
         Expect.fails(() -> flow.begin(actor, Uploads.begin(Uploads.body(KIB + 1, 4))), ConflictCode.ARTIFACT_LIMIT);
         assertThat(mentions(tooLarge, "larger")).isTrue();
         assertThat(tooLarge.details().get("limit")).as("ATA-040: the detail names the limit").containsExactly("file-size");
-        assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", actor)).as("no row for a refused begin").isZero();
+        assertThat(s.uploadStagingCountForOwner(actor)).as("no row for a refused begin").isZero();
 
         Begun one = flow.begin(actor, Uploads.begin(first));
         Begun two = flow.begin(actor, Uploads.begin(second));
@@ -60,8 +64,8 @@ class AttachmentLimitsTest {
         assertThat(mentions(overBudget, "budget")).as("another author, no upload of its own, but the budget is used").isTrue();
         assertThat(overBudget.details().get("limit")).containsExactly("staging-budget");
 
-        assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", actor)).isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", other)).isZero();
+        assertThat(s.uploadStagingCountForOwner(actor)).isEqualTo(2);
+        assertThat(s.uploadStagingCountForOwner(other)).isZero();
         assertThat(flow.uploadStatus(actor, one.files().getFirst().uploadId()).size()).as("nothing was cut").isEqualTo(KIB);
         assertThat(flow.uploadStatus(actor, two.files().getFirst().uploadId()).size()).isEqualTo(KIB);
 

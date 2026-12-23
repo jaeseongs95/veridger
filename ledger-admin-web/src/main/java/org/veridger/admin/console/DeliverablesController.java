@@ -5,11 +5,11 @@ package org.veridger.admin.console;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DeliverableScreens;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.ModelAndView;
 
 /** The deliverables of every project, filtered and paged, and the page of one deliverable with its attachment (read only). */
 @Controller
@@ -37,16 +37,15 @@ public class DeliverablesController {
     }
 
     @GetMapping("/deliverables")
-    String list(@ModelAttribute("filter") DeliverableFilter filter, @ModelAttribute("dates") ListDateFilter dates,
-            Model model) {
-        pages.fill(model, listPages.deliverables(filter, dates, screens.deliverables(filter.request(), dates.query(true))));
-        return "deliverables";
+    ModelAndView list(@ModelAttribute("filter") DeliverableFilter filter,
+            @ModelAttribute("dates") ListDateFilter dates) {
+        return pages.page("deliverables",
+                listPages.deliverables(filter, dates, screens.deliverables(filter.request(), dates.query(true))));
     }
 
     /** One deliverable; {@code from} is the address of the list page it was opened from, for the way back. */
     @GetMapping("/deliverables/{id}")
-    String detail(@PathVariable("id") String id, @RequestParam(name = "from", required = false) String from, Model model) {
-        pages.fill(model, listPages.deliverable(screens.deliverable(id), from));
-        return "deliverable";
+    ModelAndView detail(@PathVariable("id") String id, @RequestParam(name = "from", required = false) String from) {
+        return pages.page("deliverable", listPages.deliverable(screens.deliverable(id), from));
     }
 }

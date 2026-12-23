@@ -2,9 +2,12 @@
 
 package org.veridger.database.repository;
 
+import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
@@ -23,13 +26,15 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class IssueQueryRepository {
 
-    /** Optional filters; {@code owner} matches explicit owner or the latest deliverable recorder. */
-    public record Filter(IssueStatus status, CodeValue severity, CodeValue category, Instant createdFrom,
-            Instant createdTo, String owner, AttentionKind attention, TaskId taskId) {
+    /** Optional filters; {@code owner} matches the assigned owner. */
+    public record Filter(@Nullable IssueStatus status, @Nullable CodeValue severity, @Nullable CodeValue category,
+            @Nullable Instant createdFrom, @Nullable Instant createdTo, @Nullable String owner,
+            @Nullable AttentionKind attention, @Nullable TaskId taskId) {
         public static final Filter NONE = new Filter(null, null, null, null, null, null, null, null);
 
-        public Filter(IssueStatus status, CodeValue severity, CodeValue category, Instant createdFrom,
-                Instant createdTo, String owner, AttentionKind attention) {
+        public Filter(@Nullable IssueStatus status, @Nullable CodeValue severity, @Nullable CodeValue category,
+                @Nullable Instant createdFrom, @Nullable Instant createdTo, @Nullable String owner,
+                @Nullable AttentionKind attention) {
             this(status, severity, category, createdFrom, createdTo, owner, attention, null);
         }
     }
@@ -43,121 +48,96 @@ public class IssueQueryRepository {
     public record Position(Instant at, IssueId id) {
     }
 
-    private static final String LATEST_DELIVERABLE_OWNER = "(SELECT d.recorded_by FROM deliverable d WHERE d.id = "
-            + "(SELECT MAX(d2.id) FROM deliverable d2 WHERE d2.target_entity = 'ISSUE' AND d2.target_id = issue.id))";
+    private static final String PAGE_SELECT = "SELECT id, title, category, severity, status, merged_into, "
+            + "owner_actor_id, version, created_at, updated_at ";
+    private static final String BASE_WHERE = "FROM issue WHERE project_id = :project";
+    /**
+     * The items of the milestone. The test for null stays although the text is written only with a milestone: without it PostgreSQL
+     * turns the list into a join and looks up each item of the milestone.
+     */
+    private static final String IN_MILESTONE = " AND (CAST(:milestoneId AS VARCHAR) IS NULL OR id IN (SELECT item_id "
+            + "FROM milestone_item WHERE project_id = :project AND item_kind = " + StateParameters.token(HistoryEntity.ISSUE)
+            + " AND milestone_id = :milestoneId))";
 
-    private static final String EFFECTIVE_OWNER = "COALESCE(owner_actor_id, " + LATEST_DELIVERABLE_OWNER + ")";
-
-    private static final String OWNER_EQUALS = "(owner_actor_id = :owner OR (owner_actor_id IS NULL "
-            + "AND EXISTS (SELECT 1 FROM deliverable d3 WHERE d3.target_entity = 'ISSUE' "
-            + "AND d3.recorded_by = :owner AND d3.target_id = issue.id) "
-            + "AND " + LATEST_DELIVERABLE_OWNER + " = :owner))";
+    private static final String PAGE_ROWS = PAGE_SELECT + BASE_WHERE;
+    private static final String COUNT_BASE = "SELECT COUNT(*) " + BASE_WHERE;
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
 
     public IssueQueryRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
         this.sqlBuilder = sqlBuilder;
     }
 
     public KeysetPage<IssueSummary> page(ProjectId project, Filter filter, MaxRows maxRows, Order order,
-            Position after) {
+            @Nullable Position after) {
         return page(project, filter, maxRows, order, DateQuery.NONE, after);
     }
 
     public KeysetPage<IssueSummary> page(ProjectId project, Filter filter, MaxRows maxRows, Order order,
-            DateQuery dates, Position after) {
+            DateQuery dates, @Nullable Position after) {
         return page(project, filter, maxRows, order, dates, after, null);
     }
 
     public KeysetPage<IssueSummary> page(ProjectId project, Filter filter, MaxRows maxRows, Order order,
-            DateQuery dates, Position after, String milestoneId) {
-        StringBuilder sql = new StringBuilder("SELECT id, title, category, severity, status, merged_into, "
-                + EFFECTIVE_OWNER + " AS effective_owner, version, created_at, updated_at ");
-        appendMatching(sql, filter, dates, milestoneId);
+            DateQuery dates, @Nullable Position after, @Nullable String milestoneId) {
         DateQuery sort = dates.defaultOrder(DateQuery.Column.CREATED, order == Order.OLDEST_FIRST);
-        if (after != null) {
-            sort.appendSeek(sql, "id", after.at(), false);
-        }
-        sort.appendOrder(sql, "id", false);
-        JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
-                .param("row_count", maxRows.value() + 1), project, filter, dates, milestoneId);
-        if (after != null) {
-            spec = sort.bindSeek(spec, after.at(), after.id().value());
-        }
-        return readPage(spec, maxRows);
+        ItemListPages.Seek seek = after == null ? null : new ItemListPages.Seek(after.at(), after.id().value());
+        ItemListPages pages = ItemListPages.of("issue", sort);
+        String sql = PAGE_ROWS + conditions(filter, dates, milestoneId) + (seek == null ? pages.first : pages.after);
+        JdbcClient.StatementSpec page = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"));
+        return readPage(bindMatching(ItemListPages.bind(page, sort, maxRows, seek), project, filter, dates, milestoneId), maxRows);
     }
 
-    public long count(ProjectId project, Filter filter, DateQuery dates, String milestoneId) {
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) ");
-        appendMatching(sql, filter, dates, milestoneId);
-        return bindMatching(jdbc.sql(sql.toString()), project, filter, dates, milestoneId)
+    public long count(ProjectId project, Filter filter, DateQuery dates, @Nullable String milestoneId) {
+        return bindMatching(jdbc.sql(countSql(filter, dates, milestoneId)), project, filter, dates, milestoneId)
                 .query(Long.class).single();
     }
 
-    private static void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, String milestoneId) {
-        sql.append("FROM issue WHERE project_id = :project");
-        if (filter.status() != null) {
-            sql.append(" AND status = :status");
-        }
-        if (filter.severity() != null) {
-            sql.append(" AND severity = :severity");
-        }
-        if (filter.category() != null) {
-            sql.append(" AND category = :category");
-        }
-        if (filter.createdFrom() != null) {
-            sql.append(" AND created_at >= :from");
-        }
-        if (filter.createdTo() != null) {
-            sql.append(" AND created_at <= :to");
-        }
-        if (filter.owner() != null) {
-            sql.append(" AND ").append(OWNER_EQUALS);
-        }
-        if (filter.attention() != null) {
-            sql.append(" AND ").append(AttentionSql.condition(filter.attention(), HistoryEntity.ISSUE));
-        }
-        if (filter.taskId() != null) {
-            sql.append(" AND EXISTS (SELECT 1 FROM issue_task it WHERE it.task_id = :taskId AND it.issue_id = issue.id)");
-        }
-        MilestoneRepository.appendItemFilter(sql, milestoneId, "id", HistoryEntity.ISSUE);
-        dates.appendRange(sql);
+    private static String countSql(Filter filter, DateQuery dates, @Nullable String milestoneId) {
+        return COUNT_BASE + conditions(filter, dates, milestoneId);
+    }
+
+    /**
+     * The conditions that are given, for the list and its count. One that is not given is not written: an optional condition
+     * ({@code :x IS NULL OR ...}) makes PostgreSQL expect almost no rows in the plan it keeps for a repeated statement.
+     */
+    private static String conditions(Filter filter, DateQuery dates, @Nullable String milestoneId) {
+        AttentionKind attention = filter.attention();
+        return (milestoneId == null ? "" : IN_MILESTONE)
+                + (filter.status() == null ? "" : " AND status = :status")
+                + (filter.severity() == null ? "" : " AND severity = :severity")
+                + (filter.category() == null ? "" : " AND category = :category")
+                + (filter.createdFrom() == null ? "" : " AND created_at >= :from")
+                + (filter.createdTo() == null ? "" : " AND created_at <= :to")
+                + (filter.owner() == null ? "" : " AND owner_actor_id = :owner")
+                + (filter.taskId() == null ? "" : " AND EXISTS (SELECT 1 FROM issue_task it WHERE it.task_id = :taskId "
+                        + "AND it.issue_id = issue.id)")
+                + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null)
+                + (attention == null ? "" : " AND " + AttentionSql.condition(attention, HistoryEntity.ISSUE));
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,
-            Filter filter, DateQuery dates, String milestoneId) {
-        spec = spec.param("project", project.value());
-        if (filter.status() != null) {
-            spec = spec.param("status", filter.status().name());
-        }
-        if (filter.severity() != null) {
-            spec = spec.param("severity", filter.severity().value());
-        }
-        if (filter.category() != null) {
-            spec = spec.param("category", filter.category().value());
-        }
-        if (filter.createdFrom() != null) {
-            spec = spec.param("from", UtcTime.toDb(filter.createdFrom()));
-        }
-        if (filter.createdTo() != null) {
-            spec = spec.param("to", UtcTime.toDb(filter.createdTo()));
-        }
-        if (filter.owner() != null) {
-            spec = spec.param("owner", filter.owner());
-        }
-        if (filter.taskId() != null) {
-            spec = spec.param("taskId", filter.taskId().value());
-        }
-        spec = MilestoneRepository.bindItemFilter(spec, milestoneId);
-        return dates.bindRange(spec);
+            Filter filter, DateQuery dates, @Nullable String milestoneId) {
+        IssueStatus status = filter.status();
+        CodeValue severity = filter.severity();
+        CodeValue category = filter.category();
+        TaskId taskId = filter.taskId();
+        return dates.bindItemRange(spec, "issue").param("project", project.value())
+                .param("status", status == null ? null : status.name(), Types.VARCHAR)
+                .param("severity", severity == null ? null : severity.value(), Types.VARCHAR)
+                .param("category", category == null ? null : category.value(), Types.VARCHAR)
+                .param("from", UtcTime.toDb(filter.createdFrom()), Types.TIMESTAMP)
+                .param("to", UtcTime.toDb(filter.createdTo()), Types.TIMESTAMP)
+                .param("owner", filter.owner(), Types.VARCHAR)
+                .param("taskId", taskId == null ? null : taskId.value(), Types.VARCHAR)
+                .param("milestoneId", milestoneId, Types.VARCHAR);
     }
-
 
     public KeysetPage<IssueSummary> search(ProjectId project, List<String> keywords, KeywordMatch match,
             MaxRows maxRows) {
-        if (keywords == null || keywords.isEmpty()) {
+        if (keywords.isEmpty()) {
             throw new IllegalArgumentException("keywords must not be empty");
         }
         List<String> terms = new ArrayList<>();
@@ -167,9 +147,7 @@ public class IssueQueryRepository {
                     + "OR LOWER(root_cause) LIKE LOWER(:k" + i + ") ESCAPE '\\')");
         }
         String joined = String.join(match == KeywordMatch.ALL ? " AND " : " OR ", terms);
-        String sql = "SELECT id, title, category, severity, status, merged_into, " + EFFECTIVE_OWNER
-                + " AS effective_owner, version, created_at, updated_at FROM issue WHERE project_id = :project AND ("
-                + joined + ") ORDER BY created_at DESC, id DESC";
+        String sql = PAGE_SELECT + "FROM issue WHERE project_id = :project AND (" + joined + ") ORDER BY created_at DESC, id DESC";
         JdbcClient.StatementSpec spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
                 .param("project", project.value()).param("row_count", maxRows.value() + 1);
         for (int i = 0; i < keywords.size(); i++) {
@@ -179,13 +157,14 @@ public class IssueQueryRepository {
     }
 
     private static KeysetPage<IssueSummary> readPage(JdbcClient.StatementSpec spec, MaxRows maxRows) {
-        List<IssueSummary> fetched = spec.query((rs, n) -> {
+        List<IssueSummary> fetched = spec.query((rs, _) -> {
             String merged = rs.getString("merged_into");
             return new IssueSummary(IssueId.of(rs.getString("id")), rs.getString("title"),
                     CodeValue.of(rs.getString("category")), CodeValue.of(rs.getString("severity")),
                     IssueStatus.valueOf(rs.getString("status")), merged == null ? null : IssueId.of(merged),
-                    rs.getString("effective_owner"), rs.getLong("version"), UtcTime.read(rs, "created_at"),
-                    UtcTime.read(rs, "updated_at"));
+                    rs.getString("owner_actor_id"), rs.getLong("version"),
+                    Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                    Objects.requireNonNull(UtcTime.read(rs, "updated_at")));
         }).list();
         return KeysetPage.of(fetched, maxRows.value());
     }

@@ -16,15 +16,19 @@ import org.springframework.boot.diagnostics.FailureAnalysis;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.FailureText;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.release.ReleaseOptionVectors;
 
 /**
  * Verifies {@link ManagementPortFailureAnalyzer} failure diagnostics and {@link LedgerAdminProperties} validation
  * boundaries, secret redaction, and Spring Boot property binding.
  */
+@VeridgerKind("INT")
 class AppPropertiesAndFailureAnalyzerTest {
 
     @EnableConfigurationProperties(LedgerAdminProperties.class)
@@ -47,11 +51,16 @@ class AppPropertiesAndFailureAnalyzerTest {
     }
 
     private static LedgerAdminProperties.Update validUpdate() {
-        return new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
+        return updateFrom("jaeseongs95/veridger");
+    }
+
+    private static LedgerAdminProperties.Update updateFrom(String repository) {
+        return new LedgerAdminProperties.Update(true, repository, "https://api.github.com",
                 List.of("GitHub.COM", "objects.githubusercontent.com"), Path.of("/etc/veridger/update"),
                 Duration.ofSeconds(10), "4.3.0", null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7942")
     @Test
     @DisplayName("Management port failure analyzer explains separate management port failures and ignores other causes")
     void managementPortFailureAnalyzerExplainsSeparatePortAndIgnoresOtherCauses() {
@@ -72,6 +81,7 @@ class AppPropertiesAndFailureAnalyzerTest {
         assertThat(analyzer.analyze(new IllegalStateException("unrelated startup failure"))).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7943")
     @Test
     @DisplayName("Admin properties redact secrets in string representation and enforce request size boundaries")
     void adminPropertiesRedactSecretsAndCheckRequestSizeBoundaries() {
@@ -104,6 +114,7 @@ class AppPropertiesAndFailureAnalyzerTest {
         assertThat(tooLargeSize.isMaxRequestSizeUsable()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7944")
     @Test
     @DisplayName("Admin properties validate OIDC sign-in combinations when either issuer or owner email is missing")
     void adminPropertiesValidatePartialOidcSettings() {
@@ -136,6 +147,7 @@ class AppPropertiesAndFailureAnalyzerTest {
         assertThat(mcp.isHealthUrlUsable()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0001")
     @Test
     @DisplayName("Update settings validate repository format, API base URL syntax and scheme, and positive timeout")
     void updateSettingsValidateRepositoryApiBaseUrlAndTimeout() {
@@ -156,6 +168,12 @@ class AppPropertiesAndFailureAnalyzerTest {
                 "https://api.github.com", hosts, dir, Duration.ofSeconds(5), "4.3.0", null);
         assertThat(blankRepo.isRepositoryUsable()).isFalse();
         assertThat(invalidRepo.isRepositoryUsable()).isFalse();
+        for (String repository : ReleaseOptionVectors.VALID_REPOSITORIES) {
+            assertThat(updateFrom(repository).isRepositoryUsable()).as(repository).isTrue();
+        }
+        for (String repository : ReleaseOptionVectors.INVALID_REPOSITORIES) {
+            assertThat(updateFrom(repository).isRepositoryUsable()).as(repository).isFalse();
+        }
 
         LedgerAdminProperties.Update blankApiUrl = new LedgerAdminProperties.Update(true, "o/r",
                 "  ", hosts, dir, Duration.ofSeconds(5), "4.3.0", null);
@@ -200,6 +218,7 @@ class AppPropertiesAndFailureAnalyzerTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7945")
     @Test
     @DisplayName("Spring property binding rejects zero max request size, zero update timeout, and malformed update API URL")
     void springPropertyBindingRejectsInvalidSizeTimeoutAndApiUrl() {

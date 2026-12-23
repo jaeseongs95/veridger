@@ -12,6 +12,10 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.StaticAssets;
 import tools.jackson.databind.JsonNode;
@@ -22,11 +26,13 @@ import tools.jackson.databind.json.JsonMapper;
  * an SPA fetch fails, and that live status polling surfaces restart feedback on 5xx responses and triggers a page
  * reload once the host updater leaves {@code STAGING}/{@code PENDING}.
  */
+@VeridgerKind("CLI")
 class UpdatePageScriptTest {
 
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"upd-results\">(\\{.*?})</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1322")
     @Test
     @DisplayName("#modal-apply-update blocks ESC/backdrop/close while submitting and unlocks cleanly when the SPA POST fetch fails")
     void applyModalUnlocksAfterSpaFetchFailure(@TempDir Path dir) throws Exception {
@@ -139,6 +145,7 @@ class UpdatePageScriptTest {
         assertThat(result.get("writeErrorVisible").asBoolean()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1323")
     @Test
     @DisplayName("/updates live polling updates progress text on 5xx and reloads when staging state transitions")
     void livePollingShowsRestartFeedbackAndReloadsOnStateChange(@TempDir Path dir) throws Exception {
@@ -222,6 +229,7 @@ class UpdatePageScriptTest {
         assertThat(result.get("nextState").asString()).isEqualTo("PENDING");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1324")
     @Test
     @DisplayName("/updates live polling stops immediately and triggers reload on 401/403 authentication expiry")
     void livePollingStopsOnUnauthorizedOrForbidden(@TempDir Path dir) throws Exception {
@@ -288,6 +296,69 @@ class UpdatePageScriptTest {
             assertThat(result.get("status").asInt()).isEqualTo(statusCode);
             assertThat(result.get("calls").asInt()).as("status %d stopped after first poll", statusCode).isEqualTo(1);
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "400 | {} | Not read (HTTP 400).",
+        "404 | {} | Not read (HTTP 404).",
+        "429 | {} | Not read (HTTP 429).",
+        "500 | {} | Server is restarting...",
+        "200 | <html></html> | Not read (HTTP 200).",
+        "200 | {} | Not read (HTTP 200).",
+        "200 | null | Not read (HTTP 200)."
+    })
+    @DisplayName("/updates live polling asks less and less often after every refused or unreadable answer and says why, "
+            + "without loading the page again, and goes back to its pace and its text with the next good answer")
+    void livePollingBacksOffFromEveryRefusedAnswer(int status, String body, String told, @TempDir Path dir) throws Exception {
+        String html = """
+                <!DOCTYPE html>
+                <html lang="en">
+                <head><meta charset="UTF-8"><title>Updates</title></head>
+                <body>
+                <div id="navigation-status" hidden></div>
+                <main id="main">
+                  <section class="card" data-update-status-url="updates/status" data-update-state="STAGING"
+                           data-update-version="15.0.2" data-update-restarting="Server is restarting..."
+                           data-update-poll-failed="Not read (HTTP {0}).">
+                    <div class="alert alert-info" data-update-progress><p>Downloading and verifying...</p></div>
+                  </section>
+                </main>
+                <pre id="upd-results"></pre>
+                <script src="js/before.js"></script>
+                <script type="module" src="js/admin/main.js"></script>
+                </body>
+                </html>
+                """;
+        String before = """
+                "use strict";
+                const upd = { errors: [], delays: [], texts: [], reloads: 0 };
+                document.addEventListener("veridger:update-reload", (e) => { e.preventDefault(); upd.reloads += 1; });
+                window.addEventListener("error", (e) => upd.errors.push(String(e.message)));
+                window.addEventListener("unhandledrejection", (e) => upd.errors.push(String(e.reason)));
+                const realSetTimeout = window.setTimeout.bind(window);
+                window.setTimeout = (fn, delay, ...args) => {
+                  if (delay < 1000) { return realSetTimeout(fn, delay, ...args); }
+                  upd.delays.push(delay);
+                  upd.texts.push(document.querySelector("[data-update-progress] p").textContent);
+                  if (upd.delays.length === 8) {
+                    document.getElementById("upd-results").textContent = JSON.stringify(upd);
+                    return 0;
+                  }
+                  return realSetTimeout(fn, 0, ...args);
+                };
+                window.fetch = async () => upd.delays.length === 6
+                  ? { ok: true, status: 200, json: async () => ({ state: "STAGING", currentVersion: "15.0.2" }) }
+                  : new Response('%s', { status: %d });
+                """.formatted(body, status);
+
+        JsonNode result = runBrowserScenario(dir, html, before, "");
+        assertThat(result.get("errors").size()).as("%s", result.get("errors")).isZero();
+        assertThat(result.get("reloads").asInt()).isZero();
+        assertThat(result.get("delays").valueStream().map(JsonNode::asInt)).as("the pace of the poll")
+                .containsExactly(2000, 2000, 4000, 8000, 15000, 15000, 2000, 2000);
+        assertThat(result.get("texts").valueStream().map(JsonNode::asString))
+                .containsExactly("Downloading and verifying...", told, told, told, told, told, "Downloading and verifying...", told);
     }
 
     private static JsonNode runBrowserScenario(Path dir, String html, String beforeJs, String scenarioJs) throws Exception {

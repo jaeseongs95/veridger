@@ -36,13 +36,16 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * The registration of the one passkey of the owner (PSK-ENR-04, PSK-ENR-06 .. PSK-ENR-09, SEC-AW-01), in a context whose
+ * The registration of the one passkey of the owner (PSK-ENR-04, PSK-ENR-06 to PSK-ENR-09, SEC-AW-01), in a context whose
  * database has no live passkey to begin with ({@link AdminTestInfrastructure#OWNER_PASSKEY_PROPERTY} is {@code false}): only one
  * passkey may be live, so these tests cannot run where {@link TestPasskeys#OWNER} is registered. Every test starts from the reset
  * of the owner's shell ({@code passkey-code --remove-existing}, whose code opens the enrolment session).
  */
+@VeridgerKind("INT")
 @AdminTest
 class PasskeyRegistrationTest {
 
@@ -109,6 +112,7 @@ class PasskeyRegistrationTest {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PASSKEY_ALREADY_REGISTERED"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7824")
     @Test
     @DisplayName("PSK-ENR-04: with no live passkey the session of a one-time code registers one (label, audit row by code:enroll), the passkey signs in a browser that writes directly, and the only passkey cannot be closed (409 PASSKEY_LAST_KEY)")
     void enr04_registerSignInAndTheOnlyOneIsKept() throws Exception {
@@ -135,6 +139,7 @@ class PasskeyRegistrationTest {
         assertThat(passkeys.live()).extracting(OwnerPasskey::credentialId).containsExactly(added.credentialId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7825")
     @Test
     @DisplayName("PSK-ENR-06: while a passkey is live the registration endpoints answer 409 PASSKEY_ALREADY_REGISTERED (the options and the credential, in English and in Korean) and no row is added: no credential, counter or audit row")
     void enr06_aSecondPasskeyIsRefusedAtTheEndpoints() throws Exception {
@@ -165,6 +170,7 @@ class PasskeyRegistrationTest {
         assertThat(passkeys.live()).extracting(OwnerPasskey::label).containsExactly("only-one");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7826")
     @Test
     @DisplayName("PSK-ENR-07: the passkey page offers the Register button only while no passkey is live; otherwise it says that one passkey is allowed (English and Korean, enrolment session and owner session)")
     void enr07_thePageShowsTheNoticeInsteadOfTheButton() throws Exception {
@@ -194,6 +200,7 @@ class PasskeyRegistrationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7827")
     @Test
     @DisplayName("PSK-ENR-08: after the reset (passkey-code --remove-existing) the passkey registers again: the old one is closed (a revocation row, its credential row stays), the new one is the one live passkey and signs in")
     void enr08_aNewPasskeyRegistersAfterTheReset() throws Exception {
@@ -214,6 +221,7 @@ class PasskeyRegistrationTest {
         PasskeyCeremonies.signIn(mvc, replacement);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7828")
     @Test
     @DisplayName("PSK-ENR-09: an installation that already holds two live passkeys keeps them: both sign in, a new registration is refused, one can be closed on the page, the last one cannot, and the registration is open again only after the reset")
     void enr09_anInstallationWithTwoPasskeysKeepsThem() throws Exception {
@@ -245,6 +253,7 @@ class PasskeyRegistrationTest {
         assertThat(passkeys.live()).extracting(OwnerPasskey::label).containsExactly("after-reset");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7829")
     @Test
     @DisplayName("SEC-AW-01: WebAuthn signatureCount advances monotonically in V13 owner_passkey_counter and rejects rolled-back or cloned assertions")
     void aw01_signCountRollbackIsRejectedWhileAdvancingCounterSucceeds() throws Exception {

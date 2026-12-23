@@ -39,6 +39,8 @@ import org.veridger.testplatform.database.ClonedDataSourceConfiguration;
 import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ContextConfiguration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * REPO-061 (F10), as a {@code @DataJdbcTest} slice (principle 7.2: a Spring Data JDBC repository is tested with the Data
@@ -50,6 +52,7 @@ import org.springframework.test.context.ContextConfiguration;
  */
 // The DataSource is the one of the test database support (the shared pool, every connection in the schema of this context), so
 // Boot's own replacement of the database is switched off (Replace.NONE).
+@VeridgerKind("INT")
 @DataJdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ContextConfiguration(classes = ReservedWordColumnsDataJdbcTest.Slice.class, initializers = ClonedDatabaseInitializer.class)
@@ -91,13 +94,14 @@ class ReservedWordColumnsDataJdbcTest {
     @Autowired
     private OwnerAuditRepository audit;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0492")
     @Test
     @DisplayName("REPO-061 a grant keeps its scope in grant_scope, a history row and an audit row their time in occurred_at")
     void theRenamedColumnsAreWrittenAndRead() {
         jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('P1', 'P1', 'p', 1, 'user:owner')")
                 .update();
 
-        grants.insert(SessionGrant.issue(1L, AuthorId.of("claude:a"), ProjectId.of("P1"), Scope.DELIVERABLE,
+        grants.insert(SessionGrant.issue(1L, AuthorId.of("claude:a"), ProjectId.of("P1"), Scope.DELIVERABLE_ADD,
                 AuthorId.OWNER, WHEN, null, null));
         history.insert(new HistoryEntry(1L, WHEN, AuthorId.of("claude:a"), "ledger_author", ActorAssurance.DECLARED,
                 HistoryEntity.ISSUE, "P1-I-0001", HistoryOp.CREATE, null, null, JsonDocument.EMPTY_OBJECT, null,
@@ -106,8 +110,8 @@ class ReservedWordColumnsDataJdbcTest {
         audit.insert(new OwnerAuditEntry(1L, WHEN, "token:owner", OwnerAction.GRANT_ISSUED, "claude:a|P1", null));
 
         assertThat(jdbc.sql("SELECT grant_scope FROM session_grant WHERE id = 1").query(String.class).single())
-                .isEqualTo("DELIVERABLE");
-        assertThat(grants.findById(1L)).get().extracting(SessionGrant::scope).isEqualTo(Scope.DELIVERABLE);
+                .isEqualTo("DELIVERABLE_ADD");
+        assertThat(grants.findById(1L)).get().extracting(SessionGrant::scope).isEqualTo(Scope.DELIVERABLE_ADD);
         assertThat(history.findById(1L)).get().extracting(HistoryEntry::at).isEqualTo(WHEN);
         assertThat(audit.findBySubjectOrderById("claude:a|P1")).extracting(OwnerAuditEntry::at).containsExactly(WHEN);
         assertThat(jdbc.sql("SELECT occurred_at FROM history WHERE id = 1").query(java.time.LocalDateTime.class)

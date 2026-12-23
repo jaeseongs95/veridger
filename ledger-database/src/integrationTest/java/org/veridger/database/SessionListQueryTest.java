@@ -11,9 +11,12 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -37,6 +40,7 @@ import org.veridger.domain.value.AuthorId;
  * each session, the narrowing by search, host, project and scope, the counts of the whole list, and the aggregates of the live
  * grants. Each test gives its sessions a host and its grants authors of its own, so that what other tests left does not matter.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class SessionListQueryTest {
 
@@ -65,18 +69,17 @@ class SessionListQueryTest {
         return "lst" + SEQUENCE.incrementAndGet();
     }
 
-    private void session(String author, long number, String alias, boolean deleted) {
-        ctx.tx(() -> {
+    private void session(String author, long number, @Nullable String alias, boolean deleted) {
+        ctx.txVoid(() -> {
             sessions.insert(AuthorId.of(author), number, alias, true, null);
             if (deleted) {
                 sessions.end(new LedgerSession(author, number, alias, LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0,
                         null), true);
             }
-            return null;
         });
     }
 
-    private SessionGrant grant(Project project, String author, Scope scope, Instant expiresAt) {
+    private SessionGrant grant(Project project, String author, Scope scope, @Nullable Instant expiresAt) {
         return ctx.tx(() -> store.insert(SessionGrant.issue(ids.next(Counter.SESSION_GRANT), AuthorId.of(author),
                 project.id(), scope, AuthorId.OWNER, GRANTED, expiresAt, null)));
     }
@@ -88,11 +91,12 @@ class SessionListQueryTest {
         return found;
     }
 
-    private List<String> page(SessionFilter filter, SessionKey after, int limit) {
+    private List<String> page(SessionFilter filter, @Nullable SessionKey after, int limit) {
         return sessions.listedPage(filter, NOW, SessionSort.ALIAS, after, limit).stream()
                 .map(row -> row.session().author()).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0148")
     @Test
     @DisplayName("a page is a keyset page of the latest generation of each session in alias order (the author where there is no alias); a deleted session is not listed")
     void keysetPageOfTheLatestGenerations() {
@@ -134,6 +138,7 @@ class SessionListQueryTest {
                 .doesNotContain(deleted, closedLast);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0147")
     @Test
     @DisplayName("the narrowing: search in any case with % and _ literal, the exact host, a live grant on a project, a live grant of a scope, both in one grant, an empty list passes none")
     void narrowing() {
@@ -148,11 +153,11 @@ class SessionListQueryTest {
         session(two, 1, "weekly", false);
         session(three, 1, null, false);
         session(other + ":one", 1, "Nightly Review", false);
-        grant(p1, one, Scope.ISSUE, null);
+        grant(p1, one, Scope.ISSUE_CREATE, null);
         grant(p2, one, Scope.VERIFY, null);
         grant(p1, two, Scope.TASK_CREATE, NOW.plusSeconds(60));
-        grant(p2, two, Scope.SPEC, NOW);
-        SessionGrant revoked = grant(p1, three, Scope.ISSUE, null);
+        grant(p2, two, Scope.SPEC_CREATE, NOW);
+        SessionGrant revoked = grant(p1, three, Scope.ISSUE_CREATE, null);
         ctx.tx(() -> state.revoke(revoked.id(), NOW));
 
         assertThat(authors(new SessionFilter(null, host, null, null), NOW)).containsExactly(three, one, two);
@@ -174,12 +179,12 @@ class SessionListQueryTest {
                 .containsExactly(one, two);
         assertThat(authors(new SessionFilter(null, host, List.of(p1.id().value(), p2.id().value()), null), NOW))
                 .containsExactly(one, two);
-        assertThat(authors(new SessionFilter(null, host, null, List.of("ISSUE")), NOW)).containsExactly(one);
+        assertThat(authors(new SessionFilter(null, host, null, List.of("ISSUE_CREATE")), NOW)).containsExactly(one);
         assertThat(authors(new SessionFilter(null, host, null, List.of("VERIFY", "TASK_CREATE")), NOW))
                 .containsExactly(one, two);
-        assertThat(authors(new SessionFilter(null, host, List.of(p2.id().value()), List.of("ISSUE")), NOW))
+        assertThat(authors(new SessionFilter(null, host, List.of(p2.id().value()), List.of("ISSUE_CREATE")), NOW))
                 .as("one grant must fit the project and the scope").isEmpty();
-        assertThat(authors(new SessionFilter(null, host, List.of(p1.id().value()), List.of("ISSUE")), NOW))
+        assertThat(authors(new SessionFilter(null, host, List.of(p1.id().value()), List.of("ISSUE_CREATE")), NOW))
                 .containsExactly(one);
         assertThat(authors(new SessionFilter("nightly", host, List.of(p2.id().value()), List.of("VERIFY")), NOW))
                 .as("every narrowing together").containsExactly(one);
@@ -193,6 +198,7 @@ class SessionListQueryTest {
         assertThat(sessions.countListedByHost()).containsEntry(host, 3).containsEntry(other, 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0146")
     @Test
     @DisplayName("the live grants of the sessions of a page by key, as of a moment")
     void grantAggregates() {
@@ -201,16 +207,16 @@ class SessionListQueryTest {
         int number = SEQUENCE.incrementAndGet();
         String a = "claude:agg" + number + "a";
         String b = "claude:agg" + number + "b";
-        grant(p, a, Scope.ISSUE, null);
         grant(p, a, Scope.ISSUE_CREATE, null);
-        grant(p, a, Scope.TASK, null);
+        grant(p, a, Scope.ISSUE_UPDATE, null);
         grant(p, a, Scope.TASK_CREATE, null);
+        grant(p, a, Scope.TASK_UPDATE, null);
         grant(p, a, Scope.VERIFY, null);
-        grant(q, a, Scope.ISSUE, null);
+        grant(q, a, Scope.ISSUE_CREATE, null);
         grant(p, b, Scope.ISSUE_CREATE, NOW.plusSeconds(1));
-        SessionGrant closed = grant(p, a, Scope.SPEC, null);
+        SessionGrant closed = grant(p, a, Scope.SPEC_CREATE, null);
         ctx.tx(() -> state.revoke(closed.id(), NOW));
-        grant(p, a, Scope.DELIVERABLE, NOW);
+        grant(p, a, Scope.DELIVERABLE_ADD, NOW);
 
         List<String> asked = new ArrayList<>();
         asked.add(a);
@@ -220,8 +226,8 @@ class SessionListQueryTest {
         assertThat(found).extracting(grant -> grant.authorId().value()).containsOnly(a, b);
         assertThat(found).filteredOn(grant -> Objects.equals(a, grant.authorId().value())).hasSize(6);
         assertThat(found).filteredOn(grant -> Objects.equals(a, grant.authorId().value()) && Objects.equals(p.id(), grant.projectId()))
-                .extracting(SessionGrant::scope).containsExactly(Scope.ISSUE, Scope.ISSUE_CREATE, Scope.TASK,
-                        Scope.TASK_CREATE, Scope.VERIFY);
+                .extracting(SessionGrant::scope).containsExactly(Scope.ISSUE_CREATE, Scope.ISSUE_UPDATE, Scope.TASK_CREATE,
+                        Scope.TASK_UPDATE, Scope.VERIFY);
         assertThat(found).filteredOn(grant -> Objects.equals(b, grant.authorId().value())).hasSize(1);
         assertThat(found.getFirst().authorId().value()).as("in author order").isEqualTo(a);
         assertThat(found.getLast().authorId().value()).isEqualTo(b);

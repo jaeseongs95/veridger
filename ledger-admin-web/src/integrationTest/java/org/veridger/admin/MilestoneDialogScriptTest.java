@@ -23,6 +23,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -48,6 +50,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>The browser is looked up at the usual places of Chrome, Chromium and Edge of the operating system ({@link HeadlessBrowser};
  * the GitHub runners and the development PCs have one); the test fails, it is not skipped, when there is none.
  */
+@VeridgerKind("INT")
 @AdminTest
 class MilestoneDialogScriptTest {
 
@@ -94,6 +97,7 @@ class MilestoneDialogScriptTest {
               return { open: q("#modal-milestone-lifecycle").open, force: q("[data-ms-modal-force]").value,
                 status: q("[data-ms-modal-status]").value, forceNotice: !q("[data-ms-force-notice]").hidden,
                 archiveWarning: !q("[data-ms-archive-warning]").hidden,
+                unverified: q("[data-ms-closed-unverified]").hidden ? null : q("[data-ms-closed-unverified]").textContent,
                 action: q("#milestone-lifecycle-modal-form").getAttribute("action"),
                 ready: group("READY_TO_CLOSE"), empty: group("EMPTY"), blocked: group("BLOCKED"),
                 inputs: [...document.querySelectorAll("[data-ms-modal-inputs] input")].map((i) => i.name + "=" + i.value) };
@@ -119,6 +123,7 @@ class MilestoneDialogScriptTest {
     @TempDir
     private Path work;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7749")
     @Test
     @DisplayName("AWM-13: in the browser, the bulk dialog groups the selection by readiness and asks for force only when a milestone that is not ready is in it: the ready selection sends force=false without the notice; empty and blocked ones send force=true with the notice and both groups; confirming posts the bulk form with every identifier")
     void awm13_bulkDialogComputesForceAndGroups() throws Exception {
@@ -180,6 +185,7 @@ class MilestoneDialogScriptTest {
                 .containsAll(others.stream().map(id -> "milestoneIds=" + id).toList());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7750")
     @Test
     @DisplayName("AWM-14: in the browser, the quick selection checks at most the cap of the page and says so; a box checked beyond the cap is unchecked again with the same message")
     void awm14_quickSelectionStopsAtTheCap() throws Exception {
@@ -212,6 +218,7 @@ class MilestoneDialogScriptTest {
         assertThat(result.get("toastsAfterClick").asInt()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7751")
     @Test
     @DisplayName("AWM-15: in the browser, closing one milestone that is not ready opens the confirmation (the single action, its identifier, force=true) and sends nothing, also after the page script is set up again as the in-page navigation does after it replaces the page; a ready milestone is sent at once")
     void awm15_singleCloseOfABlockedMilestoneIsIntercepted() throws Exception {
@@ -253,6 +260,55 @@ class MilestoneDialogScriptTest {
         assertThat(texts(post.get("fields"))).contains("milestoneId=" + ready, "status=CLOSED", "force=false");
     }
 
+    @Test
+    @DisplayName("in the browser, closing a ready milestone with items that were closed without verification asks first and tells"
+            + " their number, without force; a selection tells the sum, and activating a milestone tells nothing")
+    void itemsClosedWithoutVerificationAreToldBeforeClosing() throws Exception {
+        var project = seeds.project();
+        String first = milestoneWithClosedTask(project, "u-first", "CANCELLED");
+        String second = milestoneWithClosedTask(project, "u-second", "CANCELLED");
+        String ready = readyMilestone(project);
+
+        JsonNode result = run(project, List.of(first, second, ready), """
+                const awm = window.awm;
+                const [first, second, ready] = awm.input;
+                const boxes = () => [...document.querySelectorAll("input.milestone-select-box")];
+                const select = (ids) => {
+                  awm.q("[data-milestone-select='CLEAR']").click();
+                  ids.forEach((id) => boxes().find((box) => box.value === id).click());
+                };
+                const r = { badges: [...document.querySelectorAll(".version-list .badge")].map((badge) => badge.textContent.trim())
+                  .filter((text) => text.startsWith("Closed without")) };
+                [...document.querySelectorAll("form[data-milestone-single-form]")]
+                  .find((form) => form.dataset.milestoneId === first && form.dataset.targetStatus === "CLOSED")
+                  .querySelector("button[type='submit']").click();
+                r.single = awm.dialog();
+                r.posts = awm.posts.length;
+                awm.close();
+                select([first, second, ready]);
+                awm.q("[data-milestone-bulk-action='CLOSED']").click();
+                r.several = awm.dialog();
+                awm.close();
+                awm.q("[data-milestone-bulk-action='ACTIVE']").click();
+                r.activate = awm.dialog();
+                awm.close();
+                select([ready]);
+                awm.q("[data-milestone-bulk-action='CLOSED']").click();
+                r.verified = awm.dialog();
+                awm.done(r);
+                """);
+
+        assertThat(texts(result.get("badges"))).containsExactly("Closed without verification: 1", "Closed without verification: 1");
+        assertThat(result.get("posts").asInt()).isZero();
+        assertThat(result.get("single").get("open").asBoolean()).isTrue();
+        assertThat(result.get("single").get("force").asString()).isEqualTo("false");
+        assertThat(result.get("single").get("unverified").asString()).startsWith("Closed without verification: 1.");
+        assertThat(result.get("several").get("unverified").asString()).startsWith("Closed without verification: 2.");
+        assertThat(result.get("activate").get("unverified").isNull()).isTrue();
+        assertThat(result.get("verified").get("unverified").isNull()).isTrue();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7752")
     @Test
     @DisplayName("AWF-05: in the browser, closing or archiving one empty milestone opens the confirmation (force=true, the empty group) and sends nothing, as for a blocked one; the warning that archiving hides release criteria shows only for archiving a milestone with a criterion not met, alone or in a selection; archiving one ready milestone is sent at once")
     void awf05_singleChangesOfEmptyMilestonesAreConfirmedAndArchiveWarns() throws Exception {
@@ -322,6 +378,7 @@ class MilestoneDialogScriptTest {
         assertThat(texts(post.get("fields"))).contains("milestoneId=" + ready, "status=ARCHIVED", "force=false");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7753")
     @Test
     @DisplayName("AWF-06: in the browser, after a status change from the bottom of a long milestone list (one milestone, and a selection through the confirmation), the page keeps its place and the result of the change is shown in view in the live region of the page, which keeps its node and announces the text of the result")
     void awf06_aChangeThatKeepsThePlaceShowsItsResultInView() throws Exception {
@@ -431,7 +488,7 @@ class MilestoneDialogScriptTest {
     /**
      * Renders the page, runs it with the scenario in the browser and answers its results. With an answer, the page that the
      * answer gives after the page was rendered (it may change the ledger) is what the first request of the scripts receives,
-     * as a browser receives the page a write is redirected to; without one, no request of the scripts is answered.
+     * as a browser receives the page a saved form is redirected to; without one, no request of the scripts is answered.
      */
     private JsonNode run(String path, List<String> input, String scenario, @Nullable Callable<String> answer)
             throws Exception {
@@ -492,13 +549,16 @@ class MilestoneDialogScriptTest {
         return id;
     }
 
-    /** The milestone r-ready whose one task is cancelled: every item is closed, so it is ready to close. */
+    /** The milestone r-ready whose one task is verified: every item is closed, so it is ready to close. */
     private String readyMilestone(Seeds.Seeded project) {
-        String name = "r-ready";
+        return milestoneWithClosedTask(project, "r-ready", "VERIFIED");
+    }
+
+    private String milestoneWithClosedTask(Seeds.Seeded project, String name, String state) {
         String id = milestone(project, name);
         String task = seeds.task(project, "finished work of " + name);
         milestones.changeItemLink(project.project(), id, HistoryEntity.TASK, task, true);
-        jdbc.sql("UPDATE task SET state = 'CANCELLED' WHERE project_id = :project AND id = :id")
+        jdbc.sql("UPDATE task SET state = :state WHERE project_id = :project AND id = :id").param("state", state)
                 .param("project", project.project()).param("id", task).update();
         return id;
     }

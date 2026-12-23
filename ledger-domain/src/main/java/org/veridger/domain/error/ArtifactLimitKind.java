@@ -4,6 +4,7 @@ package org.veridger.domain.error;
 
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /** Closed set of upload limit kinds reported in {@link ConflictCode#ARTIFACT_LIMIT} error details. */
 public enum ArtifactLimitKind {
@@ -33,7 +34,7 @@ public enum ArtifactLimitKind {
     }
 
     /** Resolves a limit wire value without string switch bytecode. */
-    public static Optional<ArtifactLimitKind> fromWireValue(String value) {
+    public static Optional<ArtifactLimitKind> fromWireValue(@Nullable String value) {
         if (value == null) {
             return Optional.empty();
         }

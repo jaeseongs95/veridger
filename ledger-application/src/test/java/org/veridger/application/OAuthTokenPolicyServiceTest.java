@@ -18,6 +18,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
 import org.veridger.application.oauth.OAuthTokenPolicyService.EffectiveTokenPolicy;
@@ -31,8 +33,11 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OwnerAuditEntry;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.value.DurationText;
+import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.domain.value.OwnerIdentity;
 
+@VeridgerKind("UNIT")
 class OAuthTokenPolicyServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-12-09T12:00:00Z");
@@ -54,6 +59,7 @@ class OAuthTokenPolicyServiceTest {
         service = new OAuthTokenPolicyService(repository, audit, fixedClock);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0912")
     @Test
     @DisplayName("resolveEffective falls back to local.yaml defaults when database override is null or partially unset")
     void resolveEffectiveFallsBackToConfigDefaults() {
@@ -82,6 +88,7 @@ class OAuthTokenPolicyServiceTest {
                 "oauth-token-policy", "old=config-default new=config-default"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6004")
     @Test
     @DisplayName("resolveEffective prefers database override over local.yaml defaults")
     void resolveEffectivePrefersDatabaseOverride() {
@@ -94,6 +101,7 @@ class OAuthTokenPolicyServiceTest {
         assertThat(effective.refreshTokenTtl()).isEqualTo(Duration.ofDays(7));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0910")
     @Test
     @DisplayName("updatePolicy persists validated durations and records OAUTH_TTL_SET audit with old and new values")
     void updatePolicyPersistsAndAudits() {
@@ -110,12 +118,15 @@ class OAuthTokenPolicyServiceTest {
         InOrder order = inOrder(ids, repository, auditRepository);
         order.verify(ids).next(Counter.OWNER_AUDIT);
         order.verify(repository).readPolicy();
-        order.verify(repository).updatePolicy(21600, 5184000, OWNER.value(), NOW);
+        order.verify(repository).updatePolicy(new OAuthTokenLifetimes(Duration.ofSeconds(21600), Duration.ofSeconds(5184000)),
+                OWNER.value(), NOW);
         order.verify(auditRepository).insert(new OwnerAuditEntry(1L, NOW, OWNER.value(), OwnerAction.OAUTH_TTL_SET,
                 "oauth-token-policy", "old=config-default new=6h/60d"));
-        verify(repository).updatePolicy(21600, 5_184_000, OWNER.value(), NOW);
+        verify(repository).updatePolicy(new OAuthTokenLifetimes(Duration.ofSeconds(21600), Duration.ofSeconds(5_184_000)),
+                OWNER.value(), NOW);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0913")
     @Test
     @DisplayName("resetPolicy clears database override and records OAUTH_TTL_SET audit")
     void resetPolicyClearsOverrideAndAudits() {
@@ -127,14 +138,15 @@ class OAuthTokenPolicyServiceTest {
         InOrder order = inOrder(ids, repository, auditRepository);
         order.verify(ids).next(Counter.OWNER_AUDIT);
         order.verify(repository).readPolicy();
-        order.verify(repository).updatePolicy(null, null, OWNER.value(), NOW);
+        order.verify(repository).updatePolicy(null, OWNER.value(), NOW);
         order.verify(auditRepository).insert(new OwnerAuditEntry(1L, NOW, OWNER.value(), OwnerAction.OAUTH_TTL_SET,
                 "oauth-token-policy", "old=1h/7d new=config-default"));
-        verify(repository).updatePolicy(null, null, OWNER.value(), NOW);
+        verify(repository).updatePolicy(null, OWNER.value(), NOW);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0914")
     @Test
-    @DisplayName("updatePolicy rejects invalid duration syntax, overflow, out-of-range values, and refresh <= access")
+    @DisplayName("updatePolicy rejects invalid duration syntax and overflow")
     void updatePolicyRejectsInvalidInputs() {
         assertThatThrownBy(() -> service.updatePolicy(null, "30d", OWNER))
                 .isInstanceOf(ValidationException.class)
@@ -168,41 +180,17 @@ class OAuthTokenPolicyServiceTest {
                 .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
                         .isEqualTo(ValidationReason.MUST_BE_DURATION));
 
-        assertThatThrownBy(() -> service.updatePolicy("30s", "30d", OWNER))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.OUT_OF_RANGE));
-
-        assertThatThrownBy(() -> service.updatePolicy("25h", "30d", OWNER))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.OUT_OF_RANGE));
-
-        assertThatThrownBy(() -> service.updatePolicy("15m", "4m", OWNER))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.OUT_OF_RANGE));
-
-        assertThatThrownBy(() -> service.updatePolicy("15m", "366d", OWNER))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.OUT_OF_RANGE));
-
-        assertThatThrownBy(() -> service.updatePolicy("6h", "6h", OWNER))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.MUST_EXCEED));
-
         verifyNoInteractions(ids, auditRepository);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0911")
     @Test
     @DisplayName("formatDuration selects the largest exact unit and falls back to seconds for sub-minute or zero values")
     void formatDurationSelectsLargestExactUnit() {
-        assertThat(OAuthTokenPolicyService.formatDuration(Duration.ofDays(2))).isEqualTo("2d");
-        assertThat(OAuthTokenPolicyService.formatDuration(Duration.ofHours(6))).isEqualTo("6h");
-        assertThat(OAuthTokenPolicyService.formatDuration(Duration.ofMinutes(15))).isEqualTo("15m");
-        assertThat(OAuthTokenPolicyService.formatDuration(Duration.ofSeconds(90))).isEqualTo("90s");
-        assertThat(OAuthTokenPolicyService.formatDuration(Duration.ZERO)).isEqualTo("0s");
+        assertThat(DurationText.format(Duration.ofDays(2))).isEqualTo("2d");
+        assertThat(DurationText.format(Duration.ofHours(6))).isEqualTo("6h");
+        assertThat(DurationText.format(Duration.ofMinutes(15))).isEqualTo("15m");
+        assertThat(DurationText.format(Duration.ofSeconds(90))).isEqualTo("90s");
+        assertThat(DurationText.format(Duration.ZERO)).isEqualTo("0s");
     }
 }

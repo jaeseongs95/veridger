@@ -10,32 +10,41 @@ import static org.mockito.Mockito.when;
 import jakarta.servlet.FilterChain;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.mcp.config.LedgerMcpProperties;
+import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.TestMcpProperties;
+import org.veridger.web.BoundedBodyFilter;
 
 /**
  * RequestSizeFilter enforces maxRequestSize on unknown-length bodies even without Transfer-Encoding (e.g. HTTP/2).
  */
+@VeridgerKind("UNIT")
 class RequestSizeFilterUnknownLengthTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6760")
     @Test
     @DisplayName("unknown Content-Length without Transfer-Encoding exceeding maxBytes is refused with RequestTooLargeException")
     void unknownLengthWithoutTransferEncodingRefused() throws Exception {
         LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(),
                 DataSize.ofBytes(16), Duration.ofSeconds(5));
-        AtomicReference<Exception> resolved = new AtomicReference<>();
-        HandlerExceptionResolver resolver = (req, res, handler, ex) -> {
+        AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
+        HandlerExceptionResolver resolver = (_, res, _, ex) -> {
             resolved.set(ex);
             res.setStatus(413);
             return null;
@@ -47,7 +56,7 @@ class RequestSizeFilterUnknownLengthTest {
         MockHttpServletRequest oversized = unknownLengthRequest(new byte[32]);
         MockHttpServletResponse response = new MockHttpServletResponse();
         AtomicBoolean chainCalled = new AtomicBoolean();
-        FilterChain chain = (req, res) -> chainCalled.set(true);
+        FilterChain chain = (_, _) -> chainCalled.set(true);
 
         filter.doFilter(oversized, response, chain);
 
@@ -56,13 +65,14 @@ class RequestSizeFilterUnknownLengthTest {
         assertThat(response.getStatus()).isEqualTo(413);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6761")
     @Test
     @DisplayName("RequestSizeFilter scales default 1 MiB ceiling when attachment manifest limit exceeds 1024 KiB")
     void scalesDefaultLimitForLargeManifestPolicy() throws Exception {
         LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(),
                 DataSize.ofMegabytes(1), Duration.ofSeconds(5));
-        AtomicReference<Exception> resolved = new AtomicReference<>();
-        HandlerExceptionResolver resolver = (req, res, handler, ex) -> {
+        AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
+        HandlerExceptionResolver resolver = (_, res, _, ex) -> {
             resolved.set(ex);
             res.setStatus(413);
             return null;
@@ -74,21 +84,21 @@ class RequestSizeFilterUnknownLengthTest {
         int twoMiB = 2 * 1024 * 1024;
         AtomicBoolean passed = new AtomicBoolean();
         filter.doFilter(unknownLengthRequest(new byte[twoMiB]), new MockHttpServletResponse(),
-                (req, res) -> passed.set(true));
+                (_, _) -> passed.set(true));
         assertThat(passed.get()).isTrue();
         assertThat(resolved.get()).isNull();
 
         MockHttpServletRequest declaredPass = new MockHttpServletRequest("POST", "/mcp");
         declaredPass.setContent(new byte[twoMiB]);
         passed.set(false);
-        filter.doFilter(declaredPass, new MockHttpServletResponse(), (req, res) -> passed.set(true));
+        filter.doFilter(declaredPass, new MockHttpServletResponse(), (_, _) -> passed.set(true));
         assertThat(passed.get()).isTrue();
 
         int overExpanded = (10_240 + 65) * 1024;
         MockHttpServletRequest tooLarge = unknownLengthRequest(new byte[overExpanded]);
         MockHttpServletResponse resTooLarge = new MockHttpServletResponse();
         passed.set(false);
-        filter.doFilter(tooLarge, resTooLarge, (req, res) -> passed.set(true));
+        filter.doFilter(tooLarge, resTooLarge, (_, _) -> passed.set(true));
         assertThat(passed.get()).isFalse();
         assertThat(resTooLarge.getStatus()).isEqualTo(413);
         assertThat(resolved.get()).isInstanceOf(RequestTooLargeException.class);
@@ -97,7 +107,7 @@ class RequestSizeFilterUnknownLengthTest {
     @Test
     @DisplayName("RequestSizeFilter refuses a limit of 2 GiB or more when it is made instead of failing a request without a length")
     void refusesALimitItCannotEnforce() {
-        HandlerExceptionResolver resolver = (req, res, handler, ex) -> null;
+        HandlerExceptionResolver resolver = (_, _, _, _) -> null;
         ObjectProvider<AttachmentUploadPolicy> noAttachments =
                 new StaticListableBeanFactory().getBeanProvider(AttachmentUploadPolicy.class);
         for (DataSize tooLarge : List.of(DataSize.ofGigabytes(2), DataSize.ofGigabytes(3), DataSize.ofBytes(Integer.MAX_VALUE))) {
@@ -107,6 +117,41 @@ class RequestSizeFilterUnknownLengthTest {
             assertThatThrownBy(() -> new RequestSizeFilter(props, resolver, noAttachments))
                     .as("%s", tooLarge).isInstanceOf(IllegalArgumentException.class);
         }
+    }
+
+    @Test
+    @DisplayName("a large manifest limit raises the body limit of the MCP endpoint only: OAuth and the CI API keep the configured one")
+    void theOtherEndpointsKeepTheConfiguredLimit() throws Exception {
+        LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(),
+                DataSize.ofMegabytes(1), Duration.ofSeconds(5));
+        HandlerExceptionResolver resolver = (_, res, _, ex) -> {
+            res.setStatus(ex instanceof RequestTooLargeException ? 413 : 500);
+            return null;
+        };
+        AttachmentUploadPolicy policy = mock(AttachmentUploadPolicy.class);
+        when(policy.manifestLimitKiB()).thenReturn(10_240);
+        McpWebConfiguration configuration = new McpWebConfiguration();
+        FilterRegistrationBean<PublicRequestSizeFilter> open = configuration
+                .publicRequestSizeFilterRegistration(new PublicRequestSizeFilter(props, resolver));
+        FilterRegistrationBean<RequestSizeFilter> mcp = configuration.requestSizeFilterRegistration(
+                new RequestSizeFilter(props, resolver, providerOf(policy)), new McpServerStreamableHttpProperties());
+
+        assertThat(open.getUrlPatterns()).containsExactlyInAnyOrder("/oauth/*", "/api/ci/*");
+        assertThat(mcp.getUrlPatterns()).containsExactly("/mcp");
+        int oneMiB = 1024 * 1024;
+        assertThat(statusOf(open, oneMiB)).isEqualTo(200);
+        assertThat(statusOf(open, oneMiB + 1)).isEqualTo(413);
+        assertThat(statusOf(mcp, oneMiB + 1)).isEqualTo(200);
+    }
+
+    /** The status of a request with that many bytes and no declared length: 200 when the filter hands it on. */
+    private static int statusOf(FilterRegistrationBean<? extends BoundedBodyFilter> registration, int bytes) throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicBoolean passed = new AtomicBoolean();
+        Objects.requireNonNull(registration.getFilter()).doFilter(unknownLengthRequest(new byte[bytes]), response,
+                (_, _) -> passed.set(true));
+        assertThat(passed.get()).isEqualTo(response.getStatus() == 200);
+        return response.getStatus();
     }
 
     private static MockHttpServletRequest unknownLengthRequest(byte[] body) {

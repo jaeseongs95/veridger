@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.support.CliExtension;
@@ -29,6 +31,7 @@ import org.veridger.testing.DirectoryLinks;
  * CLI boundary and error-path tests for {@link RulesExportCommand}, {@link RuleSetCommand},
  * {@link RulesImportCommand}, and {@link RulesPublishCommand}.
  */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
 class WorkRuleCliBoundaryTest {
 
@@ -58,6 +61,7 @@ class WorkRuleCliBoundaryTest {
         return run(cli, new RecordingOutput(), args);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9297")
     @Test
     @DisplayName("rules-export enforces operand count, path syntax, root/missing/file parent, directory target, size cap, and link ancestors")
     void rulesExportErrorAndSafetyBoundaries(Cli cli) throws IOException {
@@ -78,6 +82,11 @@ class WorkRuleCliBoundaryTest {
         Outcome badLang = run(cli, "rules-export", "--project=p1", "--out=" + out, "--lang=ja");
         assertThat(badLang.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(badLang.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
+        // A control character is refused, not trimmed away
+        Outcome controlLang = run(cli, "rules-export", "--project=p1", "--out=" + out, "--lang=\ten");
+        assertThat(controlLang.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(controlLang.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
+        assertThat(out).doesNotExist();
 
         // Explicit --lang=en succeeds
         assertThat(run(cli, "rules-export", "--project=p1", "--out=" + out, "--lang=en").exitCode()).isZero();
@@ -130,6 +139,7 @@ class WorkRuleCliBoundaryTest {
         assertThat(linkCheck.code()).contains(ErrorCode.RULES_FILE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9298")
     @Test
     @DisplayName("rule-set, rules-import, and rules-publish enforce usage/operand bounds, empty list, NO_CHANGE, and LIMIT_EXCEEDED dry-runs")
     void ruleSetImportAndPublishBoundaries(Cli cli) throws IOException {

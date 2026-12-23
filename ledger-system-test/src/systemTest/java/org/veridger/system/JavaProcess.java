@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A packaged jar of the product started as a separate Java process ({@code java -jar <jar> <arguments>}), with the Java of
@@ -63,13 +64,13 @@ final class JavaProcess {
      * @param environment variables added to the environment of this process (never inherited secrets: see {@link #builder})
      * @param stdin       the text written to the standard input and then closed, or {@code null} for none
      */
-    static Result run(Path work, Map<String, String> environment, String stdin, int seconds, Path jar,
+    static Result run(Path work, Map<String, String> environment, @Nullable String stdin, int seconds, Path jar,
             String... arguments) throws IOException {
         return run(work, List.of(), environment, stdin, seconds, jar, arguments);
     }
 
     /** Like {@link #run(Path, Map, String, int, Path, String...)}, with more options of the JVM (for example a home folder). */
-    static Result run(Path work, List<String> jvmOptions, Map<String, String> environment, String stdin, int seconds, Path jar,
+    static Result run(Path work, List<String> jvmOptions, Map<String, String> environment, @Nullable String stdin, int seconds, Path jar,
             String... arguments) throws IOException {
         Path out = Files.createTempFile(work, "stdout", ".out");
         Path err = Files.createTempFile(work, "stderr", ".out");
@@ -117,7 +118,7 @@ final class JavaProcess {
     }
 
     /** Ends a process: destroy, wait, and forcibly when it does not end. */
-    static void stop(Process process) {
+    static void stop(@Nullable Process process) {
         if (process == null || !process.isAlive()) {
             return;
         }

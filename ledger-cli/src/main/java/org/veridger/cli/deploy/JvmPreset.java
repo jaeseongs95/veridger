@@ -15,10 +15,10 @@ package org.veridger.cli.deploy;
  * compares both with {@link #OPTIONS}. Heap and the like are not set: the JVM sizes itself from the host (the container-aware
  * defaults of the JDK) until a measurement says otherwise.
  */
-final class JvmPreset {
+public final class JvmPreset {
 
     /** The options for short-lived CLI commands and installers, in the order written before {@code -jar}. */
-    static final String OPTIONS = "-Duser.timezone=UTC";
+    public static final String OPTIONS = "-Duser.timezone=UTC";
 
     /**
      * The options for long-running server services (systemd and WinSW): pins UTC and forces immediate JVM exit on
@@ -33,11 +33,6 @@ final class JvmPreset {
     static final String SERVICE_OPTIONS = OPTIONS + " -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1";
 
     private JvmPreset() {
-    }
-
-    /** The arguments of a Java command line that runs a CLI jar: the preset and {@code -jar <jar>}. */
-    static String jar(String jar) {
-        return OPTIONS + " -jar " + jar;
     }
 
     /** The arguments of a Java command line that runs a managed server service jar. */

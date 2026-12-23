@@ -12,6 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.testing.ContractVectors;
 import tools.jackson.core.type.TypeReference;
@@ -25,6 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
  * arguments" means in one of them cannot go unnoticed. The server reads the arguments the way the MCP SDK hands them to a tool:
  * a JSON object as a map of the Jackson types (an integer, a double, a text, a list, a map).
  */
+@VeridgerKind("UNIT")
 class ArgumentsDigestVectorsTest {
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
@@ -50,6 +53,7 @@ class ArgumentsDigestVectorsTest {
         return MAPPER.readValue(vector.path("arguments").stringValue(), OBJECT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6565")
     @ParameterizedTest
     @MethodSource("vectors")
     @DisplayName("MCW-047 the server computes, from the arguments as the SDK hands them over, the digest of the contract vector (the hook signs the same)")

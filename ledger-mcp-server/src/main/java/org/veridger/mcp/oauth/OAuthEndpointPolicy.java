@@ -7,18 +7,19 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
-import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
 import org.veridger.application.oauth.OAuthTokenPolicyService.EffectiveTokenPolicy;
+import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.application.oauth.OAuthUriPolicy;
 import org.veridger.domain.rule.OAuthOperationalState;
+import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.mcp.config.LedgerMcpProperties;
 
 /**
@@ -36,7 +37,7 @@ public class OAuthEndpointPolicy {
     private final String authorizationEndpoint;
     private final String tokenEndpoint;
     private final String revocationEndpoint;
-    private final String registrationEndpoint;
+    private final @Nullable String registrationEndpoint;
     private final String jwksUri;
     private final String protectedResourceMetadataUrl;
     static final Duration POLICY_CACHE_TTL = Duration.ofSeconds(5);
@@ -47,8 +48,8 @@ public class OAuthEndpointPolicy {
     private final OAuthTokenPolicyService tokenPolicyService;
     private final OAuthSettingService settingService;
     private final Clock clock;
-    private volatile CachedPolicy cachedPolicy;
-    private volatile CachedSetting cachedSetting;
+    private volatile @Nullable CachedPolicy cachedPolicy;
+    private volatile @Nullable CachedSetting cachedSetting;
 
     private record CachedPolicy(TokenPolicy policy, Instant expiresAt) {
     }
@@ -61,16 +62,18 @@ public class OAuthEndpointPolicy {
             OAuthTokenPolicyService tokenPolicyService,
             Clock clock,
             OAuthSettingService settingService) {
-        Objects.requireNonNull(properties, "properties");
-        Objects.requireNonNull(streamableProperties, "streamableProperties");
-        this.tokenPolicyService = Objects.requireNonNull(tokenPolicyService, "tokenPolicyService");
-        this.clock = Objects.requireNonNull(clock, "clock");
-        this.settingService = Objects.requireNonNull(settingService, "settingService");
+        this.tokenPolicyService = tokenPolicyService;
+        this.clock = clock;
+        this.settingService = settingService;
         LedgerMcpProperties.OAuth oauth = properties.oauth();
         this.enabled = oauth.enabled();
         this.defaultPruneRetention = oauth.pruneRetention();
         this.yamlCeiling = new YamlCeiling(oauth.enabled(), oauth.dcrEnabled(), oauth.dcrMaxClients(),
                 oauth.pruneRetention());
+        this.defaultAccessTokenTtl = oauth.accessTokenTtl();
+        this.defaultRefreshTokenTtl = oauth.refreshTokenTtl();
+        this.existingTokenRetentionWindow = maxDuration(this.defaultAccessTokenTtl,
+                OAuthTokenLifetimes.MAX_ACCESS);
         if (!this.enabled) {
             this.issuer = "";
             this.resourceUri = "";
@@ -80,9 +83,6 @@ public class OAuthEndpointPolicy {
             this.registrationEndpoint = null;
             this.jwksUri = "";
             this.protectedResourceMetadataUrl = "";
-            this.defaultAccessTokenTtl = null;
-            this.defaultRefreshTokenTtl = null;
-            this.existingTokenRetentionWindow = null;
             return;
         }
         String mcpPath = resolveMcpPath(streamableProperties.getIfAvailable());
@@ -108,14 +108,10 @@ public class OAuthEndpointPolicy {
         this.registrationEndpoint = this.issuer + "/oauth/register";
         this.jwksUri = this.issuer + "/.well-known/jwks.json";
         this.protectedResourceMetadataUrl = this.issuer + "/.well-known/oauth-protected-resource";
-        this.defaultAccessTokenTtl = oauth.accessTokenTtl();
-        this.defaultRefreshTokenTtl = oauth.refreshTokenTtl();
-        this.existingTokenRetentionWindow = maxDuration(this.defaultAccessTokenTtl,
-                OAuthTokenPolicyService.MAX_ACCESS_TTL);
     }
 
     /** The path of the MCP endpoint: its setting has text (its setter refuses any other), or "/mcp" without the setting bean. */
-    private static String resolveMcpPath(McpServerStreamableHttpProperties props) {
+    private static String resolveMcpPath(@Nullable McpServerStreamableHttpProperties props) {
         if (props == null) {
             return "/mcp";
         }
@@ -191,7 +187,7 @@ public class OAuthEndpointPolicy {
         return revocationEndpoint;
     }
 
-    public String registrationEndpoint() {
+    public @Nullable String registrationEndpoint() {
         return dcrEnabled() && effectiveState() != OAuthOperationalState.OFF ? registrationEndpoint : null;
     }
 
@@ -223,9 +219,15 @@ public class OAuthEndpointPolicy {
         return existingTokenRetentionWindow;
     }
 
+    /**
+     * The issuer, resource and lifetimes that tokens are issued and checked with. Only a server whose settings turn OAuth on
+     * has them, so a caller asks {@link #enabled()} or {@link #effectiveState()} first.
+     *
+     * @throws IllegalStateException when the settings turn OAuth off
+     */
     public TokenPolicy tokenPolicy() {
         if (!enabled) {
-            return null;
+            throw new IllegalStateException("OAuth is off: there is no token policy");
         }
         Instant now = clock.instant();
         CachedPolicy cached = this.cachedPolicy;

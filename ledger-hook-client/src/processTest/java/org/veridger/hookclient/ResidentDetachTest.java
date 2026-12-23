@@ -17,18 +17,20 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.files.ProcessAccount;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.Waits;
 import java.time.Duration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * on POSIX hosts: the resident program is started in a session of its own, so that a terminal that is closed (it hangs up
+ * On POSIX hosts, the resident program is started in a session of its own, so that a terminal that is closed (it hangs up
  * the session that the installer ran in) does not end it. The programs here are shell scripts; the session and the process group
  * of a process are read with {@code ps -o sid= -o pgid=}, so the tests run where {@code ps} knows the session (Linux) and are
  * skipped elsewhere. The program that the launcher starts in the first test never becomes ready (it is no resident program): the
  * call gives up after its deadline and the test ends the program.
  */
+@VeridgerKind("CLI")
 class ResidentDetachTest {
 
     private static List<String> ps(long pid) throws Exception {
@@ -61,28 +63,18 @@ class ResidentDetachTest {
                 () -> Files.exists(file) && Files.readString(file).endsWith("\n"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1423")
     @Test
     @DisplayName("the resident program is started in a session and a process group of its own, not those of the client")
     void theProgramIsStartedInASessionOfItsOwn(@TempDir Path dir) throws Exception {
         List<String> client = requirePs();
-        Path home = Files.createDirectories(dir.resolve("home"));
-        Path tmp = Files.createDirectories(dir.resolve("tmp"));
-        Path keyDir = Files.createDirectories(dir.resolve("keys"));
         Path written = dir.resolve("where.txt");
         // the "java" of the test: writes its pid, session and process group, then stays (the program that never gets ready)
         Path java = script(dir.resolve("fake-java"), "echo \"$$ $(ps -o sid= -o pgid= -p $$)\" > '" + written + ".tmp'\nmv '" + written
                 + ".tmp' '" + written + "'\nexec sleep 30\n");
-        Path clientJar = dir.resolve("ledger-hook-client.jar");
-        Files.writeString(clientJar, "client-jar-placeholder", StandardCharsets.UTF_8);
-        Files.writeString(dir.resolve(ResidentJar.FILE_NAME), "resident-build", StandardCharsets.UTF_8);
-        ClientEnvironment environment = new ClientEnvironment(home.toString(), ProcessAccount.name().orElse(""),
-                keyDir.toString(), java, tmp, clientJar);
-        StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
-        ResidentJar jar = ResidentJar.besideClient(clientJar);
-        ResidentProcess processes = new ResidentProcess();
-        AddressFile addressFile = new AddressFile(state.addressFile());
-        ResidentLauncher launcher = new ResidentLauncher(state, environment, jar, new ResidentFinder(addressFile, processes),
-                new ResidentClient(new Wire(), 2000), processes, addressFile);
+        ClientEnvironment environment = ClientSetup.environment(dir, ClientSetup.placeholderJars(dir), java);
+        ResidentLauncher launcher = ClientSetup.of(environment,
+                StateFolder.locate(environment.userHome(), environment.keyFolderText())).launcher();
 
         assertThatThrownBy(() -> launcher.ensureRunning(1500)).isInstanceOf(ResidentException.class)
                 .hasMessageContaining("did not get ready");
@@ -107,6 +99,7 @@ class ResidentDetachTest {
         return builder.start();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1424")
     @Test
     @DisplayName("on a host with neither setsid nor perl the program ignores SIGHUP, which a closed terminal sends (the one thing that remains)")
     void withoutSetsidTheProgramIgnoresHangup(@TempDir Path dir) throws Exception {
@@ -126,6 +119,7 @@ class ResidentDetachTest {
         assertThat(aliveFile).as("the program lived on after SIGHUP").exists();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1425")
     @Test
     @DisplayName("on a host without the setsid command the program still leads a session of its own, through the setsid of Perl")
     void withoutTheSetsidCommandPerlMakesTheSession(@TempDir Path dir) throws Exception {

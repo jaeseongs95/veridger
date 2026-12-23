@@ -13,6 +13,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.application.support.Expect;
@@ -23,7 +25,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
-import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.AuthorId;
@@ -35,12 +37,14 @@ import org.veridger.testing.database.LockWaits;
  * {@code host-key-revoke} refuses a key that is not live (NOT_FOUND), changes nothing and writes no audit row, also when
  * another owner action revoked it between the read and the update.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthRevokeOnceTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final String RESOURCE = "https://mcp.example.test/mcp";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8447")
     @Test
     @DisplayName("OAW-11: a second revoke of a client, of a family, and of a family that the client revocation cascaded to "
             + "is NOT_FOUND with no second audit row; unknown IDs are NOT_FOUND and blank IDs REQUIRED")
@@ -51,7 +55,7 @@ class OAuthRevokeOnceTest {
         String cascaded = family(s, clientId, "oauth:once-b");
 
         admin.revokeTokenFamily(single, OWNER);
-        assertThat(s.count("SELECT COUNT(*) FROM oauth_token_family WHERE family_id = ? AND revocation_reason = 'OWNER_REVOKED'", single))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM oauth_token_family WHERE family_id = ? AND revocation_reason = 'OWNER_REVOKED'").param(single).query(Long.class).single())
                 .isEqualTo(1);
         assertThat(audits(s, "OAUTH_GRANT_REVOKED", "oauth:once-a|" + clientId)).isEqualTo(1);
         Expect.fails(() -> admin.revokeTokenFamily(single, OWNER), LookupCode.NOT_FOUND);
@@ -68,12 +72,13 @@ class OAuthRevokeOnceTest {
 
         Expect.fails(() -> admin.revokeClient("oc_unknown", OWNER), LookupCode.NOT_FOUND);
         Expect.fails(() -> admin.revokeTokenFamily("fam-unknown", OWNER), LookupCode.NOT_FOUND);
-        Expect.fails(() -> admin.revokeClient(" ", OWNER), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> admin.revokeTokenFamily(null, OWNER), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> admin.revokeClient(null, OWNER), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> admin.revokeTokenFamily(" ", OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> admin.revokeClient(" ", OWNER), "client_id", ValidationReason.REQUIRED);
+        Expect.refused(() -> admin.revokeTokenFamily(null, OWNER), "family_id", ValidationReason.REQUIRED);
+        Expect.refused(() -> admin.revokeClient(null, OWNER), "client_id", ValidationReason.REQUIRED);
+        Expect.refused(() -> admin.revokeTokenFamily(" ", OWNER), "family_id", ValidationReason.REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8448")
     @Test
     @DisplayName("OAW-12: when another transaction revokes the client or the family after the read, the owner's revoke waits "
             + "for it, then is NOT_FOUND and its audit row is rolled back with it")
@@ -128,6 +133,6 @@ class OAuthRevokeOnceTest {
     }
 
     private static long audits(Scenario s, String operation, String subject) {
-        return s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = ? AND subject = ?", operation, subject);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = ? AND subject = ?").param(operation).param(subject).query(Long.class).single();
     }
 }

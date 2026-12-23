@@ -20,12 +20,17 @@ import org.veridger.application.write.RecordCaseCommand;
 import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
+import org.veridger.application.write.TestCaseSaveCommand;
+import org.veridger.application.write.TestSyncCommand;
+import org.veridger.application.write.TestSyncCommand.TestInput;
+import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.ArchivedAttachment;
 import org.springframework.beans.factory.ObjectProvider;
@@ -56,13 +61,14 @@ public class Seeds {
     private final SaveService saves;
     private final TransitionService transitions;
     private final RecordCaseService cases;
+    private final TestSyncService tests;
     private final MutableClock clock;
     private final ObjectProvider<AttachmentFlow> uploads;
     private final AttachmentRepository archived;
     private final VerificationRepository verifications;
 
     public Seeds(ProjectService projects, GrantService grants, MilestoneService milestones, SaveService saves,
-            TransitionService transitions, RecordCaseService cases, MutableClock clock,
+            TransitionService transitions, RecordCaseService cases, TestSyncService tests, MutableClock clock,
             ObjectProvider<AttachmentFlow> uploads, AttachmentRepository archived, VerificationRepository verifications) {
         this.verifications = verifications;
         this.uploads = uploads;
@@ -72,6 +78,7 @@ public class Seeds {
         this.saves = saves;
         this.transitions = transitions;
         this.cases = cases;
+        this.tests = tests;
         this.clock = clock;
         this.archived = archived;
     }
@@ -93,7 +100,7 @@ public class Seeds {
         projects.add(new ProjectCommand(seeded.project(), seeded.code(), "Project " + number), TestOwners.OWNER);
         // the tests of other features complete items without verification records; the ones of the rule turn it on again
         verifications.setVerifyRequired(seeded.project(), false);
-        grants.grant(new GrantCommand(AUTHOR, seeded.project(), List.of("issue", "spec", "task", "deliverable"),
+        grants.grant(new GrantCommand(AUTHOR, seeded.project(), GrantSets.tokens("issue", "spec", "task", "deliverable"),
                 null, null), TestOwners.OWNER);
         return seeded;
     }
@@ -130,14 +137,14 @@ public class Seeds {
                 fieldsOf(fields), REASON)).id();
     }
 
-    public String spec(Seeded seeded, String id, String title) {
+    /** A specification with an id of its own. */
+    public void spec(Seeded seeded, String id, String title) {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("project_id", seeded.project());
         fields.put("title", title);
         fields.put("summary", "summary of " + title);
         fields.put("acceptance_criteria", "acceptance of " + title);
-        return saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "spec", id, 0L,
-                fieldsOf(fields), REASON)).id();
+        saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "spec", id, 0L, fieldsOf(fields), REASON));
     }
 
     public String task(Seeded seeded, String title) {
@@ -151,14 +158,13 @@ public class Seeds {
     }
 
     /** A task with an id of its own (a free-text id: any case, with characters such as {@code / # ? :}). */
-    public String task(Seeded seeded, String id, String title) {
+    public void task(Seeded seeded, String id, String title) {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("project_id", seeded.project());
         fields.put("title", title);
         fields.put("purpose", "purpose of " + title);
         fields.put("success_condition", "success of " + title);
-        return saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "task", id, 0L,
-                fieldsOf(fields), REASON)).id();
+        saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "task", id, 0L, fieldsOf(fields), REASON));
     }
 
     /** The id of the milestone of {@code name} in the project. */
@@ -210,6 +216,19 @@ public class Seeds {
 
     private static Patch<String> patch(Map<String, String> raw, String key) {
         return raw.containsKey(key) ? Patch.set(raw.get(key)) : Patch.absent();
+    }
+
+    /** A test case of the milestone of this name (the author holds {@code test_sync} on the project); returns its number. */
+    public String testCase(Seeded seeded, String kind, String title, String milestone) {
+        return tests.saveCase(AUTHOR, new TestCaseSaveCommand(UUID.randomUUID().toString(), seeded.project(), null, null, kind,
+                title, "Verify: " + title, null, null, null, null, null, null, "P2", null, null, null,
+                List.of(milestone), null, REASON)).id();
+    }
+
+    /** Syncs these tests as the whole {@code suite} of the project. */
+    public void syncSuite(Seeded seeded, String suite, TestInput... suiteTests) {
+        tests.sync(AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), seeded.project(), null, null, null, null, suite,
+                List.of(suiteTests), "commit abc", REASON));
     }
 
     /** Moves an OPEN issue (version 1) to DISPUTED, with the given evidence text in the history row. */

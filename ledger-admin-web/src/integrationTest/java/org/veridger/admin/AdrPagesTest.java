@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -31,11 +33,12 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.AdrId;
 
 /**
- * ADR-29 .. ADR-33: the decision records of the console: the menu entry under the specifications, the list (records in force
- * or proposed by default, newest number first, a superseded record muted with a link to its successor, a card list for small
- * screens, the empty states), the detail (plain text, read-only notice, the warning of a superseded record, the chain, the
- * links) and the decision of the owner, the one write of the console.
+ * ADR-29 to ADR-33: the decision records of the console: the menu entry under the specifications, the list (records in force
+ * or proposed by default, newest number first, a superseded record muted with a link to its successor, the time each record
+ * was registered, the empty states), the detail (safe Markdown with raw HTML escaped, read-only notice, the warning of a superseded
+ * record, the chain, the links) and the decision of the owner, the one write of the console.
  */
+@VeridgerKind("INT")
 @AdminTest
 class AdrPagesTest {
 
@@ -68,6 +71,7 @@ class AdrPagesTest {
                 .getContentAsString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7546")
     @Test
     @DisplayName("ADR-29: the menu names the decision records under the specifications; the list shows the records in force or proposed, newest number first, and status=all shows the superseded record muted with a link to its successor named as a sentence")
     void theListShowsTheValidRecordsFirst() throws Exception {
@@ -87,6 +91,10 @@ class AdrPagesTest {
         assertThat(html).contains("<caption class=\"sr-only\">Decision records (ADR)</caption>")
                 .contains("class=\"adrs-table adaptive-table\" role=\"table\"")
                 .doesNotContain("class=\"adr-cards\"");
+        // each record shows when it was registered, under its own column header
+        assertThat(html).containsPattern("<th scope=\"col\" role=\"columnheader\" class=\"[^\"]*\">Registered</th>");
+        assertThat(html.split("<span class=\"cell-label\">Registered</span>", -1)).as("one registered time per record")
+                .hasSize(3);
 
         String all = page(browser, "/adrs?project=" + project.project() + "&status=all");
         assertThat(all).contains("href=\"/adrs/" + a + "\"").contains("muted-row")
@@ -102,6 +110,7 @@ class AdrPagesTest {
         assertThat(none).contains("No items match the current filters.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7547")
     @Test
     @DisplayName("ADR-30: a project without records says that agents create them with the MCP tool; a page with no project offers the projects")
     void theEmptyStates() throws Exception {
@@ -112,6 +121,7 @@ class AdrPagesTest {
         assertThat(page(browser, "/adrs?project=no-such-project")).contains("Decision records (ADR)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7548")
     @Test
     @DisplayName("ADR-31: the detail shows the four parts as safe Markdown with raw HTML escaped and line breaks kept, the read-only notice, the warning of a superseded record with a link to its successor, the chain with the record itself marked, the links and the milestones; an unknown record is 404")
     void theDetailIsReadOnlyAndShowsTheChain() throws Exception {
@@ -145,6 +155,7 @@ class AdrPagesTest {
         browser.perform(browser.get("/adrs/" + project.code() + "-ADR-0404")).andExpect(status().isNotFound());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7549")
     @Test
     @DisplayName("ADR-32: the owner accepts a proposed record with a reason; the history keeps the owner as the reviewer; a missing reason and a stale version show the page again with the reason and change nothing")
     void theOwnerDecides() throws Exception {
@@ -182,6 +193,7 @@ class AdrPagesTest {
         assertThat(page(browser, uri)).contains("The state was changed.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7550")
     @Test
     @DisplayName("ADR-33: without a sign-in or without the CSRF token the decision is refused and the record stays proposed")
     void onlyTheSignedInOwnerDecides() throws Exception {

@@ -3,7 +3,6 @@
 package org.veridger.cli.owner;
 
 import java.util.Arrays;
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -21,7 +20,7 @@ import org.springframework.core.env.PropertySource;
  * command runs), not when the source is made, and it is asked for once, whoever asks and however often. A refusal (no
  * terminal, an empty input) is thrown while that binding happens and so reaches the user as the refusal of the command
  * (see {@code CliFailureAnalyzer}), not as a stack trace. Spring reference:
- * {@link PropertySource} and https://docs.spring.io/spring-boot/reference/features/external-config.html (the order of the
+ * {@link PropertySource} and <a href="https://docs.spring.io/spring-boot/reference/features/external-config.html">Spring Boot external config</a> (the order of the
  * property sources).
  */
 public final class OwnerAccountPropertySource extends PropertySource<SecretInput> {
@@ -34,7 +33,7 @@ public final class OwnerAccountPropertySource extends PropertySource<SecretInput
 
     private final String account;
     private final String prompt;
-    private String password;
+    private @Nullable String password;
 
     /**
      * @param account the owner account
@@ -48,7 +47,7 @@ public final class OwnerAccountPropertySource extends PropertySource<SecretInput
     }
 
     @Override
-    public @Nullable Object getProperty(@NonNull String name) {
+    public @Nullable Object getProperty(String name) {
         if (USERNAME_KEY.equals(name)) {
             return account;
         }
@@ -78,7 +77,7 @@ public final class OwnerAccountPropertySource extends PropertySource<SecretInput
 
     /** The password never appears in a text made from this source. */
     @Override
-    public @NonNull String toString() {
+    public String toString() {
         return "OwnerAccountPropertySource[account=" + account + ", password=<hidden>]";
     }
 }

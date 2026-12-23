@@ -24,8 +24,8 @@ public record HookCall(List<String> arguments, byte[] stdin) {
     /**
      * Whether the answer of the hook to this call is known without the resident program: a call of a host whose input is empty
      * or holds nothing but spaces, tabs and line ends. The hook answers it with silence (exit 0, not one byte on either output
-     * stream) whatever the state of the program and its keys, the contract that the hosts and the tests of the hook rely on, so
-     * the light client gives that answer itself and starts no program for it.
+     * stream) whatever the state of the program and its keys. The hosts and the tests of the hook rely on that contract, so the
+     * light client gives the answer itself and starts no program for it.
      */
     public boolean answeredBySilence() {
         return arguments.size() == 1 && HOST_WORDS.contains(arguments.getFirst()) && isBlank(stdin);

@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
@@ -18,13 +19,15 @@ import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.regex.Matcher;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -34,15 +37,28 @@ import org.junit.jupiter.params.provider.EnumSource;
  * {@code fixture} excluded), whose runtime does not inherit {@code testRuntimeOnly}. Each task is discovered with its own classes,
  * class path and tags, and each task that runs writes its own manifest and results with the adapter on its class path.
  *
- * <p>The build is a child process of the Gradle installation of this build, without a daemon, offline and with a Gradle user home
- * of its own under the temporary folder. Without a daemon the launcher still starts a single-use build process (and that one the
- * test JVMs of the fixture), which ends a moment after the launcher and holds the native libraries of the Gradle user home until
- * then; the test waits for every process that the build started, so nothing outlives the test and holds its files.
+ * <p>The build is a child process of the Gradle installation of this build, without a daemon and offline. Without a daemon the
+ * launcher still starts a single-use build process (and that one the test JVMs of the fixture), which ends a moment after the
+ * launcher; the test waits for every process that the build started, so nothing outlives the test and holds its files.
+ *
+ * <p>The builds share one Gradle user home in the build folder of the module, apart from the one of the user. It is not in the
+ * temporary folder of a test: Gradle loads native libraries from it, and Windows can refuse to delete a library for a moment
+ * after the process that loaded it has ended.
+ *
+ * <p>The tests share nothing that changes, so they run at the same time; the build script of the module limits how many.
  */
+@Execution(ExecutionMode.CONCURRENT)
+@VeridgerKind("CLI")
 class GradleScriptsDiscoveryTest {
 
     private static final Path REPOSITORY = Path.of(System.getProperty("veridger.repo.root"));
-    private static final Pattern TEST_REF = Pattern.compile("\"test_ref\":\"([^\"]+)\"");
+    private static final Pattern CASE_ID = Pattern.compile("SHOP-TC-[A-Z]+-[0-9]{4}");
+    /** What the fixtures of several projects import. */
+    private static final String IMPORTS = """
+            import org.junit.jupiter.api.Test;
+            import org.veridger.adapter.junit5.VeridgerCase;
+            import org.veridger.adapter.junit5.VeridgerKind;
+            """;
     private static final long BUILD_MINUTES = 5;
     /** How often the processes that the build started are read while it runs. */
     private static final long WATCH_MILLIS = 100;
@@ -106,8 +122,8 @@ class GradleScriptsDiscoveryTest {
 
         run(project, script, scriptFile, "veridgerDiscoverTests");
 
-        assertThat(refs(project.resolve(script.output("test", "manifest.ndjson"))))
-                .containsExactlyInAnyOrder("p.SmallTest.small()", "p.WideTest.wide()");
+        assertThat(caseIds(project.resolve(script.output("test", "manifest.ndjson"))))
+                .containsExactlyInAnyOrder("SHOP-TC-UNIT-0001", "SHOP-TC-INT-0001");
     }
 
     @ParameterizedTest
@@ -119,10 +135,10 @@ class GradleScriptsDiscoveryTest {
         run(project, script, scriptFile, "test", "integrationTest");
 
         for (String file : List.of("manifest.ndjson", "results.ndjson")) {
-            assertThat(refs(project.resolve(script.output("test", file)))).as("test %s", file)
-                    .containsExactly("p.SmallTest.small()");
-            assertThat(refs(project.resolve(script.output("integrationTest", file)))).as("integrationTest %s", file)
-                    .containsExactly("p.WideTest.wide()");
+            assertThat(caseIds(project.resolve(script.output("test", file)))).as("test %s", file)
+                    .containsExactly("SHOP-TC-UNIT-0001");
+            assertThat(caseIds(project.resolve(script.output("integrationTest", file)))).as("integrationTest %s", file)
+                    .containsExactly("SHOP-TC-INT-0001");
         }
     }
 
@@ -133,7 +149,6 @@ class GradleScriptsDiscoveryTest {
         Files.createDirectories(scriptFile.getParent());
         Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(Script.INIT.fileName), scriptFile);
         write(project.resolve("settings.gradle"), "rootProject.name = 'fixture'\ninclude 'lib'\n");
-        write(project.resolve("veridger-test-kinds.txt"), "**/src/test/** = UNIT\n");
         // The task of the root project is realized while the root is configured, and its configuration reads the files of a
         // configuration that depends on lib: Gradle evaluates lib inside that lazy action.
         write(project.resolve("build.gradle"), """
@@ -148,10 +163,192 @@ class GradleScriptsDiscoveryTest {
 
         run(project, Script.INIT, scriptFile, ":lib:veridgerDiscoverTests");
 
-        assertThat(project.resolve("build/veridger/lib-discover-manifest.ndjson")).isRegularFile();
+        assertThat(project.resolve("build/veridger/_lib-manifest.ndjson")).isRegularFile();
+    }
+
+    @Test
+    @DisplayName("the init script gives every project and task a file of its own, also where their names differ only in a "
+            + "character that a file name cannot hold or in a task named like the discovery")
+    void initScriptNamesEveryFileApart(@TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = project.resolve("scripts").resolve(Script.INIT.fileName);
+        Files.createDirectories(scriptFile.getParent());
+        Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(Script.INIT.fileName), scriptFile);
+        String libraries = junitLibraries();
+        write(project.resolve("settings.gradle"), "rootProject.name = 'fixture'\ninclude 'a:b', 'a_b'\n");
+        write(project.resolve("build.gradle"), """
+                subprojects { if (path != ':a') {
+                    apply plugin: 'java'
+                    dependencies {
+                        testImplementation files(%s)
+                        testCompileOnly files('%s')
+                    }
+                    test { useJUnitPlatform() }
+                } }
+                project(':a_b') {
+                    tasks.register('discover', Test) {
+                        testClassesDirs = sourceSets.test.output.classesDirs
+                        classpath = sourceSets.test.runtimeClasspath
+                        useJUnitPlatform()
+                    }
+                }
+                """.formatted(libraries, adapterJar()));
+        write(project.resolve("a/b/src/test/java/p/NestedTest.java"), "package p;\n" + IMPORTS
+                + "@VeridgerKind(\"UNIT\") class NestedTest { @Test @VeridgerCase(\"SHOP-TC-UNIT-0011\") void nested() { } }\n");
+        write(project.resolve("a_b/src/test/java/p/FlatTest.java"), "package p;\n" + IMPORTS
+                + "@VeridgerKind(\"UNIT\") class FlatTest { @Test @VeridgerCase(\"SHOP-TC-UNIT-0012\") void flat() { } }\n");
+
+        run(project, Script.INIT, scriptFile, "test", ":a_b:discover", "veridgerDiscoverTests");
+
+        Path out = project.resolve("build/veridger");
+        assertThat(caseIds(out.resolve("_a_b-test-results.ndjson"))).containsExactly("SHOP-TC-UNIT-0011");
+        assertThat(caseIds(out.resolve("_a~005Fb-test-results.ndjson"))).containsExactly("SHOP-TC-UNIT-0012");
+        assertThat(caseIds(out.resolve("_a~005Fb-discover-results.ndjson"))).containsExactly("SHOP-TC-UNIT-0012");
+        assertThat(caseIds(out.resolve("_a_b-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0011");
+        assertThat(caseIds(out.resolve("_a~005Fb-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0012");
+        assertThat(caseIds(out.resolve("_a~005Fb-discover-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0012");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("test tasks whose names differ only in the case of a letter, or hold a character that needs encoding, are "
+            + "discovered each on its own and never share a file")
+    void taskNamesThatDifferOnlyInCaseStayApart(Script script, @TempDir Path project)
+            throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+        Files.writeString(project.resolve("build.gradle"), """
+                ['IntegrationTest', 'wide_test'].each { String name ->
+                    tasks.register(name, Test) {
+                        testClassesDirs = sourceSets.test.output.classesDirs
+                        classpath = sourceSets.test.runtimeClasspath
+                        useJUnitPlatform { includeTags 'slow' }
+                        // Gradle itself mixes up its result folders on Linux when they differ only in the case of a letter
+                        binaryResultsDirectory = layout.buildDirectory.dir("own/$name/binary")
+                        reports.junitXml.outputLocation = layout.buildDirectory.dir("own/$name/xml")
+                        reports.html.outputLocation = layout.buildDirectory.dir("own/$name/html")
+                    }
+                }
+                """, StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+
+        run(project, script, scriptFile, "veridgerDiscoverTests", "integrationTest", "IntegrationTest", "wide_test");
+
+        assertThat(caseIds(project.resolve(script.output("test", "manifest.ndjson")))).as("discovered tests")
+                .containsExactlyInAnyOrder("SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0002", "SHOP-TC-INT-0001");
+        assertThat(caseIds(project.resolve(script.output("integrationTest", "results.ndjson"))))
+                .containsExactly("SHOP-TC-INT-0001");
+        assertThat(caseIds(project.resolve(script.output("IntegrationTest~2", "results.ndjson"))))
+                .containsExactly("SHOP-TC-UNIT-0002");
+        assertThat(caseIds(project.resolve(script.output("wide~005Ftest", "results.ndjson"))))
+                .containsExactly("SHOP-TC-UNIT-0002");
+    }
+
+    @Test
+    @DisplayName("the init script gives projects whose paths differ only in the case of a letter a file each")
+    void projectPathsThatDifferOnlyInCaseStayApart(@TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = project.resolve("scripts").resolve(Script.INIT.fileName);
+        Files.createDirectories(scriptFile.getParent());
+        Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(Script.INIT.fileName), scriptFile);
+        write(project.resolve("settings.gradle"), """
+                rootProject.name = 'fixture'
+                include 'lib', 'Lib'
+                project(':Lib').projectDir = file('other')
+                """);
+        write(project.resolve("build.gradle"), """
+                subprojects {
+                    apply plugin: 'java'
+                    dependencies {
+                        testImplementation files(%s)
+                        testCompileOnly files('%s')
+                    }
+                    test { useJUnitPlatform() }
+                }
+                """.formatted(junitLibraries(), adapterJar()));
+        write(project.resolve("lib/src/test/java/p/LowerTest.java"), "package p;\n" + IMPORTS
+                + "@VeridgerKind(\"UNIT\") class LowerTest { @Test @VeridgerCase(\"SHOP-TC-UNIT-0021\") void lower() { } }\n");
+        write(project.resolve("other/src/test/java/p/UpperTest.java"), "package p;\n" + IMPORTS
+                + "@VeridgerKind(\"UNIT\") class UpperTest { @Test @VeridgerCase(\"SHOP-TC-UNIT-0022\") void upper() { } }\n");
+
+        run(project, Script.INIT, scriptFile, "veridgerDiscoverTests");
+
+        Path out = project.resolve("build/veridger");
+        assertThat(caseIds(out.resolve("_lib-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0021");
+        assertThat(caseIds(out.resolve("_Lib~2-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0022");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("the suite and the variant stand in the files; with the configuration cache, a second build warns of files that the "
+            + "adapter refused to write, and its discovery fails naming the class")
+    void settingsAndRefusalsUnderTheConfigurationCache(Script script, @TempDir Path project)
+            throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+        Path manifest = project.resolve(script.output("test", "manifest.ndjson"));
+        String[] arguments = { "--configuration-cache", "--continue", "test", "veridgerDiscoverTests",
+                "-Pveridger.suite=backend", "-Pveridger.variant=ubuntu" };
+
+        run(project, script, scriptFile, arguments);
+        assertThat(Files.readString(manifest, StandardCharsets.UTF_8)).contains("\"suite\":\"backend\"");
+        assertThat(Files.readString(project.resolve(script.output("test", "results.ndjson")), StandardCharsets.UTF_8))
+                .contains("\"suite\":\"backend\",\"variant\":\"ubuntu\"");
+
+        Path source = project.resolve("src/test/java/p/SmallTest.java");
+        write(source, Files.readString(source, StandardCharsets.UTF_8).replace("@VeridgerKind(\"UNIT\")", ""));
+        Result second = build(project, script, scriptFile, adapterJar(), arguments);
+
+        assertThat(second.exit()).as("exit of the second build:%n%s", second.log()).isNotZero();
+        assertThat(second.log()).as("the second build reuses the configuration").contains("Reusing configuration cache");
+        assertThat(second.log()).contains("the adapter did not write")
+                .contains("p.SmallTest: the kind of its tests is missing");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("a test task created after the projects are evaluated fails the build instead of running without the adapter")
+    void aTestTaskCreatedLateFailsTheBuild(Script script, @TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+        Files.writeString(project.resolve("build.gradle"), """
+                gradle.projectsEvaluated {
+                    tasks.register('lateTest', Test) {
+                        testClassesDirs = sourceSets.test.output.classesDirs
+                        classpath = sourceSets.test.runtimeClasspath
+                        useJUnitPlatform()
+                    }
+                }
+                """, StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+
+        Result result = build(project, script, scriptFile, adapterJar(), "lateTest");
+
+        assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isNotZero();
+        assertThat(result.log()).contains("lateTest was created after the projects were evaluated");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("an adapter jar path that names no file fails the build instead of running the tests without the adapter")
+    void aMissingAdapterJarFailsTheBuild(Script script, @TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+
+        Result result = build(project, script, scriptFile, slashes(project.resolve("no-such-adapter.jar")), "test");
+
+        assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isNotZero();
+        assertThat(result.log()).contains("no-such-adapter.jar");
+        assertThat(project.resolve(script.output("test", "results.ndjson"))).doesNotExist();
+    }
+
+    /** The exit value and the output of a fixture build. */
+    private record Result(int exit, String log) {
+    }
+
+    private static String adapterJar() {
+        return slashes(Path.of(System.getProperty("veridger.adapter.jar")));
     }
 
     private static void run(Path project, Script script, Path scriptFile, String... tasks)
+            throws IOException, InterruptedException {
+        Result result = build(project, script, scriptFile, adapterJar(), tasks);
+        assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isZero();
+    }
+
+    private static Result build(Path project, Script script, Path scriptFile, String adapterJar, String... tasks)
             throws IOException, InterruptedException {
         Path launcher;
         try (Stream<Path> libraries = Files.list(Path.of(System.getProperty("veridger.gradle.home"), "lib"))) {
@@ -160,12 +357,12 @@ class GradleScriptsDiscoveryTest {
         }
         List<String> arguments = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-jar", launcher.toString(), "--no-daemon", "--offline", "--no-watch-fs", "--stacktrace",
-                "--gradle-user-home", project.resolve(".gradle-home").toString(),
+                "--gradle-user-home", System.getProperty("veridger.gradle.user.home"),
                 "--project-dir", project.toString()));
         arguments.addAll(List.of(tasks));
         arguments.addAll(script.arguments(scriptFile));
-        arguments.add("-Pveridger.adapter.jar=" + slashes(Path.of(System.getProperty("veridger.adapter.jar"))));
-        Path log = project.resolve("gradle.log");
+        arguments.add("-Pveridger.adapter.jar=" + adapterJar);
+        Path log = Files.createTempFile(project, "gradle", ".log");
         Process build = new ProcessBuilder(arguments).directory(project.toFile()).redirectErrorStream(true)
                 .redirectOutput(log.toFile()).start();
         // The processes of the build are read while the launcher runs: once it has ended, its children are no longer its descendants.
@@ -188,8 +385,7 @@ class GradleScriptsDiscoveryTest {
                 throw new AssertionError("a process of the fixture build (pid " + process.pid() + ") did not end after the build", e);
             }
         }
-        assertThat(build.exitValue()).as("exit of the fixture build:%n%s", Files.readString(log, StandardCharsets.UTF_8))
-                .isZero();
+        return new Result(build.exitValue(), Files.readString(log, StandardCharsets.UTF_8));
     }
 
     /** Writes the project and a copy of the script under test; returns the copy. */
@@ -199,14 +395,18 @@ class GradleScriptsDiscoveryTest {
         Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(script.fileName), scriptFile);
         String libraries = junitLibraries();
         write(project.resolve("settings.gradle"), "rootProject.name = 'fixture'\n");
-        write(project.resolve("veridger-test-kinds.txt"), "**/src/integrationTest/** = INT\n**/src/test/** = UNIT\n");
         write(project.resolve("build.gradle"), """
                 plugins { id 'java' }
                 def junit = files(%s)
-                dependencies { testImplementation junit }
+                // the annotations to compile with; at run time the adapter must come from the script under test
+                def annotations = files('%s')
+                dependencies {
+                    testImplementation junit
+                    testCompileOnly annotations
+                }
                 sourceSets {
                     integrationTest {
-                        compileClasspath += sourceSets.main.output + junit
+                        compileClasspath += sourceSets.main.output + junit + annotations
                         runtimeClasspath += sourceSets.main.output + junit
                     }
                 }
@@ -216,23 +416,29 @@ class GradleScriptsDiscoveryTest {
                     useJUnitPlatform { excludeTags 'fixture' }
                 }
                 test { useJUnitPlatform { excludeTags 'slow' } }
-                """.formatted(libraries) + script.buildScriptLine(scriptFile));
+                """.formatted(libraries, adapterJar()) + script.buildScriptLine(scriptFile));
         write(project.resolve("src/test/java/p/SmallTest.java"), """
                 package p;
                 import org.junit.jupiter.api.Tag;
                 import org.junit.jupiter.api.Test;
+                import org.veridger.adapter.junit5.VeridgerCase;
+                import org.veridger.adapter.junit5.VeridgerKind;
+                @VeridgerKind("UNIT")
                 class SmallTest {
-                    @Test void small() { }
-                    @Tag("slow") @Test void slow() { }
+                    @Test @VeridgerCase("SHOP-TC-UNIT-0001") void small() { }
+                    @Tag("slow") @Test @VeridgerCase("SHOP-TC-UNIT-0002") void slow() { }
                 }
                 """);
         write(project.resolve("src/integrationTest/java/p/WideTest.java"), """
                 package p;
                 import org.junit.jupiter.api.Tag;
                 import org.junit.jupiter.api.Test;
+                import org.veridger.adapter.junit5.VeridgerCase;
+                import org.veridger.adapter.junit5.VeridgerKind;
+                @VeridgerKind("INT")
                 class WideTest {
-                    @Test void wide() { }
-                    @Tag("fixture") @Test void excluded() { }
+                    @Test @VeridgerCase("SHOP-TC-INT-0001") void wide() { }
+                    @Tag("fixture") @Test @VeridgerCase("SHOP-TC-INT-0002") void excluded() { }
                 }
                 """);
         return scriptFile;
@@ -250,11 +456,10 @@ class GradleScriptsDiscoveryTest {
                 .collect(Collectors.joining(", "));
     }
 
-    /** The test_ref of every line of an NDJSON file, which must exist. */
-    private static List<String> refs(Path file) throws IOException {
+    /** The numbers in an NDJSON file, which must exist. */
+    private static List<String> caseIds(Path file) throws IOException {
         assertThat(file).as("written file").isRegularFile();
-        return Files.readAllLines(file, StandardCharsets.UTF_8).stream().map(TEST_REF::matcher).filter(Matcher::find)
-                .map(matcher -> matcher.group(1)).toList();
+        return CASE_ID.matcher(Files.readString(file, StandardCharsets.UTF_8)).results().map(MatchResult::group).toList();
     }
 
     private static void write(Path file, String text) throws IOException {

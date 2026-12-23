@@ -5,10 +5,12 @@ package org.veridger.cli.project;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.domain.model.ProjectAttrInput;
@@ -16,14 +18,16 @@ import org.veridger.domain.model.ProjectAttrInput;
 /**
  * Boundary tests for {@link AttributeArguments#parse(List)} including null entries, malformed pairs, and clearing syntax.
  */
+@VeridgerKind("UNIT")
 class AttributeArgumentsBoundaryTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6380")
     @Test
     @DisplayName("AttributeArguments rejects null element and missing equals sign, and parses multi-valued and clearing entries")
     void parsesAndRejectsNullAndMalformedEntries() {
         assertThat(AttributeArguments.parse(null)).isEmpty();
 
-        assertThatThrownBy(() -> AttributeArguments.parse(Arrays.asList((String) null)))
+        assertThatThrownBy(() -> AttributeArguments.parse(Collections.singletonList(null)))
                 .isInstanceOf(UsageException.class)
                 .extracting(ex -> ((UsageException) ex).code())
                 .isEqualTo(ErrorCode.INVALID_OPTION_VALUE);

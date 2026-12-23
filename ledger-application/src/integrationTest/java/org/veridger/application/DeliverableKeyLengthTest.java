@@ -6,9 +6,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
@@ -28,15 +31,17 @@ import org.veridger.domain.value.Tokens;
  * {@code history.entity_id}, so it is the shortened form of {@link HistoryKey#deliverableEntityId}, and the same key
  * finds the rows of the deliverable again (an amendment of its check facts writes to the same key).
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class DeliverableKeyLengthTest {
 
-    private static RecordDeliverableCommand command(String entity, String id, String ref, String checkRef,
-            String checkResult) {
+    private static RecordDeliverableCommand command(String entity, String id, String ref, @Nullable String checkRef,
+            @Nullable String checkResult) {
         return new RecordDeliverableCommand(Scenario.uuid(), entity, id, "code_change", ref, Scenario.REASON,
                 "repo/e2e", "Deliverable summary", checkRef, checkResult, null, Boolean.FALSE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8196")
     @ParameterizedTest
     @ValueSource(strings = {"issue", "spec", "task"})
     @DisplayName("a deliverable_ref of 300 characters is recorded, its history rows share one key of at most 300 characters, and an amendment finds them")

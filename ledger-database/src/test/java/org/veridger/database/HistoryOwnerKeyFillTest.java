@@ -17,16 +17,20 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * (, edition 12.0.0): the fill of {@code history.owner_key} that the import of a 1.x ledger runs is
  * the one of the schema file, read from it and not copied.
  */
+@VeridgerKind("UNIT")
 class HistoryOwnerKeyFillTest {
 
     private static final String FILE = "db/V28__history_owner_key.sql";
     private static final Pattern UPDATE_LINE = Pattern.compile("(?m)^UPDATE history SET owner_key = ");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6498")
     @Test
     @DisplayName("the statements of the fill are the UPDATE statements of the schema file that adds history.owner_key, each one "
             + "a statement that sets the column only on a row that has none, in the order of the file, with no DDL and no comment")
@@ -56,13 +60,17 @@ class HistoryOwnerKeyFillTest {
         assertThat(text).contains("ALTER TABLE history ADD COLUMN owner_key").contains("CREATE INDEX ix_history_owner");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6499")
     @Test
     @DisplayName("fill: only the guarded statements of the file that ends in __history_owner_key.sql are the fill; no such file, "
             + "or one without a guarded statement, is a defect of the build and never an empty fill")
     void theFillIsOnlyTheGuardedStatementsOfThatFile() {
-        String text = "-- a; comment\nALTER TABLE history ADD COLUMN owner_key VARCHAR(300);\n"
-                + "UPDATE history SET owner_key = 'a;b' WHERE owner_key IS NULL;\n"
-                + "UPDATE history SET owner_key = 'c' WHERE entity = 'X' AND owner_key IS NULL;\nCREATE INDEX ix ON history (id);";
+        String text = """
+                -- a; comment
+                ALTER TABLE history ADD COLUMN owner_key VARCHAR(300);
+                UPDATE history SET owner_key = 'a;b' WHERE owner_key IS NULL;
+                UPDATE history SET owner_key = 'c' WHERE entity = 'X' AND owner_key IS NULL;
+                CREATE INDEX ix ON history (id);""";
         MigrationFile fill = new MigrationFile(28, "V28__history_owner_key.sql", text, Sha256.ofText(text));
         MigrationFile other = new MigrationFile(29, "V29__other.sql", text, Sha256.ofText(text));
         MigrationFile unguarded = new MigrationFile(30, "V30__history_owner_key.sql", "UPDATE history SET owner_key = 'x';",

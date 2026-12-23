@@ -6,6 +6,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A database of the test instance that one test, test class or Spring context owns: a copy of the migrated template
@@ -23,14 +24,15 @@ public final class ClonedDatabase implements AutoCloseable {
 
     private final TestDatabases databases;
     private final String name;
-    private final String schema;
+    private final @Nullable String schema;
     private final Object lock = new Object();
-    private HikariDataSource ownerPool;
-    private HikariDataSource appPool;
-    private final List<HikariDataSource> extraPools = new ArrayList<>();
+    private @Nullable HikariDataSource ownerPool;
+    private @Nullable HikariDataSource appPool;
+    /** Every pool that was opened, for {@link #close()}. */
+    private final List<HikariDataSource> pools = new ArrayList<>();
     private boolean closed;
 
-    ClonedDatabase(TestDatabases databases, String name, String schema) {
+    ClonedDatabase(TestDatabases databases, String name, @Nullable String schema) {
         this.databases = databases;
         this.name = name;
         this.schema = schema;
@@ -50,7 +52,7 @@ public final class ClonedDatabase implements AutoCloseable {
      * The schema that holds the tables of the product ({@link TestDatabases#SCHEMA}) in a copy of the template; {@code null} in an
      * empty database, which has none.
      */
-    public String schema() {
+    public @Nullable String schema() {
         return schema;
     }
 
@@ -58,12 +60,14 @@ public final class ClonedDatabase implements AutoCloseable {
     public DataSource owner() {
         synchronized (lock) {
             requireOpen();
-            if (ownerPool == null) {
+            HikariDataSource pool = ownerPool;
+            if (pool == null) {
                 DatabaseSettings settings = databases.settings();
-                ownerPool = Pools.open(settings, name, settings.user(), settings.ownerPassword().orElse(null), OWNER_POOL_SIZE,
-                        DatabaseSettings.USER_PROPERTY);
+                pool = closedAtTheEnd(Pools.open(settings, name, settings.user(), settings.ownerPassword().orElse(null),
+                        OWNER_POOL_SIZE, DatabaseSettings.USER_PROPERTY));
+                ownerPool = pool;
             }
-            return ownerPool;
+            return pool;
         }
     }
 
@@ -76,12 +80,14 @@ public final class ClonedDatabase implements AutoCloseable {
     public DataSource app() {
         synchronized (lock) {
             requireOpen();
-            if (appPool == null) {
+            HikariDataSource pool = appPool;
+            if (pool == null) {
                 DatabaseSettings settings = databases.settings();
-                appPool = Pools.open(settings, name, settings.appUser(), settings.appPassword().orElse(null), APP_POOL_SIZE,
-                        DatabaseSettings.APP_USER_PROPERTY);
+                pool = closedAtTheEnd(Pools.open(settings, name, settings.appUser(), settings.appPassword().orElse(null),
+                        APP_POOL_SIZE, DatabaseSettings.APP_USER_PROPERTY));
+                appPool = pool;
             }
-            return appPool;
+            return pool;
         }
     }
 
@@ -93,11 +99,14 @@ public final class ClonedDatabase implements AutoCloseable {
         synchronized (lock) {
             requireOpen();
             DatabaseSettings settings = databases.settings();
-            HikariDataSource pool = Pools.open(settings, name, settings.user(), settings.ownerPassword().orElse(null), EXTRA_POOL_SIZE,
-                    DatabaseSettings.USER_PROPERTY, zone);
-            extraPools.add(pool);
-            return pool;
+            return closedAtTheEnd(Pools.open(settings, name, settings.user(), settings.ownerPassword().orElse(null), EXTRA_POOL_SIZE,
+                    DatabaseSettings.USER_PROPERTY, zone));
         }
+    }
+
+    HikariDataSource closedAtTheEnd(HikariDataSource pool) {
+        pools.add(pool);
+        return pool;
     }
 
     private void requireOpen() {
@@ -106,22 +115,18 @@ public final class ClonedDatabase implements AutoCloseable {
         }
     }
 
-    /** Closes the pools and drops the database. Closing twice does nothing. */
+    /** Closes the pools and drops the database, also when one of them fails. Closing twice does nothing. */
     @Override
     public void close() {
+        List<Runnable> steps = new ArrayList<>();
         synchronized (lock) {
             if (closed) {
                 return;
             }
             closed = true;
-            extraPools.forEach(HikariDataSource::close);
-            if (ownerPool != null) {
-                ownerPool.close();
-            }
-            if (appPool != null) {
-                appPool.close();
-            }
+            pools.forEach(pool -> steps.add(pool::close));
         }
-        databases.drop(this);
+        steps.add(() -> databases.drop(this));
+        Closing.runAll(steps);
     }
 }

@@ -1,49 +1,57 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  Drop-in Maven profile for the Veridger JUnit 5 test client adapter.
-  Writes Veridger test manifest v2 (NDJSON) and result files locally with zero network calls.
+  Drop-in Maven profiles for the Veridger JUnit 5 test client adapter: copy all of them into the profiles of the project.
+  Writes Veridger test manifest v3 (NDJSON) and result files locally with zero network calls.
 
   Prerequisites:
     Install ledger-test-adapter.jar into your local Maven repository:
       mvn install:install-file -Dfile=/path/to/ledger-test-adapter.jar \
         -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
         -Dversion=18.0.0 -Dpackaging=jar
+    Nothing else is needed: the run and the discovery both use the JUnit Platform launcher of the JUnit version of the project.
+    Surefire brings it to the run, and the discovery asks Maven for it unless the project declares it itself.
 
-  The kind of each case is the one its test declares, else the one that veridger-test-kinds.txt at the root of the
-  repository (veridger.project.root, by default the top directory of the Maven build) gives its source path; the file is
-  required. The source path is found in the test sources of the module, relative to that root.
+  Every top-level test class states the kind of its tests with @VeridgerKind, and a test names its test cases with
+  @VeridgerCase. When what the tests declare is wrong, no file is written and the output of the tests names every problem;
+  the discovery fails. The path of a test is found in the test sources of the module, relative to veridger.project.root, by
+  default the top directory of the Maven build.
+
+  The property veridger.suite names the suite of the files (the framework, junit5, when it is empty): two manifests of one
+  project, such as the one of the back end and the one of the browser tests, need different suites. The property
+  veridger.variant names the environment of a run when the same tests run in several ones, such as ubuntu and windows.
+
+  The tag filters are the groups and excludedGroups of Surefire. The project's own ones stay as they are. When the command line
+  gives one of them (for example -Dgroups=fast -DexcludedGroups=slow), it replaces that one, both in the configuration of the
+  plugin and in the one of its execution default-test: the profiles veridger-groups and veridger-excluded-groups do that, and
+  Maven activates them by the property alone. The discovery reads the filters of default-test, so that the discovered cases are
+  the ones that this execution runs. An execution with another id that sets its own groups or excludedGroups keeps them: run the
+  discovery once more for it, with the same values on the command line and with a -Dveridger.manifest.out of its own, or it
+  replaces the first manifest.
 
   Run tests and emit manifest + results:
     mvn test -Pveridger-tests
 
   Discover tests only (without running them):
-    mvn test-compile exec:java@veridger-discover -Pveridger-tests
+    mvn test-compile exec:java@veridger-discover -Pveridger-discover
 -->
+<profiles>
 <profile>
   <id>veridger-tests</id>
   <properties>
     <veridger.adapter.version>18.0.0</veridger.adapter.version>
-    <veridger.junit.platform.version>1.11.4</veridger.junit.platform.version>
     <veridger.surefire.version>3.5.2</veridger.surefire.version>
-    <veridger.exec.plugin.version>3.5.0</veridger.exec.plugin.version>
     <veridger.manifest.out>${project.build.directory}/veridger/manifest.ndjson</veridger.manifest.out>
     <veridger.results.out>${project.build.directory}/veridger/results.ndjson</veridger.results.out>
     <veridger.framework>junit5</veridger.framework>
+    <veridger.suite/>
+    <veridger.variant/>
     <veridger.project.root>${maven.multiModuleProjectDirectory}</veridger.project.root>
-    <groups/>
-    <excludedGroups/>
   </properties>
   <dependencies>
     <dependency>
       <groupId>org.veridger</groupId>
       <artifactId>ledger-test-adapter</artifactId>
       <version>${veridger.adapter.version}</version>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.junit.platform</groupId>
-      <artifactId>junit-platform-launcher</artifactId>
-      <version>${veridger.junit.platform.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>
@@ -63,10 +71,99 @@
             <veridger.project.root>${veridger.project.root}</veridger.project.root>
             <veridger.source.roots>${project.build.testSourceDirectory}</veridger.source.roots>
             <veridger.framework>${veridger.framework}</veridger.framework>
+            <veridger.suite>${veridger.suite}</veridger.suite>
+            <veridger.variant>${veridger.variant}</veridger.variant>
             <veridger.tool.name>veridger-maven-adapter</veridger.tool.name>
           </systemPropertyVariables>
         </configuration>
+        <executions>
+          <!-- The configuration of an execution wins over the one of the plugin, so the default execution gets the values too -->
+          <execution>
+            <id>default-test</id>
+            <configuration>
+              <forkCount>1</forkCount>
+              <reuseForks>true</reuseForks>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
+    </plugins>
+  </build>
+</profile>
+<profile>
+  <id>veridger-groups</id>
+  <activation>
+    <property>
+      <name>groups</name>
+    </property>
+  </activation>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <groups>${groups}</groups>
+        </configuration>
+        <executions>
+          <execution>
+            <id>default-test</id>
+            <configuration>
+              <groups>${groups}</groups>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</profile>
+<profile>
+  <id>veridger-excluded-groups</id>
+  <activation>
+    <property>
+      <name>excludedGroups</name>
+    </property>
+  </activation>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <excludedGroups>${excludedGroups}</excludedGroups>
+        </configuration>
+        <executions>
+          <execution>
+            <id>default-test</id>
+            <configuration>
+              <excludedGroups>${excludedGroups}</excludedGroups>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</profile>
+<profile>
+  <id>veridger-discover</id>
+  <properties>
+    <veridger.adapter.version>18.0.0</veridger.adapter.version>
+    <veridger.exec.plugin.version>3.6.4</veridger.exec.plugin.version>
+    <veridger.manifest.out>${project.build.directory}/veridger/manifest.ndjson</veridger.manifest.out>
+    <veridger.framework>junit5</veridger.framework>
+    <veridger.suite/>
+    <veridger.project.root>${maven.multiModuleProjectDirectory}</veridger.project.root>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>org.veridger</groupId>
+      <artifactId>ledger-test-adapter</artifactId>
+      <version>${veridger.adapter.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+  <build>
+    <plugins>
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>exec-maven-plugin</artifactId>
@@ -79,18 +176,38 @@
             </goals>
             <configuration>
               <classpathScope>test</classpathScope>
-              <mainClass>org.veridger.adapter.junit5.VeridgerJUnitDiscovery</mainClass>
-              <arguments>
-                <argument>--out=${veridger.manifest.out}</argument>
-                <argument>--root=${veridger.project.root}</argument>
-                <argument>--source-roots=${project.build.testSourceDirectory}</argument>
-                <argument>--framework=${veridger.framework}</argument>
-                <argument>--tool=veridger-maven-discovery</argument>
-                <argument>--classpath-root=${project.build.testOutputDirectory}</argument>
-                <argument>--include-tags=${groups}</argument>
-                <argument>--exclude-tags=${excludedGroups}</argument>
-                <argument>--maven-pom=${project.file}</argument>
-              </arguments>
+              <mainClass>org.veridger.adapter.junit5.MavenDiscovery</mainClass>
+              <!-- MavenDiscovery passes each veridger.discovery.<option> on to the discovery, with the tags of default-test -->
+              <systemProperties>
+                <systemProperty>
+                  <key>veridger.discovery.out</key>
+                  <value>${veridger.manifest.out}</value>
+                </systemProperty>
+                <systemProperty>
+                  <key>veridger.discovery.root</key>
+                  <value>${veridger.project.root}</value>
+                </systemProperty>
+                <systemProperty>
+                  <key>veridger.discovery.source-roots</key>
+                  <value>${project.build.testSourceDirectory}</value>
+                </systemProperty>
+                <systemProperty>
+                  <key>veridger.discovery.framework</key>
+                  <value>${veridger.framework}</value>
+                </systemProperty>
+                <systemProperty>
+                  <key>veridger.discovery.suite</key>
+                  <value>${veridger.suite}</value>
+                </systemProperty>
+                <systemProperty>
+                  <key>veridger.discovery.tool</key>
+                  <value>veridger-maven-discovery</value>
+                </systemProperty>
+                <systemProperty>
+                  <key>veridger.discovery.classpath-root</key>
+                  <value>${project.build.testOutputDirectory}</value>
+                </systemProperty>
+              </systemProperties>
             </configuration>
           </execution>
         </executions>
@@ -98,3 +215,4 @@
     </plugins>
   </build>
 </profile>
+</profiles>

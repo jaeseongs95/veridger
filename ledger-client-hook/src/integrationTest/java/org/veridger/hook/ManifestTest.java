@@ -22,9 +22,15 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 
-/** HK-010: the client manifests call the jar with the right argument, their matchers select exactly the seventeen write tools and the five attachment tools. */
+/**
+ * HK-010: the client manifests call the jar with the right argument, and their matchers select every attested write, read and
+ * attachment tool ({@link Hosts}, held equal to the contract vectors by {@link ContractVectorsTest}) and nothing else.
+ */
+@VeridgerKind("INT")
 class ManifestTest {
 
     private static final Path CLIENTS = Path.of(System.getProperty("ledger.hook.clients"));
@@ -110,6 +116,7 @@ class ManifestTest {
                 .map(c -> Arguments.argumentSet(client + " " + c.getKey(), client, c.getKey(), c.getValue())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9401")
     @ParameterizedTest
     @MethodSource("matcherCases")
     @DisplayName("HK-010 the matcher matches every attested write, read, and attachment tool in every naming variant and rejects download, near misses, names without a server, or other tools")
@@ -118,6 +125,7 @@ class ManifestTest {
         assertThat(matcher.matcher(name).find()).isEqualTo(selected);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9402")
     @Test
     @DisplayName("HK-010 Antigravity: the wrapper hides the tool name from the matcher, so call_mcp_tool is selected and the hook decides (HK-012)")
     void antigravityMatcherSelectsTheWrapper() throws IOException {
@@ -134,6 +142,7 @@ class ManifestTest {
                 Arguments.of(Client.ANTIGRAVITY, "command"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9403")
     @ParameterizedTest
     @MethodSource("commandFields")
     @DisplayName("HK-010 every command is java <JVM options> -jar <path>/ledger-client-hook.jar <client> (the light client, changed by the user decision of 2026-11-22), and the path exists in the staged plugin directory with the resident program next to it")
@@ -152,6 +161,7 @@ class ManifestTest {
         assertThat(jar.resolveSibling("ledger-hook-resident.jar")).as("the resident program next to the client").isRegularFile();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9404")
     @ParameterizedTest
     @MethodSource("commandFields")
     @DisplayName("every command starts the light client with the same cheap and quiet JVM options: serial GC, C1 only, no perf data file, and no JVM log line (a JVM log line goes to stdout, which is the answer to the host)")
@@ -161,6 +171,7 @@ class ManifestTest {
         assertThat(List.of(m.group(1).strip().split(" "))).containsExactlyInAnyOrderElementsOf(CLIENT_JVM_OPTIONS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9405")
     @ParameterizedTest
     @EnumSource(Client.class)
     @DisplayName("HK-010 every hook is a command with a timeout between 5 and 30 seconds")
@@ -179,6 +190,7 @@ class ManifestTest {
                 Arguments.of(Client.ANTIGRAVITY, "command", "./lib/ledger-client-hook.jar"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9406")
     @ParameterizedTest
     @MethodSource("pathVariables")
     @DisplayName("HK-010 the path variables are each host's own: CLAUDE_PLUGIN_ROOT, PLUGIN_ROOT / %PLUGIN_ROOT%, relative for Antigravity")
@@ -186,6 +198,7 @@ class ManifestTest {
         assertThat(command(client).path(field).stringValue()).contains(expected);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9407")
     @Test
     @DisplayName("HK-010 Codex on Windows starts java through cmd.exe /d /c")
     void codexWindowsCommandUsesCmd() throws IOException {
@@ -199,6 +212,7 @@ class ManifestTest {
                 Arguments.of("antigravity/plugin.json", "veridger-host-attestation"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9408")
     @ParameterizedTest
     @MethodSource("pluginNames")
     @DisplayName("HK-010 plugin names are unchanged")
@@ -206,6 +220,7 @@ class ManifestTest {
         assertThat(read(file).path("name").stringValue()).isEqualTo(name);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9409")
     @ParameterizedTest
     @ValueSource(strings = {
             "claude/hooks/hooks.json", "claude/.claude-plugin/plugin.json", "claude/README.md", "claude/README.ko.md",
@@ -222,6 +237,7 @@ class ManifestTest {
                 .map(name -> Arguments.argumentSet(client + " " + name, client, name)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9410")
     @ParameterizedTest
     @MethodSource("readmes")
     @DisplayName("HK-010 / FUP-CLI-02 every client README, in both languages, names the JDK 25 PATH requirement and the closed failure (HOST_ATTESTATION_REQUIRED)")
@@ -231,6 +247,7 @@ class ManifestTest {
                 .contains("java -jar").contains("lib/ledger-client-hook.jar");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9411")
     @ParameterizedTest
     @EnumSource(Client.class)
     @DisplayName("FUP-CLI-01 each client has README.md in English (no Hangul) that links README.ko.md, and README.ko.md in Korean (Hangul); there is no other README")
@@ -249,6 +266,7 @@ class ManifestTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9412")
     @ParameterizedTest
     @MethodSource("readmes")
     @DisplayName("FUP-CLI-02 every README describes the host key signing (the signed _hostAttestation, ledger.mcp.token, grant, the host-key command and its registration by the owner, LEDGER_HOOK_KEY_DIR, the refusals of an unsigned or unregistered call) and does not mention the retired per-session session-key")
@@ -260,6 +278,7 @@ class ManifestTest {
         assertThat(readme).doesNotContain("session-key").doesNotContain("`key-register`");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9413")
     @ParameterizedTest
     @EnumSource(Client.class)
     @DisplayName("FUP-CLI-02 the English and the Korean README of a client have the same code spans (names, commands and keys are not translated)")
@@ -282,6 +301,7 @@ class ManifestTest {
         return spans;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9414")
     @ParameterizedTest
     @ValueSource(strings = { "claude/.claude-plugin/plugin.json", "codex/plugin.json", "antigravity/plugin.json" })
     @DisplayName("FUP-CLI-03 the version of every plugin is the version of the release")
@@ -290,6 +310,7 @@ class ManifestTest {
                 .isEqualTo(System.getProperty("ledger.test.project-version"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9415")
     @ParameterizedTest
     @EnumSource(Client.class)
     @DisplayName("HK-010 the staged plugin directory carries the light client jar and the resident program jar and no .mjs")
@@ -302,6 +323,7 @@ class ManifestTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9416")
     @ParameterizedTest
     @ValueSource(strings = {
             "claude/hooks/hooks.json", "claude/.claude-plugin/plugin.json", "codex/hooks/hooks.json", "antigravity/hooks.json"})

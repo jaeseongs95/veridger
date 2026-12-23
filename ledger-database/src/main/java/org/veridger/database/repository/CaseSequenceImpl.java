@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.IssueId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -16,7 +17,8 @@ public class CaseSequenceImpl implements CaseSequence {
 
     @Override
     public boolean nextCaseSeq(IssueId issue) {
-        return jdbc.sql("UPDATE issue SET case_seq = case_seq + 1 WHERE id = :id AND status NOT IN ('MERGED', 'VERIFIED')")
-                .param("id", issue.value()).update() == 1;
+        return jdbc.sql("UPDATE issue SET case_seq = case_seq + 1 WHERE id = :id AND status NOT IN (:merged, :verified)")
+                .param("id", issue.value()).param("merged", IssueStatus.MERGED.name())
+                .param("verified", IssueStatus.VERIFIED.name()).update() == 1;
     }
 }

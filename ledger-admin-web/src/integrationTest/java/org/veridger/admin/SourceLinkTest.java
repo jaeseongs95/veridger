@@ -22,12 +22,15 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the admin web offers the source code of the program (AGPL section 13): a footer link on every page, in English
  * and in Korean, to the address of {@code ledger.source.url} (the public repository of the project by default); the setting
  * accepts an http or https address and nothing else.
  */
+@VeridgerKind("INT")
 @AdminTest
 class SourceLinkTest {
 
@@ -40,6 +43,7 @@ class SourceLinkTest {
         return Stream.of(new String[] {"en", "Source code"}, new String[] {"ko", "소스 코드"});
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7881")
     @ParameterizedTest
     @MethodSource("pagesAndWords")
     @DisplayName("the login page and the pages of the console (lists, grants, the driver page) have the footer link to the source code, with the default address, in the language of the request")
@@ -60,6 +64,7 @@ class SourceLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0002")
     @Test
     @DisplayName("the default of the setting is the public repository of the project")
     void theDefaultIsTheRepository() {
@@ -75,6 +80,7 @@ class SourceLinkTest {
                 .withUserConfiguration(PropertiesOnly.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7882")
     @Test
     @DisplayName("another address of the setting is the address of the link; without a setting it is the default")
     void theSettingIsTheAddress() {
@@ -83,8 +89,9 @@ class SourceLinkTest {
         runner().run(context -> assertThat(context.getBean(LedgerSourceProperties.class).url()).isEqualTo(DEFAULT_URL));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7883")
     @ParameterizedTest
-    @ValueSource(strings = {"javascript:alert(1)", "ftp://example.test/source", "example.test/source", "http:///source",
+    @ValueSource(strings = {"javascript:alert(1)", "ftp://example.test/source", "example.test/source", "http:/source",
         "https://user:secret-pw-0123@example.test/source", " "})
     @DisplayName("an address that is no http or https address with a host and no user part stops the start, names the setting and prints no value")
     void anUnusableAddressStopsTheStart(String address) {

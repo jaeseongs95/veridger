@@ -5,30 +5,30 @@ package org.veridger.database.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestWaiverRepository.Waiver;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
-import org.veridger.database.time.UtcTime;
+import org.veridger.database.support.TestCaseRows;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.TestWaiverKind;
 import org.veridger.domain.rule.TestWaiverState;
 
 /** The waivers that excuse a test case of a milestone from its result: asked for, decided and expired. */
+@VeridgerKind("INT")
 @DatabaseTest
 class TestWaiverRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00.250000Z");
 
     private TestWaiverRepository waivers;
-    private JdbcClient jdbc;
     private String project;
     private String code;
     private String milestone;
@@ -38,33 +38,13 @@ class TestWaiverRepositoryTest {
     @BeforeEach
     void setUp(LedgerTestContext context) {
         waivers = context.bean(TestWaiverRepository.class);
-        jdbc = context.bean(JdbcClient.class);
         Project created = new Seed(context).project();
+        TestCaseRows rows = new TestCaseRows(context.bean(JdbcClient.class), created, T0);
         project = created.id().value();
         code = created.code().value();
-        milestone = milestone("1.0", 1);
-        later = milestone("2.0", 2);
-        cases = cases(3);
-    }
-
-    private String milestone(String name, long sortOrder) {
-        String id = project + "|" + name;
-        jdbc.sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, :name, :sort, 'ACTIVE')")
-                .param("id", id).param("project", project).param("name", name).param("sort", sortOrder).update();
-        return id;
-    }
-
-    private List<String> cases(int count) {
-        List<String> ids = new ArrayList<>();
-        for (int n = 1; n <= count; n++) {
-            String id = code + "-TC-UNIT-" + String.format(Locale.ROOT, "%04d", n);
-            jdbc.sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, test_ref_key, state, version, "
-                    + "created_by, created_at, updated_by, updated_at) VALUES (:id, :project, 'UNIT', :n, :n, 'a case', 'a purpose', "
-                    + ":ref, 'ACTIVE', 0, 'user:owner', :at, 'user:owner', :at)").param("id", id).param("project", project)
-                    .param("n", n).param("ref", "manual:" + id).param("at", UtcTime.toDb(T0)).update();
-            ids.add(id);
-        }
-        return ids;
+        milestone = rows.milestone("1.0", 1);
+        later = rows.milestone("2.0", 2);
+        cases = rows.cases(3);
     }
 
     /** A waiver id of this test's project: the ids are unique over every project. */
@@ -80,10 +60,12 @@ class TestWaiverRepositoryTest {
     }
 
     private void decide(String id, TestWaiverState to) {
-        assertThat(waivers.decide(id, waivers.find(id).orElseThrow().version(), to, "user:owner", T0.plusSeconds(600), "decided"))
+        assertThat(waivers.decide(id, waivers.find(id).orElseThrow().version(), new TestWaiverRepository.Decision(to,
+                "user:owner", T0.plusSeconds(600), "decided")))
                 .isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7481")
     @Test
     @DisplayName("an asked waiver reads back whole as requested at version 0; a decision moves it once per version and records who, "
             + "when and why")
@@ -91,13 +73,16 @@ class TestWaiverRepositoryTest {
         Waiver asked = ask(w("w-1"), milestone, cases.getFirst(), T0);
 
         assertThat(waivers.find(w("w-1"))).contains(asked);
-        assertThat(waivers.decide(w("w-1"), 0, TestWaiverState.APPROVED, "user:owner", T0.plusSeconds(60), "known flake")).isTrue();
-        assertThat(waivers.decide(w("w-1"), 0, TestWaiverState.REJECTED, "user:owner", T0.plusSeconds(61), "late")).isFalse();
+        assertThat(waivers.decide(w("w-1"), 0, new TestWaiverRepository.Decision(TestWaiverState.APPROVED, "user:owner",
+                T0.plusSeconds(60), "known flake"))).isTrue();
+        assertThat(waivers.decide(w("w-1"), 0, new TestWaiverRepository.Decision(TestWaiverState.REJECTED, "user:owner",
+                T0.plusSeconds(61), "late"))).isFalse();
         assertThat(waivers.find(w("w-1"))).contains(new Waiver(w("w-1"), project, milestone, cases.getFirst(), TestWaiverKind.FLAKY, "flaky on CI",
                 TestWaiverState.APPROVED, "claude:alice", T0, "user:owner", T0.plusSeconds(60), "known flake", 1));
         assertThat(waivers.find(w("w-2"))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7482")
     @Test
     @DisplayName("the waivers of a milestone in the states asked for are listed by case, then by request")
     void theWaiversOfAMilestone() {
@@ -114,6 +99,25 @@ class TestWaiverRepositoryTest {
         assertThat(waivers.ofMilestone(project, later, List.of(TestWaiverState.APPROVED))).isEmpty();
     }
 
+    @Test
+    @DisplayName("the standing waiver of a case in one milestone moves to another case; a decided one and that of another milestone stay")
+    void aStandingWaiverMoves() {
+        ask(w("w-old"), milestone, cases.getFirst(), T0);
+        decide(w("w-old"), TestWaiverState.REJECTED);
+        ask(w("w-now"), milestone, cases.getFirst(), T0.plusSeconds(5));
+        ask(w("w-later"), later, cases.getFirst(), T0);
+
+        waivers.moveStanding(project, milestone, cases.getFirst(), cases.get(2));
+
+        assertThat(waivers.standing(project, milestone, cases.get(2))).hasValueSatisfying(moved -> {
+            assertThat(moved.id()).isEqualTo(w("w-now"));
+            assertThat(moved.version()).isEqualTo(1);
+        });
+        assertThat(waivers.ofCase(project, cases.getFirst(), 10)).extracting(Waiver::id)
+                .containsExactlyInAnyOrder(w("w-old"), w("w-later"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7483")
     @Test
     @DisplayName("a page of waivers is the newest requested first, a tie by id descending, filtered by milestone and state, and goes "
             + "on after a (time, id) key")
@@ -139,6 +143,7 @@ class TestWaiverRepositoryTest {
                 .containsExactly(w("w-1"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7484")
     @Test
     @DisplayName("the waivers of a case are the newest first, at most as many as asked for; the approved cases among some are those "
             + "with an approved waiver on the milestone")
@@ -155,6 +160,7 @@ class TestWaiverRepositoryTest {
         assertThat(waivers.approvedCasesAmong(project, milestone, List.of())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7485")
     @Test
     @DisplayName("the standing waiver of a case is the asked or approved one; expiring ends the standing waivers of the case in one "
             + "milestone, or in every milestone of the project")

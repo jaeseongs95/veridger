@@ -45,7 +45,7 @@ public record ProjectAttributes(String projectId, List<ProjectAttrDef> definitio
     public Optional<String> value(String attr) {
         List<ProjectAttrValue> rows = storedOf(attr);
         if (!rows.isEmpty()) {
-            return Optional.ofNullable(rows.getFirst().display());
+            return Optional.of(rows.getFirst().display());
         }
         return definition(attr).map(ProjectAttrDef::defaultValue);
     }
@@ -68,6 +68,11 @@ public record ProjectAttributes(String projectId, List<ProjectAttrDef> definitio
     /** Whether CI test runs count toward test gate standings and summaries: test cases are on and {@code test_ci_gate} is on. */
     public boolean testCiGate() {
         return testsEnabled() && flag(ProjectAttrDef.TEST_CI_GATE);
+    }
+
+    /** Whether a sync that holds a test without a case number is refused: test cases and {@code test_case_id_required} are on. */
+    public boolean testCaseIdRequired() {
+        return testsEnabled() && flag(ProjectAttrDef.TEST_CASE_ID_REQUIRED);
     }
 
     /**

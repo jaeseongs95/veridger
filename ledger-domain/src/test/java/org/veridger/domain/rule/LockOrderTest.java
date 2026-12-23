@@ -12,9 +12,11 @@ import java.util.Locale;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.value.ProjectId;
 
 /** The order in which a write takes its locks. */
+@VeridgerKind("UNIT")
 class LockOrderTest {
 
     private record Grant(String project, Scope scope) {
@@ -23,7 +25,7 @@ class LockOrderTest {
     private static final List<String> BYTE_ORDER = List.of("9", "A1", "Zeta", "_x", "a-b", "a1", "a_b", "alpha");
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.LockOrderTest.projectsByBytes()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2117")
     @DisplayName("LOCK-01 projects are ordered by the bytes of their id, not by a collation: Zeta, _x, a-b and alpha keep one order")
     void projectsByBytes() {
         List<ProjectId> shuffled = new ArrayList<>(BYTE_ORDER.stream().map(ProjectId::of).toList());
@@ -36,34 +38,34 @@ class LockOrderTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.LockOrderTest.scopesByName()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2118")
     @DisplayName("LOCK-02 scopes are ordered by their stored names")
     void scopesByName() {
         List<Scope> reversed = new ArrayList<>(List.of(Scope.values()));
         Collections.reverse(reversed);
         assertThat(reversed.stream().sorted(LockOrder.SCOPE).map(Scope::name)).containsExactly(
-                "ADR_CREATE", "ADR_UPDATE", "CRITERION_CREATE", "CRITERION_UPDATE", "DELIVERABLE", "DELIVERABLE_ADD", "DELIVERABLE_EDIT",
-                "ISSUE", "ISSUE_CREATE", "ISSUE_UPDATE", "MILESTONE_CREATE", "MILESTONE_UPDATE", "READ", "RULE_PROPOSE", "RULE_PUBLISH",
-                "SPEC", "SPEC_CREATE", "SPEC_UPDATE", "TASK", "TASK_CREATE", "TASK_UPDATE", "TEST_REVIEW", "TEST_SCOPE", "TEST_SYNC",
+                "ADR_CREATE", "ADR_UPDATE", "CRITERION_CREATE", "CRITERION_UPDATE", "DELIVERABLE_ADD", "DELIVERABLE_EDIT",
+                "ISSUE_CREATE", "ISSUE_UPDATE", "MILESTONE_CREATE", "MILESTONE_UPDATE", "READ", "RULE_PROPOSE", "RULE_PUBLISH",
+                "SPEC_CREATE", "SPEC_UPDATE", "TASK_CREATE", "TASK_UPDATE", "TEST_REVIEW", "TEST_SCOPE", "TEST_SYNC",
                 "TEST_UPLOAD", "VERIFICATION_REC", "VERIFY");
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.LockOrderTest.grantsByProjectThenScope()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2116")
     @DisplayName("LOCK-03 a grant is ordered by its project first and by its scope second, for every type that carries both")
     void grantsByProjectThenScope() {
         List<Grant> grants = new ArrayList<>();
         for (String project : BYTE_ORDER.reversed()) {
-            for (Scope scope : List.of(Scope.TASK, Scope.ISSUE)) {
+            for (Scope scope : List.of(Scope.TASK_CREATE, Scope.ISSUE_CREATE)) {
                 grants.add(new Grant(project, scope));
             }
         }
         List<Grant> expected = new ArrayList<>();
         for (String project : BYTE_ORDER) {
-            expected.add(new Grant(project, Scope.ISSUE));
-            expected.add(new Grant(project, Scope.TASK));
+            expected.add(new Grant(project, Scope.ISSUE_CREATE));
+            expected.add(new Grant(project, Scope.TASK_CREATE));
         }
-        assertThat(grants.stream().sorted(LockOrder.<Grant>grant(g -> ProjectId.of(g.project()), Grant::scope)))
+        assertThat(grants.stream().sorted(LockOrder.grant(g -> ProjectId.of(g.project()), Grant::scope)))
                 .containsExactlyElementsOf(expected);
     }
 }

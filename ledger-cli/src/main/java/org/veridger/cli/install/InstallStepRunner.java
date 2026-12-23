@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.install;
+
+import java.io.IOException;
+
+/**
+ * Boundary invoking verified {@code ledger-cli.jar} subcommands and post-start health checks during installation.
+ */
+interface InstallStepRunner {
+
+    void renderDeployCheck(InstallPlan plan) throws IOException, InterruptedException;
+
+    /**
+     * Checks that nothing listens on the two ports of the installation. Call it once its own services are stopped.
+     *
+     * @throws IOException naming the port that another program holds
+     */
+    void requireFreePorts(InstallPlan plan) throws IOException;
+
+    void prepareHost(InstallPlan plan) throws IOException, InterruptedException;
+
+    void secretSetJdbcPassword(InstallPlan plan) throws IOException, InterruptedException;
+
+    /** Generates or keeps {@code ledger.admin.token}; returns printable output for newly created tokens. */
+    String tokenGenerateAdmin(InstallPlan plan) throws IOException, InterruptedException;
+
+    /** Generates or keeps {@code ledger.mcp.token} (copied to admin agent-token); returns printable output. */
+    String tokenGenerateMcp(InstallPlan plan) throws IOException, InterruptedException;
+
+    String driverRegister(InstallPlan plan) throws IOException, InterruptedException;
+
+    void initAttachmentKey(InstallPlan plan) throws IOException, InterruptedException;
+
+    void hostUpdateProvision(InstallPlan plan) throws IOException, InterruptedException;
+
+    void setup(InstallPlan plan, boolean useProvisionedOwnerPassword) throws IOException, InterruptedException;
+
+    void verifyHealth(InstallPlan plan) throws IOException, InterruptedException;
+}

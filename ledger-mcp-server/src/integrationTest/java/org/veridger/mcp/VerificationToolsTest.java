@@ -7,9 +7,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
@@ -26,11 +29,12 @@ import org.veridger.mcp.tool.WriteOutputs;
 import tools.jackson.databind.JsonNode;
 
 /**
- * VER-36 .. VER-38: the verification tools over MCP: {@code ledger_record_verification}, the batch operation, the reads
+ * VER-36 to VER-38: the verification tools over MCP: {@code ledger_record_verification}, the batch operation, the reads
  * {@code ledger_verifications} and {@code ledger_verification}, the state in {@code ledger_issue}, {@code verification_required}
  * of {@code ledger_projects}, the refusal {@code VERIFICATION_REQUIRED} with its details, the waiver argument, and the retraction by
  * {@code ledger_correct}.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class VerificationToolsTest {
 
@@ -49,11 +53,12 @@ class VerificationToolsTest {
                 WriteOutputs.Saved.class).id();
     }
 
-    private static Args deliverable(McpSession session, String issue, String ref) {
-        return Args.from(session.mapper(), Calls.RecordDeliverable.ofIssue(issue, ref, Scenario.AUTHOR))
+    private static Args deliverable(McpSession session, String issue) {
+        return Args.from(session.mapper(), Calls.RecordDeliverable.ofIssue(issue, "rev-ver-0001", Scenario.AUTHOR))
                 .with("attachment_id", org.veridger.mcp.support.Ledger.uploadEvidence(session, Scenario.AUTHOR));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0696")
     @Test
     @DisplayName("VER-36: the targets and items on the wire reach the operation as given: a missing list stays missing and a missing entry keeps its place, so the operation refuses it under its path")
     void wireListsKeepWhatIsMissing() {
@@ -66,13 +71,14 @@ class VerificationToolsTest {
                         new RecordVerificationCommand.ItemInput("the layout", "printed", "fits", "fits", "PASS"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0697")
     @Test
-    @DisplayName("VER-36: without a record the default deliverable is refused with VERIFICATION_REQUIRED and its details; after ledger_record_verification it resolves the issue; the reads, the issue state and ledger_projects show the record")
+    @DisplayName("VER-36: without a record a deliverable that completes the issue is refused with VERIFICATION_REQUIRED and its details; after ledger_record_verification it resolves the issue; the reads, the issue state and ledger_projects show the record")
     void recordThenComplete(McpSession session, Scenario scenario) {
         scenario.requireVerification();
         String issue = issue(session, scenario, "needs a check");
 
-        ToolError refused = session.failed("ledger_record_deliverable", deliverable(session, issue, "rev-ver-0001"));
+        ToolError refused = session.failed("ledger_record_deliverable", deliverable(session, issue));
         assertThat(refused.code()).isEqualTo("VERIFICATION_REQUIRED");
         assertThat(refused.message()).contains("ledger_record_verification").contains("mark_done=false");
         assertThat(refused.details().values()).anySatisfy(values -> assertThat(values).contains("NONE"));
@@ -82,7 +88,7 @@ class VerificationToolsTest {
         assertThat(recorded.id()).isEqualTo(scenario.code() + "-VER-0001");
         assertThat(recorded.targets()).containsExactly(issue);
         WriteOutputs.DeliverableRecorded resolved = session.ok("ledger_record_deliverable",
-                deliverable(session, issue, "rev-ver-0001"), WriteOutputs.DeliverableRecorded.class);
+                deliverable(session, issue), WriteOutputs.DeliverableRecorded.class);
         assertThat(resolved.targetState()).isEqualTo("RESOLVED");
 
         VerificationOutputs.Page list = session.ok("ledger_verifications",
@@ -95,12 +101,14 @@ class VerificationToolsTest {
         assertThat(one.environment()).isEqualTo("local bench");
         assertThat(one.retracted()).isFalse();
         ReadOutputs.Issue detail = session.ok("ledger_issue", Args.of().with("id", issue), ReadOutputs.Issue.class);
-        assertThat(detail.verification().status()).isEqualTo("PASSED");
-        assertThat(detail.verification().latest().id()).isEqualTo(recorded.id());
+        VerificationOutputs.State verification = Objects.requireNonNull(detail.verification());
+        assertThat(verification.status()).isEqualTo("PASSED");
+        assertThat(Objects.requireNonNull(verification.latest()).id()).isEqualTo(recorded.id());
         JsonNode projects = session.ok("ledger_projects", Args.of().with("project", scenario.projectId()), JsonNode.class);
         assertThat(projects.get("items").get(0).get("verification_required").asBoolean()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0694")
     @Test
     @DisplayName("VER-37: a batch records a failed check before a transition of the same task and is refused; a waiver reason completes the task, and the list shows the waived completion")
     void batchAndWaiver(McpSession session, Scenario scenario) {
@@ -130,7 +138,7 @@ class VerificationToolsTest {
             assertThat(row.historyId()).isEqualTo(done.historyId());
         });
         ReadOutputs.Task detail = session.ok("ledger_task", Args.of().with("id", task), ReadOutputs.Task.class);
-        assertThat(detail.verification().waivers()).singleElement().satisfies(waiver -> {
+        assertThat(Objects.requireNonNull(detail.verification()).waivers()).singleElement().satisfies(waiver -> {
             assertThat(waiver.reason()).isEqualTo("No bench this week.");
             assertThat(waiver.historyId()).isEqualTo(done.historyId());
             assertThat(waiver.toState()).isEqualTo("COMPLETED");
@@ -155,6 +163,7 @@ class VerificationToolsTest {
         assertThat(batch.get("results").get(1).get("to").asString()).isEqualTo("COMPLETED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0693")
     @Test
     @DisplayName("VER-38: ledger_correct on the CREATE row retracts the record; the reads show it retracted and the issue state no longer counts it")
     void retraction(McpSession session, Scenario scenario) {
@@ -173,13 +182,29 @@ class VerificationToolsTest {
         VerificationOutputs.Page latest = session.ok("ledger_verifications", Args.of().with("project", scenario.projectId())
                 .with("latest_only", true), VerificationOutputs.Page.class);
         assertThat(latest.items()).isEmpty();
-        assertThat(one.retraction().reason()).isEqualTo(Scenario.REASON);
+        assertThat(Objects.requireNonNull(one.retraction()).reason()).isEqualTo(Scenario.REASON);
         ReadOutputs.Issue detail = session.ok("ledger_issue", Args.of().with("id", issue), ReadOutputs.Issue.class);
-        assertThat(detail.verification().status()).isEqualTo("NONE");
-        assertThat(detail.verification().recent()).singleElement()
+        VerificationOutputs.State verification = Objects.requireNonNull(detail.verification());
+        assertThat(verification.status()).isEqualTo("NONE");
+        assertThat(verification.recent()).singleElement()
                 .satisfies(summary -> assertThat(summary.retracted()).isTrue());
     }
 
+    @Test
+    @DisplayName("a check that was performed in the future is refused with VALIDATION_FAILED on performed_at, and no record is written: the constraint of the stored record is the only rule that refuses it")
+    void aCheckInTheFutureIsRefused(McpSession session, Scenario scenario) {
+        String issue = issue(session, scenario, "checked tomorrow");
+
+        ToolError refused = session.failed("ledger_record_verification",
+                recordArgs(scenario, "issue", issue, "PASS", "PASS").with("performed_at", "2999-01-01T00:00:00Z"));
+
+        assertThat(refused.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(refused.issues()).extracting(ToolError.Issue::path).containsExactly("performed_at");
+        assertThat(session.ok("ledger_verifications", Args.of().with("project", scenario.projectId()),
+                VerificationOutputs.Page.class).items()).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0695")
     @Test
     @DisplayName("verification tools publish JSON Schema enums on closed sets and reject invalid nested @Choice values")
     void closedSetEnumsAndNestedChoiceValidation(McpSession session, Scenario scenario) {

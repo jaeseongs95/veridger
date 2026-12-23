@@ -44,6 +44,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.web.util.UriComponents;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.util.UriUtils;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the grants list reads and shows the sessions one keyset page at a time, with the
@@ -51,6 +53,7 @@ import org.springframework.web.util.UriUtils;
  * aggregates. The tests give their sessions a host of their own, so that the page they ask for does not depend on what other
  * tests left in the shared database. No test compares a time.
  */
+@VeridgerKind("INT")
 @AdminTest
 class GrantsPagingTest {
 
@@ -84,7 +87,7 @@ class GrantsPagingTest {
 
     /** Grants {@code issue} to {@code author} on {@code project} under the name {@code alias}. */
     private void grantNamed(String author, String alias, Seeded project) {
-        aliases.grant(new GrantCommand(author, project.project(), List.of("issue"), null, null), alias, TestOwners.OWNER);
+        aliases.grant(new GrantCommand(author, project.project(), List.of("issue_create"), null, null), alias, TestOwners.OWNER);
     }
 
     private static MockHttpServletRequestBuilder request(Browser browser, String... parameters) {
@@ -137,13 +140,14 @@ class GrantsPagingTest {
         return html(browser, request);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7704")
     @Test
     @DisplayName("the grants list pages forward and back by author, a page holds the limit, and the last page has no next link")
     void pagesForwardAndBack() throws Exception {
         Seeded project = seeds.project();
         String host = newHost();
         List<String> authors = IntStream.rangeClosed(1, 5).mapToObj(i -> host + ":s" + i).toList();
-        authors.forEach(author -> grant(author, project, "issue"));
+        authors.forEach(author -> grant(author, project, "issue_create"));
         Browser browser = Browser.signedIn(mvc);
 
         String first = list(browser, "host", host, "limit", "2");
@@ -168,6 +172,7 @@ class GrantsPagingTest {
         assertThat(link(start, "prev")).as("the first page has no previous link").isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7705")
     @Test
     @DisplayName("a page that holds exactly the limit has no next link, a cursor past the end and an unmatched search give an empty page, limit is kept within 1 and 100")
     void boundariesAndEmptyPages() throws Exception {
@@ -175,8 +180,8 @@ class GrantsPagingTest {
         String host = newHost();
         String one = host + ":one";
         String two = host + ":two";
-        grant(one, project, "issue");
-        grant(two, project, "issue");
+        grant(one, project, "issue_create");
+        grant(two, project, "issue_create");
         Browser browser = Browser.signedIn(mvc);
 
         String exact = list(browser, "host", host, "limit", "2");
@@ -207,6 +212,7 @@ class GrantsPagingTest {
         assertThat(cards(list(browser, "host", host))).as("without a limit the page is the default one").hasSize(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7706")
     @Test
     @DisplayName("the search matches the session ID or the alias in any case and takes % and _ literally, the host filter takes the exact host")
     void searchAndHost() throws Exception {
@@ -230,6 +236,7 @@ class GrantsPagingTest {
         assertThat(list(browser, "host", host)).contains("<option value=\"" + host + "\" selected=\"selected\">");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7707")
     @Test
     @DisplayName("the project name and permission filters keep the sessions that hold a live grant that fits both, a bundle grant holds the permissions it covers, a revoked grant holds none")
     void projectAndPermissionFilters() throws Exception {
@@ -241,8 +248,8 @@ class GrantsPagingTest {
         String verifier = host + ":verifier";
         String split = host + ":split";
         String former = host + ":former";
-        grant(onFirst, first, "issue");
-        grant(onSecond, second, "issue");
+        grant(onFirst, first, "issue_create");
+        grant(onSecond, second, "issue_create");
         grant(verifier, first, "verify");
         grant(verifier, second, "task_create");
         grant(split, first, "task_create");
@@ -285,6 +292,7 @@ class GrantsPagingTest {
         assertThat(cards(followLink(browser, paged, "next"))).containsExactly(verifier);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7708")
     @Test
     @DisplayName("a deleted session is not listed, a session of two generations is listed once, and the counts are those of the whole list, not of the page")
     void generationsAndCountsOfTheWholeList() throws Exception {
@@ -293,13 +301,13 @@ class GrantsPagingTest {
         String kept = host + ":kept";
         String gone = host + ":gone";
         String again = host + ":again";
-        grant(kept, project, "issue", "task");
-        grant(gone, project, "issue");
-        grant(again, project, "issue", "issue_create", "verify");
+        grant(kept, project, "issue_create", "task_create");
+        grant(gone, project, "issue_create");
+        grant(again, project, "issue_create", "issue_update", "verify");
         grants.deleteSession(gone, 1, TestOwners.OWNER);
         grants.deleteSession(again, 1, TestOwners.OWNER);
         seeds.tick();
-        grant(again, project, "issue");
+        grant(again, project, "issue_create");
         Browser browser = Browser.signedIn(mvc);
 
         assertThat(cards(list(browser, "host", host))).containsExactly(again, kept);
@@ -316,6 +324,7 @@ class GrantsPagingTest {
         assertThat(grants.countSessions(SessionListFilter.ALL)).isEqualTo(sessions);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7709")
     @Test
     @DisplayName("the summary counts the listed sessions that hold a live grant and those that hold none, over the whole list; each count links to the list of that status")
     void summaryCountsSessionsWithAndWithoutLiveGrants() throws Exception {
@@ -326,8 +335,8 @@ class GrantsPagingTest {
         int grantedBefore = grants.countSessions(granted);
         int noneBefore = grants.countSessions(none);
 
-        grant(host + ":holds", project, "issue", "verify");
-        grant(host + ":revoked", project, "issue");
+        grant(host + ":holds", project, "issue_create", "verify");
+        grant(host + ":revoked", project, "issue_create");
         grants.revoke(new RevokeCommand(host + ":revoked", project.project(), null), TestOwners.OWNER);
 
         assertThat(grants.countSessions(granted)).isEqualTo(grantedBefore + 1);
@@ -341,6 +350,7 @@ class GrantsPagingTest {
         assertThat(cards(list(browser, "host", host, "status", "granted"))).containsExactly(host + ":holds");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7710")
     @Test
     @DisplayName("more sessions than a page: the default page holds 50, the limit 100 holds them all, a form that is shown again names its session even when the page does not list it")
     void defaultPageAndFormRecovery() throws Exception {
@@ -368,6 +378,7 @@ class GrantsPagingTest {
         assertThat(recovery).contains("id=\"session-alias-author-label\" class=\"hint\">Recovered label<");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7711")
     @Test
     @DisplayName("the list needs the owner's sign-in; a grant still needs the CSRF token and its page goes back to the list")
     void signInAndCsrf() throws Exception {
@@ -379,12 +390,12 @@ class GrantsPagingTest {
 
         Browser browser = Browser.signedIn(mvc);
         browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "project",
-                project.project(), "scopes", "issue"), null).accept(MediaType.APPLICATION_JSON))
+                project.project(), "scopes", "issue_create"), null).accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden());
         assertThat(grants.live(author)).isEmpty();
 
         browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "project",
-                project.project(), "scopes", "issue"), browser.csrfOf("/grants")))
+                project.project(), "scopes", "issue_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, "/grants?session=" + author + "&limit=50"));
         assertThat(cards(list(browser, "q", author))).containsExactly(author);

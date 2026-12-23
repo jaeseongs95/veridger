@@ -17,6 +17,8 @@ import java.util.jar.JarInputStream;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * DRV-013 and SET-041: the built jars of the three applications are looked into, every nested jar and every class. None of them
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.Test;
  * its two text files, which it reads from its class path without a database. The class files are read with the JDK's class file
  * API: the interfaces of a class are looked at, not its name.
  */
+@VeridgerKind("E2E")
 class DriverFreeJarsTest {
 
     /** The packages a JDBC driver of a DBMS lives in (the list is the one of the root build's forbidden runtime, by package). */
@@ -93,6 +96,7 @@ class DriverFreeJarsTest {
         return ClassFile.of().parse(classFile).interfaces().stream().anyMatch(type -> "java/sql/Driver".equals(type.asInternalName()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0006")
     @Test
     @DisplayName("DRV-013 the jars of the MCP server and of the admin web hold no JDBC driver: no service file, no class that implements java.sql.Driver, no package of a driver")
     void theServersCarryNoDriver() throws IOException {

@@ -8,10 +8,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.VerificationRepository.Item;
 import org.veridger.database.repository.VerificationRepository.Retraction;
 import org.veridger.database.repository.VerificationRepository.Stored;
@@ -30,6 +33,7 @@ import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.MaxRows;
 
 /** The verification records of issues, specifications and tasks as they are written once and read back: whole, in short, newest first, retracted and waived. */
+@VeridgerKind("INT")
 @DatabaseTest
 class VerificationRepositoryTest {
 
@@ -63,10 +67,7 @@ class VerificationRepositoryTest {
         int no = ++nextNo;
         Stored stored = new Stored(project.code().value() + "-VER-" + String.format(Locale.ROOT, "%04d", no), project.id().value(), no,
                 verdict, "ran the suite", "JDK 25 on Windows", recordedAt.minusSeconds(30), recordedAt, "codex:bob");
-        ctx.tx(() -> {
-            verifications.insert(stored, targets, items, evidence);
-            return null;
-        });
+        ctx.txVoid(() -> verifications.insert(stored, targets, items, evidence));
         return stored;
     }
 
@@ -75,7 +76,8 @@ class VerificationRepositoryTest {
     }
 
     /** A history row of the test: a creation of a record, a correction, or a transition of a target. */
-    private long history(String entity, String entityId, String op, String from, String to, String login) {
+    private long history(String entity, String entityId, String op, @Nullable String from, @Nullable String to,
+            String login) {
         long id = ctx.tx(() -> ids.next(Counter.HISTORY));
         jdbc.sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, from_state, to_state,
@@ -92,6 +94,7 @@ class VerificationRepositoryTest {
         return new Target(DeliverableTarget.ISSUE, issue);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7486")
     @Test
     @DisplayName("a record reads back whole: its row, its targets in link order, its items in order with their outcome, and its "
             + "evidence in id order")
@@ -112,6 +115,7 @@ class VerificationRepositoryTest {
         assertThat(verifications.retraction(stored.id())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7487")
     @Test
     @DisplayName("the short form of a record counts its items by outcome and says whether it is retracted")
     void theSummaryCountsItems() {
@@ -124,16 +128,14 @@ class VerificationRepositoryTest {
 
         long correction = history("VERIFICATION", stored.id(), "EDIT", null, null, Channel.REVIEWER.login());
         Retraction retraction = new Retraction(stored.id(), correction, "measured the wrong build", "codex:bob", T0.plusSeconds(60));
-        ctx.tx(() -> {
-            verifications.insertRetraction(retraction);
-            return null;
-        });
+        ctx.txVoid(() -> verifications.insertRetraction(retraction));
 
         assertThat(verifications.retraction(stored.id())).contains(retraction);
         assertThat(verifications.summaryById(stored.id())).map(Summary::retracted).contains(true);
         assertThat(verifications.summaryById("none")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7488")
     @Test
     @DisplayName("the latest standing record of a target is the newest one written that is neither retracted nor excluded; a target "
             + "without one has none")
@@ -152,15 +154,14 @@ class VerificationRepositoryTest {
                 .contains(unflushed.id());
 
         long correction = history("VERIFICATION", second.id(), "EDIT", null, null, Channel.REVIEWER.login());
-        ctx.tx(() -> {
-            verifications.insertRetraction(new Retraction(second.id(), correction, "wrong build", "codex:bob", T0.plusSeconds(60)));
-            return null;
-        });
+        ctx.txVoid(() -> verifications.insertRetraction(
+                new Retraction(second.id(), correction, "wrong build", "codex:bob", T0.plusSeconds(60))));
         assertThat(verifications.latestStanding(DeliverableTarget.ISSUE, issue, List.of(unflushed.id())))
                 .map(VerificationRepository.Latest::id).contains(first.id());
         assertThat(verifications.latestStanding(DeliverableTarget.TASK, task)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7489")
     @Test
     @DisplayName("the recent records of a target are newest first, retracted ones included, at most as many as asked for, and counted")
     void theRecentRecordsOfATarget() {
@@ -179,6 +180,7 @@ class VerificationRepositoryTest {
         assertThat(verifications.countFor(DeliverableTarget.SPEC, spec)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7490")
     @Test
     @DisplayName("the recent records of several targets of every kind are each record once, newest recorded first, at most as many as "
             + "asked for; no targets have none")
@@ -197,6 +199,7 @@ class VerificationRepositoryTest {
         assertThat(verifications.recentForTargets(null, new MaxRows(10))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7491")
     @Test
     @DisplayName("the waivers of a target are newest first and each is found by its transition row")
     void theWaiversOfATarget() {
@@ -206,10 +209,9 @@ class VerificationRepositoryTest {
                 T0);
         Waiver second = new Waiver(newer, project.id().value(), DeliverableTarget.TASK, task, "COMPLETED", "docs only", "claude:alice",
                 T0.plusSeconds(5));
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             verifications.insertWaiver(first);
             verifications.insertWaiver(second);
-            return null;
         });
 
         assertThat(verifications.waivers(DeliverableTarget.TASK, task)).containsExactly(second, first);
@@ -218,6 +220,7 @@ class VerificationRepositoryTest {
         assertThat(verifications.waiver(-1)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7492")
     @Test
     @DisplayName("the last return of an issue or a task is the latest reviewer transition back to work; other moves are not returns")
     void theLastReturn() {
@@ -233,6 +236,7 @@ class VerificationRepositoryTest {
         assertThat(verifications.lastReturn(DeliverableTarget.TASK, task)).hasValue(taskReturn);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7493")
     @Test
     @DisplayName("the creation of a record is its first creation row, absent until it is written")
     void theCreationOfARecord() {
@@ -245,6 +249,7 @@ class VerificationRepositoryTest {
         assertThat(verifications.creation(stored.id())).hasValue(created);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7494")
     @Test
     @DisplayName("a project requires verification until its rule is turned off; an unknown project requires it and cannot be changed")
     void theVerificationRuleOfAProject() {

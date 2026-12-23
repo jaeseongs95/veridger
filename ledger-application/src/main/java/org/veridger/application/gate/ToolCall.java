@@ -4,6 +4,7 @@ package org.veridger.application.gate;
 
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.AttestationClaims;
 import org.veridger.domain.context.ToolScope;
 
@@ -31,7 +32,7 @@ public sealed interface ToolCall {
     boolean carries(String signedDigest);
 
     /** First bound claim field that disagrees with this call, delegated to {@link AttestationClaims#firstMismatch}. */
-    Optional<AttestationClaims.Field> firstMismatch(AttestationClaims claims, String operationKey);
+    Optional<AttestationClaims.Field> firstMismatch(AttestationClaims claims, @Nullable String operationKey);
 
     /**
      * Not inside a tool call (a service that is called directly): no tool and no digest are known, so no signed
@@ -50,7 +51,7 @@ public sealed interface ToolCall {
         }
 
         @Override
-        public Optional<AttestationClaims.Field> firstMismatch(AttestationClaims claims, String operationKey) {
+        public Optional<AttestationClaims.Field> firstMismatch(AttestationClaims claims, @Nullable String operationKey) {
             return claims.firstMismatch(null, operationKey, null);
         }
     }
@@ -73,7 +74,7 @@ public sealed interface ToolCall {
         }
 
         @Override
-        public Optional<AttestationClaims.Field> firstMismatch(AttestationClaims claims, String operationKey) {
+        public Optional<AttestationClaims.Field> firstMismatch(AttestationClaims claims, @Nullable String operationKey) {
             return claims.firstMismatch(tool, operationKey, null);
         }
     }
@@ -97,7 +98,7 @@ public sealed interface ToolCall {
         }
 
         @Override
-        public Optional<AttestationClaims.Field> firstMismatch(AttestationClaims claims, String operationKey) {
+        public Optional<AttestationClaims.Field> firstMismatch(AttestationClaims claims, @Nullable String operationKey) {
             return claims.firstMismatch(tool, operationKey, argumentsDigest);
         }
     }

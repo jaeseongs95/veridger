@@ -17,13 +17,17 @@ import java.time.ZoneOffset;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthPruneService.BatchPruneResult;
 
 /** When another cleanup batch is run: while a kind of row, dynamic clients included, filled the batch, up to the cap. */
+@VeridgerKind("UNIT")
 class OAuthPrunerBatchTest {
 
     private static final int BATCH = 3;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1136")
     @Test
     @DisplayName("OAS-26: a batch is full when codes, token families or dynamic clients reach the batch size, not refresh tokens alone")
     void fullBatch() {
@@ -34,6 +38,7 @@ class OAuthPrunerBatchTest {
         assertThat(new BatchPruneResult(BATCH - 1, BATCH - 1, 0, BATCH - 1).full(BATCH)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1137")
     @Test
     @DisplayName("OAS-27: the cleanup runs another batch while dynamic clients fill it, stops at the first batch that is not full, and stops capped after the last allowed batch, summing every kind")
     void batchesFollowTheClients() {

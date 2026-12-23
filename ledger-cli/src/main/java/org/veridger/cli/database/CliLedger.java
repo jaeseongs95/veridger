@@ -17,6 +17,7 @@ import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.workrule.WorkRuleSetService;
+import org.veridger.application.write.TestCaseMigration;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.domain.error.LedgerException;
@@ -45,6 +46,7 @@ public final class CliLedger {
     private final WorkRuleSetService workRuleSets;
     private final WorkRuleDraftService workRuleDrafts;
     private final WorkRulePublishService workRulePublish;
+    private final TestCaseMigration testCaseMigration;
     private final CliActor actor;
     private final SchemaReadiness readiness;
     private final LedgerRefusals refusals;
@@ -55,8 +57,8 @@ public final class CliLedger {
             OAuthSettingService oauthSettings,
             CriterionVersionLinkService criterionVersionLinks, WorkRuleReadService workRuleRead,
             WorkRuleSetService workRuleSets, WorkRuleDraftService workRuleDrafts,
-            WorkRulePublishService workRulePublish, CliActor actor, SchemaReadiness readiness,
-            LedgerRefusals refusals) {
+            WorkRulePublishService workRulePublish, TestCaseMigration testCaseMigration, CliActor actor,
+            SchemaReadiness readiness, LedgerRefusals refusals) {
         this.projects = projects;
         this.codes = codes;
         this.attributes = attributes;
@@ -71,6 +73,7 @@ public final class CliLedger {
         this.workRuleSets = workRuleSets;
         this.workRuleDrafts = workRuleDrafts;
         this.workRulePublish = workRulePublish;
+        this.testCaseMigration = testCaseMigration;
         this.actor = actor;
         this.readiness = readiness;
         this.refusals = refusals;
@@ -146,9 +149,9 @@ public final class CliLedger {
         return workRulePublish;
     }
 
-    /** The schema of the ledger as configured ({@code ledger.schema.name}), or {@code null} for the default schema of the account. */
-    public String schemaName() {
-        return readiness.schemaName();
+    /** The move of a project from test names to case numbers ({@code tests-migrate export}, {@code tests-migrate renumber}). */
+    public TestCaseMigration testCaseMigration() {
+        return testCaseMigration;
     }
 
     /** The audit actor {@code cli:<process user>}. */

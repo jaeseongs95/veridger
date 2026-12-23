@@ -10,8 +10,4 @@ import org.springframework.data.repository.Repository;
 public interface SessionKeyRepository extends Repository<SessionPublicKey, Long>, Insertable<SessionPublicKey> {
 
     Optional<SessionPublicKey> findById(Long id);
-
-    Optional<SessionPublicKey> findByActiveKey(String activeKey);
-
-    Optional<SessionPublicKey> findByFingerprintKey(String fingerprintKey);
 }

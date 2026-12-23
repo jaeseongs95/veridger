@@ -11,10 +11,13 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.XmlCaseMerger;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.ErrorCode;
@@ -32,10 +35,14 @@ import org.veridger.cli.support.TransferTestServer.Reply;
 import org.veridger.domain.value.Sha256;
 import tools.jackson.databind.json.JsonMapper;
 
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class TestsCliCommandsBoundaryTest {
 
-    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"runner\"}\n";
+    private static final String HEADER =
+            "{\"format_version\":3,\"kind\":\"header\",\"tool\":\"runner\",\"suite\":\"backend\"}\n";
+    private static final String NO_RESULT = "there is no result of a test case; in JUnit XML the number of a test case stands in "
+            + "the property veridger.case_id of its testcase element";
     private static final String VALID_ID = UUID.randomUUID().toString();
     private static final String VALID_SHA = Sha256.ofText("payload").hex();
     private static final String VALID_TICKET = "ticket-body.signature";
@@ -51,6 +58,7 @@ class TestsCliCommandsBoundaryTest {
         return mock;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9313")
     @Test
     void testStagingFileRejectsMalformedPathsSizesJsonShapesAndFields() throws Exception {
         // InvalidPathException via NUL char (portable across OSes).
@@ -100,7 +108,10 @@ class TestsCliCommandsBoundaryTest {
         Path badNestedUpload = Files.writeString(tmp.resolve("bad-nested.json"),
                 "{\"data\":{\"upload\":\"nope\"}}", StandardCharsets.UTF_8);
         assertThatThrownBy(() -> TestStagingFile.read(badNestedUpload.toString(), json))
-                .isInstanceOf(UsageException.class);
+                .isInstanceOfSatisfying(UsageException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.TESTS_STAGING_INVALID);
+                    assertThat(e.arguments()).containsExactly(badNestedUpload.toString());
+                });
 
         // Field-level rejections: non-string ingest_id, bad UUID, null/bad sha256, oversized/malformed ticket, bad sizes.
         List<String> invalidPayloads = List.of(
@@ -123,6 +134,7 @@ class TestsCliCommandsBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9314")
     @Test
     void testFileSetHandlesSingleMissingWildcardsInvalidGlobsAndRecursivePatterns() throws Exception {
         Path sub = Files.createDirectories(tmp.resolve("sub/deep"));
@@ -136,33 +148,41 @@ class TestsCliCommandsBoundaryTest {
         assertThat(TestFileSet.expand(List.of(base + "/**/*.xml"))).containsExactly(f2);
         assertThat(TestFileSet.expand(List.of(base + "/**.xml"))).containsExactly(f1, f2);
 
-        // Missing regular file and directory rejected as TESTS_NO_FILES.
-        assertThatThrownBy(() -> TestFileSet.expand(List.of(tmp.resolve("missing.xml").toString())))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
-        assertThatThrownBy(() -> TestFileSet.expand(List.of(base)))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
-
-        // Invalid glob syntax, invalid path (NUL), and relative non-matching glob with empty base.
-        assertThatThrownBy(() -> TestFileSet.expand(List.of(base + "/[unclosed")))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
-        assertThatThrownBy(() -> TestFileSet.expand(List.of("bad\0path.xml")))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
-        assertThatThrownBy(() -> TestFileSet.expand(List.of("*.veridger-nonexistent-glob-xyz")))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
+        // A missing file, a folder, a broken glob, a text that is no path and a glob without a match: each names the operand.
+        for (String operand : List.of(tmp.resolve("missing.xml").toString(), base, base + "/[unclosed", "bad\0path.xml",
+                "*.veridger-nonexistent-glob-xyz")) {
+            assertThatThrownBy(() -> TestFileSet.expand(List.of(operand))).as(operand)
+                    .isInstanceOfSatisfying(UsageException.class, e -> {
+                        assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES);
+                        assertThat(e.arguments()).containsExactly(operand);
+                    });
+        }
     }
 
     @Test
-    void testsConvertCommandRefusesUnreadableInvalidTargetsAndUnwritableOutput() throws Exception {
+    @DisplayName("a glob with many wildcards that matches nothing is answered at once")
+    void aGlobWithManyWildcardsIsAnsweredAtOnce() throws Exception {
+        Files.writeString(tmp.resolve("a".repeat(100) + "c"), "", StandardCharsets.UTF_8);
+        String glob = tmp + "/" + "*a".repeat(40) + "b";
+
+        assertThatThrownBy(() -> TestFileSet.expand(List.of(glob))).isInstanceOfSatisfying(UsageException.class, e -> {
+            assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES);
+            assertThat(e.arguments()).containsExactly(glob);
+        });
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9315")
+    @Test
+    void testsConvertCommandRefusesUnreadableInvalidTargetsAndUnwritableOutput() {
         CliMessages messages = cliMessages();
         XmlCaseMerger merger = new XmlCaseMerger();
         assertThatThrownBy(() -> TestsConvertCommand.read(tmp.resolve("missing.xml"), merger, messages))
                 .isInstanceOfSatisfying(FailureException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID));
+                        e -> {
+                            assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID);
+                            assertThat(e.arguments()).containsExactly(tmp.resolve("missing.xml").toString(),
+                                    "tests.problem.UNREADABLE", "0");
+                        });
 
         assertThatThrownBy(() -> TestsConvertCommand.target("bad\0out.ndjson"))
                 .isInstanceOfSatisfying(UsageException.class,
@@ -175,20 +195,25 @@ class TestsCliCommandsBoundaryTest {
                         e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
 
         // Write into a non-existent directory raises TESTS_OUT_FAILED.
-        assertThatThrownBy(() -> TestsConvertCommand.write(tmp.resolve("no-such-dir/out.ndjson"), List.of()))
+        assertThatThrownBy(() -> TestsConvertCommand.write(tmp.resolve("no-such-dir/out.ndjson"), "junit", null, List.of()))
                 .isInstanceOfSatisfying(FailureException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_FAILED));
+                        e -> {
+                            assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_FAILED);
+                            assertThat(e.arguments()).startsWith(tmp.resolve("no-such-dir/out.ndjson").toString());
+                        });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9316")
     @Test
     void testsUploadSyncAndStatusRejectInvalidOperandsOptionsAndManifestContent(Cli cli) throws Exception {
         Path xml = Files.writeString(tmp.resolve("TEST-one.xml"),
-                "<testsuite name=\"acme.OneTest\"><testcase classname=\"acme.OneTest\" name=\"adds\"/></testsuite>",
+                "<testsuite name=\"acme.OneTest\"><testcase classname=\"acme.OneTest\" name=\"adds\"><properties>"
+                        + "<property name=\"veridger.case_id\" value=\"ACME-TC-UNIT-0001\"/></properties></testcase></testsuite>",
                 StandardCharsets.UTF_8);
         Path emptyXml = Files.writeString(tmp.resolve("TEST-empty.xml"),
                 "<testsuite name=\"acme.Empty\"/>", StandardCharsets.UTF_8);
         Path manifestWithResult = Files.writeString(tmp.resolve("res-as-manifest.ndjson"),
-                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\"}\n",
+                HEADER + "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"ACME-TC-UNIT-0001\",\"outcome\":\"PASS\"}\n",
                 StandardCharsets.UTF_8);
         Path emptyManifest = Files.writeString(tmp.resolve("empty-manifest.ndjson"), HEADER, StandardCharsets.UTF_8);
 
@@ -206,14 +231,17 @@ class TestsCliCommandsBoundaryTest {
         assertThat(cli.run(tmp.resolve("s4"), null, new RecordingOutput(), "tests-upload", "plan",
                 xml.toString(), "--out=" + mergedSingle).exitCode()).isZero();
         assertThat(mergedSingle).exists();
-        assertThat(cli.run(tmp.resolve("s5"), null, new RecordingOutput(), "tests-upload", "plan",
-                emptyXml.toString(), "--out=" + tmp.resolve("empty-out.ndjson")).code())
-                .contains(ErrorCode.TESTS_FILE_INVALID);
+        Outcome emptyMerge = cli.run(tmp.resolve("s5"), null, new RecordingOutput(), "tests-upload", "plan",
+                emptyXml.toString(), "--out=" + tmp.resolve("empty-out.ndjson"));
+        assertThat(emptyMerge.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(emptyMerge.refusal().orElseThrow().arguments())
+                .containsExactly(emptyXml.toString(), NO_RESULT, "0");
+        assertThat(tmp.resolve("empty-out.ndjson")).doesNotExist();
 
         // tests-upload --ci validation errors: --sync + (--run-key | --environment | --out),
         // --sync with XML (WRONG_FORMAT), --sync with result line (NOT_MANIFEST), --sync with empty header (NO_CASES),
         // --sync with missing file (UNREADABLE), and --ci single file with --out.
-        try (TransferTestServer server = TransferTestServer.start(req -> Reply.json(401, "{\"code\":\"DENIED\"}"))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(401, "{\"code\":\"DENIED\"}"))) {
             String url = "--url=" + server.url();
             for (String conflictingOpt : List.of("--run-key=rk", "--environment=ci", "--out=" + tmp.resolve("o.ndjson"))) {
                 Outcome badSync = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))
@@ -223,18 +251,19 @@ class TestsCliCommandsBoundaryTest {
                 assertThat(badSync.exitCode()).isEqualTo(ExitStatus.USAGE.code());
                 assertThat(badSync.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
             }
-            Map<Path, String> expectedProblems = Map.of(
-                    xml, "the file is not written in the format that was declared for it",
-                    manifestWithResult, "a line of a manifest is a result, not a test case",
-                    emptyManifest, "the manifest holds no test case",
-                    tmp.resolve("does-not-exist.ndjson"), "the file cannot be read");
-            for (Map.Entry<Path, String> entry : expectedProblems.entrySet()) {
+            Map<Path, List<String>> expectedProblems = Map.of(
+                    xml, List.of("the file is not written in the format that was declared for it", "1"),
+                    manifestWithResult, List.of("a line of a manifest is a result, not a test", "2"),
+                    emptyManifest, List.of("there is no test", "0"),
+                    tmp.resolve("does-not-exist.ndjson"), List.of("the file cannot be read", "0"));
+            for (Map.Entry<Path, List<String>> entry : expectedProblems.entrySet()) {
                 Outcome bad = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))
                         .run(tmp.resolve("s-badm"), null, new RecordingOutput(),
                                 "tests-upload", "--ci", "--sync", entry.getKey().toString(), "--project=demo", url,
                                 "--operation-key=sync-run-2");
                 assertThat(bad.code()).contains(ErrorCode.TESTS_FILE_INVALID);
-                assertThat(bad.refusal().orElseThrow().arguments()).contains(entry.getValue());
+                assertThat(bad.refusal().orElseThrow().arguments()).containsExactly(entry.getKey().toString(),
+                        entry.getValue().getFirst(), entry.getValue().getLast());
             }
 
             // --ci with single XML and explicit --out merges to --out before upload attempt (401 -> ATTACHMENTS_TRANSFER_FAILED).
@@ -258,9 +287,11 @@ class TestsCliCommandsBoundaryTest {
         assertThat(cli.run(tmp.resolve("sy4"), null, new RecordingOutput(), "tests-sync", "plan",
                 xml.toString(), "--url=http://127.0.0.1:8080").code())
                 .contains(ErrorCode.INVALID_OPTION_VALUE);
-        assertThat(cli.run(tmp.resolve("sy5"), null, new RecordingOutput(), "tests-sync", "plan",
-                tmp.resolve("missing.ndjson").toString()).code())
-                .contains(ErrorCode.TESTS_FILE_INVALID);
+        Outcome missingManifest = cli.run(tmp.resolve("sy5"), null, new RecordingOutput(), "tests-sync", "plan",
+                tmp.resolve("missing.ndjson").toString());
+        assertThat(missingManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(missingManifest.refusal().orElseThrow().arguments())
+                .containsExactly(tmp.resolve("missing.ndjson").toString(), "the file cannot be read", "0");
 
         // tests-status rejects extra positional operands.
         assertThat(cli.run(tmp.resolve("st1"), null, new RecordingOutput(), "tests-status", "unexpected").code())

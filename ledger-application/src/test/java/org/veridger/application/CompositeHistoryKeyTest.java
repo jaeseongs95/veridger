@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryKey.CaseKey;
 import org.veridger.application.history.HistoryKey.DeliverableKey;
@@ -35,6 +36,7 @@ import org.veridger.domain.workrule.WorkRuleId;
  * {@link HistoryKey} alone: every kind reads back what it built, a delimiter inside a free-text id is read from the owner, and
  * a key that is not in the form or that can be read two ways reads nothing.
  */
+@VeridgerKind("UNIT")
 class CompositeHistoryKeyTest {
 
     private static final IssueId I1 = IssueId.of("E2E-I-0001");

@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.write.WriteResult.RuleDecideResult;
@@ -32,19 +33,19 @@ public class WorkRuleWriteService {
         this.publishOp = publishOp;
     }
 
-    public RuleProposeResult propose(String actor, RuleProposeCommand command) {
+    public RuleProposeResult propose(@Nullable String actor, RuleProposeCommand command) {
         return proposeOp.run(actor, Channel.AUTHOR, command);
     }
 
-    public RulesAckResult ack(String actor, RulesAckCommand command) {
+    public RulesAckResult ack(@Nullable String actor, RulesAckCommand command) {
         return ackOp.run(actor, Channel.AUTHOR, command);
     }
 
-    public RuleDecideResult decide(String actor, RuleDecideCommand command) {
+    public RuleDecideResult decide(@Nullable String actor, RuleDecideCommand command) {
         return decideOp.run(actor, Channel.REVIEWER, command);
     }
 
-    public RulesPublishResult publish(String actor, RulesPublishCommand command) {
+    public RulesPublishResult publish(@Nullable String actor, RulesPublishCommand command) {
         return publishOp.run(actor, Channel.REVIEWER, command);
     }
 }

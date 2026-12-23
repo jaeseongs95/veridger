@@ -17,10 +17,10 @@ import org.springframework.security.oauth2.server.resource.authentication.Bearer
 import org.springframework.stereotype.Component;
 
 /**
- * Accepts the one bearer token of the agents. Both tokens are hashed first (the shared SHA-256 of the domain) and
- * the digests are compared with {@link MessageDigest#isEqual}, which takes the same time whatever the input is, so
- * neither the content nor the length of the token can be guessed from the response time. The token is never
- * written to a message or a log.
+ * Accepts the one bearer token of the agents. Both tokens are hashed first (the shared SHA-256 of the domain), and the
+ * digests are compared with {@link MessageDigest#isEqual}, which takes the same time whatever the input is. Neither the
+ * content nor the length of the token can therefore be guessed from the response time. The token is never written to a
+ * message or a log.
  */
 @Component
 @NullMarked

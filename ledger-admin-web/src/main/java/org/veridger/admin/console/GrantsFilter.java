@@ -37,17 +37,17 @@ public record GrantsFilter(@Nullable String q, @Nullable String host, @Nullable 
 
     /**
      * The page of the list a form goes back to: the address the form carried when it is a page of the list
-     * ({@link ReturnTo#parameters}), else the list without a narrowing.
+     * ({@link ReturnTo#parse}), else the list without a narrowing.
      */
     static GrantsFilter returnedTo(@Nullable String returnTo) {
-        return ReturnTo.parameters(returnTo, PATH, PARAMETERS).map(parameters -> new GrantsFilter(
-                ReturnTo.first(parameters, "q"), ReturnTo.first(parameters, "host"), ReturnTo.first(parameters, "project"),
-                parameters.get("scope"), ReturnTo.first(parameters, "status"), ReturnTo.first(parameters, "sort"),
-                ReturnTo.limit(parameters), ReturnTo.first(parameters, "cursor"),
-                ReturnTo.first(parameters, "back"), ReturnTo.first(parameters, "session"))).orElse(NONE);
+        return ReturnTo.parse(returnTo, PATH, PARAMETERS).map(page -> new GrantsFilter(
+                page.first("q"), page.first("host"), page.first("project"), page.parameters().get("scope"),
+                page.first("status"), page.first("sort"), page.limit(), page.first("cursor"), page.first("back"),
+                page.first("session")))
+                .orElse(NONE);
     }
 
-    /** The permission tokens asked for, whether they came as repeated parameters or as one comma-separated value. */
+    /** The permission tokens asked for: they may come as repeated parameters or as one comma-separated value. */
     public List<String> scopeTokens() {
         return scope == null ? List.of() : scope.stream().flatMap(value -> Arrays.stream(value.split(",")))
                 .map(String::trim).filter(value -> !value.isEmpty()).distinct().toList();

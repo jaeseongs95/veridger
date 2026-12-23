@@ -3,6 +3,7 @@
 package org.veridger.domain.model;
 
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.OwnerAction;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.Column;
@@ -16,5 +17,5 @@ import org.springframework.data.relational.core.mapping.Table;
  */
 @Table("owner_audit")
 public record OwnerAuditEntry(@Id Long id, @Column("occurred_at") Instant at, String actor, OwnerAction operation, String subject,
-        String detail) {
+        @Nullable String detail) {
 }

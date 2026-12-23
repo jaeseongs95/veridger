@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
@@ -21,7 +23,8 @@ import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
-import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.workrule.RulesEnforce;
@@ -32,9 +35,11 @@ import org.veridger.testing.TestOwners;
  * Concurrency & lock-order tests verifying zero deadlocks, monotonic revision numbers, no lost draft edits,
  * unified namespace mutual exclusion, and CHECK <-> verification_required race safety.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class WorkRuleConcurrencyTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8873")
     @Test
     @DisplayName("Concurrent project creation and shared-set creation with the same code: exactly one succeeds, one DUPLICATE_KEY")
     void concurrentNamespaceRace(Scenario s) {
@@ -61,6 +66,7 @@ class WorkRuleConcurrencyTest {
         assertThat(dupKeys).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8874")
     @Test
     @DisplayName("Concurrent shared-set publishes, draft edits, project creation, and rules_enforce toggles have zero deadlocks and monotonic head revs")
     void concurrentPublishDraftsAndProjectCreationNoDeadlock(Scenario s) {
@@ -112,10 +118,11 @@ class WorkRuleConcurrencyTest {
         for (Outcome<String> o : outcomes) {
             if (!o.succeeded()) {
                 // Only expected domain TransitionException(NO_CHANGE) if another thread already published our draft
-                assertThat(o.failure()).isInstanceOf(LedgerException.class);
+                assertThat(o.failure()).isInstanceOfSatisfying(TransitionException.class,
+                        e -> assertThat(e.code()).isEqualTo(TransitionCode.NO_CHANGE));
             }
         }
-        // Verify contiguous project_rules_rev 1..head with zero gaps
+        // Verify that project_rules_rev runs from 1 to the head without a gap
         long headRev = readRepo.findHead(s.projectId()).orElseThrow().revNo();
         assertThat(headRev).isGreaterThanOrEqualTo(2L);
         for (long r = 1; r <= headRev; r++) {
@@ -123,6 +130,7 @@ class WorkRuleConcurrencyTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8875")
     @Test
     @DisplayName("Concurrent rules_enforce=CHECK vs verification_required=false never leaves invalid (CHECK, false) state")
     void concurrentCheckAndVerificationRequiredSerialized(Scenario s) {

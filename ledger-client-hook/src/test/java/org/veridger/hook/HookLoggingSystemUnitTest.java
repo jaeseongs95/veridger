@@ -29,15 +29,19 @@ import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Direct unit tests for {@link HookLoggingSystem} covering programmatic Logback console attachment,
  * {@link HookLoggingSystem.LogbackConfigurator}, relaxed env/property level resolution, precedence ordering, and
  * lazy pattern encoder initialization.
  */
+@VeridgerKind("UNIT")
 @Isolated("changes the root logger of the shared Logback context of the JVM")
 class HookLoggingSystemUnitTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1921")
     @Test
     @DisplayName("HKS-LOG-01 LogbackConfigurator attaches lazy CONSOLE appender and encodes log events")
     void configuratorAttachesConsoleAndLazyEncoderFormatsEvent() {
@@ -68,6 +72,7 @@ class HookLoggingSystemUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1920")
     @Test
     @DisplayName("HKS-LOG-02 initialize attaches console if absent and applies logging.level.* and LOGGING_LEVEL_* in precedence order")
     void initializeAppliesLevelsAndPrecedence() {

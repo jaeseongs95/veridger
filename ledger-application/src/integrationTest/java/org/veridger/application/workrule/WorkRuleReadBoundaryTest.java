@@ -7,8 +7,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -68,24 +73,34 @@ import org.veridger.testing.TestOwners;
 /**
  * Boundary tests for {@link WorkRuleReadService} and {@link WorkRuleCheckGate}.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class WorkRuleReadBoundaryTest {
 
     private static final String PUBLISH_REASON = "publish rules for read boundary verification";
 
+    @Autowired
+    private WorkRuleReadService read;
+
+    @Autowired
+    private WorkRuleSetService sets;
+
+    @Autowired
+    private WorkRuleDraftService drafts;
+
+    @Autowired
+    private WorkRulePublishService publish;
+
     private static DraftInput addRule(String level, List<String> phases, String role, String title, String body,
-            String overrides, int sortOrder) {
+            @Nullable String overrides, int sortOrder) {
         return new DraftInput(null, WorkRuleDraftAction.ADD, level, phases, role, "PROCESS",
                 null, null, overrides, sortOrder, title, body);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8890")
     @Test
     @DisplayName("readRules validates format/lang/markdown-conflicts/since_rev and filters by phase, role, and revision diffs")
     void readRulesValidationFiltersAndSinceRevDiff(Scenario s) {
-        WorkRuleReadService read = s.bean(WorkRuleReadService.class);
-        WorkRuleDraftService drafts = s.bean(WorkRuleDraftService.class);
-        WorkRulePublishService publish = s.bean(WorkRulePublishService.class);
-
         // Unknown project -> NOT_FOUND
         assertThatThrownBy(() -> read.readRules("no-such-project", null, null, null, null, "json", "en", null))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
@@ -102,6 +117,13 @@ class WorkRuleReadBoundaryTest {
 
         // Blank format/lang default cleanly
         assertThat(read.readRules(s.projectId(), "  ", "  ", null, null, "  ", "  ", List.of()).rules()).isEmpty();
+
+        // The language is read by the one parser of the export: Unicode white space around it is stripped, and an unknown
+        // language names the value without its white space
+        assertThat(read.renderMarkdown(s.projectId(), "\u3000ko\u2003")).contains("lang=ko").contains("# 작업 규칙: ");
+        assertThatThrownBy(() -> read.readRules(s.projectId(), null, null, null, null, "json", "\u3000fr ", null))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reasonArgs()).containsExactly("fr"));
 
         // Markdown conflict with phase, role, sinceRev, and fields
         assertThatThrownBy(() -> read.readRules(s.projectId(), "GENERAL", null, null, null, "markdown", "en", null))
@@ -156,7 +178,7 @@ class WorkRuleReadBoundaryTest {
 
         // since_rev = 0 reports all current rules as added
         RulesSnapshot fromZero = read.readRules(s.projectId(), null, null, true, 0L, "json", "en", null);
-        assertThat(fromZero.changes().added()).hasSize(3);
+        assertThat(Objects.requireNonNull(fromZero.changes()).added()).hasSize(3);
         assertThat(fromZero.changes().changed()).isEmpty();
         assertThat(fromZero.changes().retired()).isEmpty();
 
@@ -175,7 +197,8 @@ class WorkRuleReadBoundaryTest {
         publish.publishAsOwner(s.code(), "update and retire rules for diff test", null, TestOwners.OWNER);
 
         RulesSnapshot diff12 = read.readRules(s.projectId(), null, null, true, 1L, "json", "en", null);
-        assertThat(diff12.changes().added()).extracting(RuleItemView::ruleId).containsExactly(rNew.ruleId());
+        assertThat(Objects.requireNonNull(diff12.changes()).added()).extracting(RuleItemView::ruleId)
+                .containsExactly(rNew.ruleId());
         assertThat(diff12.changes().changed()).singleElement().satisfies(c -> {
             assertThat(c.ruleId()).isEqualTo(rAuthor.ruleId());
             assertThat(c.fromVerNo()).isEqualTo(1L);
@@ -190,13 +213,28 @@ class WorkRuleReadBoundaryTest {
         assertThat(fromZeroSet.added()).hasSize(3);
     }
 
+    /** The author and the reviewer acknowledge the rules as they are now; answers those rules. */
+    private RulesSnapshot acknowledgedByBoth(Scenario s) {
+        RulesSnapshot rules = read.readRules(s.projectId(), null, null, false, null, "json", "en", null);
+        for (String actor : List.of(Scenario.AUTHOR, Scenario.REVIEWER)) {
+            s.bean(WorkRuleWriteService.class).ack(actor, new RulesAckCommand(Scenario.uuid(), s.projectId(),
+                    rules.rulesRev(), rules.rulesSha256()));
+        }
+        return rules;
+    }
+
+    /** The owner makes a shared set of one rule and publishes it; answers the rule. */
+    private DraftItemView publishedSharedSet(String code, String name, DraftInput rule) {
+        sets.addSharedSet(code, name, TestOwners.OWNER);
+        DraftItemView saved = drafts.saveDraftAsOwner(code, rule, TestOwners.OWNER);
+        publish.publishAsOwner(code, PUBLISH_REASON, null, TestOwners.OWNER);
+        return saved;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8891")
     @Test
     @DisplayName("noticesFor, headSummaries, acks, unackedAuthorCount, violations, beforeReleaseChecklist, and proposal enrichment")
     void noticesAcksViolationsChecklistAndProposalEnrichment(Scenario s) {
-        WorkRuleReadService read = s.bean(WorkRuleReadService.class);
-        WorkRuleSetService sets = s.bean(WorkRuleSetService.class);
-        WorkRuleDraftService drafts = s.bean(WorkRuleDraftService.class);
-        WorkRulePublishService publish = s.bean(WorkRulePublishService.class);
         WorkRuleWriteService writes = s.bean(WorkRuleWriteService.class);
         ProjectService projects = s.bean(ProjectService.class);
         GrantService grants = s.bean(GrantService.class);
@@ -215,11 +253,8 @@ class WorkRuleReadBoundaryTest {
         String unpubShared = "UNP" + s.code();
         String pubShared = "PUB" + s.code();
         sets.addSharedSet(unpubShared, "Unpublished Shared", TestOwners.OWNER);
-        sets.addSharedSet(pubShared, "Published Shared", TestOwners.OWNER);
-        DraftItemView sharedRel = drafts.saveDraftAsOwner(pubShared,
-                addRule("MUST", List.of("BEFORE_RELEASE"), "ALL", "Shared release check", "Shared release body", null, 10),
-                TestOwners.OWNER);
-        publish.publishAsOwner(pubShared, PUBLISH_REASON, null, TestOwners.OWNER);
+        DraftItemView sharedRel = publishedSharedSet(pubShared, "Published Shared",
+                addRule("MUST", List.of("BEFORE_RELEASE"), "ALL", "Shared release check", "Shared release body", null, 10));
         sets.linkSharedSet(s.projectId(), unpubShared, 10, TestOwners.OWNER);
         sets.linkSharedSet(s.projectId(), pubShared, 20, TestOwners.OWNER);
 
@@ -320,15 +355,11 @@ class WorkRuleReadBoundaryTest {
         assertThat(read.proposalsOfProject(s.projectId(), null)).hasSize(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8892")
     @Test
     @DisplayName("ruleCheckTable covers PASS/NA/STALE_VER/WAIVED/MISSING/empty-required and WorkRuleCheckGate supports batch waivers")
     void ruleCheckTableMatrixAndBatchWaiver(Scenario s) {
         s.requireVerification();
-        WorkRuleReadService read = s.bean(WorkRuleReadService.class);
-        WorkRuleSetService sets = s.bean(WorkRuleSetService.class);
-        WorkRuleDraftService drafts = s.bean(WorkRuleDraftService.class);
-        WorkRulePublishService publish = s.bean(WorkRulePublishService.class);
-        WorkRuleWriteService ruleWrites = s.bean(WorkRuleWriteService.class);
         WorkRuleCheckGate checkGate = s.bean(WorkRuleCheckGate.class);
         ProjectAttributeService attrs = s.bean(ProjectAttributeService.class);
         SaveService saves = s.bean(SaveService.class);
@@ -345,11 +376,8 @@ class WorkRuleReadBoundaryTest {
 
         // Publish only non-required rules (SHOULD, REVIEWER-only MUST, GENERAL MUST) + overridden MUST BEFORE_COMPLETE
         String sharedCode = "CHK" + s.code();
-        sets.addSharedSet(sharedCode, "Shared Check Base", TestOwners.OWNER);
-        DraftItemView sharedMust = drafts.saveDraftAsOwner(sharedCode,
-                addRule("MUST", List.of("BEFORE_COMPLETE"), "ALL", "Shared MUST", "Shared body", null, 10),
-                TestOwners.OWNER);
-        publish.publishAsOwner(sharedCode, PUBLISH_REASON, null, TestOwners.OWNER);
+        DraftItemView sharedMust = publishedSharedSet(sharedCode, "Shared Check Base",
+                addRule("MUST", List.of("BEFORE_COMPLETE"), "ALL", "Shared MUST", "Shared body", null, 10));
         sets.linkSharedSet(s.projectId(), sharedCode, 10, TestOwners.OWNER);
 
         // Override sharedMust with a SHOULD rule so required MUST BEFORE_COMPLETE list is EMPTY
@@ -387,11 +415,7 @@ class WorkRuleReadBoundaryTest {
         publish.publishAsOwner(s.code(), "publish four required rules", null, TestOwners.OWNER);
 
         // Ack rev 3 for AUTHOR and REVIEWER
-        RulesSnapshot snap3 = read.readRules(s.projectId(), null, null, false, null, "json", "en", null);
-        ruleWrites.ack(Scenario.AUTHOR, new RulesAckCommand(Scenario.uuid(), s.projectId(), snap3.rulesRev(),
-                snap3.rulesSha256()));
-        ruleWrites.ack(Scenario.REVIEWER, new RulesAckCommand(Scenario.uuid(), s.projectId(), snap3.rulesRev(),
-                snap3.rulesSha256()));
+        RulesSnapshot snap3 = acknowledgedByBoth(s);
 
         // Create a task and record an initial PASS VER checking rPass(v1), rNa(v1), rStale(v1), plus an unrelated non-rule item
         SaveResult task1 = saves.save(Scenario.AUTHOR,
@@ -457,11 +481,7 @@ class WorkRuleReadBoundaryTest {
                 .allSatisfy(row -> assertThat(row.status()).isEqualTo("MISSING"));
 
         // Create task2 at rev 4 with a FAILing verification -> checkGate sees non-passing VER and refuses RULES_UNCHECKED
-        RulesSnapshot snap4 = read.readRules(s.projectId(), null, null, false, null, "json", "en", null);
-        ruleWrites.ack(Scenario.AUTHOR, new RulesAckCommand(Scenario.uuid(), s.projectId(), snap4.rulesRev(),
-                snap4.rulesSha256()));
-        ruleWrites.ack(Scenario.REVIEWER, new RulesAckCommand(Scenario.uuid(), s.projectId(), snap4.rulesRev(),
-                snap4.rulesSha256()));
+        acknowledgedByBoth(s);
         SaveResult task2 = saves.save(Scenario.AUTHOR,
                 new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Failing VER task")),
                         Scenario.REASON));

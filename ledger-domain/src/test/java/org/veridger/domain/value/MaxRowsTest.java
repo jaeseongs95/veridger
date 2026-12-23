@@ -11,24 +11,26 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
 /** DOM-032: the number of rows a caller asks for. */
+@VeridgerKind("UNIT")
 class MaxRowsTest {
 
     private static ValidationIssue onlyIssue(Throwable failure) {
         assertThat(failure).isInstanceOf(ValidationException.class);
         List<ValidationIssue> issues = ((ValidationException) failure).issues();
         assertThat(issues).hasSize(1);
-        return issues.get(0);
+        return issues.getFirst();
     }
 
     @DisplayName("DOM-032: max rows")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValuesTest.dom032_maxRows()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2230")
     void dom032_maxRows() {
         assertThat(MaxRows.of(1).value()).isEqualTo(1);
         assertThat(MaxRows.of(1000).value()).isEqualTo(1000);
@@ -52,8 +54,8 @@ class MaxRowsTest {
             assertThat(issue.path()).isEqualTo("max_rows");
             assertThat(issue.reason()).as("out of range: %s", outOfRange).isEqualTo(ValidationReason.OUT_OF_RANGE);
         }
-        Expect.invalid(() -> new MaxRows(0));
-        Expect.invalid(() -> new MaxRows(1001));
+        Expect.assertInvalid(() -> new MaxRows(0));
+        Expect.assertInvalid(() -> new MaxRows(1001));
         for (Number nonIntegral : new Number[] {
             50.5, 50.25f, Double.NaN, Float.NaN,
             Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,

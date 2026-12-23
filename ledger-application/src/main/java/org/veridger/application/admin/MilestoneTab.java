@@ -4,6 +4,7 @@ package org.veridger.application.admin;
 
 import java.util.Locale;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.value.Tokens;
 
@@ -24,7 +25,7 @@ public final class MilestoneTab {
      * {@link MilestoneStatus#ACTIVE} when {@code raw} is missing or names no tab (the write is done; the page only has to show a
      * list).
      */
-    public static String orActive(String raw) {
+    public static String orActive(@Nullable String raw) {
         String upper = upper(raw);
         if (upper == null) {
             return MilestoneStatus.ACTIVE.name();
@@ -44,7 +45,7 @@ public final class MilestoneTab {
      * The tab a page is asked for: {@link MilestoneStatus#ACTIVE} when {@code raw} is missing, {@link #ALL}, or the status it names
      * in any case; any other value is refused as an unknown status.
      */
-    static String parse(String raw) {
+    static String parse(@Nullable String raw) {
         String upper = upper(raw);
         if (upper == null) {
             return MilestoneStatus.ACTIVE.name();
@@ -55,7 +56,7 @@ public final class MilestoneTab {
         return Tokens.parseName("status", upper, MilestoneStatus.values()).name();
     }
 
-    private static String upper(String raw) {
+    private static @Nullable String upper(@Nullable String raw) {
         return raw == null || raw.isBlank() ? null : raw.trim().toUpperCase(Locale.ROOT);
     }
 }

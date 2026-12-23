@@ -7,7 +7,9 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.EntityLookupRepository.Found;
 import org.veridger.domain.error.ValidationException;
@@ -27,7 +29,8 @@ public class GetService {
 
     public static final int MAX_IDS = 200;
 
-    public record Item(String entity, String id, String projectId, String state, long version, String mergedInto) {
+    public record Item(String entity, String id, String projectId, String state, long version,
+            @Nullable String mergedInto) {
     }
 
     public record Result(List<Item> items, List<String> notFound) {
@@ -39,11 +42,11 @@ public class GetService {
         this.lookup = lookup;
     }
 
-    public Result get(List<String> ids) {
+    public Result get(@Nullable List<@Nullable String> ids) {
         return get(ids, null);
     }
 
-    public Result get(List<String> ids, Set<ProjectId> allowedProjects) {
+    public Result get(@Nullable List<@Nullable String> ids, @Nullable Set<ProjectId> allowedProjects) {
         if (ids == null || ids.isEmpty() || ids.size() > MAX_IDS) {
             throw ValidationException.invalid("ids", ValidationReason.MUST_HOLD_ITEMS, "1",
                     Integer.toString(MAX_IDS));
@@ -62,8 +65,7 @@ public class GetService {
         Map<String, Found> criteria = new LinkedHashMap<>();
         Map<String, Found> adrs = new LinkedHashMap<>();
         for (EntityLookupRepository.TypedFound tf : lookup.findAny(keys)) {
-            if (allowedProjects != null
-                    && (tf.row().projectId() == null || !allowedProjects.contains(ProjectId.of(tf.row().projectId())))) {
+            if (allowedProjects != null && (tf.row().projectId() == null || !allowedProjects.contains(ProjectId.of(tf.row().projectId())))) {
                 continue;
             }
             switch (tf.entity()) {
@@ -73,7 +75,7 @@ public class GetService {
                 case CRITERION -> criteria.put(tf.row().id(), tf.row());
                 case ADR -> adrs.put(tf.row().id(), tf.row());
                 case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                        ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                        ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                         RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
                 }
             }
@@ -117,7 +119,8 @@ public class GetService {
         return new Result(items, missing);
     }
 
-    private Set<String> allowedMergedTargets(Map<String, Found> issues, Set<ProjectId> allowedProjects) {
+    private @Nullable Set<String> allowedMergedTargets(Map<String, Found> issues,
+            @Nullable Set<ProjectId> allowedProjects) {
         if (allowedProjects == null) {
             return null;
         }
@@ -139,11 +142,12 @@ public class GetService {
         return permitted;
     }
 
-    private static Item toItem(HistoryEntity entity, Found row, Set<String> allowedMergedTargets) {
+    private static Item toItem(HistoryEntity entity, Found row, @Nullable Set<String> allowedMergedTargets) {
         String mergedInto = row.mergedInto();
         if (mergedInto != null && allowedMergedTargets != null && !allowedMergedTargets.contains(mergedInto)) {
             mergedInto = null;
         }
-        return new Item(entity.token(), row.id(), row.projectId(), row.state(), row.version(), mergedInto);
+        return new Item(entity.token(), row.id(), Objects.requireNonNull(row.projectId(), "projectId"),
+                row.state(), row.version(), mergedInto);
     }
 }

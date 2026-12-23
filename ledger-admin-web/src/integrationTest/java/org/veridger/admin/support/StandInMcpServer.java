@@ -16,8 +16,8 @@ import org.veridger.testing.Waits;
 import java.time.Duration;
 
 /**
- * The health endpoint of an MCP server, inside the test JVM on a loopback port, answering the way the test says (up,
- * 503, "down" with 200, a page that is not a health report, no answer at all) and noting what it was asked. The admin
+ * The health endpoint of an MCP server, inside the test JVM on a loopback port. It answers the way the test says (up,
+ * 503, "down" with 200, a page that is not a health report, no answer at all) and notes what it was asked. The admin
  * under test talks to it over real HTTP; the real MCP server is a deployment concern (ADM-025).
  */
 public final class StandInMcpServer implements AutoCloseable {

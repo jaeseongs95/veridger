@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="formErrorCode" type="java.lang.Object"*/-->
+<!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
 <!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <body>
 
@@ -59,7 +60,7 @@
       <select id="rf-level" name="level">
         <option value="" th:text="#{common.any}">Any</option>
         <option th:each="lv : ${levelOptions}" th:value="${lv.name()}" th:selected="${ruleFilter.level() == lv.name()}"
-                th:text="#{${'rules.level.' + lv.name()}}">MUST</option>
+                th:text="${@labels.ruleLevel(lv.name())}">MUST</option>
       </select>
     </div>
     <div class="filter-field">
@@ -67,7 +68,7 @@
       <select id="rf-phase" name="phase">
         <option value="" th:text="#{common.any}">Any</option>
         <option th:each="ph : ${phaseOptions}" th:value="${ph.name()}" th:selected="${ruleFilter.phase() == ph.name()}"
-                th:text="#{${'rules.phase.' + ph.name()}}">BEFORE_START</option>
+                th:text="${@labels.rulePhase(ph.name())}">BEFORE_START</option>
       </select>
     </div>
     <div class="filter-field">
@@ -75,7 +76,7 @@
       <select id="rf-role" name="role">
         <option value="" th:text="#{common.any}">Any</option>
         <option th:each="rl : ${roleOptions}" th:value="${rl.name()}" th:selected="${ruleFilter.role() == rl.name()}"
-                th:text="#{${'rules.role.' + rl.name()}}">ALL</option>
+                th:text="${@labels.ruleRole(rl.name())}">ALL</option>
       </select>
     </div>
     <div class="filter-field">
@@ -119,7 +120,7 @@
           <select id="new-rule-level" name="level" required>
             <option th:each="lv : ${levelOptions}" th:value="${lv.name()}"
                     th:selected="${draft != null ? draft.level() == lv.name() : lv.name() == 'MUST'}"
-                    th:text="#{${'rules.level.' + lv.name()}}">MUST</option>
+                    th:text="${@labels.ruleLevel(lv.name())}">MUST</option>
           </select>
         </div>
         <div class="form-field">
@@ -127,7 +128,7 @@
           <select id="new-rule-role" name="role" required>
             <option th:each="rl : ${roleOptions}" th:value="${rl.name()}"
                     th:selected="${draft != null ? draft.role() == rl.name() : rl.name() == 'ALL'}"
-                    th:text="#{${'rules.role.' + rl.name()}}">ALL</option>
+                    th:text="${@labels.ruleRole(rl.name())}">ALL</option>
           </select>
         </div>
         <div class="form-field">
@@ -149,7 +150,7 @@
             <label th:each="ph : ${phaseOptions}" class="checkbox-label">
               <input type="checkbox" name="phases" th:value="${ph.name()}"
                      th:checked="${draft != null and draft.phases() != null ? draft.phases().contains(ph.name()) : ph.name() == 'GENERAL'}">
-              <span th:text="#{${'rules.phase.' + ph.name()}}">GENERAL</span>
+              <span th:text="${@labels.rulePhase(ph.name())}">GENERAL</span>
             </label>
           </fieldset>
         </div>
@@ -211,10 +212,10 @@
             <span class="cell-label" th:text="#{col.title}">Title</span>
             <div>
               <strong th:text="${d.title()}">Rule title</strong>
-              <p class="prewrap" th:text="${d.body()}">Rule body</p>
+              <div class="md-prose" th:utext="${markdown.render(d.body())}">Rule body</div>
             </div>
           </td>
-          <td class="col-p1" role="cell"><span class="cell-label" th:text="#{rules.draft.action}">Action</span><span class="badge" th:text="#{${'rules.action.' + d.action().name()}}">ADD</span></td>
+          <td class="col-p1" role="cell"><span class="cell-label" th:text="#{rules.draft.action}">Action</span><span class="badge" th:text="${@labels.ruleAction(d.action().name())}">ADD</span></td>
           <td class="cell-owner col-p2" role="cell">
             <span class="cell-label" th:text="#{rules.draft.origin}">Origin</span>
             <span th:if="${d.originAuthor() == null}" class="badge" th:text="#{rules.draft.originOwner}">Owner edit</span>
@@ -227,9 +228,11 @@
           <td class="code cell-id col-p2" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><span th:text="${d.ruleId()}">RULE-1</span></td>
           <td class="cell-actions col-p1" role="cell">
             <span class="cell-label" th:text="#{projects.actions}">Actions</span>
-            <form method="post" th:action="${deleteAction}">
+            <form method="post" th:action="${deleteAction}"
+                  th:attr="data-confirm-title=#{rules.draft.discardTitle},data-confirm-body=#{rules.draft.discardConfirm(${d.ruleId()})},data-confirm-submit=#{rules.draft.discardConfirmBtn}">
               <input type="hidden" name="ruleId" th:value="${d.ruleId()}">
-              <button type="submit" class="secondary btn-sm" th:text="#{rules.draft.discard}">Discard</button>
+              <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.draft.discard}: ${d.ruleId()}|"
+                      th:text="#{rules.draft.discard}">Discard</button>
             </form>
           </td>
         </tr>
@@ -256,11 +259,12 @@
   <p th:if="${hasLiveDelegated}" class="alert alert-warning" role="status" th:text="#{rules.publish.delegatedNotice}">
     This project currently has a live delegated rule_publish session that can also publish staged drafts.
   </p>
-  <p th:if="${formErrorCode == 'VERSION_CONFLICT'}" class="alert alert-danger" role="alert"
+  <!--/* what to do about it: the alert above the page has told the refusal already */-->
+  <p th:if="${formErrorCode == 'VERSION_CONFLICT'}" class="alert alert-danger"
      th:text="#{rules.publish.conflictHint}">
     Drafts changed after the preview was opened. Review the updated preview below before publishing again.
   </p>
-  <p th:if="${preview.limitExceeded()}" class="alert alert-danger" role="alert"
+  <p th:if="${preview.limitExceeded()}" class="alert alert-danger"
      th:text="#{rules.publish.limitExceeded(${#strings.listJoin(preview.exceededProjects(), ', ')})}">
     Size or rule count limit exceeded.
   </p>
@@ -310,9 +314,9 @@
         <li th:each="r : ${preview.diff().added()}">
           <div>
             <code th:text="${r.ruleId()}">R-1</code>
-            <span class="badge" th:text="#{${'rules.level.' + r.level().name()}}">MUST</span>
+            <span class="badge" th:text="${@labels.ruleLevel(r.level().name())}">MUST</span>
             <strong th:text="${r.title()}">Title</strong>
-            <p class="prewrap" th:text="${r.body()}">Body</p>
+            <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 4)}">Body</div>
           </div>
         </li>
       </ul>
@@ -323,9 +327,9 @@
         <li th:each="r : ${preview.diff().changed()}">
           <div>
             <code th:text="${r.ruleId()}">R-1</code>
-            <span class="badge" th:text="#{${'rules.level.' + r.level().name()}}">MUST</span>
+            <span class="badge" th:text="${@labels.ruleLevel(r.level().name())}">MUST</span>
             <strong th:text="${r.title()}">Title</strong>
-            <p class="prewrap" th:text="${r.body()}">Body</p>
+            <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 4)}">Body</div>
           </div>
         </li>
       </ul>
@@ -348,8 +352,9 @@
     <div class="form-field">
       <label for="publish-reason" th:text="#{rules.publish.reason}">Publish reason</label>
       <textarea id="publish-reason" name="reason" required minlength="10" maxlength="1000" rows="3"
+                aria-describedby="publish-reason-hint"
                 th:text="${publishReason != null ? publishReason : ''}"></textarea>
-      <p class="hint" th:text="#{rules.publish.reasonHint}">Recorded in owner audit and rule history (10 to 1000 characters).</p>
+      <p id="publish-reason-hint" class="hint" th:text="#{rules.publish.reasonHint}">Required (10 to 1000 characters). Recorded in owner audit and rule history.</p>
     </div>
     <div class="form-actions">
       <button type="submit" id="rules-publish-submit"
@@ -405,7 +410,8 @@
                              data-confirm-body=#{rules.revisions.revertConfirm(${rev.revNo()}, ${draftCount})},
                              data-confirm-submit=#{rules.revisions.revertConfirmBtn}">
                 <input type="hidden" name="revNo" th:value="${rev.revNo()}">
-                <button type="submit" class="secondary btn-sm" th:text="#{rules.revisions.revertAction}">Revert drafts to this rev</button>
+                <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.revisions.revertAction}: ${rev.revNo()}|"
+                        th:text="#{rules.revisions.revertAction}">Revert drafts to this rev</button>
               </form>
             </td>
           </tr>
@@ -447,7 +453,7 @@
               <div>
                 <code th:text="${r.ruleId()}">R-1</code>
                 <strong th:text="${r.title()}">Title</strong>
-                <p class="prewrap" th:text="${r.body()}">Body</p>
+                <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 4)}">Body</div>
               </div>
             </li>
           </ul>
@@ -460,7 +466,7 @@
                 <code th:text="${c.ruleId()}">R-1</code>
                 <span class="badge" th:text="'v' + ${c.fromVerNo()} + ' -> v' + ${c.toVerNo()}">v1 -> v2</span>
                 <strong th:text="${c.rule().title()}">Title</strong>
-                <p class="prewrap" th:text="${c.rule().body()}">Body</p>
+                <div class="md-prose" th:utext="${markdown.renderBelow(c.rule().body(), 4)}">Body</div>
               </div>
             </li>
           </ul>
@@ -487,7 +493,7 @@
   <!--/*@thymesVar id="decidedProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
   <!--/*@thymesVar id="decideBaseUrl" type="java.lang.String"*/-->
   <h2 th:text="#{rules.proposals.pendingTitle}">Pending proposals</h2>
-  <p th:if="${pendingProposals.isEmpty()}" class="hint" th:text="#{rules.proposals.pendingEmpty}">No pending proposals.</p>
+  <p th:if="${pendingProposals.isEmpty()}" class="hint" th:text="#{rules.proposals.pendingEmpty}">There are no pending proposals.</p>
 
   <div th:unless="${pendingProposals.isEmpty()}" class="deliverable-list">
     <article th:each="p : ${pendingProposals}" class="deliverable-card">
@@ -495,7 +501,7 @@
         <div class="deliverable-card-badges">
           <code th:text="${p.proposalId()}">P-1</code>
           <span class="badge badge-WARNING" th:text="#{rules.proposal.agentAuthored}">Agent-authored proposal</span>
-          <span class="badge" th:text="#{${'rules.action.' + p.action().name()}}">ADD</span>
+          <span class="badge" th:text="${@labels.ruleAction(p.action().name())}">ADD</span>
           <span th:if="${p.ownerOnlyOverride()}" class="badge badge-FAIL" th:text="#{rules.proposal.ownerDecision}">Owner decision</span>
           <span th:if="${p.stale()}" class="badge badge-WARNING" th:text="#{rules.proposal.stale}">Stale proposal</span>
         </div>
@@ -514,7 +520,8 @@
         <span th:text="#{rules.field.overrides}">Overrides</span>:
         <code th:text="${p.overridesRuleId()}">R-0</code>
       </p>
-      <p th:if="${p.body() != null}" class="prewrap" th:text="${p.body()}">Plain text body</p>
+      <div th:if="${p.body() != null and p.title() != null}" class="md-prose" th:utext="${markdown.renderBelow(p.body(), 3)}">Body</div>
+      <div th:if="${p.body() != null and p.title() == null}" class="md-prose" th:utext="${markdown.renderBelow(p.body(), 2)}">Body</div>
       <p class="hint">
         <strong th:text="#{history.reason}">Reason</strong>:
         <span class="prewrap" th:text="${p.reason()}">Reason</span>
@@ -527,16 +534,18 @@
             <label for="accept-reason" th:for="${'accept-reason-' + p.proposalId()}" th:text="#{rules.proposal.acceptReason}">Accept note (optional)</label>
             <input id="accept-reason" th:id="${'accept-reason-' + p.proposalId()}" name="reason" type="text" maxlength="1000">
           </div>
-          <button type="submit" class="btn-sm" th:text="#{rules.proposal.accept}">Accept into draft</button>
+          <button type="submit" class="btn-sm" th:attr="aria-label=|#{rules.proposal.accept}: ${p.proposalId()}|"
+                  th:text="#{rules.proposal.accept}">Accept into draft</button>
         </form>
         <form method="post" th:action="@{${decideBaseUrl + '/' + p.proposalId() + '/decide'}}" class="form-wide">
           <input type="hidden" name="decision" value="REJECT">
           <input type="hidden" name="expectedVersion" th:value="${p.version()}">
           <div class="form-field">
-            <label for="reject-reason" th:for="${'reject-reason-' + p.proposalId()}" th:text="#{rules.proposal.rejectReason}">Rejection reason (required)</label>
+            <label for="reject-reason" th:for="${'reject-reason-' + p.proposalId()}" th:text="#{rules.proposal.rejectReason}">Rejection reason (required, 10–1000 chars)</label>
             <input id="reject-reason" th:id="${'reject-reason-' + p.proposalId()}" name="reason" type="text" required minlength="10" maxlength="1000">
           </div>
-          <button type="submit" class="danger btn-sm" th:text="#{rules.proposal.reject}">Reject</button>
+          <button type="submit" class="danger btn-sm" th:attr="aria-label=|#{rules.proposal.reject}: ${p.proposalId()}|"
+                  th:text="#{rules.proposal.reject}">Reject</button>
         </form>
       </div>
     </article>
@@ -558,7 +567,7 @@
       </thead>
       <tbody role="rowgroup">
         <tr th:each="p : ${decidedProposals}" role="row">
-          <td class="col-p1" role="cell"><span class="cell-label" th:text="#{common.status}">Status</span><span class="badge" th:text="#{${'rules.proposal.state.' + p.state().name()}}">ACCEPTED</span></td>
+          <td class="col-p1" role="cell"><span class="cell-label" th:text="#{common.status}">Status</span><span class="badge" th:text="${@labels.ruleProposalState(p.state().name())}">ACCEPTED</span></td>
           <td class="cell-reason col-p1" role="cell"><span class="cell-label" th:text="#{history.reason}">Decision reason</span><span class="prewrap" th:text="${p.decisionReason()}">reason</span></td>
           <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{rules.proposal.proposer}">Proposed by</span><span th:text="${@sessionNames.label(p.proposedBy(), p.proposedAt())}">agent</span></td>
           <td class="cell-owner col-p3" role="cell"><span class="cell-label" th:text="#{rules.proposal.decider}">Decided by</span><span th:text="${p.decidedBy() != null ? @sessionNames.label(p.decidedBy(), p.decidedAt()) : '—'}">owner</span></td>
@@ -578,7 +587,7 @@
   <!--/*@thymesVar id="roleOptions" type="java.util.List<org.veridger.domain.workrule.WorkRuleRole>"*/-->
   <!--/*@thymesVar id="kindOptions" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
   <details class="disclosure">
-    <summary class="button secondary btn-sm" th:text="#{common.edit}">Edit</summary>
+    <summary class="button secondary btn-sm" th:attr="aria-label=|#{common.edit}: ${r.ruleId()}|" th:text="#{common.edit}">Edit</summary>
     <form method="post" th:action="${draftAction}" class="form-wide">
       <input type="hidden" name="action" value="CHANGE">
       <input type="hidden" name="ruleId" th:value="${r.ruleId()}">
@@ -591,14 +600,14 @@
           <label for="edit-level" th:for="${'edit-level-' + r.ruleId()}" th:text="#{rules.field.level}">Level</label>
           <select id="edit-level" th:id="${'edit-level-' + r.ruleId()}" name="level" required>
             <option th:each="lv : ${levelOptions}" th:value="${lv.name()}" th:selected="${r.level() == lv}"
-                    th:text="#{${'rules.level.' + lv.name()}}">MUST</option>
+                    th:text="${@labels.ruleLevel(lv.name())}">MUST</option>
           </select>
         </div>
         <div class="form-field">
           <label for="edit-role" th:for="${'edit-role-' + r.ruleId()}" th:text="#{rules.field.role}">Role</label>
           <select id="edit-role" th:id="${'edit-role-' + r.ruleId()}" name="role" required>
             <option th:each="rl : ${roleOptions}" th:value="${rl.name()}" th:selected="${r.role() == rl}"
-                    th:text="#{${'rules.role.' + rl.name()}}">ALL</option>
+                    th:text="${@labels.ruleRole(rl.name())}">ALL</option>
           </select>
         </div>
         <div class="form-field">
@@ -617,7 +626,7 @@
             <legend th:text="#{rules.field.phases}">Phases</legend>
             <label th:each="ph : ${phaseOptions}" class="checkbox-label">
               <input type="checkbox" name="phases" th:value="${ph.name()}" th:checked="${r.phases().contains(ph)}">
-              <span th:text="#{${'rules.phase.' + ph.name()}}">GENERAL</span>
+              <span th:text="${@labels.rulePhase(ph.name())}">GENERAL</span>
             </label>
           </fieldset>
         </div>
@@ -640,7 +649,8 @@
   <form method="post" th:action="${draftAction}">
     <input type="hidden" name="action" value="RETIRE">
     <input type="hidden" name="ruleId" th:value="${r.ruleId()}">
-    <button type="submit" class="secondary btn-sm" th:text="#{rules.draft.stageRetire}">Stage retire</button>
+    <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.draft.stageRetire}: ${r.ruleId()}|"
+            th:text="#{rules.draft.stageRetire}">Stage retire</button>
   </form>
 </div>
 

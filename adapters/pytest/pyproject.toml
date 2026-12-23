@@ -6,13 +6,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "veridger-pytest"
 version = "18.0.0"
-description = "File-only pytest plugin that writes Veridger test manifest v2 (NDJSON) and result files with zero network calls."
+description = "File-only pytest plugin that writes Veridger test manifest v3 (NDJSON) and result files with zero network calls."
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.10"
-dependencies = ["pytest>=7.0"]
+dependencies = ["pytest>=8.0"]
 
 [project.entry-points.pytest11]
-veridger = "veridger_pytest"
+# named as the module, so "-p veridger_pytest" names the plugin that the installed package already loads
+veridger_pytest = "veridger_pytest"
 
 [tool.setuptools]
-py-modules = ["veridger_pytest", "veridger_sdk"]
+py-modules = ["veridger_pytest", "veridger_sdk", "veridger_discover"]

@@ -21,10 +21,13 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 
+@VeridgerKind("INT")
 @AdminTest
 @TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
 class OAuthTokenPolicyWebTest {
@@ -35,6 +38,7 @@ class OAuthTokenPolicyWebTest {
     @Autowired
     private JdbcClient jdbc;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7804")
     @Test
     @DisplayName("/oauth renders token lifetime settings in EN and KO, saves validated values with audit, and resets to config defaults")
     void tokenPolicyLifecycleAndLocalization() throws Exception {
@@ -97,6 +101,7 @@ class OAuthTokenPolicyWebTest {
         assertThat(resetAudit).isEqualTo("old=2h/45d new=config-default");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7805")
     @Test
     @DisplayName("POST /oauth/token-policy and /reset enforce OWNER_AUTHORITY, authentication, and CSRF protection")
     void tokenPolicyRequiresOwnerAuthorityAndCsrf() throws Exception {

@@ -33,13 +33,16 @@ import org.veridger.cli.support.TestLedgerDatabase;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ByteArrayResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-037: {@code setup} makes the first key of the attachments once. The installation of the test is a folder with the settings
- * folder {@code etc} (its {@code local.yaml} is where the owner's settings live), the folder of the keys and the attachment folder
- * as {@code prepare-host} leaves them (the key folder is made by the run when it is missing). Every run is a new application context
+ * folder {@code etc}, the folder of the keys and the attachment folder as {@code prepare-host} leaves them. The owner's settings
+ * live in {@code local.yaml} of {@code etc}, and a missing key folder is made by the run. Every run is a new application context
  * that reads {@code local.yaml} back, as every process of the product does.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 @RequiresOwnerOnlyStorage
 class AttachmentSetupTest {
@@ -80,7 +83,8 @@ class AttachmentSetupTest {
     }
 
     private Outcome run(Cli cli, RecordingOutput output, String... settings) {
-        List<String> arguments = new ArrayList<>(List.of("--ledger.secrets.home=" + etc()));
+        List<String> arguments = new ArrayList<>(List.of("--ledger.secrets.home=" + etc(),
+                "--ledger.schema.name=" + database.schemaName()));
         arguments.addAll(List.of(settings));
         return cli.withDatabase(database.dataSource()).withApplicationAccount(database.applicationDataSource(true))
                 .asProcessUser("alice").withArguments(arguments.toArray(String[]::new))
@@ -109,6 +113,7 @@ class AttachmentSetupTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9305")
     @Test
     @DisplayName("ATA-037 the first setup makes one 256-bit key file (owner only, named by its key id), writes the key id as ledger.attachments.active-key-id into local.yaml and prints the id and no key; a second setup finds the setting, makes no key and changes no file")
     void ata037_theFirstKeyIsMadeOnce(Cli cli) throws IOException {
@@ -145,6 +150,7 @@ class AttachmentSetupTest {
         assertThat(Files.readAllBytes(keyDirectory().resolve(keyId))).isEqualTo(key);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9306")
     @Test
     @DisplayName("ATA-037 an existing local.yaml keeps every line it had (also when it ends without a line end): the setting is added to it, and the file still holds the other settings")
     void ata037_aLocalFileOfTheOwnerKeepsItsSettings(Cli cli) throws IOException {
@@ -169,6 +175,7 @@ class AttachmentSetupTest {
         assertThat(keyFiles()).containsExactly(keyId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9307")
     @Test
     @DisplayName("ATA-037 a setting that names a key whose file is missing is a refusal naming the code and not a new key (a restore without the key directory is found, not hidden)")
     void ata037_aMissingKeyOfTheSettingIsRefused(Cli cli) throws IOException {
@@ -184,6 +191,7 @@ class AttachmentSetupTest {
         assertThat(local()).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9308")
     @Test
     @DisplayName("ATA-037 without the settings of the attachments setup makes no key and no file (an installation of an older kind is set up as before)")
     void ata037_withoutTheSettingsNothingIsMade(Cli cli) throws IOException {

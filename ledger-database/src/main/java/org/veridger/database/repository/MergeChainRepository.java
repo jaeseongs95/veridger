@@ -27,14 +27,14 @@ public class MergeChainRepository {
         this.jdbc = jdbc;
     }
 
-    /** Every issue merged into {@code root}, directly or transitively (chunked for portable IN-list limits). */
+    /** Every issue merged into {@code root}, directly or transitively (in the chunks of {@link InLists}). */
     public Set<IssueId> mergedInto(IssueId root) {
         return mergedIntoEach(List.of(root)).get(root);
     }
 
     /**
      * For each of the {@code roots}, every issue merged into it, directly or transitively, in the order of the levels
-     * and within a level by id. One select reads one level of all the roots at once (chunked for portable IN-list limits),
+     * and within a level by id. One select reads one level of all the roots at once (in the chunks of {@link InLists}),
      * so the number of statements follows the depth of the deepest chain and not the number of roots; a seen set of each
      * root guarantees termination.
      */
@@ -78,8 +78,8 @@ public class MergeChainRepository {
         List<String> parentIds = parents.stream().map(IssueId::value).toList();
         for (List<String> chunk : InLists.chunks(parentIds)) {
             jdbc.sql("SELECT id, merged_into FROM issue WHERE merged_into IN (:parents) ORDER BY id")
-                    .param("parents", chunk).query((rs, n) -> Map.entry(rs.getString(1), rs.getString(2))).list()
-                    .forEach(row -> out.computeIfAbsent(IssueId.of(row.getValue()), key -> new ArrayList<>())
+                    .param("parents", chunk).query((rs, _) -> Map.entry(rs.getString(1), rs.getString(2))).list()
+                    .forEach(row -> out.computeIfAbsent(IssueId.of(row.getValue()), _ -> new ArrayList<>())
                             .add(IssueId.of(row.getKey())));
         }
         return out;

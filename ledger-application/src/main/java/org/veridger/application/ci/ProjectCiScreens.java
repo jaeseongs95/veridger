@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.FailurePage;
@@ -43,17 +44,18 @@ import org.veridger.domain.value.Tokens;
 public class ProjectCiScreens {
 
     /** Form payload to issue a project CI upload token ({@code vdu_}). */
-    public record IssueTokenInput(String label, String milestoneId, String ttlDays) {
+    public record IssueTokenInput(@Nullable String label, @Nullable String milestoneId, @Nullable String ttlDays) {
     }
 
     /** One-time issued token details revealed once to the owner via flash attribute. */
-    public record CreatedCiToken(String id, String label, String prefix, String milestoneId, String rawToken) {
+    public record CreatedCiToken(String id, String label, String prefix, @Nullable String milestoneId, String rawToken) {
     }
 
     /** Form payload to create or update a vendor-neutral project OIDC trust policy. */
-    public record TrustPolicyInput(String policyId, String version, String label, String issuer, String audience,
-            String subjectPattern, String claimRulesText, boolean allowSync, boolean allowPrivateJwks,
-            String refClaim, String commitClaim, String state) {
+    public record TrustPolicyInput(@Nullable String policyId, @Nullable String version, @Nullable String label,
+            @Nullable String issuer, @Nullable String audience, @Nullable String subjectPattern,
+            @Nullable String claimRulesText, boolean allowSync, boolean allowPrivateJwks, @Nullable String refClaim,
+            @Nullable String commitClaim, @Nullable String state) {
     }
 
     private final ProjectRepository projects;
@@ -80,7 +82,7 @@ public class ProjectCiScreens {
                 defaultPolicyForm(serverPublicUrl));
     }
 
-    public CreatedCiToken issueToken(String projectId, IssueTokenInput form, String serverPublicUrl,
+    public CreatedCiToken issueToken(String projectId, @Nullable IssueTokenInput form, String serverPublicUrl,
             OwnerIdentity actor, FailurePage<PageModel> failure) {
         IssueTokenInput preserved = form == null
                 ? new IssueTokenInput("", "", Integer.toString(CiTokenService.DEFAULT_TTL_DAYS))
@@ -96,7 +98,7 @@ public class ProjectCiScreens {
                 issued.token().milestoneId(), issued.rawToken());
     }
 
-    public void revokeToken(String projectId, String tokenId, String serverPublicUrl, OwnerIdentity actor,
+    public void revokeToken(String projectId, @Nullable String tokenId, String serverPublicUrl, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         failure.show(() -> page(projectId, serverPublicUrl));
         ProjectId pid = ProjectId.of(projectId);
@@ -107,7 +109,7 @@ public class ProjectCiScreens {
         tokenService.revoke(found.id(), actor);
     }
 
-    public OidcTrustPolicy saveTrustPolicy(String projectId, TrustPolicyInput form, String serverPublicUrl,
+    public OidcTrustPolicy saveTrustPolicy(String projectId, @Nullable TrustPolicyInput form, String serverPublicUrl,
             OwnerIdentity actor, StepUpState stepUp, FailurePage<PageModel> failure) {
         TrustPolicyInput preserved = form == null ? defaultPolicyForm(serverPublicUrl) : form;
         failure.show(() -> buildModel(projectId, serverPublicUrl,
@@ -139,8 +141,9 @@ public class ProjectCiScreens {
         return trustService.create(cmd, actor);
     }
 
-    public OidcTrustPolicy setTrustPolicyState(String projectId, String policyId, String stateText, String versionText,
-            String serverPublicUrl, OwnerIdentity actor, StepUpState stepUp, FailurePage<PageModel> failure) {
+    public void setTrustPolicyState(String projectId, @Nullable String policyId, @Nullable String stateText,
+            @Nullable String versionText, String serverPublicUrl, OwnerIdentity actor, StepUpState stepUp,
+            FailurePage<PageModel> failure) {
         failure.show(() -> page(projectId, serverPublicUrl));
         stepUp.requireAndConsume();
         ProjectId pid = ProjectId.of(projectId);
@@ -150,7 +153,7 @@ public class ProjectCiScreens {
                         List.of("oidc_trust", policyId == null ? "" : policyId)));
         OidcTrustState next = parseRequiredState(stateText);
         long version = parseVersion(versionText, existing.version());
-        return trustService.setState(existing.id(), next, version, actor);
+        trustService.setState(existing.id(), next, version, actor);
     }
 
     private PageModel buildModel(String projectId, String serverPublicUrl, IssueTokenInput tokenForm,
@@ -195,7 +198,7 @@ public class ProjectCiScreens {
      * Parses line-based generic claim rules of the form {@code <claim>=<expected>} (exact),
      * {@code <claim>~=<expected>} (glob), or {@code protected:<claim>=<expected>} (exact protected condition).
      */
-    public static List<OidcClaimRule> parseClaimRules(String rawText) {
+    public static List<OidcClaimRule> parseClaimRules(@Nullable String rawText) {
         if (rawText == null || rawText.isBlank()) {
             return List.of();
         }
@@ -235,7 +238,7 @@ public class ProjectCiScreens {
         return List.copyOf(out);
     }
 
-    public static String formatClaimRules(List<OidcClaimRule> rules) {
+    public static String formatClaimRules(@Nullable List<OidcClaimRule> rules) {
         if (rules == null || rules.isEmpty()) {
             return "";
         }
@@ -248,7 +251,7 @@ public class ProjectCiScreens {
         return String.join("\n", lines);
     }
 
-    private static Integer parseTtlDays(String raw) {
+    private static Integer parseTtlDays(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return CiTokenService.DEFAULT_TTL_DAYS;
         }
@@ -259,7 +262,7 @@ public class ProjectCiScreens {
         }
     }
 
-    private static long parseVersion(String raw, long fallback) {
+    private static long parseVersion(@Nullable String raw, long fallback) {
         if (raw == null || raw.isBlank()) {
             return fallback;
         }
@@ -270,14 +273,14 @@ public class ProjectCiScreens {
         }
     }
 
-    private static OidcTrustState parseOptionalState(String raw) {
+    private static OidcTrustState parseOptionalState(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return OidcTrustState.ACTIVE;
         }
         return parseRequiredState(raw);
     }
 
-    private static OidcTrustState parseRequiredState(String raw) {
+    private static OidcTrustState parseRequiredState(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid("state", ValidationReason.REQUIRED);
         }

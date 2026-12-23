@@ -4,12 +4,15 @@ package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
@@ -55,7 +58,7 @@ import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.Channel;
@@ -72,11 +75,13 @@ import org.veridger.testing.TestOwners;
  * Boundary tests for {@link WorkRuleNoticeService}, {@link WorkRuleModels}, {@link WorkRuleAckGate},
  * and {@link WorkRuleEnforcementPolicy}.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class WorkRuleNoticeBoundaryTest {
 
     private static final String PUBLISH_REASON = "publish rules for notice boundary verification";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8887")
     @Test
     @DisplayName("WorkRuleNoticeService resolves notices across all WriteResult variants, batches, hints, and entity lookups")
     void noticeResolutionAcrossAllWriteResultTypesAndHints(Scenario s) {
@@ -109,28 +114,25 @@ class WorkRuleNoticeBoundaryTest {
         String p1 = s.projectId();
         String author = Scenario.AUTHOR;
 
-        // Null / RulesAckResult / non-session author -> always empty
+        // No result / RulesAckResult / non-session author -> always empty
         assertThat(noticeService.forWrite(null, List.of(p1))).isEmpty();
         assertThat(noticeService.forWrite(
-                new RulesAckResult(WriteStatus.COMMITTED, p1, 1L, "sha", true, hid, author, null),
+                new RulesAckResult(WriteStatus.COMMITTED, p1, 1L, "sha", true, hid, author, "ledger_author"),
                 List.of(p1))).isEmpty();
         assertThat(noticeService.forWrite(
-                new SaveResult(WriteStatus.COMMITTED, "task", saved.id(), 1L, hid, AuthorId.OWNER.value(), null),
-                List.of(p1))).isEmpty();
-        assertThat(noticeService.forWrite(
-                new SaveResult(WriteStatus.COMMITTED, "task", saved.id(), 1L, hid, null, null),
+                new SaveResult(WriteStatus.COMMITTED, "task", saved.id(), 1L, hid, AuthorId.OWNER.value(), "ledger_author"),
                 List.of(p1))).isEmpty();
 
         // All history-backed WriteResult variants resolve project from history_id
         List<WriteResult> historyBacked = List.of(
                 saved,
                 new TransitionResult(WriteStatus.COMMITTED, "task", saved.id(), "PLANNED", "ACTIVE", 2L, hid, author,
-                        null, null),
+                        "ledger_author", null),
                 new RecordDeliverableResult(WriteStatus.COMMITTED, "task", saved.id(), 1L, "ACTIVE", author, 2L, hid,
-                        null, author, null),
-                new RecordCaseResult(WriteStatus.COMMITTED, "issue", "X-I-0001", 1L, "X-I-0001", hid, author, null),
-                new LinkResult(WriteStatus.COMMITTED, "link", "X", false, hid, author, null),
-                new CorrectResult(WriteStatus.COMMITTED, hid, hid, author, null));
+                        null, author, "ledger_author"),
+                new RecordCaseResult(WriteStatus.COMMITTED, "issue", "X-I-0001", 1L, "X-I-0001", hid, author, "ledger_author"),
+                new LinkResult(WriteStatus.COMMITTED, "link", "X", false, hid, author, "ledger_author"),
+                new CorrectResult(WriteStatus.COMMITTED, hid, hid, author, "ledger_author"));
         for (WriteResult wr : historyBacked) {
             assertThat(noticeService.forWrite(wr, null))
                     .extracting(RuleNotice::projectId, RuleNotice::rev)
@@ -139,39 +141,37 @@ class WorkRuleNoticeBoundaryTest {
 
         // All direct project_id-carrying WriteResult variants
         List<WriteResult> directProject = List.of(
-                new AdrResult(WriteStatus.COMMITTED, "adr", "A-1", p1, 1L, "PROPOSED", List.of(), hid, author, null),
-                new RecordVerificationResult(WriteStatus.COMMITTED, "V-1", p1, "PASS", List.of(), hid, author, null),
+                new AdrResult(WriteStatus.COMMITTED, "adr", "A-1", p1, 1L, "PROPOSED", List.of(), hid, author, "ledger_author"),
+                new RecordVerificationResult(WriteStatus.COMMITTED, "V-1", p1, "PASS", List.of(), hid, author, "ledger_author"),
                 new TestCaseSaveResult(WriteStatus.COMMITTED, p1, "P-TC-UNIT-0001", "UNIT", "Title", "ACTIVE", 1L,
-                        List.of("M1"), hid, author, null),
-                new TestSyncResult(WriteStatus.COMMITTED, p1, List.of("M1"), 1, 1, 0, 1, 0, 0, 0, hid, author, null,
-                        null),
+                        List.of("M1"), hid, author, "ledger_author"),
+                new TestSyncResult(WriteStatus.COMMITTED, p1, "backend", List.of("M1"), 1, 1, 0, List.of(), 0, List.of(), 1,
+                        0, hid, author, "ledger_author", null),
                 new TestResultsResult(WriteStatus.COMMITTED, p1, "M1", "RUN1", "k", false, 1, 0, 0, 0, 0, 1, 1,
-                        0, hid, author, null, "COMPLETE", null),
+                        0, hid, author, "ledger_author", "COMPLETE", null),
                 new TestScopeResult(WriteStatus.COMMITTED, p1, "task", saved.id(), "M1", "ADD", 1, 1, 0, hid, author,
-                        null),
-                new TestWaiverResult(WriteStatus.COMMITTED, p1, "M1", "W1", "C1", "ACTIVE", 1L, hid, author, null),
+                        "ledger_author"),
+                new TestWaiverResult(WriteStatus.COMMITTED, p1, "M1", "W1", "C1", "ACTIVE", 1L, hid, author, "ledger_author"),
                 new MilestoneResult(p1, "M1", "v1", true, 1L, 0, 0, author, Scenario.REASON),
                 new RuleProposeResult(WriteStatus.COMMITTED, s.code() + "-P-0001", p1, s.code(), "ADD", hid, author,
-                        null),
+                        "ledger_author"),
                 new RuleDecideResult(WriteStatus.COMMITTED, s.code() + "-P-0001", p1, s.code(), "ACCEPTED", 1L, hid,
-                        author, null),
+                        author, "ledger_author"),
                 new RulesPublishResult(WriteStatus.COMMITTED, p1, s.code(), 1L, "sha", 1L, "sha", List.of(), author,
-                        null));
+                        "ledger_author"));
         for (WriteResult wr : directProject) {
             assertThat(noticeService.forWrite(wr, null))
                     .extracting(RuleNotice::projectId, RuleNotice::rev)
                     .containsExactly(org.assertj.core.groups.Tuple.tuple(p1, 1L));
         }
 
-        // Blank/null projectId in direct-project result produces no notice unless extraProjects supplies one
+        // Blank projectId in direct-project result produces no notice unless extraProjects supplies one
         AdrResult blankProj = new AdrResult(WriteStatus.COMMITTED, "adr", "A-1", "   ", 1L, "PROPOSED", List.of(), hid,
-                author, null);
+                author, "ledger_author");
         assertThat(noticeService.forWrite(blankProj, Arrays.asList(null, "  ", project2)))
                 .extracting(RuleNotice::projectId)
                 .containsExactly(project2);
-        AdrResult nullProj = new AdrResult(WriteStatus.COMMITTED, "adr", "A-1", null, 1L, "PROPOSED", List.of(), hid,
-                author, null);
-        assertThat(noticeService.forWrite(nullProj, null)).isEmpty();
+        assertThat(noticeService.forWrite(blankProj, null)).isEmpty();
 
         // forBatch boundaries: null, empty, non-session author, multi-item + RulesAckResult + extraProjects
         assertThat(noticeService.forBatch(null, List.of(p1))).isEmpty();
@@ -180,13 +180,9 @@ class WorkRuleNoticeBoundaryTest {
                 new BatchResult(WriteStatus.COMMITTED, 1,
                         List.of(new MilestoneResult(p1, "M1", "v1", true, 1L, 0, 0, AuthorId.OWNER.value(), "r"))),
                 List.of(p1))).isEmpty();
-        assertThat(noticeService.forBatch(
-                new BatchResult(WriteStatus.COMMITTED, 1,
-                        List.of(new MilestoneResult(p1, "M1", "v1", true, 1L, 0, 0, null, "r"))),
-                List.of(p1))).isEmpty();
 
         BatchResult mixedBatch = new BatchResult(WriteStatus.COMMITTED, 3, List.of(
-                new RulesAckResult(WriteStatus.COMMITTED, p1, 1L, "sha", true, hid, author, null),
+                new RulesAckResult(WriteStatus.COMMITTED, p1, 1L, "sha", true, hid, author, "ledger_author"),
                 saved,
                 new MilestoneResult(p1, "M1", "v1", false, 1L, 0, 0, author, "r")));
         assertThat(noticeService.forBatch(mixedBatch, Arrays.asList(null, "  ", project2)))
@@ -217,6 +213,7 @@ class WorkRuleNoticeBoundaryTest {
                 .containsExactly(p1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8888")
     @Test
     @DisplayName("WorkRuleAckGate enforces bypass rules, empty active rule sets, cache reuse, and unacked refusal details")
     void ackGateBoundariesAndPolicyParsing(Scenario s) {
@@ -233,7 +230,8 @@ class WorkRuleNoticeBoundaryTest {
         assertThat(policy.parseCandidate(null)).isEqualTo(RulesEnforce.NONE);
         assertThat(policy.parseCandidate("   ")).isEqualTo(RulesEnforce.NONE);
         assertThat(policy.parseCandidate("ACK")).isEqualTo(RulesEnforce.ACK);
-        assertThatThrownBy(() -> policy.parseCandidate("INVALID")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> policy.parseCandidate("INVALID"))
+                .satisfies(refusal("rules_enforce", ValidationReason.UNKNOWN_VALUE, "INVALID"));
 
         // Console / ADMIN / null or empty projects always bypass ACK gate
         ackGate.requireAcknowledged(author, Channel.AUTHOR, true, List.of(pid), null);
@@ -261,14 +259,15 @@ class WorkRuleNoticeBoundaryTest {
                             "min_hook_version", "how_to_ack");
                 });
 
-        // Locked head check with null sha256 still refuses cleanly without rules_sha256 key
-        assertThatThrownBy(() -> ackGate.requireAcknowledgedForLockedHead(author, pid, 1L, null))
+        // Locked head check refuses with the digest of the head it was given
+        String lockedDigest = "a".repeat(64);
+        assertThatThrownBy(() -> ackGate.requireAcknowledgedForLockedHead(author, pid, 1L, lockedDigest))
                 .isInstanceOfSatisfying(TransitionException.class, e -> {
                     assertThat(e.code()).isEqualTo(TransitionCode.RULES_NOT_ACKNOWLEDGED);
-                    assertThat(e.details()).doesNotContainKey("rules_sha256");
+                    assertThat(e.details()).containsEntry("rules_sha256", List.of(lockedDigest));
                 });
 
-        // Retire the only rule -> rev 2 has 0 active rules -> ACK gate allows write even without ack
+        // Once the only rule is retired, revision 2 has no active rule and the ACK gate lets a call pass without an ack
         drafts.saveDraftAsOwner(s.code(), new DraftInput(rule.ruleId(), WorkRuleDraftAction.RETIRE, "MUST",
                 List.of("GENERAL"), "ALL", "PROCESS", null, null, null, null, null, null), TestOwners.OWNER);
         publish.publishAsOwner(s.code(), "retire all rules in project", null, TestOwners.OWNER);
@@ -276,6 +275,7 @@ class WorkRuleNoticeBoundaryTest {
         ackGate.requireAcknowledgedForLockedHead(author, pid, 0L, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8889")
     @Test
     @DisplayName("WorkRuleModels and TogglePreview normalize null collections to empty immutable lists")
     void modelCompactConstructorsNormalizeNullLists() {

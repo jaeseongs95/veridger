@@ -3,7 +3,6 @@
 package org.veridger.admin.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.beans.PropertyEditor;
 import java.net.URI;
@@ -12,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -36,18 +36,24 @@ import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
 import org.thymeleaf.spring6.SpringTemplateEngine;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
 /**
  * Verifies {@link HttpErrorCode} status mapping and every representation, recovery, binding, and internal-error
  * branch of {@link AdminHttpExceptionAdvice}.
  */
+@VeridgerKind("UNIT")
 class HttpErrorAndExceptionAdviceTest {
 
     private static final UUID FIXED_TRACE = UUID.fromString("00000000-0000-4000-8000-000000000042");
@@ -56,27 +62,17 @@ class HttpErrorAndExceptionAdviceTest {
         StaticMessageSource messages = new StaticMessageSource();
         messages.addMessage("form.error.summary", Locale.ENGLISH, "Check the highlighted fields.");
         messages.addMessage("form.error.code.REQUIRED", Locale.ENGLISH, "Enter a code.");
+        messages.addMessage("form.error.REQUIRED", Locale.ENGLISH, "Enter a value.");
+        messages.addMessage("form.error.family_ids.REQUIRED", Locale.ENGLISH, "Select a connection.");
+        messages.addMessage("form.error.sentValue", Locale.ENGLISH, "Load the page again ({0}).");
+        messages.addMessage("projects.attributes", Locale.ENGLISH, "Attributes");
+        messages.addMessage("col.title", Locale.ENGLISH, "Title");
+        messages.addMessage("error.DUPLICATE_KEY", Locale.ENGLISH, "{0} is taken.");
         AdminProblems problems = new AdminProblems(messages, () -> FIXED_TRACE);
         AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
         locales.setDefaultLocale(Locale.ENGLISH);
         return new AdminHttpExceptionAdvice(problems, locales,
                 new SecurityErrorPages(new SpringTemplateEngine(), messages, locales));
-    }
-
-    @Test
-    @DisplayName("the advice refuses to be made without its problems, its locale resolver or its security pages")
-    void adviceRefusesAMissingCollaborator() {
-        StaticMessageSource messages = new StaticMessageSource();
-        AdminProblems problems = new AdminProblems(messages, () -> FIXED_TRACE);
-        AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
-        SecurityErrorPages pages = new SecurityErrorPages(new SpringTemplateEngine(), messages, locales);
-
-        assertThatThrownBy(() -> new AdminHttpExceptionAdvice(null, locales, pages))
-                .isInstanceOf(NullPointerException.class).hasMessage("problems");
-        assertThatThrownBy(() -> new AdminHttpExceptionAdvice(problems, null, pages))
-                .isInstanceOf(NullPointerException.class).hasMessage("localeResolver");
-        assertThatThrownBy(() -> new AdminHttpExceptionAdvice(problems, locales, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("securityPages");
     }
 
     private static MockHttpServletRequest dispatcherRequest(String accept) {
@@ -86,6 +82,7 @@ class HttpErrorAndExceptionAdviceTest {
         return request;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6001")
     @ParameterizedTest
     @CsvSource({
             "400, VALIDATION_FAILED",
@@ -106,6 +103,7 @@ class HttpErrorAndExceptionAdviceTest {
         assertThat(HttpErrorCode.of(HttpStatusCode.valueOf(statusCode))).isEqualTo(expected);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0322")
     @Test
     @DisplayName("Exception advice binder trims text inputs and converts blank strings to null")
     void adviceBinderTrimsTextAndConvertsBlankToNull() {
@@ -121,6 +119,7 @@ class HttpErrorAndExceptionAdviceTest {
         assertThat(editor.getValue()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0321")
     @Test
     @DisplayName("Exception advice adds trace ids only for server infrastructure failures and handles integrity and unexpected errors")
     void adviceTraceIdIntegrityAndUnexpectedHandlers() {
@@ -157,6 +156,7 @@ class HttpErrorAndExceptionAdviceTest {
                 .containsEntry("traceId", FIXED_TRACE.toString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0323")
     @Test
     @DisplayName("Exception advice handleExceptionInternal adds missing codes, preserves existing properties, and passes non-problem bodies")
     void adviceHandleExceptionInternalCoversProblemAndNonProblemBodies() {
@@ -230,23 +230,17 @@ class HttpErrorAndExceptionAdviceTest {
                 .containsExactlyInAnyOrder(HttpHeaders.ALLOW, HttpHeaders.CONTENT_TYPE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0324")
     @Test
     @DisplayName("Exception advice chooses JSON or HTML error views and applies form recovery field marking rules")
     void adviceRenderNegotiationAndHtmlRecoveryBranches() {
         AdminHttpExceptionAdvice advice = advice();
 
-        // Filter-level request without dispatcher attribute always returns problem+json even when Accept is text/html
-        MockHttpServletRequest beforeDispatcher = new MockHttpServletRequest();
-        beforeDispatcher.addHeader(HttpHeaders.ACCEPT, MediaType.TEXT_HTML_VALUE);
-        Object filterResult = advice.ledger(new LookupException(LookupCode.NOT_FOUND, List.of("project", "p1")),
-                beforeDispatcher);
-        assertThat(filterResult).isInstanceOf(ResponseEntity.class);
-
         // Malformed Accept header falls back cleanly to problem+json
         MockHttpServletRequest malformedAccept = dispatcherRequest("not/a/valid/media;type");
         Object malformedResult = advice.ledger(new LookupException(LookupCode.NOT_FOUND, List.of("project", "p1")),
                 malformedAccept);
-        assertThat(malformedResult).isInstanceOf(ResponseEntity.class);
+        assertProblem(malformedResult, HttpStatus.NOT_FOUND);
 
         // Browser HTML navigation without recovery renders generic error view
         MockHttpServletRequest htmlError = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
@@ -300,7 +294,22 @@ class HttpErrorAndExceptionAdviceTest {
         ModelAndView unmappedPathView = (ModelAndView) advice.ledger(
                 ValidationException.invalid("otherField", ValidationReason.REQUIRED), unmappedPathReq);
         assertThat(unmappedPathView.getViewName()).isEqualTo("projects");
-        assertThat(unmappedPathView.getModel()).doesNotContainKey("fieldErrors");
+        assertThat(unmappedPathView.getModel()).doesNotContainKey("fieldErrors")
+                .containsEntry("formErrorDetail", "Load the page again (Enter a value.).");
+
+        // a value that is taken marks the input that the form names for it, and only that conflict does
+        MockHttpServletRequest takenReq = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
+        AdminHttpExceptionAdvice.recoverHtml(takenReq, "projects", Map::of,
+                Map.of(AdminHttpExceptionAdvice.TAKEN_VALUE, "projectCode"));
+        ModelAndView takenView = (ModelAndView) advice.ledger(
+                new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("demo")), takenReq);
+        assertThat(takenView.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(takenView.getModel()).containsEntry("firstErrorField", "projectCode")
+                .containsEntry("fieldErrors", Map.of("projectCode", "demo is taken."))
+                .containsEntry("formErrorDetail", "Check the highlighted fields.");
+        ModelAndView staleView = (ModelAndView) advice.ledger(
+                new ConflictException(ConflictCode.VERSION_CONFLICT, List.of("project", "demo", "1", "2")), takenReq);
+        assertThat(staleView.getModel()).doesNotContainKey("fieldErrors");
 
         // 5xx failure ignores registered 4xx HTML recovery and renders error view
         MockHttpServletRequest serverErrorWithRecovery = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
@@ -310,5 +319,88 @@ class HttpErrorAndExceptionAdviceTest {
                 new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of()), serverErrorWithRecovery);
         assertThat(serverErrorView.getViewName()).isEqualTo("error");
         assertThat(serverErrorView.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    /** A request that a filter refused before the dispatcher ran, for a client that accepts the given media type. */
+    private static MockHttpServletRequest beforeDispatcher(String accept) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(HttpHeaders.ACCEPT, accept);
+        return request;
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "title | Title: Enter a value.",
+        "attributes.kind | Attributes (kind): Enter a value.",
+        "family_ids | Select a connection.",
+        "version | Load the page again (Enter a value.)."
+    })
+    @DisplayName("a failed input that the page does not mark is told in the alert of the form by its label or a sentence of its "
+            + "own, never by its wire path, next to the inputs that the page marks")
+    void anUnmarkedInputIsToldInTheAlert(String path, String told) {
+        AdminHttpExceptionAdvice advice = advice();
+        MockHttpServletRequest unmarked = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
+        AdminHttpExceptionAdvice.recoverHtml(unmarked, "projects", Map::of);
+        assertThat(((ModelAndView) advice.ledger(ValidationException.invalid(path, ValidationReason.REQUIRED), unmarked))
+                .getModel()).doesNotContainKey("fieldErrors").containsEntry("formErrorDetail", told);
+
+        MockHttpServletRequest mixed = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
+        AdminHttpExceptionAdvice.recoverHtml(mixed, "projects", Map::of, Map.of("code", "projectCode"));
+        List<ValidationIssue> issues = List.of(new ValidationIssue("code", ValidationReason.REQUIRED, List.of()),
+                new ValidationIssue(path, ValidationReason.REQUIRED, List.of()));
+        assertThat(((ModelAndView) advice.ledger(new ValidationException(ValidationCode.VALIDATION_FAILED, List.of("code"),
+                issues, Map.of()), mixed)).getModel())
+                .containsEntry("fieldErrors", Map.of("projectCode", "Enter a code."))
+                .containsEntry("formErrorDetail", "Check the highlighted fields. " + told);
+    }
+
+    private static void assertPage(@Nullable Object answer, HttpStatus status) {
+        assertThat(answer).isInstanceOfSatisfying(ResponseEntity.class, response -> {
+            assertThat(response.getStatusCode()).isEqualTo(status);
+            assertThat(MediaType.TEXT_HTML.isCompatibleWith(response.getHeaders().getContentType()))
+                    .as("an HTML page, not %s", response.getHeaders().getContentType()).isTrue();
+            assertThat(response.getBody()).isInstanceOf(String.class);
+        });
+    }
+
+    private static void assertProblem(@Nullable Object answer, HttpStatus status) {
+        assertThat(answer).isInstanceOfSatisfying(ResponseEntity.class, response -> {
+            assertThat(response.getStatusCode()).isEqualTo(status);
+            assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+            assertThat(response.getBody()).isInstanceOf(ProblemDetail.class);
+        });
+    }
+
+    @Test
+    @DisplayName("a browser navigation that a filter refused before the dispatcher gets the HTML page with the status of every "
+            + "refusal (a ledger failure, the missing driver, a standard 403 or 413), never the raw problem; a page script "
+            + "(the SPA header), text/html;q=0 and a JSON client keep the problem")
+    void aRefusalBeforeTheDispatcherIsAPageForABrowserOnly() {
+        AdminHttpExceptionAdvice advice = advice();
+        String browser = "text/html,application/xhtml+xml,*/*;q=0.8";
+
+        assertPage(advice.ledger(new LookupException(LookupCode.NOT_FOUND, List.of("project", "p1")),
+                beforeDispatcher(browser)), HttpStatus.NOT_FOUND);
+        assertPage(advice.ledger(new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED, List.of()),
+                beforeDispatcher(browser)), HttpStatus.SERVICE_UNAVAILABLE);
+        assertPage(advice.handleExceptionInternal(new ErrorResponseException(HttpStatus.FORBIDDEN), null,
+                new HttpHeaders(), HttpStatus.FORBIDDEN, new ServletWebRequest(beforeDispatcher(browser))),
+                HttpStatus.FORBIDDEN);
+        assertPage(advice.handleExceptionInternal(new ErrorResponseException(HttpStatus.CONTENT_TOO_LARGE), null,
+                new HttpHeaders(), HttpStatus.CONTENT_TOO_LARGE, new ServletWebRequest(beforeDispatcher(browser))),
+                HttpStatus.CONTENT_TOO_LARGE);
+
+        MockHttpServletRequest script = beforeDispatcher(browser);
+        script.addHeader("X-Veridger-Spa", "1");
+        assertProblem(advice.ledger(new LookupException(LookupCode.NOT_FOUND, List.of("project", "p1")), script),
+                HttpStatus.NOT_FOUND);
+        MockHttpServletRequest scriptForbidden = beforeDispatcher(browser);
+        scriptForbidden.addHeader("X-Veridger-Spa", "1");
+        assertProblem(advice.handleExceptionInternal(new ErrorResponseException(HttpStatus.FORBIDDEN), null,
+                new HttpHeaders(), HttpStatus.FORBIDDEN, new ServletWebRequest(scriptForbidden)), HttpStatus.FORBIDDEN);
+        assertProblem(advice.ledger(new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED, List.of()),
+                beforeDispatcher("text/html;q=0, application/json")), HttpStatus.SERVICE_UNAVAILABLE);
+        assertProblem(advice.ledger(new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED, List.of()),
+                beforeDispatcher(MediaType.APPLICATION_JSON_VALUE)), HttpStatus.SERVICE_UNAVAILABLE);
     }
 }

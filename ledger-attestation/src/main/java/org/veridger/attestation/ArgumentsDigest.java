@@ -5,6 +5,7 @@ package org.veridger.attestation;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The digest of the arguments of a call that the attestation signs: SHA-256 of the RFC 8785 canonical form
@@ -14,7 +15,7 @@ import java.util.regex.Pattern;
  * about what "the same arguments" means: the same JSON value, whatever the order of the members and the white space.
  * One thing is left out: an object member whose value is {@code null} counts as not given, at every depth (the server side
  * of the MCP SDK drops such a member before the tool binding sees the arguments, so a digest that kept it would never
- * match the one of the hook). Nothing else is normalised; in particular the rules that make two requests the same request
+ * match the one of the hook). Nothing else is normalized; in particular the rules that make two requests the same request
  * for idempotency (for example empty text equals absent) are not applied, because the signature has to cover exactly what
  * was sent.
  *
@@ -38,7 +39,7 @@ public final class ArgumentsDigest {
      *                  {@code _hostAttestation} is ignored, in any form, at the top level only
      * @throws IllegalArgumentException for {@code null}, and for a value that is not JSON
      */
-    public static String of(Map<?, ?> arguments) {
+    public static String of(@Nullable Map<?, ?> arguments) {
         if (arguments == null) {
             throw new IllegalArgumentException("the arguments of a call must be an object");
         }
@@ -48,7 +49,7 @@ public final class ArgumentsDigest {
     }
 
     /** Whether the text is a digest in the form {@link #of} writes: 64 lower-case hex characters. */
-    public static boolean isWellFormed(String text) {
+    public static boolean isWellFormed(@Nullable String text) {
         return text != null && FORMAT.matcher(text).matches();
     }
 }

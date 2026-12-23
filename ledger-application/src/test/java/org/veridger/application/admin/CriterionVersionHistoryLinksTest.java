@@ -15,12 +15,12 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository.LinkHistoryRow;
-import org.veridger.database.repository.CriterionVersionBackupRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -30,12 +30,13 @@ import tools.jackson.databind.json.JsonMapper;
  * CVL-18: the links of the history are read from every LINK and UNLINK row of a criterion, without a database. A row whose
  * changes cannot be read is a damaged row, not a row that names no version: the read fails and returns no part of the links.
  */
+@VeridgerKind("UNIT")
 class CriterionVersionHistoryLinksTest {
 
     private final CriterionVersionArchiveRepository archive = mock(CriterionVersionArchiveRepository.class);
     private final OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
     private final CriterionVersionLinkService service = new CriterionVersionLinkService(archive,
-            mock(CriterionVersionBackupRepository.class), mock(CriterionRepository.class), mock(MilestoneRepository.class),
+            mock(CriterionRepository.class), mock(MilestoneRepository.class),
             mock(ProjectPinner.class), audit, new LedgerJson(JsonMapper.builder().build()),
             Clock.fixed(Instant.parse("2026-12-07T09:00:00Z"), ZoneOffset.UTC));
 

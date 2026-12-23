@@ -3,6 +3,8 @@
 package org.veridger.admin.update;
 
 import java.util.List;
+import org.veridger.release.ChecksumVerifier;
+import org.veridger.release.SemVer;
 
 /**
  * Metadata of one published Veridger release fetched from the release feed. None of it is signed: the schema version the

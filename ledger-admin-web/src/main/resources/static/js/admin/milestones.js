@@ -4,8 +4,8 @@
 // selected ones; the milestone choices of a filter, loaded for the chosen project; and the project switch of a form, which
 // keeps what the owner typed across the reload.
 
-import { showToast } from "./dom.js";
-import { openModal } from "./modal.js";
+import { parseJsonObject, showToast } from "./dom.js";
+import { openModal, sendOnce } from "./modal.js";
 
 const STATES = ["READY_TO_CLOSE", "EMPTY", "BLOCKED"];
 
@@ -34,11 +34,13 @@ function openLifecycleModal(msModal, targetStatus, items, mode, triggerEl) {
   const groups = { READY_TO_CLOSE: [], EMPTY: [], BLOCKED: [] };
   let hasNonReady = false;
   let hidesCriteria = false;
+  let closedUnverified = 0;
   items.forEach((item) => {
     const bucket = groups[item.state] ? item.state : "BLOCKED";
     groups[bucket].push(item);
     if (bucket !== "READY_TO_CLOSE") { hasNonReady = true; }
     if (item.hidesCriteria) { hidesCriteria = true; }
+    closedUnverified += item.closedUnverified;
   });
 
   const groupLabels = {
@@ -66,6 +68,12 @@ function openLifecycleModal(msModal, targetStatus, items, mode, triggerEl) {
   const needsForce = targetStatus !== "ACTIVE" && hasNonReady;
   if (forceNotice) { forceNotice.hidden = !needsForce; }
   if (archiveWarn) { archiveWarn.hidden = !(targetStatus === "ARCHIVED" && hidesCriteria); }
+
+  const unverifiedNotice = msModal.querySelector("[data-ms-closed-unverified]");
+  if (unverifiedNotice) {
+    unverifiedNotice.hidden = targetStatus === "ACTIVE" || closedUnverified === 0;
+    unverifiedNotice.textContent = (msModal.dataset.closedUnverified || "{0}").replace("{0}", String(closedUnverified));
+  }
 
   form.setAttribute("action", mode === "single" ? msModal.dataset.singleAction : msModal.dataset.bulkAction);
   statusInput.value = targetStatus;
@@ -143,7 +151,8 @@ function connectBulkSelection(msModal, msBulkRoot) {
         id: box.value,
         name: box.dataset.milestoneName || box.value,
         state: box.dataset.readinessState || "BLOCKED",
-        hidesCriteria: box.dataset.hidesCriteria === "true"
+        hidesCriteria: box.dataset.hidesCriteria === "true",
+        closedUnverified: Number(box.dataset.closedUnverified) || 0
       }));
       openLifecycleModal(msModal, bulkBtn.dataset.milestoneBulkAction, selected, "bulk", bulkBtn);
     }
@@ -158,19 +167,24 @@ export function connectMilestoneLifecycle(signal) {
   const msBulkRoot = document.querySelector("[data-milestone-bulk-root]");
   if (msBulkRoot) { connectBulkSelection(msModal, msBulkRoot); }
   if (!msModal) { return; }
-  // Closing or archiving one milestone that is not ready asks first, in the dialog.
+  // the confirmation is sent once: while it is sent the dialog stays open and cannot be canceled
+  const lifecycleForm = msModal.querySelector("#milestone-lifecycle-modal-form");
+  if (lifecycleForm) { sendOnce(lifecycleForm, signal); }
+  // Closing or archiving one milestone that is not ready, or that has items nobody verified, asks first, in the dialog.
   document.addEventListener("submit", (event) => {
     const form = event.target;
     if (!form || !form.matches("form[data-milestone-single-form]")) { return; }
     const state = form.dataset.readinessState || "BLOCKED";
     const targetStatus = form.dataset.targetStatus || "CLOSED";
-    if (targetStatus === "ACTIVE" || state === "READY_TO_CLOSE") { return; }
+    const closedUnverified = Number(form.dataset.closedUnverified) || 0;
+    if (targetStatus === "ACTIVE" || (state === "READY_TO_CLOSE" && closedUnverified === 0)) { return; }
     event.preventDefault();
     openLifecycleModal(msModal, targetStatus, [{
       id: form.dataset.milestoneId || "",
       name: form.dataset.milestoneName || "",
       state,
-      hidesCriteria: form.dataset.hidesCriteria === "true"
+      hidesCriteria: form.dataset.hidesCriteria === "true",
+      closedUnverified
     }], "single", event.submitter || form);
   }, { capture: true, signal });
 }
@@ -200,7 +214,8 @@ export function connectMilestoneFilter(source) {
       select.disabled = false;
     } catch (err) {
       console.error("Failed to load milestone options", err);
-      if (revision === request) { placeholder.text = select.dataset.loadError; }
+      // the page states the sentence in its language (data-load-error); without it the failure is still said
+      if (revision === request) { placeholder.text = select.dataset.loadError || "Could not load the milestones."; }
     }
   });
 }
@@ -208,24 +223,31 @@ export function connectMilestoneFilter(source) {
 const DRAFT_SKIPPED = new Set(["project", "operationKey", "_csrf", "milestoneIds"]);
 
 function restoreDraft(form, draftKey) {
+  let saved;
   try {
-    const saved = window.sessionStorage.getItem(draftKey);
+    saved = window.sessionStorage.getItem(draftKey);
     if (!saved) { return; }
     window.sessionStorage.removeItem(draftKey);
-    const draft = JSON.parse(saved);
-    if (!draft || typeof draft !== "object") { return; }
-    Object.entries(draft).forEach(([name, value]) => {
-      if (DRAFT_SKIPPED.has(name)) { return; }
-      const field = form.elements.namedItem(name);
-      if (field && typeof value === "string" && "value" in field && !field.value) {
-        field.value = value;
-      }
-    });
   } catch (err) {
-    if (!(err instanceof DOMException && err.name === "SecurityError") && !(err instanceof SyntaxError)) {
-      console.warn("Could not restore form draft", err);
-    }
+    // a storage the browser refuses is no fault: there is no draft then
+    if (err instanceof DOMException && err.name === "SecurityError") { return; }
+    throw err;
   }
+  // a draft that cannot be read is dropped (the failure is logged)
+  const draft = parseJsonObject(saved, "a form draft");
+  if (!draft.ok) { return; }
+  Object.entries(draft.value).forEach(([name, value]) => {
+    if (DRAFT_SKIPPED.has(name)) { return; }
+    const field = form.elements.namedItem(name);
+    if (!field || typeof value !== "string" || !("value" in field)) { return; }
+    // a choice list always has a value (its first option), so it takes the saved choice whenever that option is still
+    // there; a typed field takes the saved text only when the new page left it empty
+    if (field instanceof HTMLSelectElement) {
+      if ([...field.options].some((option) => option.value === value)) { field.value = value; }
+    } else if (!field.value) {
+      field.value = value;
+    }
+  });
 }
 
 function saveDraft(form, draftKey) {

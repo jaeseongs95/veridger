@@ -7,12 +7,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.HistoryService;
+import org.veridger.application.read.HistoryService.HistoryPage;
 import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.HistoryService.HistoryView;
-import org.veridger.application.read.Page;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.SaveService;
@@ -22,19 +25,21 @@ import org.veridger.application.write.WriteResult.SaveResult;
  * MCR-H07: the history comes in ascending order of the row id whatever the filter, and the cursor of a page is the last row of
  * that page, so that the pages follow one another without a gap and without an overlap.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class HistoryOrderTest {
 
     private static final String FROM = "2000-01-01T00:00:00Z";
     private static final String TO = "2100-01-01T00:00:00Z";
 
-    private static HistoryQuery query(String entity, String entityId, String project, String op, String author,
-            String atFrom, String atTo, Integer limit, String cursor) {
+    private static HistoryQuery query(@Nullable String entity, @Nullable String entityId, @Nullable String project,
+            @Nullable String op, @Nullable String author, @Nullable String atFrom, @Nullable String atTo,
+            @Nullable Integer limit, @Nullable String cursor) {
         return new HistoryQuery(null, null, null, entity, entityId, project, op, author, atFrom, atTo, null, limit,
                 cursor);
     }
 
-    private static List<Long> ids(Page<HistoryView> page) {
+    private static List<Long> ids(HistoryPage page) {
         return page.items().stream().map(HistoryView::id).toList();
     }
 
@@ -50,6 +55,7 @@ class HistoryOrderTest {
         return first;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8287")
     @Test
     @DisplayName("MCR-H07: with no filter, the project, the entity, the op, the author or the time range, the rows are strictly ascending by id")
     void everyFilterGivesAscendingIds(Scenario s) {
@@ -57,7 +63,7 @@ class HistoryOrderTest {
         HistoryService history = s.bean(HistoryService.class);
         String project = s.projectId();
 
-        List<Page<HistoryView>> pages = List.of(
+        List<HistoryPage> pages = List.of(
                 history.history(query(null, null, project, null, null, null, null, 1000, null)),
                 history.history(query("issue", first.id(), null, null, null, null, null, 1000, null)),
                 history.history(query(null, null, project, "EDIT", null, null, null, 1000, null)),
@@ -65,7 +71,7 @@ class HistoryOrderTest {
                 history.history(query(null, null, project, "EDIT", Scenario.AUTHOR, null, null, 1000, null)),
                 history.history(query(null, null, project, null, null, FROM, TO, 1000, null)));
 
-        for (Page<HistoryView> page : pages) {
+        for (HistoryPage page : pages) {
             assertThat(page.items()).as("the filter finds rows").isNotEmpty();
             assertThat(ids(page)).isSorted();
             assertThat(ids(page)).doesNotHaveDuplicates();
@@ -74,6 +80,7 @@ class HistoryOrderTest {
         assertThat(ids(pages.get(1))).hasSize(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8288")
     @Test
     @DisplayName("MCR-H07: the cursor of a page is its last row: following it gives the rows after that row, in ascending order, so the pages joined are the whole list")
     void theCursorIsTheLastRowOfThePage(Scenario s) {
@@ -87,7 +94,7 @@ class HistoryOrderTest {
         String cursor = null;
         int pagesRead = 0;
         do {
-            Page<HistoryView> page = history.history(query(null, null, project, null, null, null, null, 4, cursor));
+            HistoryPage page = history.history(query(null, null, project, null, null, null, null, 4, cursor));
             List<Long> pageIds = ids(page);
             assertThat(pageIds).isSorted();
             if (!joined.isEmpty()) {

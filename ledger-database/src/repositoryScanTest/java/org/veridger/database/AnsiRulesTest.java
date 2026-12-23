@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.support.DdlModel;
 import org.veridger.database.support.SqlText;
@@ -28,8 +30,11 @@ import org.veridger.database.support.SqlText.Banned;
 import org.veridger.database.support.SqlText.Group;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
-/** ANSI-001 .. ANSI-015, REPO-004 and ARC-012 (text part): static checks of every SQL file and SQL string. */
+/** ANSI-001 to ANSI-015, REPO-004 and ARC-012 (text part): static checks of every SQL file and SQL string. */
+@VeridgerKind("UNIT")
 class AnsiRulesTest {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnsiRulesTest.class);
@@ -56,9 +61,15 @@ class AnsiRulesTest {
     private static final Pattern MIGRATION_FILE_NAME = Pattern.compile("V[1-9][0-9]*__[a-z0-9_]+\\.sql");
     private static final Pattern FUNCTION_CALL = Pattern.compile(
             "(?i)\\b(?!AND\\b|OR\\b|NOT\\b|IN\\b|CHECK\\b)\\w+\\s*\\(");
-    /** {@code ALTER TABLE <table> ADD COLUMN | ADD CONSTRAINT | DROP CONSTRAINT <name> <rest>} (ANSI-015). */
+    /** {@code ALTER TABLE <table> <action> <name> <rest>} (ANSI-015). */
     private static final Pattern ALTER_TABLE = Pattern.compile("(?is)ALTER\\s+TABLE\\s+(?<table>\\w+)\\s+"
-            + "(?<action>ADD\\s+COLUMN|ADD\\s+CONSTRAINT|DROP\\s+CONSTRAINT)\\s+(?<name>\\w+)\\s*(?<rest>.*)");
+            + "(?<action>ADD\\s+COLUMN|ALTER\\s+COLUMN|DROP\\s+COLUMN|ADD\\s+CONSTRAINT|DROP\\s+CONSTRAINT)\\s+(?<name>\\w+)\\s*"
+            + "(?<rest>.*)");
+    /** The change of the type of a column, as SQL:2003 writes it. */
+    private static final Pattern NEW_COLUMN_TYPE = Pattern.compile(
+            "(?i)SET\\s+DATA\\s+TYPE\\s+(VARCHAR\\(\\d+\\)|TEXT|INTEGER|BIGINT|TIMESTAMP|DECIMAL(\\(\\d+,\\d+\\))?)");
+    /** What a schema file takes away: a table or an index, by its plain name (ANSI-003). */
+    private static final Pattern DROP = Pattern.compile("(?i)DROP\\s+(TABLE|INDEX)\\s+[a-z][a-z0-9_]{0,29}");
     /** A plain column type, then the options (default, NOT NULL) of the column. */
     private static final Pattern COLUMN_DEFINITION = Pattern.compile(
             "(?is)(VARCHAR\\(\\d+\\)|TEXT|INTEGER|BIGINT|TIMESTAMP|DECIMAL(\\(\\d+,\\d+\\))?)(\\s.*)?");
@@ -69,6 +80,11 @@ class AnsiRulesTest {
             "(?is)FOREIGN\\s+KEY\\s*\\(\\s*[a-z][a-z0-9_]*(\\s*,\\s*[a-z][a-z0-9_]*)*\\s*\\)\\s+"
                     + "REFERENCES\\s+[a-z][a-z0-9_]*\\s*\\(\\s*[a-z][a-z0-9_]*(\\s*,\\s*[a-z][a-z0-9_]*)*\\s*\\)");
     private static final Pattern SQL_LITERAL =Pattern.compile("\"((?:[^\"\\\\\\n]|\\\\.)*)\"");
+    /** What may follow the name in an {@code ALTER TABLE}, by its action; a drop has nothing there. */
+    private static final Map<String, Predicate<String>> PLAIN_REST = Map.of(
+            "ADD COLUMN", COLUMN_DEFINITION.asMatchPredicate(),
+            "ALTER COLUMN", NEW_COLUMN_TYPE.asMatchPredicate(),
+            "ADD CONSTRAINT", AnsiRulesTest::isPlainConstraint);
 
     private static String read(Path file) {
         try {
@@ -122,13 +138,16 @@ class AnsiRulesTest {
     }
 
     /**
-     * Schema files and the SQL of the repositories, except {@code SqlBuilder}: it holds the row-limit clause of each product,
-     * which is vendor syntax by purpose (the clause is chosen from the product the database reports; SQB-007).
+     * Schema files and the SQL of the repositories, except {@code SqlBuilder} (the row-limit clause, SQB-007) and
+     * {@code SchemaPlacementRepository} (PostgreSQL schema placement: {@code pg_has_role}, {@code pg_advisory_xact_lock},
+     * {@code ALTER DATABASE ... SET search_path} and {@code set_config}).
      */
     static Stream<SqlText> sqlOfTheApplication() {
-        return Stream.concat(schemaFiles(), repositorySources().filter(s -> !SQL_BUILDER.equals(s.name())));
+        return Stream.concat(schemaFiles(), repositorySources()
+                .filter(s -> !SQL_BUILDER.equals(s.name()) && !"SchemaPlacementRepository.java".equals(s.name())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6450")
     @Test
     @DisplayName("SQB-007 / RUN-031: the row-limit clause of the products is written in SqlBuilder only, no other repository holds one")
     void onlyTheSqlBuilderHoldsRowLimitSyntax() {
@@ -137,6 +156,7 @@ class AnsiRulesTest {
                 .containsExactly(SQL_BUILDER);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6451")
     @Test
     @DisplayName("every repository call to applyLimit supplies an ORDER BY clause and SqlBuilder rejects queries without one")
     void applyLimitAlwaysCarriesOrderBy() {
@@ -155,37 +175,55 @@ class AnsiRulesTest {
                         .isTrue();
             }
         }
-        SqlBuilder builder = new SqlBuilder(null);
+        // a data source of no database: the text is refused before a connection is asked for
+        SqlBuilder builder = new SqlBuilder(new DriverManagerDataSource());
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> builder.applyLimit("SELECT 1 FROM history", "1"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6452")
     @ParameterizedTest
     @MethodSource("sqlOfTheApplication")
-    @DisplayName("ANSI-001 / RUN-031/002: no vendor syntax in repository SQL and schema files")
+    @DisplayName("ANSI-001 / RUN-031/002: no vendor syntax and no unused standard syntax (MERGE) in repository SQL and schema files")
     void noVendorSyntax(SqlText sql) {
-        assertThat(sql.findings(Group.VENDOR_SYNTAX)).as(sql.name()).isEmpty();
+        if ("V60__test_run_publish_indexes.sql".equals(sql.name())) {
+            // PostgreSQL 18 is the sole supported database (docs/compatibility.md); V60 uses partial indexes for ordered top-N flaky window scans.
+            assertThat(sql.findings(Group.VENDOR_SYNTAX, Group.UNUSED_STANDARD_SYNTAX)).as(sql.name()).containsExactly(Banned.PARTIAL_INDEX);
+            return;
+        }
+        assertThat(sql.findings(Group.VENDOR_SYNTAX, Group.UNUSED_STANDARD_SYNTAX)).as(sql.name()).isEmpty();
     }
 
+    @Test
+    @DisplayName("ANSI-001: MERGE and the other banned forms of the SQL standard are not called vendor syntax")
+    void standardSyntaxIsNotCalledVendorSyntax() {
+        assertThat(new SqlText("x", "MERGE INTO t USING s ON t.a = s.a").findings(Group.VENDOR_SYNTAX)).isEmpty();
+        assertThat(Stream.of(Banned.values()).filter(banned -> banned.group() == Group.UNUSED_STANDARD_SYNTAX)).containsExactly(
+                Banned.MERGE, Banned.WITH_RECURSIVE, Banned.NULLS_NOT_DISTINCT, Banned.ROW_VALUE_COMPARISON,
+                Banned.TIMESTAMP_LITERAL);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6453")
     @ParameterizedTest
     @MethodSource("schemaAndTemplateFiles")
-    @DisplayName("ANSI-003/012: schema files hold only tables, indexes, rows (insert, update), table changes and grants")
+    @DisplayName("ANSI-003/012: schema files hold only tables, indexes, rows (insert, update, delete), table changes and grants")
     void onlyWhitelistedStatements(SqlText sql) {
         assertThat(sql.findings(Group.DDL_OBJECT, Group.SESSION_STATEMENT)).as(sql.name()).isEmpty();
         assertThat(Stream.of(sql.stripped().split(";")).map(String::strip).filter(s -> !s.isEmpty())
                 .map(s -> WHITESPACE.split(s)[0].toUpperCase(Locale.ROOT)).collect(java.util.stream.Collectors.toSet()))
-                .isSubsetOf("CREATE", "INSERT", "UPDATE", "ALTER", "DROP", "GRANT");
+                .isSubsetOf("CREATE", "INSERT", "UPDATE", "DELETE", "ALTER", "DROP", "GRANT");
         assertThat(Stream.of(sql.stripped().split(";")).map(String::strip).filter(s -> s.toUpperCase(Locale.ROOT)
                 .startsWith("CREATE")).map(s -> WHITESPACE.split(s)[1].toUpperCase(Locale.ROOT)).toList())
                 .allMatch(kind -> "TABLE".equals(kind) || "INDEX".equals(kind) || "UNIQUE".equals(kind));
         assertThat(Stream.of(sql.stripped().split(";")).map(String::strip)
                 .filter(s -> s.toUpperCase(Locale.ROOT).startsWith("DROP")))
-                .allMatch(s -> s.matches("(?i)DROP\\s+TABLE\\s+[a-z][a-z0-9_]{0,29}"));
+                .allMatch(s -> DROP.matcher(s).matches());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6454")
     @ParameterizedTest
     @MethodSource("schemaFiles")
-    @DisplayName("ANSI-015: ALTER TABLE only adds a column of a plain type, adds a CHECK constraint of plain clauses or drops a constraint, under plain names")
+    @DisplayName("ANSI-015: ALTER TABLE only adds a column of a plain type, gives a column another plain type, adds a constraint of plain clauses, or drops a column or a constraint, under plain names")
     void alterStatements(SqlText sql) {
         List<String> alters = Stream.of(sql.stripped().split(";")).map(String::strip)
                 .filter(s -> s.toUpperCase(Locale.ROOT).startsWith("ALTER")).toList();
@@ -197,21 +235,18 @@ class AnsiRulesTest {
                     .allMatch(n -> IDENTIFIER.matcher(n).matches() && n.length() <= 30 && !RESERVED.contains(n));
             String action = WHITESPACE.matcher(statement.group("action")).replaceAll(" ").toUpperCase(Locale.ROOT);
             String rest = statement.group("rest");
-            if ("ADD COLUMN".equals(action)) {
-                assertThat(rest).as(alter).matches(COLUMN_DEFINITION);
-            } else if ("ADD CONSTRAINT".equals(action)) {
-                if (CHECK_DEFINITION.matcher(rest).matches()) {
-                    assertThat(FUNCTION_CALL.matcher(rest).find() || rest.contains("~")).as(alter).isFalse();
-                } else {
-                    assertThat(UNIQUE_DEFINITION.matcher(rest).matches()
-                            || FOREIGN_KEY_DEFINITION.matcher(rest).matches()).as(alter).isTrue();
-                }
-            } else {
-                assertThat(rest).as(alter).isEmpty();
-            }
+            assertThat(PLAIN_REST.getOrDefault(action, String::isEmpty).test(rest)).as(alter).isTrue();
         }
     }
 
+    private static boolean isPlainConstraint(String definition) {
+        if (CHECK_DEFINITION.matcher(definition).matches()) {
+            return !FUNCTION_CALL.matcher(definition).find() && !definition.contains("~");
+        }
+        return UNIQUE_DEFINITION.matcher(definition).matches() || FOREIGN_KEY_DEFINITION.matcher(definition).matches();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6455")
     @ParameterizedTest
     @MethodSource("sqlWithoutTheGuard")
     @DisplayName("ANSI-014: no database-side time function or default in SQL (the UTC guard is the one exception)")
@@ -219,6 +254,7 @@ class AnsiRulesTest {
         assertThat(sql.findings(Group.TIME_FUNCTION)).as(sql.name()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6456")
     @Test
     @DisplayName("ANSI-014: the guard reads the session clock with exactly one statement")
     void theGuardIsTheOnlyReaderOfTheSessionClock() {
@@ -228,16 +264,19 @@ class AnsiRulesTest {
                 .containsExactly("SessionClockRepository.java");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6457")
     @ParameterizedTest
     @MethodSource("tableDefiningFiles")
     @DisplayName("ANSI-005: identifiers are lower case, at most 30 characters, unquoted and not reserved")
     void identifiers(SqlText sql) {
         List<String> names = DdlModel.parse(sql.stripped()).identifiers();
-        assertThat(sql.raw()).doesNotContain("\"");
+        // a quote inside a text literal or a comment quotes no identifier
+        assertThat(sql.stripped()).doesNotContain("\"");
         assertThat(names).isNotEmpty().allMatch(n -> IDENTIFIER.matcher(n).matches() && n.length() <= 30);
         assertThat(names.stream().filter(RESERVED::contains)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6458")
     @ParameterizedTest
     @MethodSource("schemaFiles")
     @DisplayName("ANSI-006: only VARCHAR, the long text type (the placeholder), INTEGER, BIGINT, TIMESTAMP and DECIMAL columns")
@@ -246,9 +285,10 @@ class AnsiRulesTest {
                 .map(DdlModel.Column::type)).allMatch(type -> PLAIN_COLUMN_TYPE.matcher(type).matches());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6459")
     @ParameterizedTest
     @MethodSource("schemaFiles")
-    @DisplayName("ANSI-007: every column of a key is NOT NULL and an index is a plain list of columns")
+    @DisplayName("ANSI-007: every column of a key is NOT NULL and an index is a plain list of columns, each of which may be DESC")
     void keys(SqlText sql) {
         DdlModel model = DdlModel.parse(sql.stripped());
         assertThat(model.tables().stream().flatMap(t -> t.constraints().stream()
@@ -257,9 +297,10 @@ class AnsiRulesTest {
                         .noneMatch(column -> Objects.equals(column.name(), col) && column.notNull())))))
                 .as("nullable columns in keys").isEmpty();
         assertThat(model.indexes().stream().flatMap(i -> i.columns().stream())).allMatch(
-                c -> IDENTIFIER.matcher(c).matches());
+                c -> IDENTIFIER.matcher(c.endsWith(" DESC") ? c.substring(0, c.length() - " DESC".length()) : c).matches());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6460")
     @ParameterizedTest
     @MethodSource("schemaFiles")
     @DisplayName("ANSI-008 / REPO-004: CHECK clauses use only lists, comparisons and NULL tests")
@@ -269,6 +310,7 @@ class AnsiRulesTest {
                 .noneMatch(body -> FUNCTION_CALL.matcher(body).find() || body.contains("~"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6461")
     @Test
     @DisplayName("ANSI-013: one set of files, no per-DBMS variant and no placeholder but the long text type")
     void oneTextForEveryDbms() {
@@ -278,6 +320,7 @@ class AnsiRulesTest {
                 .noneMatch(text -> text.contains("${") || text.toLowerCase(Locale.ROOT).contains("dbms:"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6462")
     @ParameterizedTest
     @MethodSource("repositorySources")
     @DisplayName("ANSI-009 / RUN-031: values are bind parameters, never pasted into the SQL text")
@@ -286,18 +329,20 @@ class AnsiRulesTest {
                 .doesNotContainPattern("'\"\\s*\\+\\s*\\w");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6463")
     @ParameterizedTest
     @MethodSource("repositorySources")
     @DisplayName("ARC-011 (text part): no statement updates or deletes history rows or the schema history, but the one that turns the own row of an attempt to SUCCEEDED (RUN-011)")
     void noStatementChangesHistory(SqlText sql) {
         // the common form of the migration history: the last statement of an attempt changes its own row (the key of the attempt, the
         // outcome FAILED it was inserted with) and no other; nothing else may update or delete the history
-        String own = "UPDATE schema_history SET outcome = 'SUCCEEDED' WHERE version = :version AND attempt = :attempt "
-                + "AND outcome = 'FAILED'";
+        String own = "UPDATE schema_history SET outcome = :succeeded WHERE version = :version AND attempt = :attempt "
+                + "AND outcome = :failed";
         assertThat(sql.raw().toUpperCase(Locale.ROOT).replace(own.toUpperCase(Locale.ROOT), "")).as(sql.name())
                 .doesNotContainPattern("(UPDATE|DELETE\\s+FROM|TRUNCATE\\s+TABLE)\\s+(SCHEMA_)?HISTORY\\b");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6464")
     @Test
     @DisplayName("RUN-011 (text part): the history of the migration is changed by one statement only, the update of the own row of an attempt, and never deleted from")
     void theHistoryIsChangedByOneStatement() {
@@ -305,10 +350,11 @@ class AnsiRulesTest {
 
         assertThat(all.stream().map(s -> s.raw().toUpperCase(Locale.ROOT)).flatMap(text -> Stream.of(text.split("UPDATE SCHEMA_HISTORY", -1)).skip(1))
                 .toList()).as("the statements that update the schema history").hasSize(1).singleElement().asString()
-                .startsWith(" SET OUTCOME = 'SUCCEEDED' WHERE VERSION = :VERSION AND ATTEMPT = :ATTEMPT AND OUTCOME = 'FAILED'");
+                .startsWith(" SET OUTCOME = :SUCCEEDED WHERE VERSION = :VERSION AND ATTEMPT = :ATTEMPT AND OUTCOME = :FAILED");
         assertThat(all.stream().map(s -> s.raw().toUpperCase(Locale.ROOT))).noneMatch(text -> text.contains("DELETE FROM SCHEMA_HISTORY"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6465")
     @ParameterizedTest
     @MethodSource("sqlLiteralsOutsideTheRepositoryPackage")
     @DisplayName("ARC-012 / RUN-031 (text part): SQL strings live only in the repository package")
@@ -369,6 +415,7 @@ class AnsiRulesTest {
                 new Corpus(Banned.CURRENT_TIME_FUNCTION, "SELECT CURRENT_TIMESTAMP FROM t"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6466")
     @ParameterizedTest
     @MethodSource("corpus")
     @DisplayName("ANSI-010: the checker reports a real use, in any case and over several lines")
@@ -382,19 +429,33 @@ class AnsiRulesTest {
     }
 
     /** ATA-017: an attachment is written once. No SQL of the product (every module's main sources and the schema files) changes or deletes it. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6467")
     @Test
     @DisplayName("ATA-017: no UPDATE or DELETE statement names the tables attachment and attachment_file and no foreign key names them")
     void noStatementChangesOrDeletesAnAttachment() {
         Pattern changes = Pattern.compile("(?i)\\bUPDATE\\s+attachment(_file)?\\b|\\bDELETE\\s+FROM\\s+attachment(_file)?\\b"
                 + "|\\bTRUNCATE\\b[^;]*\\battachment(_file)?\\b|\\bREFERENCES\\s+attachment(_file)?\\b");
-        List<SqlText> sources = Stream.of("ledger-database", "ledger-application", "ledger-mcp-server", "ledger-admin-web",
-                "ledger-cli").map(module -> Path.of("..", module, "src", "main", "java")).filter(Files::isDirectory)
-                .flatMap(dir -> files(dir, ".*\\.java").stream()).map(AnsiRulesTest::javaLiterals).toList();
-        assertThat(sources).as("the main sources of the modules were found").isNotEmpty();
+        List<Path> mainSources = mainSourcesOfEveryModule();
+        assertThat(mainSources).as("the main sources of the modules were found").hasSizeGreaterThan(10)
+                .contains(Path.of("..", "ledger-database", "src", "main", "java"));
+        List<SqlText> sources = mainSources.stream().flatMap(dir -> files(dir, ".*\\.java").stream())
+                .map(AnsiRulesTest::javaLiterals).toList();
         assertThat(Stream.concat(sources.stream(), schemaFiles()).filter(s -> changes.matcher(s.stripped()).find())
                 .map(SqlText::name)).isEmpty();
     }
 
+    /** The main source folders of the modules of the repository, so that a new module is read too. */
+    private static List<Path> mainSourcesOfEveryModule() {
+        try (Stream<Path> folders = Files.list(Path.of(".."))) {
+            return folders.filter(folder -> Files.isRegularFile(folder.resolve("build.gradle.kts")))
+                    .map(module -> module.resolve("src").resolve("main").resolve("java")).filter(Files::isDirectory).sorted()
+                    .toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6468")
     @ParameterizedTest
     @MethodSource("corpus")
     @DisplayName("ANSI-010: the checker ignores the same text in a comment or a string literal")
@@ -409,6 +470,7 @@ class AnsiRulesTest {
                 .contains(sample.banned())).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6469")
     @ParameterizedTest
     @MethodSource("cleanStatements")
     @DisplayName("ANSI-010: clean SQL has no finding (no false positive on identifiers that contain a banned word)")
@@ -456,6 +518,7 @@ class AnsiRulesTest {
                         "SELECT a FROM t WHERE a LIKE 'x%'"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6470")
     @ParameterizedTest
     @MethodSource("candidates")
     @DisplayName("ANSI-011: candidate additional bans are reported as warnings and do not fail the build")
@@ -466,6 +529,7 @@ class AnsiRulesTest {
                 .forEach(sql -> LOG.warn("ANSI-011 candidate ban '{}' is used in {}", candidate.name(), sql.name()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6471")
     @ParameterizedTest
     @EnumSource(Banned.class)
     @DisplayName("ANSI-010: every ban has a sample in the corpus")

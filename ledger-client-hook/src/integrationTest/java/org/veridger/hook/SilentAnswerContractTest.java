@@ -11,6 +11,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hookclient.HookCall;
 
 /**
@@ -18,6 +20,7 @@ import org.veridger.hookclient.HookCall;
  * knows are the words of {@link Client}, and for every call that it answers alone the hook itself answers with exit 0 and not
  * one byte on stdout or stderr.
  */
+@VeridgerKind("INT")
 @ExtendWith(HookExtension.class)
 class SilentAnswerContractTest {
 
@@ -30,6 +33,7 @@ class SilentAnswerContractTest {
         return text.getBytes(StandardCharsets.UTF_8);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9429")
     @Test
     @DisplayName("HEI-07 the host words of the light client are the client words of the hook, and every call that the light client answers with silence by itself (each host, blank inputs and their neighbours) is answered by the hook with exit 0 and not one byte on stdout or stderr")
     void theLightClientAnswersAloneOnlyWhatTheHookAnswersWithSilence(HookFixture fixture) {

@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.function.Function;
 import org.veridger.hook.keys.HostKeyException;
 import org.veridger.hook.keys.HostKeyStore;
 import org.veridger.hook.keys.KeyInfo;
@@ -67,34 +68,49 @@ public final class HookCli {
      * blocking failure (Claude Code with malformed input).
      */
     public int run(String[] args, InputStream in, OutputStream out, OutputStream err) {
-        Response response = answer(args, in);
+        return run(answer(args, client -> handle(client, in)), out, err);
+    }
+
+    /**
+     * Runs the hook on stdin bytes that are already in memory, enforcing the same size cap without copying them again.
+     */
+    public int run(String[] args, byte[] stdin, OutputStream out, OutputStream err) {
+        return run(answer(args, client -> handle(client, stdin)), out, err);
+    }
+
+    private int run(Response response, OutputStream out, OutputStream err) {
         try {
             return render(response, out, err);
         } catch (IOException e) {
-            return ioFailure(e);
+            reportIoFailure(e);
+            return EXIT_BLOCK_OR_USAGE;
         }
     }
 
-    private Response answer(String[] args, InputStream in) {
+    private Response answer(String[] args, Function<Client, Response> onClient) {
         if (args.length == 2 && HOST_KEY_COMMAND.equals(args[0])) {
             return hostKey(args[1]);
         }
         return Client.fromArgument(args.length == 1 ? args[0] : null)
-                .map(client -> handle(client, in))
+                .map(onClient)
                 .orElseGet(() -> new Response.Failure(USAGE));
     }
 
     private Response handle(Client client, InputStream in) {
         try {
             byte[] bytes = in.readNBytes(maxStdinBytes + 1);
-            if (bytes.length > maxStdinBytes) {
-                return new Response.InputFailure(
-                        new IOException("stdin exceeds maximum allowed size of " + maxStdinBytes + " bytes"));
-            }
-            return hook.handle(client, bytes);
+            return handle(client, bytes);
         } catch (IOException e) {
             return new Response.InputFailure(e);
         }
+    }
+
+    private Response handle(Client client, byte[] bytes) {
+        if (bytes.length > maxStdinBytes) {
+            return new Response.InputFailure(
+                    new IOException("stdin exceeds maximum allowed size of " + maxStdinBytes + " bytes"));
+        }
+        return hook.handle(client, bytes);
     }
 
     /** The public half of the key of this PC for the server: three lines, nothing of the private key. */
@@ -131,13 +147,15 @@ public final class HookCli {
                 writeLine(err, failure.message());
                 yield EXIT_BLOCK_OR_USAGE;
             }
-            case Response.InputFailure failure -> ioFailure(failure.cause());
+            case Response.InputFailure failure -> {
+                reportIoFailure(failure.cause());
+                yield EXIT_BLOCK_OR_USAGE;
+            }
         };
     }
 
-    private static int ioFailure(IOException cause) {
+    private static void reportIoFailure(IOException cause) {
         LOG.error("ledger: hook I/O failure", cause);
-        return EXIT_BLOCK_OR_USAGE;
     }
 
     private static void writeLine(OutputStream stream, String text) throws IOException {

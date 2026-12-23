@@ -8,10 +8,13 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Scenario;
@@ -33,6 +36,7 @@ import org.veridger.domain.error.LookupCode;
  * of the issue, spec or task it is about) is the same whether the attachment check counts the matching history rows or stops
  * at the first. The matrix is written so that it also passes on the code that counts.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class AttachmentAccessMatrixTest {
 
@@ -60,7 +64,7 @@ class AttachmentAccessMatrixTest {
         return new Linked(Scenario.AUTHOR, attachment);
     }
 
-    private static Linked transition(Scenario s, String entity, String id, String to, String evidence) {
+    private static Linked transition(Scenario s, String entity, String id, String to, @Nullable String evidence) {
         String attachment = upload(s, Scenario.AUTHOR);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                 new TransitionCommand(Scenario.uuid(), entity, id, 1L, to, Scenario.REASON, evidence, null, null, attachment));
@@ -127,6 +131,7 @@ class AttachmentAccessMatrixTest {
                 .param("attachmentId", attachmentId).update());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8007")
     @ParameterizedTest
     @MethodSource("cases")
     @DisplayName("linked attachment requires Scope.READ on the record's project (even for creator; write-only is refused); after unlinking only the creator reads it")
@@ -154,6 +159,7 @@ class AttachmentAccessMatrixTest {
                 .isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8008")
     @Test
     @DisplayName("a reader with grants on several projects reads the attachment when one of them holds the record; a reader with grants on several other projects does not")
     void aReaderOfSeveralProjects(Scenario s) {
@@ -167,6 +173,7 @@ class AttachmentAccessMatrixTest {
         assertThat(readable(s, holdsNone, linked.attachmentId())).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8009")
     @Test
     @DisplayName("an attachment that records of two projects hold is read by the readers of either project, and not by the reader of a third; the first row in the order of the id is not the only one asked")
     void anAttachmentHeldInTwoProjects(Scenario s) {

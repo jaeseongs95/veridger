@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.DetailService.SpecDetail;
 import org.veridger.application.read.GetService;
@@ -31,14 +33,17 @@ import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 
 /**
  * Universal specification ({@code spec}) lifecycle: creation, parent hierarchy, deliverable completion, independent
  * reviewer verification, verified-edit lock (F6), cross-project issued-ID lock (SVC-IDS-14), links, list/detail/search/stats.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class SpecLifecycleTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8719")
     @Test
     @DisplayName("SPEC-01: create spec, child spec, link to task & issue & criterion, complete via deliverable, verify by independent reviewer, block verified edit (F6)")
     void spec01_endToEndLifecycleAndGuards(Scenario s) {
@@ -58,8 +63,8 @@ class SpecLifecycleTest {
         SaveResult child = save.save(Scenario.AUTHOR, s.create("spec", null, childFields));
 
         // Self-parent is refused
-        Expect.fails(() -> save.save(Scenario.AUTHOR, s.edit("spec", root.id(), 1,
-                Map.of("parent_id", root.id()))), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> save.save(Scenario.AUTHOR, s.edit("spec", root.id(), 1,
+                Map.of("parent_id", root.id()))), "parent_id", ValidationReason.MUST_NOT_BE_THE_SPEC_ITSELF);
 
         SaveResult task = s.newTask("Draft scene script");
         SaveResult issue = s.newIssue("Continuity gap in frame 12");
@@ -118,6 +123,7 @@ class SpecLifecycleTest {
         assertThat(s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), null)).specs()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8720")
     @Test
     @DisplayName("SPEC-02: issued spec IDs of another project prefix are refused on create and issued spec IDs cannot move projects")
     void spec02_issuedIdPrefixAndMoveGuards(Scenario s) {

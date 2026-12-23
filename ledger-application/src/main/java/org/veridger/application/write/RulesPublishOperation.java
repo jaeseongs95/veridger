@@ -5,7 +5,7 @@ package org.veridger.application.write;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.stereotype.Component;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.receipt.ReceiptService;
@@ -27,7 +27,7 @@ import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.ProjectId;
-import org.veridger.domain.workrule.WorkRuleText;
+import org.veridger.domain.value.Reason;
 
 /**
  * Delegated {@code PROJECT}-set publish ({@code ledger_rules_publish}, {@link Scope#RULE_PUBLISH},
@@ -61,9 +61,8 @@ public class RulesPublishOperation extends WriteOperation<RulesPublishCommand, R
     }
 
     @Override
-    protected Lookup resolve(RulesPublishCommand c) {
-        return Lookup.afterActor(() -> List.of(new Target(rows.project(ProjectId.of(c.projectId())).id(),
-                Scope.RULE_PUBLISH)));
+    protected Resolution resolve(RulesPublishCommand c) {
+        return Resolution.of(new Target(ProjectId.of(c.projectId()), Scope.RULE_PUBLISH));
     }
 
     @Override
@@ -73,7 +72,7 @@ public class RulesPublishOperation extends WriteOperation<RulesPublishCommand, R
             throw ValidationException.invalid("expected_draft_rev", ValidationReason.REQUIRED);
         }
         long expectedDraftRev = c.expectedDraftRev();
-        String reason = WorkRuleText.requiredReason("reason", c.reason());
+        String reason = Reason.validated(c.reason());
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty()
                 .text("project_id", projectId.value())
                 .text("expected_draft_rev", Long.toString(expectedDraftRev));

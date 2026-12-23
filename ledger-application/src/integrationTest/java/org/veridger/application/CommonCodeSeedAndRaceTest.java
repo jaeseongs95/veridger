@@ -5,11 +5,14 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.CommonCodeService.CodeResult;
@@ -21,6 +24,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
+import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.VersionedCode;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
@@ -34,6 +38,7 @@ import org.veridger.testing.TestOwners;
  * time, a creation whose read saw no row, and the second seed. The other cases of the code lists are in
  * {@link CommonCodeTest}.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CommonCodeSeedAndRaceTest {
 
@@ -44,21 +49,22 @@ class CommonCodeSeedAndRaceTest {
     }
 
     private static long codeRows(Scenario s, String code) {
-        return s.count("SELECT COUNT(*) FROM common_code WHERE code = ?", code);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code = ?").param(code).query(Long.class).single();
     }
 
     private static long addedRows(Scenario s, String subject) {
-        return s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail LIKE 'added%'", subject);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail LIKE 'added%'").param(subject).query(Long.class).single();
     }
 
     private static long auditRows(Scenario s, String subject) {
-        return s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ?", subject);
+        return s.ownerAuditCountForSubject(subject);
     }
 
     private static long revision(Scenario s) {
         return s.bean(CodeRevisionRepository.class).current();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8142")
     @Test
     @DisplayName("SVC-CC-12: eight calls that add the same new code at the same time leave one row and one added audit row; one call adds it, the others answer empty or end with DUPLICATE_KEY")
     void cc12_concurrentAddIfAbsent(Scenario s) {
@@ -68,7 +74,7 @@ class CommonCodeSeedAndRaceTest {
         long before = revision(s);
 
         List<Callable<Optional<CodeResult>>> calls = IntStream.range(0, CALLS)
-                .<Callable<Optional<CodeResult>>>mapToObj(i -> () -> service.addIfAbsent(seed, TestOwners.OWNER))
+                .<Callable<Optional<CodeResult>>>mapToObj(_ -> () -> service.addIfAbsent(seed, TestOwners.OWNER))
                 .toList();
         List<Parallel.Outcome<Optional<CodeResult>>> outcomes = Parallel.all(calls);
 
@@ -76,7 +82,8 @@ class CommonCodeSeedAndRaceTest {
                 .satisfiesAnyOf(failure -> assertThat(failure).isNull(),
                         failure -> assertThat(failure).isInstanceOfSatisfying(LedgerException.class,
                                 refused -> assertThat(refused.code()).isEqualTo(ConflictCode.DUPLICATE_KEY))));
-        assertThat(outcomes.stream().filter(outcome -> outcome.succeeded() && outcome.value().isPresent()))
+        assertThat(outcomes.stream().filter(outcome -> outcome.succeeded()
+                && Objects.requireNonNull(outcome.value()).isPresent()))
                 .as("exactly one call adds the code").hasSize(1);
         assertThat(codeRows(s, name)).isEqualTo(1);
         assertThat(revision(s)).as("the code revision moved once").isEqualTo(before + 1);
@@ -85,6 +92,7 @@ class CommonCodeSeedAndRaceTest {
         assertThat(auditRows(s, subject)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8143")
     @Test
     @DisplayName("SVC-CC-13: eight calls that set the same new code at the same time leave one row and one added audit row; every call that fails ends with DUPLICATE_KEY or VERSION_CONFLICT")
     void cc13_concurrentSetOfANewCode(Scenario s) {
@@ -109,6 +117,7 @@ class CommonCodeSeedAndRaceTest {
         assertThat(stored.nameEn()).as("the row holds one of the commands").startsWith("Name ");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8144")
     @Test
     @DisplayName("SVC-CC-15: a seed leaves the code that the owner changed as it is, adds the absent code once, and the second seed adds none")
     void cc15_theSecondSeedAddsNone(Scenario s) {
@@ -138,6 +147,7 @@ class CommonCodeSeedAndRaceTest {
                 .isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8145")
     @Test
     @DisplayName("SVC-CC-16: a creation whose read saw no row meets the primary key and ends with DUPLICATE_KEY, for addIfAbsent and for set, with one row and one added audit row")
     void cc16_aSimultaneousCreationEndsWithDuplicateKey(Scenario s) {
@@ -153,7 +163,7 @@ class CommonCodeSeedAndRaceTest {
             }
         };
         CommonCodeService service = new CommonCodeService(blind, s.bean(CodeRevisionRepository.class),
-                s.bean(OwnerAuditWriter.class), s.bean(LinkRepository.class));
+                s.bean(OwnerAuditWriter.class), s.bean(LinkRepository.class), s.bean(ProjectAttrRepository.class));
         long before = revision(s);
         CodeCommand other = command(name, "다른 이름", "Other", 99);
 

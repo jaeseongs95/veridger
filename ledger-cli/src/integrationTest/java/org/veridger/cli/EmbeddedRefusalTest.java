@@ -14,6 +14,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -30,6 +32,7 @@ import org.veridger.testing.database.TestDatabaseSettings;
  * package is {@code DRIVER_INVALID} with the one reason, and the registration file is not written. The same command for the
  * driver and the URL of the test database is accepted, so the refusal is not a refusal of everything.
  */
+@VeridgerKind("INT")
 @ExtendWith(CliExtension.class)
 class EmbeddedRefusalTest {
 
@@ -61,6 +64,7 @@ class EmbeddedRefusalTest {
                         new RecordingOutput(), "driver-register", "--jar=" + jar, "--class=" + className);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8978")
     @ParameterizedTest
     @ValueSource(strings = { "jdbc:h2:mem:ledger", "JDBC:H2:file:/tmp/ledger", "jdbc:h2:tcp://localhost/ledger;MODE=PostgreSQL" })
     @DisplayName("SET-031 a JDBC URL of H2, in any case and with any mode, is refused (DRIVER_INVALID, exit 1, the one reason) and no registration is written")
@@ -73,6 +77,7 @@ class EmbeddedRefusalTest {
         assertThat(file).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8979")
     @ParameterizedTest
     @ValueSource(strings = { "org.h2.Driver", "org.h2.jdbcx.JdbcDataSource" })
     @DisplayName("SET-031 a driver class of the H2 package is refused before the jar is opened (DRIVER_INVALID, exit 1, the one reason) and no registration is written")
@@ -85,6 +90,7 @@ class EmbeddedRefusalTest {
         assertThat(file).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8980")
     @Test
     @DisplayName("SET-031 the driver and the URL of the test database are accepted as before: the refusal is the refusal of H2 only")
     void theTestDatabaseIsAccepted(Cli cli) {

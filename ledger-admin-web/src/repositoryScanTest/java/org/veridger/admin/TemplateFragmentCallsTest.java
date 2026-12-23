@@ -9,8 +9,10 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The reader of fragment calls on small templates written here, so each rule of the contract is seen to fail and to pass. */
+@VeridgerKind("UNIT")
 class TemplateFragmentCallsTest {
 
     private static final String FRAGMENTS = """
@@ -120,6 +122,25 @@ class TemplateFragmentCallsTest {
 
         assertThat(TemplateFragmentCalls.check(templates).violations())
                 .containsExactly("page.html:11 page :: pager - missing [label]");
+    }
+
+    @Test
+    @DisplayName("an element with the name of a called fragment as its tag is found outside the fragment, also when it is a call "
+            + "itself; one inside the fragment, in a comment or of a fragment nobody calls is not")
+    void elementsWithTheNameOfAFragment() {
+        String fragments = """
+                <time th:fragment="time(instant)" th:text="${instant > now}">t</time>
+                <div th:fragment="footer"><div>a</div><footer>b</footer></div>
+                <aside th:fragment="aside">c</aside>
+                <!-- <time>an example</time> -->
+                <td><time th:replace="~{fragments :: time(${at})}">t</time></td>
+                <footer>d</footer><aside>e</aside><timer>f</timer>
+                """;
+        String page = "<p th:replace=\"~{fragments :: footer}\"></p><time>g</time>";
+
+        assertThat(TemplateFragmentCalls.elementsTakenForFragments(Map.of("fragments", fragments, "page", page)))
+                .containsExactly("fragments.html:5 <time> is taken for the fragment of line 1",
+                        "fragments.html:6 <footer> is taken for the fragment of line 2");
     }
 
     private static TemplateFragmentCalls.Result check(String page) {

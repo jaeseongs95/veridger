@@ -5,6 +5,7 @@ package org.veridger.domain.model;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.OAuthOperationalState;
@@ -14,15 +15,24 @@ import org.veridger.domain.rule.OAuthOperationalState;
  * Nullable numeric/flag columns mean "use the server configuration default"; non-null values can only narrow the
  * server configuration ceiling.
  */
-public record OAuthSetting(OAuthOperationalState opState, Integer dcrEnabledFlag, Integer dcrMaxClients,
-        Integer pruneRetentionSec, List<String> dcrRedirectHosts, String updatedBy, Instant updatedAt) {
+public record OAuthSetting(OAuthOperationalState opState, @Nullable Integer dcrEnabledFlag,
+        @Nullable Integer dcrMaxClients, @Nullable Integer pruneRetentionSec, List<String> dcrRedirectHosts,
+        @Nullable String updatedBy, @Nullable Instant updatedAt) {
 
-    public OAuthSetting {
+    public OAuthSetting(OAuthOperationalState opState, @Nullable Integer dcrEnabledFlag,
+            @Nullable Integer dcrMaxClients, @Nullable Integer pruneRetentionSec,
+            @Nullable List<String> dcrRedirectHosts, @Nullable String updatedBy, @Nullable Instant updatedAt) {
         Objects.requireNonNull(opState, "opState");
         if (dcrEnabledFlag != null && dcrEnabledFlag != 0 && dcrEnabledFlag != 1) {
             throw ValidationException.invalid("dcr_enabled", ValidationReason.OUT_OF_RANGE, "0", "1");
         }
-        dcrRedirectHosts = dcrRedirectHosts == null ? List.of() : List.copyOf(dcrRedirectHosts);
+        this.opState = opState;
+        this.dcrEnabledFlag = dcrEnabledFlag;
+        this.dcrMaxClients = dcrMaxClients;
+        this.pruneRetentionSec = pruneRetentionSec;
+        this.dcrRedirectHosts = dcrRedirectHosts == null ? List.of() : List.copyOf(dcrRedirectHosts);
+        this.updatedBy = updatedBy;
+        this.updatedAt = updatedAt;
     }
 
     public static OAuthSetting defaults() {

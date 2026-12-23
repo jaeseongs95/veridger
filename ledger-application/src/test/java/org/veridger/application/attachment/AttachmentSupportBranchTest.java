@@ -15,6 +15,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -28,17 +29,21 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.application.attachment.AttachmentPanels.Download;
@@ -65,8 +70,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Attachment;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.model.AttachmentStorage;
@@ -82,6 +86,7 @@ import org.veridger.testing.TestOwners;
  * Branch and boundary tests for {@link AttachmentFlow}, {@link AttachmentPanels}, {@link AttachmentRekey},
  * {@link AttachmentKeys}, {@link AttachmentLocations}, and {@link UploadCommands}.
  */
+@VeridgerKind("UNIT")
 class AttachmentSupportBranchTest {
 
     private static final Instant NOW = Instant.parse("2026-11-05T12:00:00Z");
@@ -89,6 +94,7 @@ class AttachmentSupportBranchTest {
     private static final Sha256 HELLO_SHA = Sha256.ofBytes("hello".getBytes(StandardCharsets.UTF_8));
     private static final StorageKeys STORAGE_KEYS = new StorageKeys(new SecureRandom());
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0511")
     @Test
     @DisplayName("AttachmentFlow handles duplicate begin race, chunk cleanup on record error, and download length mismatch")
     void attachmentFlowEdgeBranches() throws IOException {
@@ -114,18 +120,14 @@ class AttachmentSupportBranchTest {
         // Oversized base64 string and null/empty/oversized plain chunk bytes are rejected
         String oversizedBase64 = "A".repeat((AttachmentProperties.CHUNK_BYTES + 2) / 3 * 4 + 1);
         assertThatThrownBy(() -> flow.chunk(AUTHOR.value(), new Chunk("u1", 0L, oversizedBase64, HELLO_SHA.hex())))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.MUST_BE_AT_MOST_CHARS, "349528"));
         assertThatThrownBy(() -> flow.chunkBytes(AUTHOR.value(), "u1", 0L, null, HELLO_SHA.hex()))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
         assertThatThrownBy(() -> flow.chunkBytes(AUTHOR.value(), "u1", 0L, new byte[0], HELLO_SHA.hex()))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
         assertThatThrownBy(() -> flow.chunkBytes(AUTHOR.value(), "u1", 0L,
                 new byte[AttachmentProperties.CHUNK_BYTES + 1], HELLO_SHA.hex()))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
 
         // Failed recordChunk removes new file only on sequence 0 and preserves existing file on sequence > 0
         byte[] hello = "hello".getBytes(StandardCharsets.UTF_8);
@@ -172,11 +174,12 @@ class AttachmentSupportBranchTest {
                 .hasMessageContaining("length");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0507")
     @Test
     @DisplayName("AttachmentPanels covers unconfigured mode, text decoding, split utf8 truncation, download, and copy errors")
     void attachmentPanelsBranches() throws IOException {
         AttachmentReadService read = mock(AttachmentReadService.class);
-        AtomicReference<AttachmentStore> storeRef = new AtomicReference<>();
+        AtomicReference<@Nullable AttachmentStore> storeRef = new AtomicReference<>();
         AttachmentPanels unconfigured = new AttachmentPanels(read, providerOf(storeRef));
 
         String attId = UUID.randomUUID().toString();
@@ -210,7 +213,7 @@ class AttachmentSupportBranchTest {
         // Configured store
         AttachmentStore store = mock(AttachmentStore.class);
         when(store.at(null)).thenReturn(store);
-        AtomicReference<AttachmentStore> configuredRef = new AtomicReference<>(store);
+        AtomicReference<@Nullable AttachmentStore> configuredRef = new AtomicReference<>(store);
         AttachmentPanels panels = new AttachmentPanels(read, providerOf(configuredRef));
 
         assertThat(panels.configured()).isTrue();
@@ -318,6 +321,7 @@ class AttachmentSupportBranchTest {
                         e -> assertThat(e.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0512")
     @Test
     @DisplayName("AttachmentRekey validates active and source key ids and skips lost concurrent races")
     void attachmentRekeyBranches(@TempDir Path temp) {
@@ -328,24 +332,21 @@ class AttachmentSupportBranchTest {
         AttachmentProperties noActive = props(temp, null);
         AttachmentRekey unconfigured = new AttachmentRekey(maintenance, store, STORAGE_KEYS, noActive);
         assertThatThrownBy(() -> unconfigured.rekey(owner, "key-old"))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalStateException.class).hasMessage("ledger.attachments.active-key-id is not set");
 
         AttachmentProperties blankActive = props(temp, "   ");
         assertThatThrownBy(() -> new AttachmentRekey(maintenance, store, STORAGE_KEYS, blankActive).rekey(owner, "key-old"))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalStateException.class).hasMessage("ledger.attachments.active-key-id is not set");
 
         AttachmentProperties active = props(temp, "key-new");
         AttachmentRekey rekey = new AttachmentRekey(maintenance, store, STORAGE_KEYS, active);
 
         assertThatThrownBy(() -> rekey.rekey(owner, null))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("from", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> rekey.rekey(owner, "  "))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("from", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> rekey.rekey(owner, "key-new"))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("from", ValidationReason.MUST_DIFFER_FROM, "ledger.attachments.active-key-id"));
 
         // 3 copies: first rewritten, second returns false (already replaced), third throws DuplicateKeyException
         StorageKey k1 = STORAGE_KEYS.next();
@@ -365,6 +366,7 @@ class AttachmentSupportBranchTest {
         assertThat(result).isEqualTo(new AttachmentRekey.Result(1, 2));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0509")
     @Test
     @DisplayName("AttachmentKeys handles active lookup, bad sizes, short reads, io errors, and missing key folders")
     void attachmentKeysBranches(@TempDir Path temp) throws IOException {
@@ -418,12 +420,13 @@ class AttachmentSupportBranchTest {
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
 
-        doThrow(new IOException("key create io")).when(mockFiles).createFile(any());
+        doThrow(new IOException("key create io")).when(mockFiles).writeNewKeyFile(any(), any());
         assertThatThrownBy(mockedKeys::create)
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0508")
     @Test
     @DisplayName("AttachmentLocations covers activePath fallback, file-as-directory guards, and unchanged default selection")
     void attachmentLocationsBranches(@TempDir Path temp) throws IOException {
@@ -461,6 +464,7 @@ class AttachmentSupportBranchTest {
         assertThat(fileLocations.create("valid-name", TestOwners.OWNER)).isEqualTo(Change.UNAVAILABLE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0506")
     @Test
     @DisplayName("UploadCommands Page equals, hashCode, and toString compare every field")
     void uploadCommandsPageValueSemantics() {
@@ -468,10 +472,8 @@ class AttachmentSupportBranchTest {
         Page base = new Page("att-1", 0, 0L, 3L, 3, bytes, "text/plain", "a.txt");
         Page same = new Page("att-1", 0, 0L, 3L, 3, new byte[] {'a', 'b', 'c'}, "text/plain", "a.txt");
 
-        boolean reflexive = base.equals(base);
-        assertThat(reflexive).isTrue();
+        assertThat(List.of(base, same)).as("itself and a page of the same values").allMatch(base::equals);
         assertThat(base)
-                .isEqualTo(same)
                 .hasSameHashCodeAs(same)
                 .isNotEqualTo("other-type")
                 .isNotEqualTo(new Page("att-2", 0, 0L, 3L, 3, bytes, "text/plain", "a.txt"))
@@ -488,6 +490,7 @@ class AttachmentSupportBranchTest {
                 .contains("fileName=a.txt");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0510")
     @Test
     @DisplayName("AttachmentMaintenanceService.keyUses and AttachmentCheck.run batch disk key resolution")
     void attachmentMaintenanceAndCheckBatchKeyUses(@TempDir Path temp) {
@@ -582,26 +585,26 @@ class AttachmentSupportBranchTest {
         verify(mockMaint, never()).keyUse(any());
     }
 
-    private static ObjectProvider<AttachmentStore> providerOf(AtomicReference<AttachmentStore> holder) {
+    private static ObjectProvider<AttachmentStore> providerOf(AtomicReference<@Nullable AttachmentStore> holder) {
         return new ObjectProvider<>() {
             @Override
-            public AttachmentStore getObject(Object... args) {
+            public AttachmentStore getObject(@Nullable Object... args) {
+                return Objects.requireNonNull(holder.get());
+            }
+
+            @Override
+            public @Nullable AttachmentStore getIfAvailable() {
                 return holder.get();
             }
 
             @Override
-            public AttachmentStore getIfAvailable() {
-                return holder.get();
-            }
-
-            @Override
-            public AttachmentStore getIfUnique() {
+            public @Nullable AttachmentStore getIfUnique() {
                 return holder.get();
             }
 
             @Override
             public AttachmentStore getObject() {
-                return holder.get();
+                return Objects.requireNonNull(holder.get());
             }
 
             @Override
@@ -612,7 +615,7 @@ class AttachmentSupportBranchTest {
         };
     }
 
-    private static AttachmentProperties props(Path temp, String activeKeyId) {
+    private static AttachmentProperties props(Path temp, @Nullable String activeKeyId) {
         return new AttachmentProperties(temp.resolve("att"), temp.resolve("keys"), activeKeyId,
                 DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), 2, DataSize.ofBytes(0),
                 Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1));

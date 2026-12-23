@@ -3,6 +3,7 @@
 package org.veridger.cli.deploy;
 
 import java.io.IOException;
+import java.nio.file.FileSystem;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -11,27 +12,29 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryFlag;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.files.AclAccess;
+import org.veridger.files.PathGuards;
+import org.veridger.files.WellKnownAccount;
 import org.springframework.stereotype.Component;
 
 /**
  * The access of an installation on a file system with ACLs (Windows), written with the ACL view of {@link AclAccess} (the
  * {@code AclFileAttributeView} of {@code ledger-files}, the one place that takes it) and no {@code icacls}:
- * https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/attribute/AclFileAttributeView.html .
+ * <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/attribute/AclFileAttributeView.html">AclFileAttributeView</a>.
  * The rights are the ones the installer gave with {@code icacls}: the home is closed to every account but SYSTEM and
  * Administrators; the one service account (LocalService) reads and runs the jars, changes the settings and writes its logs and
  * the attachments. The secrets are the installing user's (a folder made by {@code prepare-host} has the ACL of
  * {@link org.veridger.files.ServicePrincipalAcl}: the installing user with everything, LocalService with
  * read), and nothing is handed over to the service account (the installing user stays the owner), and no privilege is used. An ACL is written whole ({@code setAcl}) and is not
  * propagated to the children by the file system: this class sets it on each path itself, and a folder's entries are inherited
- * by what is made in it afterwards.
+ * by what is made in it afterward.
  *
  * <p>A component, because {@link #set} changes the file system; the entries and the sets of rights are values and are built by
  * static functions ({@link #allow}, {@link #closed}, {@link #closedWith} ...) that touch nothing.
@@ -80,14 +83,22 @@ final class WindowsAccess {
     }
 
     /**
+     * A private folder of a host update: {@link #closed} and the account of this process with everything. The accounts are
+     * looked up on {@code fileSystem}, so this is asked for only where the file system has ACLs.
+     */
+    static List<AclEntry> closedToThisProcess(FileSystem fileSystem) throws IOException {
+        HostAccounts accounts = new SystemHostAccounts();
+        UserPrincipal system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
+        UserPrincipal administrators = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
+        return closedWith(system, administrators, new SystemProcessUser().current(fileSystem), FULL);
+    }
+
+    /**
      * Verifies that an existing path is neither a symbolic link or junction nor owned by an untrusted account before an elevated
      * run modifies its ACL or writes beneath it. Read-only: never changes ownership.
      */
     void requireTrustedOwner(Path path, Set<UserPrincipal> trustedOwners) throws IOException {
-        BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-        if (attrs.isSymbolicLink() || attrs.isOther()) {
-            throw new FileSystemException(path.toString(), null, "symbolic link or junction");
-        }
+        PathGuards.requireNotLink(path);
         UserPrincipal owner = Files.getOwner(path, LinkOption.NOFOLLOW_LINKS);
         if (!trustedOwners.contains(owner)) {
             throw new FileSystemException(path.toString(), null, "untrusted owner");

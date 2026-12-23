@@ -13,6 +13,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.security.web.SecurityFilterChain;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.config.OAuthKeyStartConfiguration;
 import org.veridger.mcp.config.OAuthPruneSchedule;
 import org.veridger.mcp.oauth.OAuthDiscoveryController;
@@ -29,12 +31,13 @@ import org.veridger.mcp.support.RawHttp.Reply;
 /**
  * A default installation does not turn OAuth on ({@code ledger.mcp.oauth.enabled} is not set): the MCP server must then
  * answer exactly as the release before OAuth did (the expected values were measured on that release with this test),
- * except that no answer sets a session cookie any more ({@link #RELEASED_401_HEADER_NAMES}). The
+ * except that no answer sets a session cookie anymore ({@link #RELEASED_401_HEADER_NAMES}). The
  * 401 challenge of {@code /mcp} is the one of Spring Security's bearer entry point with its own default
- * {@code resource_metadata} (the origin of the request), no OAuth bean of the server is in the context, and none of the
+ * {@code resource_metadata} (the origin of the request). No OAuth bean of the server is in the context. None of the
  * OAuth paths of the server answers, not even to a caller with the bearer token. The protected resource document is the
  * one that Spring Security's resource server serves by itself, as it did in that release.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class OAuthDisabledDefaultInstallTest {
 
@@ -60,6 +63,7 @@ class OAuthDisabledDefaultInstallTest {
     @Autowired
     private ApplicationContext context;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1036")
     @Test
     @DisplayName("OAS-01: with OAuth off, the 401 of /mcp without a token or with a wrong one carries the released challenge and headers, without the session cookie that the release set on a POST without a token")
     void unauthenticatedMcpAnswersWithTheReleasedChallenge(RawHttp http) {
@@ -73,6 +77,7 @@ class OAuthDisabledDefaultInstallTest {
         assertReleasedChallenge(probe, RELEASED_401_MCP_HEADER_NAMES);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1035")
     @Test
     @DisplayName("OAS-02: with OAuth off, no OAuth bean is in the context and no OAuth path answers, even with the bearer token")
     void noOAuthBeanAndNoOAuthEndpoint(RawHttp http) {

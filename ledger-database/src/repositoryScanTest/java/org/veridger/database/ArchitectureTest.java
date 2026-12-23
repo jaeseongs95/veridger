@@ -4,7 +4,6 @@ package org.veridger.database;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -34,9 +33,11 @@ import org.veridger.testing.SourceRules;
 import org.veridger.testing.TestSources;
 import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.transaction.annotation.Transactional;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The ARC rules that apply to the database module (the shared rules come from the domain test fixtures). */
+@VeridgerKind("UNIT")
 class ArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.database");
@@ -58,6 +59,10 @@ class ArchitectureTest {
                     "it overrides AbstractJdbcConfiguration.jdbcMappingContext of Spring Data JDBC, whose signature takes an "
                             + "Optional<NamingStrategy>; an override cannot change the type of a parameter"),
             PrincipleRules.NO_LOCK_ONLY_UPDATE, Map.of(
+                    "IdAllocator.java",
+                    "ANSI SQL (ANSI-004 forbids SELECT FOR UPDATE) requires a row pin on id_counter, so that a rename or a move of a "
+                            + "milestone takes the numbers of the history before the milestone, in the order of every other write; "
+                            + "taking a number instead would leave a gap in the history, which reads as a removed row",
                     "ProjectPinImpl.java",
                     "ANSI SQL (ANSI-004 forbids SELECT FOR UPDATE) requires a conditional row pin on project to serialize "
                             + "spec parent-chain and cross-project move write skew under READ COMMITTED without altering version",
@@ -88,6 +93,7 @@ class ArchitectureTest {
         return PrincipleRules.all(MAIN, MAIN_JAVA, PRINCIPLE_ALLOWED).stream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6472")
     @ParameterizedTest
     @MethodSource("principleRules")
     void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
@@ -169,6 +175,7 @@ class ArchitectureTest {
                         "jakarta.persistence..", "org.hibernate..", "org.springframework.data.jpa..")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6473")
     @DisplayName("TXD-003: the rule holds")
     @ParameterizedTest
     @MethodSource("rules")
@@ -176,27 +183,30 @@ class ArchitectureTest {
         rule.rule().check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6474")
     @Test
     @DisplayName("ARC-011: the history repository can insert and read, nothing else")
     void historyIsInsertAndReadOnly() {
         assertThat(Stream.of(HistoryRepository.class.getMethods()).map(Method::getName).collect(
-                java.util.stream.Collectors.toSet())).containsExactlyInAnyOrder("insert", "findById", "findByIdIn",
-                "findByEntityAndEntityIdOrderById", "findByOperationKeyOrderById");
+                java.util.stream.Collectors.toSet())).containsExactlyInAnyOrder("insert", "insertAll", "findById",
+                "findByIdIn", "findByEntityAndEntityIdOrderById");
         assertThat(HistoryRepository.class.getInterfaces()).extracting(Class::getSimpleName)
                 .containsExactlyInAnyOrder("Repository", "Insertable");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6475")
     @Test
     @DisplayName("OPK-025: the receipt repository inserts and reads by author and operation key, nothing else (the @Id of Receipt "
             + "names the operation key only, while the primary key of the table is the pair, so no save, findById or deleteById by one key)")
     void receiptsAreInsertAndReadByTheAuthorAndKeyOnly() {
         Class<?> receipts = org.veridger.database.repository.ReceiptRepository.class;
         assertThat(Stream.of(receipts.getMethods()).map(Method::getName).collect(java.util.stream.Collectors.toSet()))
-                .containsExactlyInAnyOrder("insert", "findByAuthorIdAndOperationKey");
+                .containsExactlyInAnyOrder("insert", "insertAll", "findByAuthorIdAndOperationKey");
         assertThat(receipts.getInterfaces()).extracting(Class::getSimpleName)
                 .containsExactlyInAnyOrder("Repository", "Insertable");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6476")
     @Test
     @DisplayName("ARC-017: configuration properties are records")
     void configurationPropertiesAreRecords() {
@@ -204,7 +214,8 @@ class ArchitectureTest {
     }
 
     /** A class with a code unit that has a catch block for {@code throwable}. */
-    private static ArchCondition<JavaClass> notCatch(String throwable) {
+    private static ArchCondition<JavaClass> notCatchSqlException() {
+        String throwable = "java.sql.SQLException";
         return new ArchCondition<>("not catch " + throwable) {
             @Override
             public void check(JavaClass type, ConditionEvents events) {
@@ -222,14 +233,16 @@ class ArchitectureTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6477")
     @Test
     @DisplayName("ARC-036 catch rules: no SQLException catch outside the driver boundary, no empty catch, no broad catch")
     void arc036_catchRules() {
         classes().that().resideOutsideOfPackage("org.veridger.database.driver..")
-                .should(notCatch("java.sql.SQLException")).check(MAIN);
+                .should(notCatchSqlException()).check(MAIN);
         assertThat(CodingScan.catchProblems(Set.of(), "driver", TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6478")
     @Test
     @DisplayName("ARC-037 string rules: literal first in equals, no == on strings, no string switch, no intern(), no new String(")
     void arc037_stringRules() {
@@ -241,6 +254,7 @@ class ArchitectureTest {
         assertThat(CodingScan.stringProblems(Set.of(), TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6479")
     @Test
     @DisplayName("ARC-008/025/032 and the text part of ARC-002: sources")
     void sourceRules() {
@@ -253,24 +267,21 @@ class ArchitectureTest {
         assertThat(SourceRules.forbiddenBuildSwitches(List.of(Path.of("build.gradle.kts")))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6480")
     @Test
     @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
     void arc1x01_noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
     }
 
-    @Test
-    @DisplayName("ARC-1X-02 / M1X-005 no class of the module depends on the migration tool")
-    void arc1x02_noDependencyOnTheMigrationTool() {
-        NoOneXRules.noDependencyOnTheMigrationTool().check(MAIN);
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6481")
     @Test
     @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
     void arc1x03_noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6482")
     @Test
     @DisplayName("OPK-017 no main source or resource of the module uses a name of the retired request key (request_id, batch_request_id, RequestId): the key of a write is the operationKey")
     void opk017_noRetiredRequestKeyName() {

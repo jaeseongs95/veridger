@@ -15,12 +15,15 @@ import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * (the admin side; the MCP side is {@code CodeRowWireTest}, the reactivation confirmation is ADM-005 in {@code FormsTest}):
  * the state of a code is the enum {@code CodeState}, and the codes page shows an active and a retired code with the same texts as
  * before, {@code ACTIVE} and {@code INACTIVE} in the state of the row and the labels of the badge.
  */
+@VeridgerKind("INT")
 @AdminTest
 class CodesPageStateTest {
 
@@ -32,6 +35,7 @@ class CodesPageStateTest {
     @Autowired
     private CommonCodeService codes;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7594")
     @Test
     @DisplayName("the codes page shows an active and a retired code with the states ACTIVE and INACTIVE and their labels")
     void theCodesPageShowsBothStates() throws Exception {

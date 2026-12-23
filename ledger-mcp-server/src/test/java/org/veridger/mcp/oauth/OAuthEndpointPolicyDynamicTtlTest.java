@@ -26,8 +26,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
-import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -37,6 +37,8 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.server.resource.BearerTokenError;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
@@ -45,33 +47,16 @@ import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller
 import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.mcp.config.LedgerMcpProperties;
 
+@VeridgerKind("UNIT")
 @Isolated("captures the shared log of the OAuth entry point, which the other OAuth tests write to")
 class OAuthEndpointPolicyDynamicTtlTest {
 
-    private static <T> ObjectProvider<T> providerOf(T value) {
-        return new ObjectProvider<>() {
-            @Override
-            public T getObject(Object... args) throws BeansException {
-                return value;
-            }
-
-            @Override
-            public T getIfAvailable() throws BeansException {
-                return value;
-            }
-
-            @Override
-            public T getIfUnique() throws BeansException {
-                return value;
-            }
-
-            @Override
-            public T getObject() throws BeansException {
-                return value;
-            }
-        };
+    /** A provider without a bean: the endpoint of the server stays at its default. */
+    private static ObjectProvider<McpServerStreamableHttpProperties> noStreamableSettings() {
+        return new StaticListableBeanFactory().getBeanProvider(McpServerStreamableHttpProperties.class);
     }
 
     /** Runtime settings of the database in the given state that narrow nothing else. */
@@ -124,6 +109,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
                         Duration.ofDays(7)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6735")
     @Test
     @DisplayName("OAuthEndpointPolicy.tokenPolicy() caches reads within TTL, refreshes without restart, and preserves retired-key retention window")
     void tokenPolicyCachesRefreshesAndPreservesRetentionWindow() {
@@ -132,7 +118,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T12:00:00Z"));
         OAuthTokenPolicyService policyService = mock(OAuthTokenPolicyService.class);
         OAuthEndpointPolicy endpointPolicy = new OAuthEndpointPolicy(
-                properties, providerOf(null), policyService, mutableClock(now), mock(OAuthSettingService.class));
+                properties, noStreamableSettings(), policyService, mutableClock(now), mock(OAuthSettingService.class));
 
         // 1. Unset in DB -> uses local.yaml defaults (15m / 30d); repeated calls within 5s hit DB once.
         when(policyService.resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30)))
@@ -153,9 +139,9 @@ class OAuthEndpointPolicyDynamicTtlTest {
         TokenPolicy updated = endpointPolicy.tokenPolicy();
         assertThat(updated.accessTokenTtl()).isEqualTo(Duration.ofMinutes(1));
         assertThat(updated.refreshTokenTtl()).isEqualTo(Duration.ofMinutes(5));
-        assertThat(updated.retiredKeyLifetime()).isGreaterThanOrEqualTo(OAuthTokenPolicyService.MAX_ACCESS_TTL);
+        assertThat(updated.retiredKeyLifetime()).isGreaterThanOrEqualTo(OAuthTokenLifetimes.MAX_ACCESS);
         assertThat(endpointPolicy.existingTokenRetentionWindow())
-                .isGreaterThanOrEqualTo(OAuthTokenPolicyService.MAX_ACCESS_TTL);
+                .isGreaterThanOrEqualTo(OAuthTokenLifetimes.MAX_ACCESS);
         verify(policyService, times(2)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
     }
 
@@ -167,7 +153,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
         when(policyService.resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30)))
                 .thenReturn(new EffectiveTokenPolicy(Duration.ofMinutes(10), Duration.ofDays(14), true,
                         "passkey:owner", Instant.parse("2026-12-09T12:00:00Z")));
-        OAuthEndpointPolicy endpointPolicy = new OAuthEndpointPolicy(oauthProperties(true), providerOf(null),
+        OAuthEndpointPolicy endpointPolicy = new OAuthEndpointPolicy(oauthProperties(true), noStreamableSettings(),
                 policyService, mutableClock(now), mock(OAuthSettingService.class));
 
         assertThat(endpointPolicy.tokenPolicy().accessTokenTtl()).isEqualTo(Duration.ofMinutes(10));
@@ -180,10 +166,11 @@ class OAuthEndpointPolicyDynamicTtlTest {
         verify(policyService, times(2)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6736")
     @Test
     @DisplayName("OAuthBearerEntryPoint advertises RFC 9728 metadata when OAuth is enabled and logs structured challenge reasons")
     void bearerEntryPointAdvertisesMetadataAndClassifiesChallengeReasons() {
-        OAuthEndpointPolicy enabledPolicy = new OAuthEndpointPolicy(oauthProperties(true), providerOf(null),
+        OAuthEndpointPolicy enabledPolicy = new OAuthEndpointPolicy(oauthProperties(true), noStreamableSettings(),
                 mock(OAuthTokenPolicyService.class), Clock.systemUTC(), runtimeState(OAuthOperationalState.ON));
         OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(enabledPolicy);
 
@@ -231,7 +218,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
         }
 
         // Disabled OAuth leaves Spring Security's default entry point untouched
-        OAuthEndpointPolicy disabledPolicy = new OAuthEndpointPolicy(oauthProperties(false), providerOf(null),
+        OAuthEndpointPolicy disabledPolicy = new OAuthEndpointPolicy(oauthProperties(false), noStreamableSettings(),
                 mock(OAuthTokenPolicyService.class), Clock.systemUTC(), mock(OAuthSettingService.class));
         OAuthBearerEntryPoint disabledEntryPoint = new OAuthBearerEntryPoint(disabledPolicy);
         MockHttpServletResponse disabledResp = new MockHttpServletResponse();
@@ -245,7 +232,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
     @Test
     @DisplayName("OAuthBearerEntryPoint names no resource_metadata while OAuth is turned off at run time, and keeps the error of the challenge")
     void bearerEntryPointNamesNoMetadataWhileOAuthIsOff() {
-        OAuthEndpointPolicy offPolicy = new OAuthEndpointPolicy(oauthProperties(true), providerOf(null),
+        OAuthEndpointPolicy offPolicy = new OAuthEndpointPolicy(oauthProperties(true), noStreamableSettings(),
                 mock(OAuthTokenPolicyService.class), Clock.systemUTC(), runtimeState(OAuthOperationalState.OFF));
         OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(offPolicy);
 
@@ -266,6 +253,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
                 + "scope=\"mcp:tools\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6737")
     @Test
     @DisplayName("OAuthCallerAuthentication exposes verified caller attributes and isolates sessionKey by author and client")
     void callerAuthenticationExposesCallerAttributes() {

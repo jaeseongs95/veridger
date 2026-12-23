@@ -14,6 +14,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.RawHttp;
@@ -26,6 +28,7 @@ import org.veridger.mcp.support.RawHttp.Reply;
  * logs its security and its own code at DEBUG, and no thread dump. {@code TransportTest} (MCC-018) holds that the Actuator
  * endpoints that show settings are not there.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @ExtendWith(OutputCaptureExtension.class)
 @TestPropertySource(properties = {"logging.level.org.springframework.security=DEBUG",
@@ -48,6 +51,7 @@ class SecretNeverShownTest {
         return dump.toString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0659")
     @Test
     @DisplayName("SEC-008: the secret appears in no response body or header (health, Actuator paths, refusals, a bad frame, a failing route), in no log line and in no thread dump of the running server")
     void sec008_theSecretIsNeverShown(RawHttp http, CapturedOutput output) {

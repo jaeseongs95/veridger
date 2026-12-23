@@ -15,12 +15,16 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** (wire): what travels between the light client and the resident program. */
+@VeridgerKind("UNIT")
 class WireTest {
 
     private final Wire wire = new Wire();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2444")
     @Test
     @DisplayName("a call and an answer survive the wire byte for byte: Korean words, an empty input, every byte value, three output streams")
     void roundTrip() throws IOException {
@@ -50,13 +54,14 @@ class WireTest {
         out.writeInt(arguments);
         for (int i = 0; i < Math.min(arguments, 1); i++) {
             out.writeInt(firstArgumentLength);
-            out.write(new byte[Math.max(0, Math.min(firstArgumentLength, 100))]);
+            out.write(new byte[Math.clamp(firstArgumentLength, 0, 100)]);
         }
         out.writeInt(stdinLength);
         out.write(new byte[actualStdin]);
         return bytes.toByteArray();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2445")
     @Test
     @DisplayName("a request that lies about its sizes is refused before anything is allocated: too many words, a negative or huge length, a body that ends early, bytes after the end")
     void refusesWhatIsOutsideTheLimits() throws IOException {
@@ -80,6 +85,7 @@ class WireTest {
         assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(new byte[2]))).isInstanceOf(IOException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2446")
     @Test
     @DisplayName("the limit of the standard input is far above the largest attachment chunk (349528 characters) and the limit of the request holds the words and the lengths")
     void limitsAreSane() {
@@ -98,6 +104,24 @@ class WireTest {
         assertThat((long) Wire.MAX_ANSWER_BODY_BYTES)
                 .isEqualTo(Integer.BYTES + Integer.BYTES + (long) Wire.MAX_ANSWER_STREAM_BYTES + Integer.BYTES
                         + Wire.MAX_ANSWER_STREAM_BYTES);
+    }
+
+    @Test
+    @DisplayName("a call or an answer beyond a limit is refused when it is encoded, before a byte is sent: too many words, a word, the standard input, the standard output or the standard error over its limit")
+    void refusesToSendWhatIsOutsideTheLimits() throws IOException {
+        assertThatThrownBy(() -> wire.encode(new HookCall(java.util.Collections.nCopies(Wire.MAX_ARGUMENTS + 1, "w"),
+                new byte[0]))).isInstanceOf(IOException.class).hasMessageContaining("words");
+        assertThatThrownBy(() -> wire.encode(new HookCall(List.of("w".repeat(Wire.MAX_ARGUMENT_BYTES + 1)), new byte[0])))
+                .isInstanceOf(Wire.LimitExceededException.class).hasMessageContaining("a word of the call");
+        assertThatThrownBy(() -> wire.encode(new HookCall(List.of("codex"), new byte[Wire.MAX_STDIN_BYTES + 1])))
+                .isInstanceOf(Wire.LimitExceededException.class).hasMessageContaining("the standard input of the call");
+        assertThatThrownBy(() -> wire.encode(new HookAnswer(0, new byte[Wire.MAX_ANSWER_STREAM_BYTES + 1], new byte[0])))
+                .isInstanceOf(Wire.LimitExceededException.class).hasMessageContaining("the standard output of the answer");
+        assertThatThrownBy(() -> wire.encode(new HookAnswer(0, new byte[0], new byte[Wire.MAX_ANSWER_STREAM_BYTES + 1])))
+                .isInstanceOf(Wire.LimitExceededException.class).hasMessageContaining("the standard error of the answer");
+        // at the limits the call is sent
+        assertThat(wire.encode(new HookCall(java.util.Collections.nCopies(Wire.MAX_ARGUMENTS, "w".repeat(Wire.MAX_ARGUMENT_BYTES)),
+                new byte[0]))).isNotEmpty();
     }
 
     /** The start of an answer body: the exit code and the length of the standard output, with no content after them. */
@@ -149,6 +173,7 @@ class WireTest {
                 .isNotInstanceOf(Wire.LimitExceededException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2443")
     @Test
     @DisplayName("HookCall, HookAnswer, and ResidentAddress enforce content-based equality, hashCode, and secret redaction")
     void recordEqualityAndResidentSecret() {

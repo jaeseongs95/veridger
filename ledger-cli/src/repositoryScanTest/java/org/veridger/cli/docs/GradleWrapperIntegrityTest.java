@@ -18,6 +18,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the build tool is pinned like the dependencies are. The distribution that the wrapper downloads is fixed by its
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.Test;
  * sum of the wrapper jar is the text of {@code https://services.gradle.org/distributions/gradle-9.9.4-wrapper.jar.sha256}.
  * Moving to another Gradle version means taking both from the same place.
  */
+@VeridgerKind("UNIT")
 class GradleWrapperIntegrityTest {
 
     private static final String VERSION = "9.9.4";
@@ -37,7 +40,7 @@ class GradleWrapperIntegrityTest {
     private static final List<String> WORKFLOWS = List.of(".github/workflows/repository-checks.yml",
             ".github/workflows/release-candidate-verification.yml", ".github/workflows/release-publish.yml");
     private static final String VALIDATION = "uses: gradle/actions/wrapper-validation@";
-    private static final Pattern JOB = Pattern.compile("(?m)^  ([a-z][a-z0-9-]*):\\n");
+    private static final Pattern JOB = Pattern.compile("(?m)^ {2}([a-z][a-z0-9-]*):\\n");
 
     private static Properties wrapperProperties() {
         Properties properties = new Properties();
@@ -73,6 +76,7 @@ class GradleWrapperIntegrityTest {
         return job.contains("gradlew") || job.contains("setup-gradle");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6141")
     @Test
     @DisplayName("gradle-wrapper.properties fixes the distribution by its SHA-256 sum (distributionSha256Sum) next to the https services.gradle.org URL of that version, and keeps the check of the URL")
     void theDistributionIsFixedByItsSum() {
@@ -84,6 +88,7 @@ class GradleWrapperIntegrityTest {
         assertThat(properties.getProperty("validateDistributionUrl")).isEqualTo("true");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6142")
     @Test
     @DisplayName("the wrapper jar of the repository is the one that Gradle published for that version (its SHA-256 is the published one)")
     void theWrapperJarIsThePublishedOne() throws IOException, NoSuchAlgorithmException {
@@ -92,6 +97,7 @@ class GradleWrapperIntegrityTest {
         assertThat(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(jar))).isEqualTo(WRAPPER_JAR_SHA256);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6143")
     @Test
     @DisplayName("every job of the three workflows that runs Gradle validates the wrapper first, before the first step that sets up or runs Gradle")
     void everyGradleJobValidatesTheWrapperFirst() {
@@ -112,7 +118,8 @@ class GradleWrapperIntegrityTest {
                 assertThat(checkout).as(name + " checks the repository out").isNotNegative().isLessThan(validation);
             }
         }
-        // repository-checks: ubuntu, windows, licenses and sonar; release-candidate-verification: sonar; release-publish: build
+        // the jobs: four of repository-checks (Ubuntu, Windows, the licenses, SonarQube), one of release-candidate-verification
+        // (SonarQube) and one of release-publish (the build)
         assertThat(checked).isEqualTo(6);
     }
 
@@ -120,6 +127,7 @@ class GradleWrapperIntegrityTest {
         return index < 0 ? Integer.MAX_VALUE : index;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6144")
     @Test
     @DisplayName("the validation action is pinned by commit SHA with the version as a comment in all three workflows (pinned the two checks like the signing workflow)")
     void theValidationActionIsPinnedLikeItsNeighbours() {

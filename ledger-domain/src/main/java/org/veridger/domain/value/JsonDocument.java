@@ -2,6 +2,7 @@
 
 package org.veridger.domain.value;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -13,13 +14,14 @@ public record JsonDocument(String text) {
 
     public static final JsonDocument EMPTY_OBJECT = new JsonDocument("{}");
 
-    public JsonDocument {
+    public JsonDocument(@Nullable String text) {
         if (text == null || text.isBlank()) {
             throw ValidationException.invalid("json", ValidationReason.MUST_NOT_BE_BLANK);
         }
+        this.text = text;
     }
 
-    public static JsonDocument of(String text) {
+    public static JsonDocument of(@Nullable String text) {
         return new JsonDocument(text);
     }
 }

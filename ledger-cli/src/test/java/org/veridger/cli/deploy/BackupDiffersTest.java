@@ -13,6 +13,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 
@@ -22,6 +24,7 @@ import org.veridger.cli.FailureException;
  * of the host with {@link HostFiles#failure}: HOST_FAILED naming both files, never the raw
  * {@code FileAlreadyExistsException}.
  */
+@VeridgerKind("UNIT")
 class BackupDiffersTest {
 
     private static final String FOREIGN = "[Unit]\nDescription=hand-written\n";
@@ -35,6 +38,7 @@ class BackupDiffersTest {
     /** The paths of the unit are Linux paths: the platform that wrote them puts them below the root. */
     private final ServicePlatform linux = DeployTestBeans.platforms().of(DeployLayout.Platform.LINUX);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6273")
     @Test
     @DisplayName("a file that this command did not render and a backup with other bytes: BackupDiffersException naming both files, nothing of either changed; prepare-host reports it as HOST_FAILED naming both files, not as FileAlreadyExistsException")
     void otherBytesAreRefused() throws IOException {
@@ -44,7 +48,7 @@ class BackupDiffersTest {
         Files.writeString(unit, FOREIGN + "# changed since\n", StandardCharsets.UTF_8);
         Files.writeString(backup, FOREIGN, StandardCharsets.UTF_8);
 
-        assertThatThrownBy(() -> files.writeIntoHost(linux, tmp, List.of(new RenderedFile(UNIT, RENDERED)), (path, how) -> { }))
+        assertThatThrownBy(() -> files.writeIntoHost(linux, tmp, List.of(new RenderedFile(UNIT, RENDERED)), (_, _) -> { }))
                 .isInstanceOfSatisfying(DeployFiles.BackupDiffersException.class, refused -> {
                     assertThat(refused.getFile()).isEqualTo(unit.toString());
                     assertThat(refused.getOtherFile()).isEqualTo(backup.toString());

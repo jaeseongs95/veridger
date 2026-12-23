@@ -20,6 +20,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.FileProtection;
+import org.veridger.files.PathGuards;
 
 /**
  * Creates the folders and files of the state folder so that no other account can reach them. The protection is the one of
@@ -71,8 +72,12 @@ public final class OwnerOnlyFiles {
         return protection;
     }
 
-    /** The folder and the parents that are missing, each given the protection at creation. */
+    /**
+     * The folder and the parents that are missing, each given the protection at creation. A path whose {@code ..} steps back over
+     * a link is refused, and a new folder that could not be made private is deleted again: the next call would use it as it is.
+     */
     public void createDirectories(Path directory) throws IOException {
+        PathGuards.requirePlainStepsBack(directory);
         Path normalized = directory.toAbsolutePath().normalize();
         if (existingDirectory(normalized)) {
             return;
@@ -87,11 +92,17 @@ public final class OwnerOnlyFiles {
             Path next = missing.get(i);
             try {
                 Files.createDirectory(next, protection.directoryAttributes());
-                require(next);
             } catch (FileAlreadyExistsException existing) {
                 if (!Files.isDirectory(next, LinkOption.NOFOLLOW_LINKS)) {
                     throw existing;
                 }
+                continue;
+            }
+            try {
+                require(next);
+            } catch (IOException failure) {
+                deleteQuietly(next, failure);
+                throw failure;
             }
         }
     }

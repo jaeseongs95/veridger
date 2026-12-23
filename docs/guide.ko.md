@@ -19,16 +19,19 @@
 | [README](../README.ko.md) | 제품 소개, 품질 배지, 관리자 화면, 빠른 시작 |
 | [사용자 가이드](user-guide.ko.md) | 프로젝트·마일스톤·명세·이슈·작업·출시 기준·이력 관리 |
 | [관리자 가이드](administration.ko.md) | 소유자 인증, 세션 권한, 첨부, 업데이트 설정 |
-| [테스트 클라이언트 어댑터](test-adapters.ko.md) | JUnit 5, Maven, Gradle, Jest, Vitest, pytest에서 Veridger 테스트 매니페스트 v2와 결과 파일 생성 |
+| [테스트 클라이언트 어댑터](test-adapters.ko.md) | JUnit 5, Maven, Gradle, Jest, Vitest, pytest에서 Veridger 테스트 매니페스트 v3와 결과 파일 생성 |
 | [에이전트 연동 가이드](client-hooks.ko.md) | MCP 연결, 호스트별 훅 설치, PC 호스트 키 등록과 연결 확인 |
 | [OAuth 원격 MCP 클라이언트](remote-mcp-clients.ko.md) | OAuth 켜기, 원격 MCP 클라이언트 등록과 승인, 해지, 서명 키 교체, 연결 문제 해결 |
 | [실전 활용 가이드](workflows.ko.md) | 다중 에이전트 협업, 독립 검수, 출시 판단 |
+| [독립 검수 지침](independent-review.ko.md) | 검수 범위, 실행 확인, 게이트, 판정, 장부 기록 |
 | [아키텍처](architecture.ko.md) | 모듈, 도메인 모델, 트랜잭션과 신뢰 경계 |
+| [인덱스](database-indexes.ko.md) | 데이터베이스 인덱스별 목적, 쿼리, 찾는 열 |
 | [MCP 레퍼런스](mcp.ko.md) | 도구별 입력·출력·오류·권한 |
 | [운영 및 장애 대응](operations.ko.md) | 설치, 마이그레이션, 백업, 복구, 장애 진단 |
+| [Docker 및 Compose](docker.ko.md) | 컨테이너 이미지를 빌드하고 Linux에서 Compose로 서버, 마이그레이션, CLI를 실행합니다. |
 | [호환성과 지원](compatibility.ko.md) | 업그레이드 경로, 서버와 동작하는 클라이언트, 지원 중단 절차, 수정을 받는 릴리스, 지원 플랫폼 |
 
-[장부 개념](concepts.ko.md) · [설치와 설정](installation.ko.md) · [1.x에서 마이그레이션](migration.ko.md) · [개발과 시험](development.ko.md)
+[장부 개념](concepts.ko.md) · [설치와 설정](installation.ko.md) · [개발과 시험](development.ko.md)
 
 <details>
 <summary>이전 가이드 링크</summary>
@@ -48,9 +51,6 @@
 - <a id="ledger-cli"></a>[ledger-cli](administration.ko.md#ledger-cli)
 - <a id="관리-웹"></a>[관리 웹](administration.ko.md#관리-웹)
 - <a id="클라이언트-훅"></a>[클라이언트 훅](client-hooks.ko.md#클라이언트-훅)
-- <a id="1x에서-업그레이드"></a>[1.x에서 업그레이드](migration.ko.md#1x에서-업그레이드)
-- <a id="가져오기가-하는-일"></a>[가져오기가 하는 일](migration.ko.md#가져오기가-하는-일)
-- <a id="1x-원본의-설정"></a>[1.x 원본의 설정](migration.ko.md#1x-원본의-설정)
 - <a id="빌드와-시험"></a>[빌드와 시험](development.ko.md#빌드와-시험)
 - <a id="시험-데이터베이스"></a>[시험 데이터베이스](development.ko.md#시험-데이터베이스)
 - <a id="자원이-작은-기계에서-시험-jvm을-제한하는-선택-속성"></a>[자원이 작은 기계에서 시험 JVM을 제한하는 선택 속성](development.ko.md#자원이-작은-기계에서-시험-jvm을-제한하는-선택-속성)

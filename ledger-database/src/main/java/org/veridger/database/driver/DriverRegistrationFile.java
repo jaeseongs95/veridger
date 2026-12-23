@@ -5,14 +5,16 @@ package org.veridger.database.driver;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.files.FileModes;
+import org.veridger.files.NewFile;
+import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -27,7 +29,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  *
  * <p>One bean serves the admin web and the command line tool. Where the file is differs by program (each has its own
  * setting), so each program supplies one {@link Location}; the YAML mapper is made here, once, because Spring Boot has no
- * YAML mapper bean (its Jackson auto-configuration makes the JSON one) and both programs read and write the same file.
+ * YAML mapper bean (its Jackson autoconfiguration makes the JSON one) and both programs read and write the same file.
  *
  * <p>Registering a driver is the audit row of the owner's trail and the replacement of this file. A file cannot be rolled
  * back, so {@link #register} orders the two the way principle 4.4 asks (no file I/O inside a transaction, the follow-up
@@ -69,8 +71,35 @@ public final class DriverRegistrationFile {
     public record Entry(String jar, String className, String sha256, Instant registeredAt) {
     }
 
-    /** A new file that is written but not yet in place: the temporary file and the file it will replace. */
-    private record Pending(Path temporary, Path target) {
+    /**
+     * A new file that is written but not yet in place: its folder, held open so that the replacement happens where the file was
+     * written, and its temporary name. Closing it removes a file that was not put into place and lets the folder go.
+     */
+    private record Pending(PinnedDirectory folder, String temporary, Path target) implements AutoCloseable {
+
+        /**
+         * The one atomic move. It fails where the file system cannot do it, and that is not hidden: a half-written registration
+         * would stop the next start.
+         */
+        void replace() {
+            try {
+                folder.moveWithin(temporary, target.getFileName().toString(), NewFile.Existing.ANY_FILE);
+            } catch (IOException e) {
+                // logged here because the caller of a commit sees only that it failed; the same failure goes on to it
+                LOG.error("the driver registration file {} could not be replaced; it is as it was (when this follows a "
+                        + "committed audit row, the row records the attempt)", target, e);
+                throw new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of(), e);
+            }
+        }
+
+        @Override
+        public void close() {
+            try (folder) {
+                folder.deleteIfExists(temporary);
+            } catch (IOException e) {
+                LOG.warn("cannot remove the temporary registration file {}", target.resolveSibling(temporary), e);
+            }
+        }
     }
 
     private static final Logger LOG = LoggerFactory.getLogger(DriverRegistrationFile.class);
@@ -121,14 +150,11 @@ public final class DriverRegistrationFile {
             throw new IllegalStateException("the driver registration file is written outside a transaction: "
                     + "the audit row opens its own");
         }
-        Pending pending = prepare(registration);
-        try {
+        // whatever happens, the new file is not left behind: closing it finds nothing after the replacement, and removes it when
+        // the audit row or the replacement failed
+        try (Pending pending = prepare(registration)) {
             auditRow.run();
-            replace(pending);
-        } finally {
-            // whatever happened, the new file is not left behind: after the replacement it has been moved (or removed
-            // after a failed move) and this finds nothing; when the audit row failed, this is what removes it
-            discard(pending);
+            pending.replace();
         }
     }
 
@@ -137,54 +163,33 @@ public final class DriverRegistrationFile {
      * {@link #register}). For a caller that has no audit row to wait for; a caller that has one uses {@link #register}.
      */
     public void write(DriverRegistration registration) {
-        replace(prepare(registration));
+        try (Pending pending = prepare(registration)) {
+            pending.replace();
+        }
     }
 
     /** The new file next to the old one (same directory, so the move is atomic), readable by the owner and the group. */
     private Pending prepare(DriverRegistration registration) {
         Document document = new Document(new Document.Ledger(new Document.Jdbc(new Document.Driver(
-                registration.jar().toString(), registration.className(), registration.sha256(),
-                registration.registeredAt()))));
-        Path directory = file.getParent();
-        Path temporary = null;
-        boolean prepared = false;
+                Objects.requireNonNull(registration.jar(), "jar").toString(),
+                Objects.requireNonNull(registration.className(), "className"),
+                Objects.requireNonNull(registration.sha256(), "sha256"),
+                Objects.requireNonNull(registration.registeredAt(), "registeredAt")))));
+        String temporary = "..jdbc-driver-" + UUID.randomUUID() + ".tmp";
         try {
-            Files.createDirectories(directory);
-            temporary = Files.createTempFile(directory, "..jdbc-driver-", ".tmp");
-            YAML.writeValue(temporary, document);
-            FileModes.apply(temporary, FileModes.GROUP_READABLE);
-            prepared = true;
-            return new Pending(temporary, file);
-        } catch (IOException e) {
-            throw new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of(), e);
-        } finally {
-            if (!prepared && temporary != null) {
-                discard(new Pending(temporary, file));
+            Files.createDirectories(file.getParent());
+            // the folder is set by the owner and may be reached through a link
+            PinnedDirectory folder = PinnedDirectory.open(file.getParent().toRealPath());
+            Pending pending = new Pending(folder, temporary, file);
+            try {
+                folder.writeAtomic(temporary, NewFileMode.GROUP_READABLE, out -> out.write(YAML.writeValueAsBytes(document)));
+            } catch (IOException | RuntimeException unwritten) {
+                pending.close();
+                throw unwritten;
             }
-        }
-    }
-
-    /**
-     * The one atomic move. {@link StandardCopyOption#ATOMIC_MOVE} fails (AtomicMoveNotSupportedException) where the file
-     * system cannot do it, and that is not hidden: a half-written registration would stop the next start.
-     */
-    private static void replace(Pending pending) {
-        try {
-            Files.move(pending.temporary(), pending.target(), StandardCopyOption.ATOMIC_MOVE);
+            return pending;
         } catch (IOException e) {
-            // logged here because the caller of a commit sees only that it failed; the same failure goes on to it
-            LOG.error("the driver registration file {} could not be replaced; it is as it was (when this follows a "
-                    + "committed audit row, the row records the attempt)", pending.target(), e);
-            discard(pending);
             throw new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of(), e);
-        }
-    }
-
-    private static void discard(Pending pending) {
-        try {
-            Files.deleteIfExists(pending.temporary());
-        } catch (IOException e) {
-            LOG.warn("cannot remove the temporary registration file {}", pending.temporary(), e);
         }
     }
 }

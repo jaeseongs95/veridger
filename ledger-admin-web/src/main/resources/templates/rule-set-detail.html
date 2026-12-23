@@ -43,7 +43,7 @@
       <div class="form-actions">
         <code th:text="${ruleSet.setCode()}">COMMON</code>
         <span th:class="${ruleSet.state().name() == 'ACTIVE'} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
-              th:text="#{${'rules.setState.' + ruleSet.state().name()}}">Active</span>
+              th:text="${@labels.ruleSetState(ruleSet.state().name())}">Active</span>
         <span th:if="${ruleSet.allProjects()}" class="badge badge-PASS" th:text="#{rules.set.allProjects}">All projects</span>
         <span class="badge" th:text="#{rules.summary.rev(${ruleSet.latestRevNo() != null ? ruleSet.latestRevNo() : 0})}">Rev 0</span>
       </div>
@@ -64,7 +64,7 @@
       </form>
 
       <div th:if="${!ruleSet.allProjects()}">
-        <h3 th:text="#{rules.sets.linkedProjectsTitle}">Linked projects</h3>
+        <h2 th:text="#{rules.sets.linkedProjectsTitle}">Linked projects</h2>
         <p th:if="${linkedProjects.isEmpty()}" class="hint" th:text="#{rules.sets.noLinkedProjects}">Not linked to any project yet.</p>
         <div th:unless="${linkedProjects.isEmpty()}" class="pill-list">
           <a th:each="pid : ${linkedProjects}" class="button secondary btn-sm"
@@ -74,16 +74,16 @@
       </div>
 
       <div th:if="${togglePreview != null}" class="card">
-        <h3 th:text="${ruleSet.allProjects()} ? #{rules.sets.disableGlobalTitle} : #{rules.sets.enableGlobalTitle}">
+        <h2 th:text="${ruleSet.allProjects()} ? #{rules.sets.disableGlobalTitle} : #{rules.sets.enableGlobalTitle}">
           All-projects scope
-        </h3>
+        </h2>
         <dl class="facts">
           <dt th:text="#{rules.publish.affectedCount}">Affected projects</dt>
           <dd class="num" th:text="${togglePreview.affectedProjectCount()}">0</dd>
           <dt th:text="#{rules.publish.byteUsage}">Max canonical bytes</dt>
           <dd class="num" th:text="${togglePreview.maxObservedBytes()} + ' / 65536 B'">0 / 65536 B</dd>
         </dl>
-        <p th:if="${togglePreview.limitExceeded()}" class="alert alert-danger" role="alert"
+        <p th:if="${togglePreview.limitExceeded()}" class="alert alert-danger"
            th:text="#{rules.publish.limitExceeded(${#strings.listJoin(togglePreview.exceededProjects(), ', ')})}">
           Limit exceeded on projects.
         </p>
@@ -93,7 +93,9 @@
           <th:block th:replace="~{rule-fragments :: reauthPanel('toggle', ${reauthMethod}, ${reauthFresh}, ${reauthReturnTo})}"></th:block>
           <div class="form-field">
             <label for="toggle-reason" th:text="#{history.reason}">Reason</label>
-            <textarea id="toggle-reason" name="reason" required minlength="10" maxlength="1000" rows="2"></textarea>
+            <textarea id="toggle-reason" name="reason" required minlength="10" maxlength="1000" rows="2"
+                      aria-describedby="toggle-reason-hint"></textarea>
+            <p id="toggle-reason-hint" class="hint" th:text="#{form.error.MUST_BE_CHARS_RANGE('10', '1000')}">Use 10 to 1000 characters.</p>
           </div>
           <div class="form-actions">
             <button type="submit" class="danger"
@@ -132,16 +134,16 @@
             <div class="deliverable-card-badges">
               <code th:text="${r.ruleId()}">R-1</code>
               <span class="badge" th:text="|v${r.verNo()}|">v1</span>
-              <span class="badge" th:text="#{${'rules.level.' + r.level().name()}}">MUST</span>
-              <span class="badge" th:text="#{${'rules.role.' + r.role().name()}}">ALL</span>
+              <span class="badge" th:text="${@labels.ruleLevel(r.level().name())}">MUST</span>
+              <span class="badge" th:text="${@labels.ruleRole(r.role().name())}">ALL</span>
               <span class="badge" th:text="${@labels.codeName('WORK_RULE_KIND', r.kindCode())}">PROCESS</span>
             </div>
             <div class="deliverable-card-meta">
-              <span th:each="ph : ${r.phases()}" class="badge" th:text="#{${'rules.phase.' + ph.name()}}">GENERAL</span>
+              <span th:each="ph : ${r.phases()}" class="badge" th:text="${@labels.rulePhase(ph.name())}">GENERAL</span>
             </div>
           </div>
           <h3 th:text="${r.title()}">Rule title</h3>
-          <div class="md-prose" th:utext="${markdown.render(r.body())}">Rule body</div>
+          <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 3)}">Rule body</div>
           <th:block th:if="${ruleSet.state().name() == 'ACTIVE'}">
             <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
           </th:block>

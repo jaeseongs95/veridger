@@ -2,8 +2,11 @@
 
 package org.veridger.database.repository;
 
+import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.LookupException;
 
 /**
  * The row pin on a milestone's test summary ({@code test_ms_summary}) for completions and mutations that depend on the
@@ -24,21 +27,25 @@ public class TestMilestonePin {
 
     /**
      * Locks the summary row of the milestone without altering its version. If the milestone exists in {@code milestone}
-     * without a {@code test_ms_summary} row, creates the row first and then locks it; returns {@code false} only when
-     * no such milestone exists.
+     * without a {@code test_ms_summary} row, creates the row first and then locks it.
+     *
+     * @throws LookupException NOT_FOUND when the project has no such milestone: nothing could be pinned, so the work that
+     *         wanted the pin does not go on without it
      */
-    public boolean pin(String project, String milestone) {
+    public void pin(String project, String milestone) {
         if (lockRow(project, milestone)) {
-            return true;
+            return;
         }
         boolean milestoneExists = jdbc.sql("SELECT COUNT(*) FROM milestone WHERE project_id = :project AND id = :milestone")
                 .param("project", project).param("milestone", milestone).query(Long.class).single() > 0;
         if (!milestoneExists) {
-            return false;
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("milestone", milestone));
         }
         // a row that a transaction in flight inserts is waited for; either way the transaction stays usable for the lock
         TestRunRepository.insertEmptySummary(sqlBuilder, jdbc, project, milestone);
-        return lockRow(project, milestone);
+        if (!lockRow(project, milestone)) {
+            throw new IllegalStateException("the test summary of milestone " + milestone + " could not be locked");
+        }
     }
 
     private boolean lockRow(String project, String milestone) {

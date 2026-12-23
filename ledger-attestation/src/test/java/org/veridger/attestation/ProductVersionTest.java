@@ -15,10 +15,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** CMP-03: the release version of the product, the client version of the host attestation. */
+@VeridgerKind("UNIT")
 class ProductVersionTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1735")
     @Test
     @DisplayName("CMP-03 the version of the build is read once from the resource the build writes, and it is the version of the project")
     void currentIsTheBuildVersion() {
@@ -30,6 +34,7 @@ class ProductVersionTest {
         assertThat(ProductVersion.current()).as("read once and kept").isSameAs(first);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1731")
     @ParameterizedTest
     @ValueSource(strings = {"0.0.0", "15.0.0", "15.2.13", "999999999.999999999.999999999"})
     @DisplayName("CMP-03 a canonical MAJOR.MINOR.PATCH is read and written back unchanged")
@@ -41,6 +46,7 @@ class ProductVersionTest {
         assertThat(ProductVersion.isVersion(text)).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1734")
     @ParameterizedTest
     @ValueSource(strings = {"", "15", "15.0", "15.0.0.0", "v15.0.0", "15.0.0-rc.1", "15.0.0+build", "015.0.0", "15.00.0", "15.0.00",
             " 15.0.0", "15.0.0 ", "-1.0.0", "1a.0.0", "1000000000.0.0", "15.0.0\n", "１５.0.0", "15..0"})
@@ -51,6 +57,7 @@ class ProductVersionTest {
         assertThat(ProductVersion.isVersion(text)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1730")
     @Test
     @DisplayName("CMP-03 null and a text longer than any version are no version; a negative part cannot be made")
     void nullLongAndNegative() {
@@ -62,6 +69,7 @@ class ProductVersionTest {
         assertThatThrownBy(() -> new ProductVersion(0, 0, -1)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1736")
     @Test
     @DisplayName("CMP-03 two versions work together exactly when their major versions are equal, whatever the minor and patch")
     void compatibilityIsTheMajorVersion() {
@@ -74,6 +82,7 @@ class ProductVersionTest {
         assertThat(server.compatibleWith(new ProductVersion(16, 2, 3))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1737")
     @Test
     @DisplayName("CMP-03 a build that wrote no version resource, no version or another text stops at once; an unreadable resource is "
             + "an I/O failure")

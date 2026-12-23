@@ -2,15 +2,23 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
+import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.workrule.RulesRevision;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleLevel;
 import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleProposalState;
+import org.veridger.domain.workrule.WorkRuleProposalTarget;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
@@ -22,6 +30,7 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  * {@code project_rules_rev}, {@code project_rules_rev_set}).
  */
 @Repository
+@Validated
 public class WorkRuleMutationRepository {
 
     private final JdbcClient jdbc;
@@ -73,15 +82,26 @@ public class WorkRuleMutationRepository {
                 .param("code", code).param("kind", kind.name()).update();
     }
 
-    public void insertSet(String setCode, WorkRuleSetKind kind, String projectId, String name, boolean allProjects) {
+    /** The set of a project: it belongs to that project alone. */
+    public void insertProjectSet(String setCode, String projectId, String name) {
+        insertSet(setCode, WorkRuleSetKind.PROJECT, projectId, name);
+    }
+
+    /** A shared set: it belongs to no project and starts in none. */
+    public void insertSharedSet(String setCode, String name) {
+        insertSet(setCode, WorkRuleSetKind.SHARED, null, name);
+    }
+
+    private void insertSet(String setCode, WorkRuleSetKind kind, @Nullable String projectId, String name) {
         jdbc.sql("INSERT INTO work_rule_set (set_code, kind, project_id, name, all_projects, next_rule_no, "
                 + "next_proposal_no, draft_rev, state, version) "
-                + "VALUES (:code, :kind, :project, :name, :all, 0, 0, 0, 'ACTIVE', 0)")
+                + "VALUES (:code, :kind, :project, :name, :all, 0, 0, 0, :state, 0)")
                 .param("code", setCode)
                 .param("kind", kind.name())
+                .param("state", WorkRuleSetState.ACTIVE.token())
                 .param("project", projectId)
                 .param("name", name)
-                .param("all", allProjects ? 1 : 0)
+                .param("all", 0)
                 .update();
     }
 
@@ -137,17 +157,17 @@ public class WorkRuleMutationRepository {
                 .param("project", projectId).param("code", setCode).update() == 1;
     }
 
-    public int deleteAllLinksOfSet(String setCode) {
-        return jdbc.sql("DELETE FROM work_rule_set_project WHERE set_code = :code")
+    public void deleteAllLinksOfSet(String setCode) {
+        jdbc.sql("DELETE FROM work_rule_set_project WHERE set_code = :code")
                 .param("code", setCode).update();
     }
 
     // ---- drafts ----
 
-    public void insertDraft(String ruleId, String setCode, String refRuleId, WorkRuleDraftAction action,
-            WorkRuleLevel level, WorkRuleRole role, String kindCode, String adrRef, String sourceQuote,
-            String overridesRuleId, int sortOrder, String title, String body, List<WorkRulePhase> phases,
-            String originAuthor, String originProposalId) {
+    public void insertDraft(String ruleId, String setCode, WorkRuleDraftAction action, WorkRuleLevel level,
+            WorkRuleRole role, String kindCode, @Nullable String adrRef,
+            @Nullable String sourceQuote, @Nullable String overridesRuleId, int sortOrder, String title, String body,
+            List<WorkRulePhase> phases, @Nullable String originAuthor, @Nullable String originProposalId) {
         jdbc.sql("INSERT INTO work_rule_draft (rule_id, set_code, ref_rule_id, action, level, role, kind_code, "
                 + "adr_ref, source_quote, overrides_rule_id, sort_order, title, body, phases, origin_author, "
                 + "origin_proposal_id, version) "
@@ -155,7 +175,7 @@ public class WorkRuleMutationRepository {
                 + ":phases, :originAuthor, :originProposal, 0)")
                 .param("id", ruleId)
                 .param("set", setCode)
-                .param("ref", refRuleId)
+                .param("ref", changedRule(action, ruleId))
                 .param("action", action.name())
                 .param("level", level.name())
                 .param("role", role.name())
@@ -173,16 +193,15 @@ public class WorkRuleMutationRepository {
     }
 
     public boolean updateDraft(String ruleId, String setCode, WorkRuleDraftAction action, WorkRuleLevel level,
-            WorkRuleRole role, String kindCode, String adrRef, String sourceQuote, String overridesRuleId,
-            int sortOrder, String title, String body, List<WorkRulePhase> phases, String originAuthor,
-            String originProposalId) {
-        String refRuleId = action == WorkRuleDraftAction.ADD ? null : ruleId;
+            WorkRuleRole role, String kindCode, @Nullable String adrRef, @Nullable String sourceQuote,
+            @Nullable String overridesRuleId, int sortOrder, String title, String body, List<WorkRulePhase> phases,
+            @Nullable String originAuthor, @Nullable String originProposalId) {
         return jdbc.sql("UPDATE work_rule_draft SET ref_rule_id = :ref, action = :action, level = :level, "
                 + "role = :role, kind_code = :kind, adr_ref = :adr, source_quote = :quote, "
                 + "overrides_rule_id = :ovr, sort_order = :sort, title = :title, body = :body, phases = :phases, "
                 + "origin_author = :originAuthor, origin_proposal_id = :originProposal, version = version + 1 "
                 + "WHERE rule_id = :id AND set_code = :set")
-                .param("ref", refRuleId)
+                .param("ref", changedRule(action, ruleId))
                 .param("action", action.name())
                 .param("level", level.name())
                 .param("role", role.name())
@@ -201,6 +220,11 @@ public class WorkRuleMutationRepository {
                 .update() == 1;
     }
 
+    /** The published rule that a draft changes or retires: a draft that adds a rule has none yet. */
+    private static @Nullable String changedRule(WorkRuleDraftAction action, String ruleId) {
+        return action == WorkRuleDraftAction.ADD ? null : ruleId;
+    }
+
     public boolean deleteDraft(String ruleId, String setCode) {
         return jdbc.sql("DELETE FROM work_rule_draft WHERE rule_id = :id AND set_code = :set")
                 .param("id", ruleId).param("set", setCode).update() == 1;
@@ -213,44 +237,42 @@ public class WorkRuleMutationRepository {
 
     // ---- rules & immutable published versions / revisions ----
 
-    public void insertRule(String ruleId, String setCode, long verNo, WorkRuleSetState state) {
+    public void insertRule(String ruleId, String setCode, @Positive long verNo, WorkRuleSetState state) {
         jdbc.sql("INSERT INTO work_rule (rule_id, set_code, ver_no, state, version) "
                 + "VALUES (:id, :set, :ver, :state, 0)")
                 .param("id", ruleId).param("set", setCode).param("ver", verNo).param("state", state.name()).update();
     }
 
-    public void updateRulePointer(String ruleId, long verNo, WorkRuleSetState state) {
+    public void updateRulePointer(String ruleId, @Positive long verNo, WorkRuleSetState state) {
         jdbc.sql("UPDATE work_rule SET ver_no = :ver, state = :state, version = version + 1 WHERE rule_id = :id")
                 .param("ver", verNo).param("state", state.name()).param("id", ruleId).update();
     }
 
-    public void insertRuleVer(String ruleId, long verNo, WorkRuleLevel level, WorkRuleRole role, String kindCode,
-            String adrRef, String sourceQuote, String overridesRuleId, int sortOrder, List<WorkRulePhase> phases,
-            String title, String body, String createdBy, Instant createdAt) {
+    public void insertRuleVer(@Valid RuleVerRow rule) {
         jdbc.sql("INSERT INTO work_rule_ver (rule_id, ver_no, level, role, kind_code, adr_ref, source_quote, "
                 + "overrides_rule_id, sort_order, title, body, created_by, created_at) "
                 + "VALUES (:id, :ver, :level, :role, :kind, :adr, :quote, :ovr, :sort, :title, :body, :by, :at)")
-                .param("id", ruleId)
-                .param("ver", verNo)
-                .param("level", level.name())
-                .param("role", role.name())
-                .param("kind", kindCode)
-                .param("adr", adrRef)
-                .param("quote", sourceQuote)
-                .param("ovr", overridesRuleId)
-                .param("sort", sortOrder)
-                .param("title", title)
-                .param("body", body)
-                .param("by", createdBy)
-                .param("at", UtcTime.toDb(createdAt))
+                .param("id", rule.ruleId())
+                .param("ver", rule.verNo())
+                .param("level", rule.level().name())
+                .param("role", rule.role().name())
+                .param("kind", rule.kindCode())
+                .param("adr", rule.adrRef())
+                .param("quote", rule.sourceQuote())
+                .param("ovr", rule.overridesRuleId())
+                .param("sort", rule.sortOrder())
+                .param("title", rule.title())
+                .param("body", rule.body())
+                .param("by", rule.createdBy())
+                .param("at", UtcTime.toDb(rule.createdAt()))
                 .update();
-        for (WorkRulePhase phase : WorkRulePhase.canonicalRequired(phases)) {
+        for (WorkRulePhase phase : WorkRulePhase.canonicalRequired(rule.phases())) {
             jdbc.sql("INSERT INTO work_rule_ver_phase (rule_id, ver_no, phase) VALUES (:id, :ver, :phase)")
-                    .param("id", ruleId).param("ver", verNo).param("phase", phase.name()).update();
+                    .param("id", rule.ruleId()).param("ver", rule.verNo()).param("phase", phase.name()).update();
         }
     }
 
-    public void insertSetRev(String setCode, long revNo, String sha256, String publishedBy, Instant publishedAt,
+    public void insertSetRev(String setCode, @Positive long revNo, String sha256, String publishedBy, Instant publishedAt,
             String reason, boolean delegated) {
         jdbc.sql("INSERT INTO work_rule_rev (set_code, rev_no, sha256, published_by, published_at, reason, delegated) "
                 + "VALUES (:set, :rev, :sha, :by, :at, :reason, :delegated)")
@@ -272,26 +294,26 @@ public class WorkRuleMutationRepository {
 
     // ---- project heads & immutable project revisions ----
 
-    public void insertHead(String projectId, long revNo, String sha256) {
+    public void insertHead(String projectId, @Valid RulesRevision revision) {
         jdbc.sql("INSERT INTO project_rules_head (project_id, rev_no, sha256, version) "
                 + "VALUES (:project, :rev, :sha, 0)")
-                .param("project", projectId).param("rev", revNo).param("sha", sha256).update();
+                .param("project", projectId).param("rev", revision.no()).param("sha", revision.sha256()).update();
     }
 
-    public void updateHead(String projectId, long revNo, String sha256) {
+    public void updateHead(String projectId, @Valid RulesRevision revision) {
         jdbc.sql("UPDATE project_rules_head SET rev_no = :rev, sha256 = :sha, version = version + 1 "
                 + "WHERE project_id = :project")
-                .param("rev", revNo).param("sha", sha256).param("project", projectId).update();
+                .param("rev", revision.no()).param("sha", revision.sha256()).param("project", projectId).update();
     }
 
-    public void insertProjectRev(String projectId, long revNo, String sha256, Instant createdAt) {
+    public void insertProjectRev(String projectId, @Positive long revNo, String sha256, Instant createdAt) {
         jdbc.sql("INSERT INTO project_rules_rev (project_id, rev_no, sha256, created_at) "
                 + "VALUES (:project, :rev, :sha, :at)")
                 .param("project", projectId).param("rev", revNo).param("sha", sha256)
                 .param("at", UtcTime.toDb(createdAt)).update();
     }
 
-    public void insertProjectRevSet(String projectId, long revNo, int pos, String setCode, long setRevNo,
+    public void insertProjectRevSet(String projectId, long revNo, @PositiveOrZero int pos, String setCode, long setRevNo,
             String setSha256) {
         jdbc.sql("INSERT INTO project_rules_rev_set (project_id, rev_no, pos, set_code, set_rev_no, set_sha256) "
                 + "VALUES (:project, :rev, :pos, :set, :setRev, :setSha)")
@@ -301,22 +323,24 @@ public class WorkRuleMutationRepository {
 
     // ---- proposals ----
 
-    public void insertProposal(String proposalId, String projectId, String setCode, WorkRuleDraftAction action,
-            String targetRuleId, Long baseVerNo, WorkRuleLevel level, WorkRuleRole role, String kindCode,
-            String adrRef, String sourceQuote, String overridesRuleId, String title, String body,
-            List<WorkRulePhase> phases, String reason, String proposedBy, Instant proposedAt) {
+    public void insertProposal(String proposalId, String projectId, String setCode, @Valid WorkRuleProposalTarget target,
+            @Nullable WorkRuleLevel level, @Nullable WorkRuleRole role, @Nullable String kindCode, @Nullable String adrRef,
+            @Nullable String sourceQuote, @Nullable String overridesRuleId, @Nullable String title,
+            @Nullable String body, @Nullable List<WorkRulePhase> phases, String reason, String proposedBy,
+            Instant proposedAt) {
         String encodedPhases = phases == null || phases.isEmpty() ? null : WorkRulePhase.encode(phases);
         jdbc.sql("INSERT INTO work_rule_proposal (proposal_id, project_id, set_code, action, target_rule_id, "
                 + "base_ver_no, level, role, kind_code, adr_ref, source_quote, overrides_rule_id, title, body, phases, "
                 + "reason, state, proposed_by, proposed_at, version) "
                 + "VALUES (:id, :project, :set, :action, :target, :baseVer, :level, :role, :kind, :adr, :quote, "
-                + ":overrides, :title, :body, :phases, :reason, 'PENDING', :by, :at, 0)")
+                + ":overrides, :title, :body, :phases, :reason, :state, :by, :at, 0)")
                 .param("id", proposalId)
+                .param("state", WorkRuleProposalState.PENDING.token())
                 .param("project", projectId)
                 .param("set", setCode)
-                .param("action", action.name())
-                .param("target", targetRuleId)
-                .param("baseVer", baseVerNo)
+                .param("action", target.action().name())
+                .param("target", target.ruleId())
+                .param("baseVer", target.baseVerNo())
                 .param("level", level == null ? null : level.name())
                 .param("role", role == null ? null : role.name())
                 .param("kind", kindCode)
@@ -336,8 +360,9 @@ public class WorkRuleMutationRepository {
             Instant decidedAt, String decisionReason, long expectedVersion) {
         return jdbc.sql("UPDATE work_rule_proposal SET state = :state, decided_by = :by, decided_at = :at, "
                 + "decision_reason = :reason, version = version + 1 "
-                + "WHERE proposal_id = :id AND state = 'PENDING' AND version = :expected")
+                + "WHERE proposal_id = :id AND state = :pending AND version = :expected")
                 .param("state", newState.name())
+                .param("pending", WorkRuleProposalState.PENDING.token())
                 .param("by", decidedBy)
                 .param("at", UtcTime.toDb(decidedAt))
                 .param("reason", decisionReason)

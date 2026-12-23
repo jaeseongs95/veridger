@@ -14,11 +14,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * OCV-21: the JWS code on a Java runtime without an Ed25519 provider. The providers are taken out of the provider list of the test JVM
  * and put back in their places, so no other test of the JVM runs meanwhile (@Isolated).
  */
+@VeridgerKind("UNIT")
 @Isolated("takes the Ed25519 providers out of the security provider list of the JVM")
 class Ed25519JwsWithoutProviderTest {
 
@@ -26,7 +28,7 @@ class Ed25519JwsWithoutProviderTest {
     private static final byte[] PAYLOAD = "{}".getBytes(StandardCharsets.UTF_8);
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.Ed25519JwsProviderTest.withoutAProviderEveryOperationSaysWhatIsMissing()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1738")
     @DisplayName("OCV-21 without an Ed25519 provider, making a key pair, decoding a private key, signing and verifying each fail with "
             + "IllegalStateException naming what the runtime lacks; with the provider back the same calls work")
     void withoutAProviderEveryOperationSaysWhatIsMissing() {

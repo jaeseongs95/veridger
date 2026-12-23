@@ -5,6 +5,7 @@ package org.veridger.domain.model;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
 
@@ -14,7 +15,7 @@ import org.veridger.domain.value.AuthorId;
  */
 public record OAuthTokenFamily(String familyId, String clientId, AuthorId authorId, String resourceUri,
         String grantedScopes, String approvedBy, Instant createdAt, Instant refreshedAt, Instant expiresAt,
-        Instant revokedAt, String revokedBy, OAuthRevocationReason revocationReason) {
+        @Nullable Instant revokedAt, @Nullable String revokedBy, @Nullable OAuthRevocationReason revocationReason) {
 
     public OAuthTokenFamily {
         Objects.requireNonNull(familyId, "familyId");
@@ -41,7 +42,6 @@ public record OAuthTokenFamily(String familyId, String clientId, AuthorId author
      * ({@code refreshedAt + accessTokenTtl}) when that comes before the expiry.
      */
     public Instant endsAt(boolean refreshable, Duration accessTokenTtl) {
-        Objects.requireNonNull(accessTokenTtl, "accessTokenTtl");
         if (refreshable) {
             return expiresAt;
         }
@@ -51,7 +51,6 @@ public record OAuthTokenFamily(String familyId, String clientId, AuthorId author
 
     /** True when the family is not revoked and the connection can still authenticate at {@code now} ({@link #endsAt}). */
     public boolean isLiveAt(Instant now, boolean refreshable, Duration accessTokenTtl) {
-        Objects.requireNonNull(now, "now");
         return revokedAt == null && endsAt(refreshable, accessTokenTtl).isAfter(now);
     }
 }

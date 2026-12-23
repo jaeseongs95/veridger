@@ -11,6 +11,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,7 +36,6 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
-import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.AuthorId;
@@ -43,16 +43,21 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.domain.error.ValidationReason;
 
 /**
  * ATA-039 (design edition 8): {@code disk-margin-bytes}. The margin is set larger than any disk, so that "usable - size < margin" holds
- * without a disk that is really full: a begin and a chunk are refused with ARTIFACT_STORAGE_FULL, its details name the three numbers,
+ * without a disk that is really full: a new upload and a chunk are refused with ARTIFACT_STORAGE_FULL, its details name the three numbers,
  * the caller learns nothing of the disk before the gate has passed, and nothing is written.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 @TestPropertySource(properties = {"ledger.attachments.disk-margin-bytes=1000000GB"})
 class AttachmentDiskMarginTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8018")
     @Test
     @DisplayName("ATA-039: a begin with a margin that the disk cannot keep is refused with ARTIFACT_STORAGE_FULL (the three numbers in the details), no row; a caller without an attestation gets the gate's answer, not the disk's")
     void ata039_beginOnAFullDisk(Scenario s) {
@@ -66,13 +71,14 @@ class AttachmentDiskMarginTest {
         // 600 plaintext bytes + 32-byte file header + 32-byte chunk overhead = 664 encrypted bytes upper bound
         assertThat(full.details().get("requestedBytes")).containsExactly("664");
         assertThat(Long.parseLong(full.details().get("marginBytes").getFirst())).isEqualTo(DataSize.ofGigabytes(1_000_000).toBytes());
-        assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", actor)).as("no row").isZero();
+        assertThat(s.uploadStagingCountForOwner(actor)).as("no row").isZero();
         Expect.fails(() -> flow.begin(null, Uploads.begin(Uploads.body(600, 52))), TrustCode.HOST_ATTESTATION_REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8019")
     @Test
     @DisplayName("on a full disk, an idempotent begin replay succeeds without touching disk, and invalid or over-limit requests fail VALIDATION_FAILED/ARTIFACT_LIMIT without creating the attachment directory")
-    void lowDiskIdempotentReplayAndInvalidOrOverLimitBegin(Scenario s) throws Exception {
+    void lowDiskIdempotentReplayAndInvalidOrOverLimitBegin(Scenario s) {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         AttachmentProperties properties = s.bean(AttachmentProperties.class);
@@ -81,7 +87,7 @@ class AttachmentDiskMarginTest {
         assertThat(dir).doesNotExist();
 
         // 1) Invalid begin fails VALIDATION_FAILED without touching disk or creating directory
-        Expect.fails(() -> flow.begin(actor, new Begin(" ", List.of(), null)), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> flow.begin(actor, new Begin(" ", List.of(), null)), "operationKey", ValidationReason.REQUIRED);
         assertThat(dir).as("invalid begin must not create attachment directory").doesNotExist();
 
         // 2) Over-limit (100 GB > max-file-bytes) fails ARTIFACT_LIMIT without touching disk or creating directory
@@ -94,17 +100,18 @@ class AttachmentDiskMarginTest {
         String opKey = "margin-replay-" + Scenario.uuid();
         byte[] body = Uploads.body(512, 55);
         Begin replayCmd = Uploads.begin(opKey, body);
-        BeginFile declared = replayCmd.files().getFirst();
+        BeginFile declared = Objects.requireNonNull(Objects.requireNonNull(replayCmd.files()).getFirst());
         String attachmentId = UUID.randomUUID().toString();
         String uploadId = UUID.randomUUID().toString();
         Instant now = s.bean(Clock.class).instant().truncatedTo(ChronoUnit.MILLIS);
         Instant expiresAt = now.plus(properties.uploadTtl());
         s.ctx().tx(() -> {
             s.bean(UploadStagingRepository.class).insert(new UploadStaging(
-                    uploadId, attachmentId, 0, AuthorId.of(actor), opKey, declared.fileName(), declared.mediaType(),
+                    uploadId, attachmentId, 0, AuthorId.of(actor), opKey,
+                    Objects.requireNonNull(declared.fileName()), Objects.requireNonNull(declared.mediaType()),
                     declared.size(), Sha256.of(declared.sha256()), 0L, 0L, 0L, null, s.bean(StorageKeys.class).next(),
-                    properties.activeKeyId(), UploadState.STAGING, expiresAt, now, now));
-            return null;
+                    Objects.requireNonNull(properties.activeKeyId()), UploadState.STAGING, expiresAt, now, now));
+            return Boolean.TRUE;
         });
 
         Begun replayed = flow.begin(actor, replayCmd);
@@ -121,6 +128,7 @@ class AttachmentDiskMarginTest {
         assertThat(dir).as("conflicting replay must not create attachment directory").doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8020")
     @Test
     @DisplayName("ATA-039: a chunk with a margin that the disk cannot keep is refused with ARTIFACT_STORAGE_FULL and nothing is appended; the same call with the default margin passes")
     void ata039_chunkOnAFullDisk() throws Exception {
@@ -128,7 +136,7 @@ class AttachmentDiskMarginTest {
         try {
             AttachmentProperties current = fixture.properties();
             AttachmentProperties full = new AttachmentProperties(current.directory(), current.keyDirectory(),
-                    current.activeKeyId(), current.maxFileBytes(), current.stagingBudgetBytes(), current.attachmentBudgetBytes(),
+                    Objects.requireNonNull(current.activeKeyId()), current.maxFileBytes(), current.stagingBudgetBytes(), current.attachmentBudgetBytes(),
                     current.maxOpenPerOwner(), DataSize.ofGigabytes(1_000_000), current.uploadTtl(), current.orphanGrace(),
                     current.reaperInterval());
             AttachmentStore refusing = new AttachmentStore(full, fixture.files(), fixture.keys(), fixture.cipher());
@@ -150,6 +158,7 @@ class AttachmentDiskMarginTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8021")
     @Test
     @DisplayName("ATA-043: a begin before the attachment directory exists makes it (private) and measures its disk; a missing parent is made too (SFR-006); when it cannot be made (a regular file stands where a parent belongs) the answer is ARTIFACT_STORAGE_IO_ERROR, not a margin on another folder")
     void ata043_beginBeforeTheDirectoryExists() throws java.io.IOException {

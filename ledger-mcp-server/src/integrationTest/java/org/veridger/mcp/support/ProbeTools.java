@@ -57,7 +57,7 @@ public final class ProbeTools {
         }
     }
 
-    /** A tool whose method throws the exception of a database integrity violation. */
+    /** A tool whose method throws the exception that a database integrity violation causes. */
     public static class Violating implements ToolAdapter {
 
         @Override

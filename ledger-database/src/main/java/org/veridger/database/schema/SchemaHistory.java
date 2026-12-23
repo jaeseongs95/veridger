@@ -4,7 +4,6 @@ package org.veridger.database.schema;
 
 import java.util.Comparator;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
@@ -12,13 +11,13 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
 /**
- * What {@code schema_history} says, as a value: the rows of every attempt, by version and attempt, and the one judgement
+ * What {@code schema_history} says, as a value: the rows of every attempt, by version and attempt, and the one judgment
  * of a schema file against them. The migrator (which applies what is pending) and the verifier (which only looks) both ask
  * this value, so they cannot judge the same history differently.
  *
- * <p>The judgement ({@link Verdict}) looks at the attempts of the version of the file: none at all; only failed ones; a succeeded
- * one applied another digest than the file has; the file is the one applied but the latest attempt failed; or the file is applied
- * and intact.
+ * <p>The judgment ({@link Verdict}) looks at the attempts of the version of the file: none at all; only failed ones; a succeeded
+ * one applied an unaccepted digest (neither the file's current digest nor an allowlisted pre-18.0.0 digest in
+ * {@link PriorMigrationDigests}); the applied digest is accepted but the latest attempt failed; or the file is applied and intact.
  */
 public record SchemaHistory(List<Row> rows) {
 
@@ -28,11 +27,11 @@ public record SchemaHistory(List<Row> rows) {
         PENDING,
         /** The version was attempted but never succeeded (the next run retries it as the next attempt). */
         FAILED_ONLY,
-        /** The version succeeded with another digest than the file has now: the applied file was edited. */
+        /** The version succeeded with neither the file's current digest nor an allowlisted pre-18.0.0 digest. */
         DIGEST_CHANGED,
-        /** The applied digest is the file's, but the latest recorded attempt of the version failed. */
+        /** The applied digest is accepted for the file, but the latest recorded attempt of the version failed. */
         LATEST_FAILED,
-        /** Applied with the digest of the file, and the latest attempt is that success. */
+        /** Applied with an accepted digest for the file, and the latest attempt is that success. */
         INTACT
     }
 
@@ -51,12 +50,13 @@ public record SchemaHistory(List<Row> rows) {
     }
 
     /**
-     * A succeeded attempt of the version of the file has the digest of the file: the version is applied, by this runner or by
-     * another one that applied it at the same time.
+     * A succeeded attempt of the version of the file has an accepted digest (its current digest or an allowlisted pre-18.0.0
+     * digest in {@link PriorMigrationDigests}): the version is applied, by this runner or by another one that applied it at the
+     * same time.
      */
     public boolean isAppliedWithDigestOf(MigrationFile file) {
         return attemptsOf(file.version()).stream()
-                .anyMatch(row -> row.outcome() == Outcome.SUCCEEDED && Objects.equals(row.digest(), file.digest()));
+                .anyMatch(row -> row.outcome() == Outcome.SUCCEEDED && PriorMigrationDigests.isAccepted(file, row.digest()));
     }
 
     /** The highest version that an attempt applied (SUCCEEDED), 0 when none did. */
@@ -92,14 +92,14 @@ public record SchemaHistory(List<Row> rows) {
         }
     }
 
-    /** The judgement of {@code file} against the attempts of its version. */
+    /** The judgment of {@code file} against the attempts of its version. */
     public Verdict verdictOf(MigrationFile file) {
         List<Row> attempts = attemptsOf(file.version());
         if (attempts.isEmpty()) {
             return Verdict.PENDING;
         }
         return lastSuccess(attempts).map(applied -> {
-            if (!Objects.equals(applied.digest(), file.digest())) {
+            if (!PriorMigrationDigests.isAccepted(file, applied.digest())) {
                 return Verdict.DIGEST_CHANGED;
             }
             return attempts.getLast().outcome() == Outcome.FAILED ? Verdict.LATEST_FAILED : Verdict.INTACT;
@@ -107,7 +107,8 @@ public record SchemaHistory(List<Row> rows) {
     }
 
     /**
-     * The failure for a file whose applied digest is not its digest. Nothing is recorded for it: a changed file is no attempt.
+     * The failure for a file whose applied digest is neither its current digest nor an allowlisted pre-18.0.0 digest. Nothing is
+     * recorded for it: a changed file is no attempt.
      *
      * @throws IllegalStateException when the version never succeeded (only {@link Verdict#DIGEST_CHANGED} has a digest)
      */

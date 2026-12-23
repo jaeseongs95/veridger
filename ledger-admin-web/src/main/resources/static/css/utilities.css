@@ -32,6 +32,10 @@
     margin: 0;
     padding: 0;
     display: grid;
+    /* a grid track is as wide as its longest word by default: a file name or a hash without spaces wraps instead */
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    overflow-wrap: anywhere;
     gap: 0.35rem;
   }
 
@@ -52,8 +56,8 @@
     grid-column: 1 / -1;
   }
 
-  .form-field-muted {
-    opacity: 0.6;
+  .form-field-muted > label {
+    color: var(--text-muted);
   }
 
   /* Table cell semantic helpers */
@@ -62,7 +66,7 @@
   }
 
   .cell-id {
-    font-family: var(--font-mono);
+    font-family: var(--font-mono), monospace;
     overflow-wrap: anywhere;
   }
 
@@ -121,7 +125,7 @@
       white-space: nowrap;
     }
 
-    .vg-collapse-item .cell-actions {
+    [data-vg-collapse-item] .cell-actions {
       white-space: normal;
     }
 

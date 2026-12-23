@@ -6,8 +6,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -28,9 +32,11 @@ import org.veridger.testing.TestOwners;
  * {@code ledger_batch(op=milestone)}: one {@code UNLINK} row per milestone, with the name of the milestone as the value before and the
  * project of the milestone as its project.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class MilestoneMoveHistoryTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8375")
     @Test
     @DisplayName("a task moved to another project records one UNLINK history row per milestone it leaves, in the form of an op=milestone unlink")
     void aTaskMoveRecordsTheUnlinkOfEachMilestone(Scenario s) {
@@ -46,7 +52,7 @@ class MilestoneMoveHistoryTest {
         link(s, "M-B", List.of(moved.id()), null);
         link(s, "M-A", null, List.of(reference.id()));
         // a link to a milestone that is closed is removed and recorded the same way
-        milestones.changeStatus(s.projectId(), milestoneId(s, "M-B"), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), milestoneBId(s), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
 
         SaveResult edit = s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("task", moved.id(), moved.version(), Map.of("project_id", target)));
@@ -54,7 +60,7 @@ class MilestoneMoveHistoryTest {
         HistoryEntry editRow = s.historyRow(edit.historyId());
         List<HistoryEntry> unlinks = rows(s, HistoryEntity.TASK, moved.id(), HistoryOp.UNLINK);
         assertThat(unlinks).as("one UNLINK history row per milestone that the move left").hasSize(2);
-        assertThat(unlinks).extracting(row -> s.changes(row.id()).entries().get("milestone").before())
+        assertThat(unlinks).extracting(row -> s.changes(Objects.requireNonNull(row.id())).entries().get("milestone").before())
                 .containsExactly("M-A", "M-B");
         HistoryEntry referenceUnlink = rows(s, HistoryEntity.TASK, reference.id(), HistoryOp.UNLINK).getFirst();
         assertThat(unlinks.getFirst().changes()).as("the form of an unlink by op=milestone").isEqualTo(referenceUnlink.changes());
@@ -62,6 +68,7 @@ class MilestoneMoveHistoryTest {
         assertThat(linksOf(s, moved.id())).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8376")
     @Test
     @DisplayName("a spec moved by a batch records the UNLINK history row of the milestone it leaves with the write of the move")
     void aBatchSpecMoveRecordsTheUnlinkOfItsMilestone(Scenario s) {
@@ -81,14 +88,14 @@ class MilestoneMoveHistoryTest {
         HistoryEntry editRow = rows(s, HistoryEntity.SPEC, spec.id(), HistoryOp.EDIT).getLast();
         List<HistoryEntry> unlinks = rows(s, HistoryEntity.SPEC, spec.id(), HistoryOp.UNLINK);
         assertThat(unlinks).hasSize(1);
-        assertThat(s.changes(unlinks.getFirst().id()).entries().get("milestone").before()).isEqualTo("M-S");
-        assertThat(s.changes(unlinks.getFirst().id()).entries().get("milestone").after()).isNull();
+        assertThat(s.changes(Objects.requireNonNull(unlinks.getFirst().id())).entries().get("milestone").before()).isEqualTo("M-S");
+        assertThat(s.changes(Objects.requireNonNull(unlinks.getFirst().id())).entries().get("milestone").after()).isNull();
         assertSameWrite(unlinks, editRow, s.projectId());
-        assertThat(s.count("SELECT COUNT(*) FROM milestone_item WHERE item_kind = 'spec' AND item_id = ?", spec.id()))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM milestone_item WHERE item_kind = 'spec' AND item_id = ?").param(spec.id()).query(Long.class).single())
                 .isZero();
     }
 
-    /** The unlink rows belong to the write of the move (author, reason, key) and to the project of the milestones. */
+    /** The unlink rows belong to the operation that moved the item (author, reason, key) and to the project of the milestones. */
     private static void assertSameWrite(List<HistoryEntry> unlinks, HistoryEntry editRow, String leftProject) {
         assertThat(unlinks).allSatisfy(row -> {
             assertThat(row.projectId()).as("the project of the milestone").isEqualTo(leftProject);
@@ -99,7 +106,8 @@ class MilestoneMoveHistoryTest {
         });
     }
 
-    private static void link(Scenario s, String milestone, List<String> linkTasks, List<String> unlinkTasks) {
+    private static void link(Scenario s, String milestone, @Nullable List<String> linkTasks,
+            @Nullable List<String> unlinkTasks) {
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(),
                 milestone, Scenario.REASON, false, null,
                 linkTasks == null ? null : new BatchOpInput.MilestoneItems(null, null, linkTasks),
@@ -110,8 +118,8 @@ class MilestoneMoveHistoryTest {
         return s.history(entity, id).stream().filter(row -> row.op() == op).toList();
     }
 
-    private static String milestoneId(Scenario s, String name) {
-        return s.bean(MilestoneService.class).list(s.projectId(), true).stream().filter(m -> name.equals(m.name()))
+    private static String milestoneBId(Scenario s) {
+        return s.bean(MilestoneService.class).list(s.projectId(), true).stream().filter(m -> "M-B".equals(m.name()))
                 .findFirst().orElseThrow().id();
     }
 
@@ -120,6 +128,6 @@ class MilestoneMoveHistoryTest {
     }
 
     private static long linksOf(Scenario s, String task) {
-        return s.count("SELECT COUNT(*) FROM milestone_item WHERE item_kind = 'task' AND item_id = ?", task);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM milestone_item WHERE item_kind = 'task' AND item_id = ?").param(task).query(Long.class).single();
     }
 }

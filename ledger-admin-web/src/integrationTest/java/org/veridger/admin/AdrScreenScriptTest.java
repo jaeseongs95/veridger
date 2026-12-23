@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.HeadlessBrowser;
@@ -29,12 +31,13 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * ADR-34 .. ADR-36: the decision record pages in a real browser engine, on the pages the application renders (MockMvc, an owner
+ * ADR-34 to ADR-36: the decision record pages in a real browser engine, on the pages the application renders (MockMvc, an owner
  * session), saved with the scripts and styles of the application and opened from the disk by a headless Chrome or Edge in a frame
  * of the size of a desktop (1280 x 800) or of a phone (390 x 844). The scenario measures the page and reads the keyboard order; it
  * sends nothing. The browser is looked up as in {@link MilestoneDialogScriptTest}; the test fails, it is not skipped, when
  * there is none.
  */
+@VeridgerKind("INT")
 @AdminTest
 class AdrScreenScriptTest {
 
@@ -99,6 +102,7 @@ class AdrScreenScriptTest {
                 null, Seeds.REASON)).id();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7551")
     @Test
     @DisplayName("ADR-34: on a desktop the list is a table whose rows hold the number link and, for a superseded record, one link to its successor; the card list is hidden and nothing overflows the width")
     void desktopShowsTheTable() throws Exception {
@@ -115,6 +119,7 @@ class AdrScreenScriptTest {
         assertThat(texts(result.get("tabOrder"))).containsSubsequence("/adrs/" + b, "/adrs/" + a, "/adrs/" + b);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7552")
     @Test
     @DisplayName("ADR-35: on a phone the single adaptive table renders as stacked row cards with visible column labels and no horizontal overflow")
     void phoneShowsTheCards() throws Exception {
@@ -143,6 +148,7 @@ class AdrScreenScriptTest {
         assertThat(result.get("tableScroll").asBoolean()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7553")
     @Test
     @DisplayName("ADR-36: with the keyboard, the detail of a record in a long chain reaches the warning link, the chain links and the summary that unfolds the whole chain in reading order; the summary opens the chain when it is activated, and the record itself is marked aria-current and is no link")
     void keyboardReachesTheChain() throws Exception {
@@ -199,7 +205,7 @@ class AdrScreenScriptTest {
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
         Files.writeString(work.resolve("page.html"), page);
-        // The page is shown in a frame of exactly the size of the screen: a window of a headless browser has a smallest
+        // The page is shown in a frame of exactly the size of the screen: a window of a headless browser has a minimum
         // width, wider than a phone, so the frame is the window the page lays out and measures in.
         Path file = work.resolve("host.html");
         Files.writeString(file, """

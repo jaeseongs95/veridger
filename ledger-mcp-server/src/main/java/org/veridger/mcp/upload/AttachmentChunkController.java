@@ -4,6 +4,7 @@ package org.veridger.mcp.upload;
 
 import java.io.IOException;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.attachment.UploadCommands.Received;
@@ -73,13 +74,13 @@ public class AttachmentChunkController {
         return new TicketBinding(claims.attachmentId(), claims.size(), claims.sha256());
     }
 
-    private AttachmentUploadTickets.Claims authorize(String ticket, String uploadId) {
+    private AttachmentUploadTickets.Claims authorize(@Nullable String ticket, String uploadId) {
         return tickets.verify(ticket).filter(claims -> Objects.equals(claims.uploadId(), uploadId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
     }
 
     /** The state of one staged upload as the client needs it to resume. */
-    public record Progress(String attachmentId, Integer seq, String fileName, String state, Long size, String sha256,
-            Long received, Long sequence) {
+    public record Progress(String attachmentId, @Nullable Integer seq, @Nullable String fileName, String state,
+            @Nullable Long size, @Nullable String sha256, @Nullable Long received, @Nullable Long sequence) {
     }
 }

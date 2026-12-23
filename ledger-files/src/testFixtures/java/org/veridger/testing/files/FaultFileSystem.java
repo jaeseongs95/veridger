@@ -4,17 +4,26 @@ package org.veridger.testing.files;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.MappedByteBuffer;
+import java.nio.channels.AsynchronousFileChannel;
+import java.nio.channels.CompletionHandler;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.channels.WritableByteChannel;
 import java.nio.file.AccessMode;
 import java.nio.file.CopyOption;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileStore;
 import java.nio.file.FileSystem;
+import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
+import java.nio.file.SecureDirectoryStream;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.WatchEvent;
 import java.nio.file.WatchKey;
@@ -40,14 +49,19 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The default file system of the host with faults put in where a test asks for them: an operation on a path fails with
  * an {@link IOException}, a path is reported as a symbolic link, a path shows a grant to another account that cannot be
- * taken away (an ACL entry on a file system with ACLs, the group read bit on a POSIX one), and an account lookup fails.
+ * taken away (an ACL entry on a file system with ACLs, the read permission of the group on a POSIX one), and an account lookup fails.
  * Everything else is done on the real files of the host, so what the code under test leaves behind is read back with
  * the ordinary {@code java.nio.file.Files} on the real paths ({@link #real}).
  */
@@ -55,7 +69,7 @@ public final class FaultFileSystem extends FileSystem {
 
     /** The operations a fault can be put on. */
     public enum Operation {
-        CREATE_DIRECTORY, LIST, READ, WRITE, MOVE, ACCESS, READ_ATTRIBUTES
+        CREATE_DIRECTORY, LIST, READ, WRITE, MOVE, DELETE, ACCESS, READ_ATTRIBUTES
     }
 
     /** An account no installation has: the principal of the grant that {@link #exposed} paths show. */
@@ -65,13 +79,18 @@ public final class FaultFileSystem extends FileSystem {
     private final FileSystem delegate;
     private final Provider provider;
     private final Map<Operation, Predicate<Path>> failures = new HashMap<>();
+    private @Nullable String swappedContent;
     private Predicate<Path> links = _ -> false;
     private Predicate<Path> exposed = _ -> false;
     private Predicate<Path> others = _ -> false;
     private Predicate<Path> nonDirectories = _ -> false;
-    private BiFunction<Path, LinkOption[], Path> realPathOverride;
-    private Function<String, IOException> lookupFailure = _ -> null;
+    private @Nullable BiFunction<Path, LinkOption[], @Nullable Path> realPathOverride;
+    private Function<String, @Nullable IOException> lookupFailure = _ -> null;
     private final List<String> calls = new ArrayList<>();
+    private final List<AsynchronousFileChannel> asynchronousChannels = new CopyOnWriteArrayList<>();
+    private @Nullable Throwable lockFailure;
+    private final List<FileChannel> fileChannels = new CopyOnWriteArrayList<>();
+    private boolean closeFails;
 
     public FaultFileSystem(FileSystem delegate) {
         this.delegate = delegate;
@@ -80,6 +99,10 @@ public final class FaultFileSystem extends FileSystem {
 
     /** The same path on this file system. */
     public Path wrap(Path realPath) {
+        return new FaultPath(this, realPath);
+    }
+
+    private @Nullable Path wrapOrNull(@Nullable Path realPath) {
         return realPath == null ? null : new FaultPath(this, realPath);
     }
 
@@ -92,6 +115,22 @@ public final class FaultFileSystem extends FileSystem {
     public FaultFileSystem failing(Operation operation, Predicate<Path> on) {
         failures.put(operation, on);
         return this;
+    }
+
+    /**
+     * Another file with {@code content} takes the path of a file right before it is moved, as an account that may write into the
+     * folder can do it.
+     */
+    public FaultFileSystem swapsBeforeMove(String content) {
+        this.swappedContent = content;
+        return this;
+    }
+
+    private void swap(Path source) throws IOException {
+        if (swappedContent != null) {
+            Files.delete(real(source));
+            Files.writeString(real(source), swappedContent);
+        }
     }
 
     /** The paths the test accepts are reported as symbolic links. */
@@ -119,7 +158,7 @@ public final class FaultFileSystem extends FileSystem {
     }
 
     /** Overrides {@link Path#toRealPath(LinkOption...)} when the function returns a non-null path. */
-    public FaultFileSystem realPaths(BiFunction<Path, LinkOption[], Path> override) {
+    public FaultFileSystem realPaths(BiFunction<Path, LinkOption[], @Nullable Path> override) {
         this.realPathOverride = override;
         return this;
     }
@@ -131,7 +170,7 @@ public final class FaultFileSystem extends FileSystem {
     }
 
     /** An account lookup by a name fails with the exception the function answers (null: the lookup is done). */
-    public FaultFileSystem lookups(Function<String, IOException> failure) {
+    public FaultFileSystem lookups(Function<String, @Nullable IOException> failure) {
         this.lookupFailure = failure;
         return this;
     }
@@ -139,6 +178,31 @@ public final class FaultFileSystem extends FileSystem {
     /** The faulted operations that were asked for, in order ({@code <operation> <file name>}). */
     public List<String> calls() {
         return List.copyOf(calls);
+    }
+
+    /** Every asynchronous file channel opened on this file system, in order, so a test can see which were closed. */
+    public List<AsynchronousFileChannel> asynchronousChannels() {
+        return List.copyOf(asynchronousChannels);
+    }
+
+    /**
+     * A lock asked for on an asynchronous file channel opened from now on ends with {@code failure}, and closing that channel
+     * closes the real one and then fails.
+     */
+    public FaultFileSystem failingLocks(Throwable failure) {
+        this.lockFailure = failure;
+        return this;
+    }
+
+    /** Every file channel opened on this file system, in order, so a test can see which were closed. */
+    public List<FileChannel> fileChannels() {
+        return List.copyOf(fileChannels);
+    }
+
+    /** Closing a file channel opened from now on closes the real one and then fails. */
+    public FaultFileSystem failingCloses() {
+        this.closeFails = true;
+        return this;
     }
 
     private void check(Operation operation, Path path) throws IOException {
@@ -260,6 +324,9 @@ public final class FaultFileSystem extends FileSystem {
         public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options,
                 FileAttribute<?>... attrs) throws IOException {
             boolean writes = options.contains(StandardOpenOption.WRITE) || options.contains(StandardOpenOption.APPEND);
+            if (closeFails) {
+                return newFileChannel(path, options, attrs);
+            }
             check(writes ? Operation.WRITE : Operation.READ, path);
             return real.newByteChannel(real(path), options, attrs);
         }
@@ -269,7 +336,19 @@ public final class FaultFileSystem extends FileSystem {
                 throws IOException {
             boolean writes = options.contains(StandardOpenOption.WRITE) || options.contains(StandardOpenOption.APPEND);
             check(writes ? Operation.WRITE : Operation.READ, path);
-            return real.newFileChannel(real(path), options, attrs);
+            FileChannel channel = real.newFileChannel(real(path), options, attrs);
+            fileChannels.add(channel);
+            return closeFails ? new UnclosableChannel(channel) : channel;
+        }
+
+        @Override
+        public AsynchronousFileChannel newAsynchronousFileChannel(Path path, Set<? extends OpenOption> options,
+                ExecutorService executor, FileAttribute<?>... attrs) throws IOException {
+            boolean writes = options.contains(StandardOpenOption.WRITE) || options.contains(StandardOpenOption.APPEND);
+            check(writes ? Operation.WRITE : Operation.READ, path);
+            AsynchronousFileChannel channel = real.newAsynchronousFileChannel(real(path), options, executor, attrs);
+            asynchronousChannels.add(channel);
+            return lockFailure == null ? channel : new UnlockableChannel(channel, lockFailure);
         }
 
         @Override
@@ -277,28 +356,7 @@ public final class FaultFileSystem extends FileSystem {
                 throws IOException {
             check(Operation.LIST, dir);
             DirectoryStream<Path> inner = real.newDirectoryStream(real(dir), entry -> filter.accept(wrap(entry)));
-            return new DirectoryStream<>() {
-                @Override
-                public Iterator<Path> iterator() {
-                    Iterator<Path> entries = inner.iterator();
-                    return new Iterator<>() {
-                        @Override
-                        public boolean hasNext() {
-                            return entries.hasNext();
-                        }
-
-                        @Override
-                        public Path next() {
-                            return wrap(entries.next());
-                        }
-                    };
-                }
-
-                @Override
-                public void close() throws IOException {
-                    inner.close();
-                }
-            };
+            return inner instanceof SecureDirectoryStream<Path> secure ? new SecureEntries(secure, dir) : new Entries(inner);
         }
 
         @Override
@@ -309,6 +367,7 @@ public final class FaultFileSystem extends FileSystem {
 
         @Override
         public void delete(Path path) throws IOException {
+            check(Operation.DELETE, path);
             real.delete(real(path));
         }
 
@@ -320,6 +379,7 @@ public final class FaultFileSystem extends FileSystem {
         @Override
         public void move(Path source, Path target, CopyOption... options) throws IOException {
             check(Operation.MOVE, source);
+            swap(source);
             real.move(real(source), real(target), options);
         }
 
@@ -387,6 +447,278 @@ public final class FaultFileSystem extends FileSystem {
         }
     }
 
+    /** The entries of a real directory as paths of this file system. */
+    private class Entries implements DirectoryStream<Path> {
+
+        private final DirectoryStream<Path> real;
+
+        Entries(DirectoryStream<Path> real) {
+            this.real = real;
+        }
+
+        @Override
+        public Iterator<Path> iterator() {
+            Iterator<Path> entries = real.iterator();
+            return new Iterator<>() {
+                @Override
+                public boolean hasNext() {
+                    return entries.hasNext();
+                }
+
+                @Override
+                public Path next() {
+                    return wrap(entries.next());
+                }
+            };
+        }
+
+        @Override
+        public void close() throws IOException {
+            real.close();
+        }
+    }
+
+    /** As {@link Entries}, for a host that opens the entries relative to the open directory: the same faults, by the full path. */
+    private final class SecureEntries extends Entries implements SecureDirectoryStream<Path> {
+
+        private final SecureDirectoryStream<Path> secure;
+        private final Path directory;
+
+        SecureEntries(SecureDirectoryStream<Path> secure, Path directory) {
+            super(secure);
+            this.secure = secure;
+            this.directory = directory;
+        }
+
+        @Override
+        public SecureDirectoryStream<Path> newDirectoryStream(Path path, LinkOption... options) throws IOException {
+            check(Operation.LIST, directory.resolve(path));
+            return new SecureEntries(secure.newDirectoryStream(real(path), options), directory.resolve(path));
+        }
+
+        @Override
+        public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs)
+                throws IOException {
+            check(options.contains(StandardOpenOption.WRITE) ? Operation.WRITE : Operation.READ, directory.resolve(path));
+            return secure.newByteChannel(real(path), options, attrs);
+        }
+
+        @Override
+        public void deleteFile(Path path) throws IOException {
+            check(Operation.DELETE, directory.resolve(path));
+            secure.deleteFile(real(path));
+        }
+
+        @Override
+        public void deleteDirectory(Path path) throws IOException {
+            check(Operation.DELETE, directory.resolve(path));
+            secure.deleteDirectory(real(path));
+        }
+
+        @Override
+        public void move(Path source, SecureDirectoryStream<Path> targetDirectory, Path target) throws IOException {
+            check(Operation.MOVE, directory.resolve(source));
+            swap(directory.resolve(source));
+            secure.move(real(source),
+                    targetDirectory instanceof SecureEntries wrapped ? wrapped.secure : targetDirectory, real(target));
+        }
+
+        @Override
+        public <V extends FileAttributeView> V getFileAttributeView(Class<V> type) {
+            return secure.getFileAttributeView(type);
+        }
+
+        @Override
+        public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type, LinkOption... options) {
+            return secure.getFileAttributeView(real(path), type, options);
+        }
+    }
+
+    /** A file channel that does everything on the real one. */
+    private static class RealChannel extends FileChannel {
+
+        final FileChannel real;
+
+        RealChannel(FileChannel real) {
+            this.real = real;
+        }
+
+        @Override
+        protected void implCloseChannel() throws IOException {
+            real.close();
+        }
+
+        @Override
+        public int read(ByteBuffer into) throws IOException {
+            return real.read(into);
+        }
+
+        @Override
+        public long read(ByteBuffer[] into, int offset, int length) throws IOException {
+            return real.read(into, offset, length);
+        }
+
+        @Override
+        public int read(ByteBuffer into, long position) throws IOException {
+            return real.read(into, position);
+        }
+
+        @Override
+        public int write(ByteBuffer from) throws IOException {
+            return real.write(from);
+        }
+
+        @Override
+        public long write(ByteBuffer[] from, int offset, int length) throws IOException {
+            return real.write(from, offset, length);
+        }
+
+        @Override
+        public int write(ByteBuffer from, long position) throws IOException {
+            return real.write(from, position);
+        }
+
+        @Override
+        public long position() throws IOException {
+            return real.position();
+        }
+
+        @Override
+        public FileChannel position(long position) throws IOException {
+            real.position(position);
+            return this;
+        }
+
+        @Override
+        public long size() throws IOException {
+            return real.size();
+        }
+
+        @Override
+        public FileChannel truncate(long size) throws IOException {
+            real.truncate(size);
+            return this;
+        }
+
+        @Override
+        public void force(boolean metaData) throws IOException {
+            real.force(metaData);
+        }
+
+        @Override
+        public long transferTo(long position, long count, WritableByteChannel target) throws IOException {
+            return real.transferTo(position, count, target);
+        }
+
+        @Override
+        public long transferFrom(ReadableByteChannel source, long position, long count) throws IOException {
+            return real.transferFrom(source, position, count);
+        }
+
+        @Override
+        public MappedByteBuffer map(MapMode mode, long position, long size) throws IOException {
+            return real.map(mode, position, size);
+        }
+
+        @Override
+        public FileLock lock(long position, long size, boolean shared) throws IOException {
+            return real.lock(position, size, shared);
+        }
+
+        @Override
+        public @Nullable FileLock tryLock(long position, long size, boolean shared) throws IOException {
+            return real.tryLock(position, size, shared);
+        }
+    }
+
+    /** A file channel whose close fails after it closed the real channel. */
+    private static final class UnclosableChannel extends RealChannel {
+
+        UnclosableChannel(FileChannel real) {
+            super(real);
+        }
+
+        @Override
+        protected void implCloseChannel() throws IOException {
+            super.implCloseChannel();
+            throw new IOException("simulated CLOSE failure");
+        }
+    }
+
+    /** A channel whose locks end with {@code failure} and whose close fails after it closed the real channel. */
+    private static final class UnlockableChannel extends AsynchronousFileChannel {
+
+        private final AsynchronousFileChannel real;
+        private final Throwable failure;
+
+        UnlockableChannel(AsynchronousFileChannel real, Throwable failure) {
+            this.real = real;
+            this.failure = failure;
+        }
+
+        @Override
+        public Future<FileLock> lock(long position, long size, boolean shared) {
+            return CompletableFuture.failedFuture(failure);
+        }
+
+        @Override
+        public <A> void lock(long position, long size, boolean shared, A attachment,
+                CompletionHandler<FileLock, ? super A> handler) {
+            handler.failed(failure, attachment);
+        }
+
+        @Override
+        public FileLock tryLock(long position, long size, boolean shared) throws IOException {
+            throw new IOException(failure);
+        }
+
+        @Override
+        public void close() throws IOException {
+            real.close();
+            throw new IOException("simulated CLOSE failure");
+        }
+
+        @Override
+        public boolean isOpen() {
+            return real.isOpen();
+        }
+
+        @Override
+        public long size() throws IOException {
+            return real.size();
+        }
+
+        @Override
+        public AsynchronousFileChannel truncate(long size) throws IOException {
+            return real.truncate(size);
+        }
+
+        @Override
+        public void force(boolean metaData) throws IOException {
+            real.force(metaData);
+        }
+
+        @Override
+        public <A> void read(ByteBuffer into, long position, A attachment, CompletionHandler<Integer, ? super A> handler) {
+            real.read(into, position, attachment, handler);
+        }
+
+        @Override
+        public Future<Integer> read(ByteBuffer into, long position) {
+            return real.read(into, position);
+        }
+
+        @Override
+        public <A> void write(ByteBuffer from, long position, A attachment, CompletionHandler<Integer, ? super A> handler) {
+            real.write(from, position, attachment, handler);
+        }
+
+        @Override
+        public Future<Integer> write(ByteBuffer from, long position) {
+            return real.write(from, position);
+        }
+    }
+
     /** An ACL that shows a grant of reading to {@link Stranger} besides what is set. */
     private record ExposedAcl(AclFileAttributeView real) implements AclFileAttributeView {
 
@@ -419,7 +751,7 @@ public final class FaultFileSystem extends FileSystem {
         }
     }
 
-    /** POSIX attributes that show the group read bit besides the real mode. */
+    /** POSIX attributes that show the read permission of the group besides the real mode. */
     private record ExposedPosix(PosixFileAttributes real) implements PosixFileAttributes {
 
         @Override
@@ -633,15 +965,7 @@ public final class FaultFileSystem extends FileSystem {
         }
     }
 
-    private static final class FaultPath implements Path {
-
-        private final FaultFileSystem fs;
-        private final Path delegate;
-
-        FaultPath(FaultFileSystem fs, Path delegate) {
-            this.fs = fs;
-            this.delegate = delegate;
-        }
+    private record FaultPath(FaultFileSystem fs, Path delegate) implements Path {
 
         @Override
         public FileSystem getFileSystem() {
@@ -654,18 +978,18 @@ public final class FaultFileSystem extends FileSystem {
         }
 
         @Override
-        public Path getRoot() {
-            return fs.wrap(delegate.getRoot());
+        public @Nullable Path getRoot() {
+            return fs.wrapOrNull(delegate.getRoot());
         }
 
         @Override
-        public Path getFileName() {
-            return fs.wrap(delegate.getFileName());
+        public @Nullable Path getFileName() {
+            return fs.wrapOrNull(delegate.getFileName());
         }
 
         @Override
-        public Path getParent() {
-            return fs.wrap(delegate.getParent());
+        public @Nullable Path getParent() {
+            return fs.wrapOrNull(delegate.getParent());
         }
 
         @Override
@@ -725,8 +1049,9 @@ public final class FaultFileSystem extends FileSystem {
 
         @Override
         public Path toRealPath(LinkOption... options) throws IOException {
-            if (fs.realPathOverride != null) {
-                Path overridden = fs.realPathOverride.apply(delegate, options);
+            BiFunction<Path, LinkOption[], @Nullable Path> override = fs.realPathOverride;
+            if (override != null) {
+                Path overridden = override.apply(delegate, options);
                 if (overridden != null) {
                     return fs.wrap(overridden);
                 }
@@ -747,7 +1072,8 @@ public final class FaultFileSystem extends FileSystem {
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof FaultPath that && fs == that.fs && delegate.equals(that.delegate);
+            return other instanceof FaultPath(FaultFileSystem otherFs, Path otherDelegate) && fs == otherFs
+                    && delegate.equals(otherDelegate);
         }
 
         @Override

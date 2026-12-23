@@ -9,11 +9,14 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAccessTokenCodec;
 import org.veridger.application.oauth.OAuthKeyAdminService;
 import org.veridger.application.oauth.OAuthKeyAdminService.RetireOutcome;
@@ -49,6 +52,7 @@ import org.veridger.testing.database.LockWaits;
  * <p>OAP-20: a retirement writes one owner audit row ({@code OAUTH_KEY_RETIRED}); a refused retirement and a call for a
  * key retired before write none.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthKeyRetireTest {
 
@@ -61,13 +65,14 @@ class OAuthKeyRetireTest {
                 expiresAt);
     }
 
-    private static boolean verifies(Scenario s, String token, Duration lifetime) {
+    private static boolean verifies(Scenario s, String token) {
         return s.bean(OAuthAccessTokenCodec.class).verifyJwt(token, OAuthFlows.ISSUER, OAuthFlows.RESOURCE_URI,
-                s.bean(TestClock.class).instant(), lifetime).isPresent();
+                s.bean(TestClock.class).instant(), LIFETIME).isPresent();
     }
 
-    private static long auditRows(Scenario s) {
-        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single();
+    private static long retirements(Scenario s, String... keyIds) {
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_KEY_RETIRED' AND subject IN (:keys)")
+                .param("keys", List.of(keyIds)).query(Long.class).single();
     }
 
     private static List<String> published(Scenario s) {
@@ -75,6 +80,7 @@ class OAuthKeyRetireTest {
                 .map(OAuthSigningKey::keyId).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8435")
     @Test
     @DisplayName("OAP-09: a retired key verifies its earlier tokens for one access-token lifetime, then leaves the verification and the JWKS; a token it signed after its retirement is refused")
     void retiredKeyVerifiesItsTokensForOneLifetime(Scenario s, @TempDir Path first, @TempDir Path second) {
@@ -100,26 +106,27 @@ class OAuthKeyRetireTest {
                 .as("a token of the retired key within its lifetime").isPresent();
         assertThat(tokens.authenticateAccessToken(session.accessToken(), OAuthFlows.ISSUER, OAuthFlows.RESOURCE_URI))
                 .as("without the lifetime of the policy a retired key verifies nothing").isEmpty();
-        assertThat(verifies(s, longLived, LIFETIME)).isTrue();
-        assertThat(verifies(s, signedLater, LIFETIME)).as("signed after the retirement").isFalse();
+        assertThat(verifies(s, longLived)).isTrue();
+        assertThat(verifies(s, signedLater)).as("signed after the retirement").isFalse();
         assertThat(published(s)).contains(old.keyId(), current.keyId());
 
         TokenOutcome.Issued refreshed = (TokenOutcome.Issued) OAuthFlows.refresh(s,
                 tokens.authenticateAccessToken(session.accessToken(), OAuthFlows.POLICY).orElseThrow().clientId(),
-                session.refreshToken(), null);
+                Objects.requireNonNull(session.refreshToken()), null);
         assertThat(tokens.authenticateAccessToken(refreshed.accessToken(), OAuthFlows.POLICY))
                 .as("the session goes on with a token of the current key").isPresent();
 
         clock.set(start.plus(Duration.ofMinutes(1)).plus(LIFETIME));
-        assertThat(verifies(s, longLived, LIFETIME)).as("one lifetime after the retirement").isFalse();
+        assertThat(verifies(s, longLived)).as("one lifetime after the retirement").isFalse();
         assertThat(published(s)).doesNotContain(old.keyId()).contains(current.keyId());
         assertThat(s.bean(OAuthKeyStore.class).toJwks(s.bean(OAuthKeyBootstrapService.class)
                 .listVerifyingKeys(LIFETIME))).extracting(OAuthKeyStore.JwkKey::kid).doesNotContain(old.keyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8436")
     @Test
     @DisplayName("OAP-09: the startup leaves a retired key file out, makes a new key when only retired ones are on disk, and keeps the retired row")
-    void startupLeavesRetiredKeysOut(Scenario s, @TempDir Path keys) throws Exception {
+    void startupLeavesRetiredKeysOut(Scenario s, @TempDir Path keys) {
         OAuthKeyStore keyStore = s.bean(OAuthKeyStore.class);
         OAuthKeyBootstrapService bootstrap = s.bean(OAuthKeyBootstrapService.class);
         OAuthSigningKey old = OAuthFlows.installKey(s, keys);
@@ -144,6 +151,7 @@ class OAuthKeyRetireTest {
         assertThat(again).extracting(LoadedKey::keyId).containsExactly(fresh.keyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8437")
     @Test
     @DisplayName("OAP-09: the active key, an unknown key, a blank and a too long id are refused and change nothing")
     void refusals(Scenario s, @TempDir Path keys) {
@@ -165,6 +173,7 @@ class OAuthKeyRetireTest {
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8438")
     @Test
     @DisplayName("OAP-09: a key whose state another transaction changes while the retirement waits for its row is refused as CONCURRENT_MODIFICATION")
     void concurrentStateChangeIsRefused(Scenario s, @TempDir Path first, @TempDir Path second) throws Exception {
@@ -189,16 +198,34 @@ class OAuthKeyRetireTest {
     }
 
     @Test
+    @DisplayName("a key that is retired after the clock was set back is retired at the time it was made, and the answer and the audit row name that time")
+    void aRetirementAfterTheClockWentBack(Scenario s, @TempDir Path first, @TempDir Path second) {
+        TestClock clock = s.bean(TestClock.class);
+        OAuthSigningKey old = OAuthFlows.installKey(s, first);
+        OAuthFlows.installKey(s, second);
+        clock.set(old.createdAt().minusSeconds(1));
+
+        Retired retired = s.bean(OAuthKeyAdminService.class).retire(old.keyId(), OAuthFlows.OWNER);
+
+        assertThat(retired).isEqualTo(new Retired(old.keyId(), RetireOutcome.RETIRED, old.createdAt()));
+        assertThat(s.bean(OAuthSigningKeyRepository.class).findByKeyId(old.keyId()).orElseThrow().retiredAt())
+                .isEqualTo(old.createdAt());
+        assertThat(s.ctx().jdbc().sql("SELECT detail FROM owner_audit WHERE subject = :kid AND operation = 'OAUTH_KEY_RETIRED'")
+                .param("kid", old.keyId()).query(String.class).single()).isEqualTo("retired_at=" + old.createdAt());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8439")
+    @Test
     @DisplayName("OAP-20: a retirement writes one owner audit row; the active key, an unknown key and a key retired before write none")
     void retirementIsAuditedOnce(Scenario s, @TempDir Path first, @TempDir Path second) {
         TestClock clock = s.bean(TestClock.class);
         OAuthKeyAdminService admin = s.bean(OAuthKeyAdminService.class);
         OAuthSigningKey old = OAuthFlows.installKey(s, first);
         OAuthSigningKey current = OAuthFlows.installKey(s, second);
-        long before = auditRows(s);
+        String unknown = "f".repeat(32);
 
         Retired retired = admin.retire(old.keyId(), OAuthFlows.OWNER);
-        assertThat(auditRows(s)).isEqualTo(before + 1);
+        assertThat(retirements(s, old.keyId())).isEqualTo(1);
         assertThat(s.ctx().jdbc().sql("SELECT actor, operation, detail FROM owner_audit WHERE subject = :kid")
                 .param("kid", old.keyId()).query().listOfRows()).singleElement().satisfies(row -> {
                     assertThat(row.get("actor")).isEqualTo(OAuthFlows.OWNER.value());
@@ -208,9 +235,10 @@ class OAuthKeyRetireTest {
         assertThat(retired.outcome()).isEqualTo(RetireOutcome.RETIRED);
 
         assertThat(admin.retire(old.keyId(), OAuthFlows.OWNER).outcome()).isEqualTo(RetireOutcome.ALREADY_RETIRED);
-        Expect.fails(() -> admin.retire(current.keyId(), OAuthFlows.OWNER), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> admin.retire("f".repeat(32), OAuthFlows.OWNER), LookupCode.NOT_FOUND);
-        Expect.fails(() -> admin.retire(" ", OAuthFlows.OWNER), ValidationCode.VALIDATION_FAILED);
-        assertThat(auditRows(s)).as("a refusal and a key retired before are not audited").isEqualTo(before + 1);
+        Expect.refused(() -> admin.retire(current.keyId(), OAuthFlows.OWNER), "key_id", ValidationReason.OAUTH_KEY_ACTIVE);
+        Expect.fails(() -> admin.retire(unknown, OAuthFlows.OWNER), LookupCode.NOT_FOUND);
+        Expect.refused(() -> admin.retire(" ", OAuthFlows.OWNER), "key_id", ValidationReason.REQUIRED);
+        assertThat(retirements(s, old.keyId(), current.keyId(), unknown, " ", ""))
+                .as("a refusal and a key retired before are not audited").isEqualTo(1);
     }
 }

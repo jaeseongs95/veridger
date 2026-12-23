@@ -13,6 +13,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
@@ -20,6 +22,7 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.value.IssueId;
 
 /** The row locks that a merge, a verification and a return take on an issue, each only while the issue is in a state that allows the step. */
+@VeridgerKind("INT")
 @DatabaseTest
 class IssueMergeGuardImplTest {
 
@@ -53,6 +56,7 @@ class IssueMergeGuardImplTest {
         return answers;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7429")
     @Test
     @DisplayName("pinning locks an issue in any state and fails for an issue that does not exist")
     void pinningLocksAnyIssue() {
@@ -60,6 +64,7 @@ class IssueMergeGuardImplTest {
         assertThat(ctx.tx(() -> guard.pinRow(IssueId.of("NOPE-I-0001")))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7430")
     @Test
     @DisplayName("a merge source may be in any state but merged; a merge target in any state but merged and verified")
     void theEndsOfAMerge() {
@@ -69,6 +74,7 @@ class IssueMergeGuardImplTest {
                 entry("VERIFIED", false), entry("MERGED", false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7431")
     @Test
     @DisplayName("only a resolved issue may be verified and only an open one is a returned candidate")
     void verificationAndReturn() {
@@ -78,12 +84,13 @@ class IssueMergeGuardImplTest {
                 entry("VERIFIED", false), entry("MERGED", false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7432")
     @Test
     @DisplayName("a guard changes nothing: the state and the version of every issue stay as they were")
     void aGuardChangesNothing() {
         String rows = "SELECT id || ':' || status || ':' || version FROM issue WHERE id IN (:ids) ORDER BY id";
         List<String> ids = issues.values().stream().map(IssueId::value).toList();
-        List<String> before = jdbc.sql(rows).param("ids", ids).query(String.class).list();
+        List<String> before = jdbc.sql(rows).param("ids", ids).query((rs, _) -> rs.getString(1)).list();
 
         guarded(guard::pinRow);
         guarded(guard::guardMergeTarget);

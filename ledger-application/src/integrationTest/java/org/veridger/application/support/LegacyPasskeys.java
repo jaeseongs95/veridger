@@ -9,9 +9,9 @@ import org.veridger.domain.model.OwnerPasskey;
 
 /**
  * A live passkey that is in the database without going through {@link PasskeyService#save}: what an installation that was made
- * before the one-passkey rule holds when it has two or more. The service refuses to register a second passkey, so a test that
- * needs several live ones (the closing of one of two, the refusal on top of an old set, the race of two revocations) writes the
- * rows the way the earlier version did, through the repository.
+ * before the one-passkey rule holds when it has two or more. The service refuses to register a second passkey. A test that
+ * needs several live ones therefore writes the rows the way the earlier version did, through the repository: the closing of one
+ * of two, the refusal on top of an old set, the race of two revocations.
  */
 public final class LegacyPasskeys {
 

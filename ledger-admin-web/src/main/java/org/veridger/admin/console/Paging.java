@@ -113,7 +113,7 @@ public record Paging(int limit, int number, @Nullable String previousHref, @Null
     }
 
     /** Puts the paging of a list page ({@code paging}) and its own address ({@code listHref}) into {@code model}. */
-    static void putLinks(Map<String, Object> model, String path, Map<String, @Nullable String> filters,
+    static void putLinks(Map<String, @Nullable Object> model, String path, Map<String, @Nullable String> filters,
             @Nullable Integer limit, @Nullable String cursor, @Nullable String back, @Nullable String nextCursor) {
         model.put("paging", of(path, filters, limit, cursor, back, nextCursor));
         model.put("listHref", currentHref(path, filters, limit, cursor, back));

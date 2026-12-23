@@ -2,8 +2,11 @@
 
 package org.veridger.application.write;
 
+import org.jspecify.annotations.Nullable;
+
 /** Command for {@code ledger_rules_ack}. */
-public record RulesAckCommand(String operationKey, String projectId, Long rulesRev, String rulesSha256)
+public record RulesAckCommand(String operationKey, String projectId, @Nullable Long rulesRev,
+        @Nullable String rulesSha256)
         implements WriteCommand {
 
     private static final String FIXED_REASON = "Acknowledged current project work rules revision";

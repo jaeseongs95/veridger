@@ -11,6 +11,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.mcp.support.CodeChanges;
 import org.veridger.mcp.support.McpServerTest;
@@ -23,6 +25,7 @@ import org.veridger.testing.TestOwners;
  * version of the build, the instructions name the same version and say what a different one means, and a registration that
  * the common codes cause again keeps the marker. The tools are those that the server lists (no count is written here).
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = "ledger.test.context=tool-description-version")
 class ToolDescriptionVersionServerTest {
@@ -31,6 +34,7 @@ class ToolDescriptionVersionServerTest {
     private static final String MARKER = "[Veridger " + BUILD + "] ";
     private static final Duration NOTIFICATION = Duration.ofSeconds(5);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0742")
     @Test
     @DisplayName("every tool of tools/list starts its description with the version of the build")
     void everyListedToolShowsTheVersionOfTheBuild(McpSession session) {
@@ -42,6 +46,7 @@ class ToolDescriptionVersionServerTest {
                 .doesNotStartWith(MARKER + MARKER).hasSizeGreaterThan(MARKER.length() + 20));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0741")
     @Test
     @DisplayName("the instructions of the server name its version, the marker of the descriptions and what another version means")
     void theInstructionsNameTheVersionAndTheStaleRule(McpSession session) {
@@ -53,6 +58,7 @@ class ToolDescriptionVersionServerTest {
         assertThat(session.client().getCurrentInitializationResult().serverInfo().version()).isEqualTo(BUILD);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0740")
     @Test
     @DisplayName("a registration again after a change of the common codes keeps the marker of every tool")
     void aRefreshAfterACodeChangeKeepsTheMarker(McpSession session, ApplicationContext context) {

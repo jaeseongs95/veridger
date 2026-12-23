@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -13,6 +14,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -40,7 +43,8 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import tools.jackson.databind.json.JsonMapper;
 
-/** SVC-COR-01 .. SVC-COR-05, F7, F8: corrections. */
+/** SVC-COR-01 to SVC-COR-05, F7, F8: corrections. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CorrectTest {
 
@@ -49,6 +53,7 @@ class CorrectTest {
                 Scenario.REASON));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8184")
     @Test
     @DisplayName("SVC-COR-01: a correction is a new row that points at the wrong one, which stays as it was")
     void cor01_correction(Scenario s) {
@@ -65,6 +70,7 @@ class CorrectTest {
         assertThat(keys.keySet()).isEqualTo(Set.of("status", "corrects", "history_id", "author", "login"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8185")
     @Test
     @DisplayName("SVC-COR-02: an unknown history id")
     void cor02_unknown(Scenario s) {
@@ -107,6 +113,7 @@ class CorrectTest {
                                 s.newTask("t").id(), Scenario.REASON, null)).historyId()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8186")
     @ParameterizedTest
     @MethodSource("everyEntity")
     @DisplayName("SVC-COR-03: every kind of entity can be corrected, the project is found from its id")
@@ -119,19 +126,21 @@ class CorrectTest {
         assertThat(correction.entityId()).isEqualTo(original.entityId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8187")
     @Test
     @DisplayName("SVC-COR-04: a verification is corrected through the reviewer channel only")
     void cor04_verification(Scenario s) {
         SaveResult i = s.verifiedIssue("i");
-        long verification = s.history(HistoryEntity.ISSUE, i.id()).stream()
+        long verification = Objects.requireNonNull(s.history(HistoryEntity.ISSUE, i.id()).stream()
                 .filter(h -> h.op() == HistoryOp.TRANSITION && "VERIFIED".equals(h.toState())).findFirst()
-                .orElseThrow().id();
+                .orElseThrow().id());
         Expect.fails(() -> correct(s, verification), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
         CorrectResult result = s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER, new CorrectCommand(
                 Scenario.uuid(), verification, Scenario.REASON));
         assertThat(s.historyRow(result.historyId()).login()).isEqualTo("ledger_reviewer");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8188")
     @Test
     @DisplayName("SVC-COR-05: a correction can itself be corrected (unchanged by design)")
     void cor05_correctACorrection(Scenario s) {
@@ -140,6 +149,7 @@ class CorrectTest {
         assertThat(correct(s, first.historyId()).corrects()).isEqualTo(first.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8189")
     @Test
     @DisplayName("SVC-COR-05: a replay returns the stored correction")
     void cor05_replay(Scenario s) {
@@ -149,6 +159,7 @@ class CorrectTest {
         assertThat(s.bean(CorrectService.class).correct(Scenario.AUTHOR, command)).isEqualTo(first);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8190")
     @Test
     @DisplayName("SVC-COR-05: a short reason")
     void cor05_shortReason(Scenario s) {
@@ -157,13 +168,13 @@ class CorrectTest {
                 i.historyId(), "short")), ValidationCode.REASON_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8191")
     @Test
     @DisplayName("REM-002: correcting a cross-project link, relation, criterion link, merge or chained correction requires grants on both projects")
     void rem002_crossProjectEndpointsRequireBothGrants(Scenario s) {
         String p2 = s.otherProject();
-        String p1Only = s.actorWith("issue", "spec", "task");
-        String both = s.actorWith("issue", "spec", "task");
-        s.grant(both, p2, "issue", "spec", "task");
+        String p1Only = readerOf(s, p2, "issue", "spec", "task");
+        String both = writerOf(s, p2, "issue", "spec", "task");
 
         SaveResult i1 = s.newIssue("i1");
         SaveResult sp1 = s.newSpec("sp1");
@@ -203,21 +214,45 @@ class CorrectTest {
 
         for (long id : List.of(issueTaskRow, issueSpecRow, specTaskRow, relationRow, critTaskRow, critIssueRow,
                 critSpecRow, mergeRow, mergedCorrectionRow)) {
-            LedgerException refusal = Expect.failure(() -> s.bean(CorrectService.class).correct(p1Only,
-                    new CorrectCommand(Scenario.uuid(), id, Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
-            assertThat(refusal.details()).containsEntry("project", List.of(p2));
-            assertThat(s.bean(CorrectService.class).correct(both, new CorrectCommand(Scenario.uuid(), id,
-                    Scenario.REASON)).corrects()).isEqualTo(id);
+            needsAGrantOn(s, p2, p1Only, both, id);
         }
     }
 
+    /** A session with {@code scopes} on the project of the scenario that can only read {@code other}. */
+    private static String readerOf(Scenario s, String other, String... scopes) {
+        String actor = s.actorWith(scopes);
+        s.grant(actor, other, "read");
+        return actor;
+    }
+
+    /** A session with {@code scopes} on the project of the scenario and on {@code other}. */
+    private static String writerOf(Scenario s, String other, String... scopes) {
+        String actor = s.actorWith(scopes);
+        s.grant(actor, other, scopes);
+        return actor;
+    }
+
+    /**
+     * Correcting the row needs a grant on {@code project}: {@code without} can only read there and is refused,
+     * {@code with} corrects it.
+     */
+    private static void needsAGrantOn(Scenario s, String project, String without, String with, long historyId) {
+        CorrectService corrections = s.bean(CorrectService.class);
+        LedgerException refusal = Expect.failure(() -> corrections.correct(without,
+                new CorrectCommand(Scenario.uuid(), historyId, Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
+        assertThat(refusal.details()).containsEntry("project", List.of(project));
+        assertThat(corrections.correct(with, new CorrectCommand(Scenario.uuid(), historyId, Scenario.REASON)).corrects())
+                .isEqualTo(historyId);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8192")
     @Test
     @DisplayName("REM-009: chained correction of a verification still requires reviewer channel and verify scope")
     void rem009_chainedCorrectionOfVerificationRequiresReviewerAndVerifyScope(Scenario s) {
         SaveResult i = s.verifiedIssue("i");
-        long verification = s.history(HistoryEntity.ISSUE, i.id()).stream()
+        long verification = Objects.requireNonNull(s.history(HistoryEntity.ISSUE, i.id()).stream()
                 .filter(h -> h.op() == HistoryOp.TRANSITION && "VERIFIED".equals(h.toState())).findFirst()
-                .orElseThrow().id();
+                .orElseThrow().id());
         long firstCorrection = s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER,
                 new CorrectCommand(Scenario.uuid(), verification, Scenario.REASON)).historyId();
 
@@ -231,13 +266,13 @@ class CorrectTest {
         assertThat(chained.corrects()).isEqualTo(firstCorrection);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8193")
     @Test
     @DisplayName("F8: correcting SPEC_TASK or CRITERION_LINK whose SpecId/CriterionId and TaskId contain '|' resolves the true endpoints, even after unlink")
     void f8_compositeLinkWithPipesInIdsResolvesTrueEndpoints(Scenario s) {
         String p2 = s.otherProject();
-        String p1Only = s.actorWith("issue", "spec", "task");
-        String both = s.actorWith("issue", "spec", "task");
-        s.grant(both, p2, "issue", "spec", "task");
+        String p1Only = readerOf(s, p2, "issue", "spec", "task");
+        String both = writerOf(s, p2, "issue", "spec", "task");
 
         var sp1 = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "spec", "SP|1", 0L,
                 Fields.of(s.specFields("sp1")), Scenario.REASON));
@@ -257,14 +292,11 @@ class CorrectTest {
                 "spec_task", sp1.id(), t2.id(), Scenario.REASON, true)).historyId();
 
         for (long id : List.of(critLinkHistoryId, specTaskLinkHistoryId, specTaskUnlinkHistoryId)) {
-            LedgerException refusal = Expect.failure(() -> s.bean(CorrectService.class).correct(p1Only,
-                    new CorrectCommand(Scenario.uuid(), id, Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
-            assertThat(refusal.details()).containsEntry("project", List.of(p2));
-            assertThat(s.bean(CorrectService.class).correct(both, new CorrectCommand(Scenario.uuid(), id,
-                    Scenario.REASON)).corrects()).isEqualTo(id);
+            needsAGrantOn(s, p2, p1Only, both, id);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8194")
     @Test
     @DisplayName("F8: unauthenticated caller probing an unknown or non-existent history row is refused by attestation before lookup")
     void f8_unauthenticatedCallerRefusedBeforeTargetLookup(Scenario s) {
@@ -272,13 +304,13 @@ class CorrectTest {
                 999_999_999L, Scenario.REASON)), TrustCode.HOST_ATTESTATION_REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8195")
     @Test
     @DisplayName("F7: correcting a free-text task or spec after it moved to another project requires a grant on its current project")
     void f7_movedFreeTextTaskAndSpecReauthorizedAgainstCurrentProject(Scenario s) {
         String p2 = s.otherProject();
-        String p1Only = s.actorWith("spec", "task");
-        String both = s.actorWith("spec", "task");
-        s.grant(both, p2, "spec", "task");
+        String p1Only = readerOf(s, p2, "spec", "task");
+        String both = writerOf(s, p2, "spec", "task");
 
         var freeSpec = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "spec",
                 "FREE-SPEC-" + Scenario.uuid().substring(0, 8), 0L, Fields.of(s.specFields("free spec")),
@@ -293,11 +325,7 @@ class CorrectTest {
                 Fields.of("project_id", p2), Scenario.REASON));
 
         for (long historyId : List.of(freeSpec.historyId(), freeTask.historyId())) {
-            LedgerException refusal = Expect.failure(() -> s.bean(CorrectService.class).correct(p1Only,
-                    new CorrectCommand(Scenario.uuid(), historyId, Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
-            assertThat(refusal.details()).containsEntry("project", List.of(p2));
-            assertThat(s.bean(CorrectService.class).correct(both, new CorrectCommand(Scenario.uuid(), historyId,
-                    Scenario.REASON)).corrects()).isEqualTo(historyId);
+            needsAGrantOn(s, p2, p1Only, both, historyId);
         }
     }
 }

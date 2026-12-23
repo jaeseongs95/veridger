@@ -11,8 +11,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.HostKeyRepository;
 import org.veridger.database.repository.HostKeyStateRepository;
@@ -22,9 +23,10 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.model.HostKey;
 
 /**
- * REPO-HK-01 .. REPO-HK-05 (V26): the host key table (one live key per label and per fingerprint, rows never deleted,
+ * REPO-HK-01 to REPO-HK-05 (V26): the host key table (one live key per label and per fingerprint, rows never deleted,
  * the id counter and the owner audit operations of the owner's key commands).
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class HostKeyStateTest {
 
@@ -57,6 +59,7 @@ class HostKeyStateTest {
                 "MCow" + fingerprint.substring(0, 40), fingerprint, "cli:owner", REGISTERED, "note")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0102")
     @Test
     @DisplayName("REPO-HK-01 a registered key is found as the live key of its fingerprint and of its label; a closed key is found by neither and not in the live list")
     void liveLookups() {
@@ -82,6 +85,7 @@ class HostKeyStateTest {
         assertThat(state.findAll()).extracting(HostKey::id).contains(key.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0105")
     @Test
     @DisplayName("REPO-HK-02 a second live key under one label, and the same key under a second label, are refused by the database")
     void uniqueLiveKeys() {
@@ -92,6 +96,7 @@ class HostKeyStateTest {
         assertThatThrownBy(() -> register(newLabel(), fingerprint)).isInstanceOf(DuplicateKeyException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0101")
     @Test
     @DisplayName("REPO-HK-03 closing frees both keys: the label for another key and the key for another label work, closed rows pile up and are never deleted")
     void closingFreesTheKeys() {
@@ -114,17 +119,28 @@ class HostKeyStateTest {
         assertThat(store.findById(one.id())).isPresent();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0104")
     @Test
-    @DisplayName("REPO-HK-04 the live key text of a label never equals the closed key text of a row, and a key cannot be closed before it was registered")
+    @DisplayName("REPO-HK-04 the live key text of a label never equals the closed key text of a row")
     void liveAndClosedKeysCannotCollide() {
         assertThat(HostKey.isLabel("revoked:1")).as("a colon is not part of a label").isFalse();
         HostKey key = register(newLabel(), newFingerprint());
         assertThat(key.labelKey()).isEqualTo(key.label()).isNotEqualTo(HostKey.closedKey(key.id()));
-        assertThatThrownBy(() -> ctx.tx(() -> state.close(key.id(), REGISTERED.minusSeconds(1))))
-                .isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(state.findLiveByFingerprint(key.fingerprint())).isPresent();
     }
 
+    @Test
+    @DisplayName("REPO-HK-06 a key that is closed after the clock was set back is closed, at the time it was registered")
+    void aKeyIsClosedAlthoughTheClockWentBack() {
+        HostKey key = register(newLabel(), newFingerprint());
+
+        assertThat(ctx.tx(() -> state.close(key.id(), REGISTERED.minusSeconds(1)))).isTrue();
+
+        assertThat(state.findLiveByFingerprint(key.fingerprint())).isEmpty();
+        assertThat(state.findAll()).filteredOn(row -> row.id().equals(key.id())).singleElement()
+                .satisfies(row -> assertThat(row.revokedAt()).isEqualTo(REGISTERED));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0103")
     @Test
     @DisplayName("REPO-HK-05 the label format: a letter or digit first, then letters, digits, dot, underscore and hyphen, at most 100 characters, and never the form of a fingerprint")
     void labelFormat() {

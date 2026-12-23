@@ -31,6 +31,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-071 (audit2 S4; changed by LGN-004): the window of the budget compares times of the monotonic ticker by their
@@ -38,6 +40,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * other, so no ticker value may stand for "no window". The ticker of this context is one that the test sets: a negative
  * value, a value where the end of the window is exactly 0, and a value that wraps around. The delay is recorded, not slept.
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, properties = {AdminTestSettings.TOKEN_PROPERTY,
     AdminTestSettings.AGENT_TOKEN_PROPERTY, "ledger.admin.lockout.global-max-failures=3",
@@ -111,6 +114,7 @@ class NegativeTickerThrottleTest {
         return delays.waits().getLast();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7772")
     @Test
     @DisplayName("ADM-071: a negative ticker value: the three checks are inside the budget (no delay), the fourth is delayed, and the window ends after the window length (no delay again)")
     void adm071_aNegativeTicker() throws Exception {
@@ -126,6 +130,7 @@ class NegativeTickerThrottleTest {
         assertThat(lastDelay()).as("61 s: a new window").isEqualTo(Duration.ZERO);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7773")
     @Test
     @DisplayName("ADM-071: the window that ends exactly at ticker value 0 is a window")
     void adm071_aWindowThatEndsAtZero() throws Exception {
@@ -138,6 +143,7 @@ class NegativeTickerThrottleTest {
         assertThat(lastDelay()).isEqualTo(Duration.ZERO);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7774")
     @Test
     @DisplayName("ADM-071: the ticker wraps around during the window: the delay holds for the window length and ends after it")
     void adm071_theTickerWrapsAround() throws Exception {

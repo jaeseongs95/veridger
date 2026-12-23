@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import org.springframework.stereotype.Component;
 
 /**
@@ -29,18 +30,23 @@ public class MilestoneOrderBackfill {
 
     /** Numbers every project that has a milestone without a sort order, one transaction each; returns them in order. */
     public List<Numbered> backfill() {
+        List<Numbered> numbered = new ArrayList<>();
+        backfill(numbered::add);
+        return numbered;
+    }
+
+    /** Numbers every project without a sort order, handing each numbered project to {@code onNumbered} as it commits. */
+    public void backfill(Consumer<Numbered> onNumbered) {
         List<String> projects = numbering.projectsToNumber();
         if (projects.isEmpty()) {
-            return List.of();
+            return;
         }
         Map<String, Instant> created = numbering.createdByReceipts();
-        List<Numbered> numbered = new ArrayList<>();
         for (String project : projects) {
             Numbered done = numbering.number(project, created);
             if (done != null) {
-                numbered.add(done);
+                onNumbered.accept(done);
             }
         }
-        return numbered;
     }
 }

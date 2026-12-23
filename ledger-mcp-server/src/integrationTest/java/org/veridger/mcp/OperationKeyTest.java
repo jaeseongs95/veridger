@@ -6,14 +6,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.ToolContract;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
@@ -43,6 +48,7 @@ import tools.jackson.databind.json.JsonMapper;
  * The published schemas follow the contract vectors (OPK-022). The cases of the attestation (OPK-010) are in
  * {@link AttestationWireTest}, those of the schemas of the upload tools (OPK-011) in {@link AttachmentCatalogTest}.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class OperationKeyTest {
 
@@ -74,6 +80,7 @@ class OperationKeyTest {
 
     // ---------------------------------------------------------------------------------------------- OPK-001
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0820")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
     @DisplayName("OPK-001: each keyed write tool called without operationKey is VALIDATION_FAILED at operationKey "
@@ -108,6 +115,7 @@ class OperationKeyTest {
                 new BadKey(write, "129 characters", keyOf(129))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1132")
     @ParameterizedTest(name = "{0}")
     @MethodSource("badKeys")
     @DisplayName("OPK-002: each keyed write tool with an operationKey that is empty, blank or 129 characters is "
@@ -125,6 +133,7 @@ class OperationKeyTest {
         assertThat(Ledger.receipts(scenario, bad.key())).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0831")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
     @DisplayName("OPK-002: an operationKey of exactly 128 characters is accepted by each keyed write tool and is "
@@ -142,7 +151,7 @@ class OperationKeyTest {
     // ---------------------------------------------------------------------------------------------- OPK-005 (wire)
 
     /** An operation of a batch and a key that the operation must not carry. */
-    private record OpWithKey(String op, Object operation, String key) {
+    private record OpWithKey(String op, Object operation, @Nullable String key) {
 
         @Override
         public String toString() {
@@ -171,14 +180,18 @@ class OperationKeyTest {
                         .with("kind", "UNIT").with("title", "t").with("purpose", "p").with("reason", Scenario.REASON), null),
                 new OpWithKey("test_scope", Args.of().with("op", "test_scope").with("project_id", "p")
                         .with("action", "ADD").with("entity", "task").with("id", "T-1")
-                        .with("kind", "KEY").with("pattern", "P-TC-UNIT-0001")
+                        .with("kind", "CASE").with("pattern", "P-TC-UNIT-0001")
                         .with("reason", Scenario.REASON), null),
                 new OpWithKey("test_waiver", Args.of().with("op", "test_waiver").with("project_id", "p")
                         .with("action", "REQUEST").with("milestone", "M1").with("case_id", "P-TC-UNIT-0001")
-                        .with("kind", "FAIL").with("reason", Scenario.REASON), null))
+                        .with("kind", "FAIL").with("reason", Scenario.REASON), null),
+                new OpWithKey("test_tag", Args.of().with("op", "test_tag").with("project_id", "p")
+                        .with("action", "create").with("code", "SMOKE").with("name", "smoke")
+                        .with("reason", Scenario.REASON), null))
                 .flatMap(op -> Stream.of(KEY, "request_id").map(key -> new OpWithKey(op.op(), op.operation(), key)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0823")
     @Test
     @DisplayName("WriteCase.all() matches ToolContract.WRITE and WriteCase.keyed() covers every keyed write tool")
     void writeCaseCoversAllContractWriteTools() {
@@ -189,6 +202,7 @@ class OperationKeyTest {
                         .filter(t -> !"ledger_whoami".equals(t) && !"ledger_rule_drafts".equals(t)).toList());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1135")
     @ParameterizedTest(name = "{0}")
     @MethodSource("operationsWithAKey")
     @DisplayName("OPK-005: an operation of a batch carries no key: an operationKey or a request_id inside operation i is "
@@ -198,7 +212,7 @@ class OperationKeyTest {
         Args opArgs = given.operation() instanceof Args prepared ? prepared
                 : Args.from(session.mapper(), given.operation());
         List<Object> ops = List.of(Args.from(session.mapper(), Calls.Op.recordCase("I-1", "first")),
-                opArgs.with(given.key(), UUID.randomUUID().toString()));
+                opArgs.with(Objects.requireNonNull(given.key()), UUID.randomUUID().toString()));
         Args call = Args.from(session.mapper(), new Calls.Batch(List.of(), batchKey, Scenario.AUTHOR)).with("ops", ops);
 
         ToolError error = session.failed("ledger_batch", call);
@@ -210,12 +224,13 @@ class OperationKeyTest {
         assertThat(Ledger.writes(scenario, batchKey)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0816")
     @Test
     @DisplayName("OPK-026: an element of ops that is null ([null], [operation, null]) is VALIDATION_FAILED at ops[i] (is required), "
             + "not an internal error, and nothing is written")
     void aNullOperationIsRefusedAtItsPosition(McpSession session, Scenario scenario) {
         Object first = Args.from(session.mapper(), Calls.Op.recordCase("I-1", "first"));
-        List<List<Object>> lists = List.of(java.util.Arrays.asList((Object) null),
+        List<List<@Nullable Object>> lists = List.of(Collections.singletonList(null),
                 java.util.Arrays.asList(first, null), java.util.Arrays.asList(null, first));
         List<Integer> positions = List.of(0, 1, 0);
         for (int i = 0; i < lists.size(); i++) {
@@ -233,6 +248,7 @@ class OperationKeyTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0830")
     @Test
     @DisplayName("OPK-005: one operationKey for the batch: the same key with the same operations returns the stored "
             + "results and writes once; the same key with other operations is OPERATION_CONFLICT and writes nothing more")
@@ -268,6 +284,7 @@ class OperationKeyTest {
         return Calls.Op.save("task", Fields.task(scenario.projectId(), "operation B"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0819")
     @Test
     @DisplayName("OPK-019 (wire): ledger_batch with a key that was used by [A]: [A] again replays the stored results, [A, B] "
             + "is OPERATION_CONFLICT and B is not written; with a key that was used by [A, B]: [A] and [B, A] are "
@@ -301,6 +318,7 @@ class OperationKeyTest {
         assertThat(Ledger.receiptOperations(scenario, pair)).containsExactly("BATCH");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0825")
     @Test
     @DisplayName("OPK-019 (wire): one operation key is one operation: a ledger_issue_save with the key of a batch, and a "
             + "ledger_batch with the key of a ledger_issue_save, is OPERATION_CONFLICT and writes nothing more")
@@ -328,6 +346,7 @@ class OperationKeyTest {
 
     // ---------------------------------------------------------------------------------------------- OPK-020 (wire)
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0814")
     @Test
     @DisplayName("OPK-020 (wire): a second author with a grant who uses the operationKey that the first author used writes its "
             + "own write (no conflict), each holds a receipt under its own author; the same author with other content under "
@@ -360,6 +379,7 @@ class OperationKeyTest {
         assertThat(Ledger.receipts(scenario, key)).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0826")
     @Test
     @DisplayName("OPK-020 (wire): the same holds for the key of a batch: the second author's batch under the first author's "
             + "batch key writes its own operations and holds its own BATCH receipt; other operations under the key are "
@@ -402,6 +422,7 @@ class OperationKeyTest {
         return Stream.of(vector("write"), vector("attachment"), vector("download")).flatMap(List::stream);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0824")
     @ParameterizedTest(name = "{0}")
     @MethodSource("writeAndAttachmentTools")
     @DisplayName("OPK-022 (server): the published input schema of a write or attachment tool has operationKey among its "
@@ -415,6 +436,7 @@ class OperationKeyTest {
         assertThat(input.required().contains(KEY)).as("operationKey is required by %s", tool).isEqualTo(takesKey);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0828")
     @Test
     @DisplayName("OPK-022 (server): the vectors name the twenty-one keyed ledger write tools and artifact_begin as the tools "
             + "with an operationKey argument, and ledger_whoami, ledger_rule_drafts, artifact_chunk, artifact_finish, "
@@ -452,6 +474,7 @@ class OperationKeyTest {
                 .map(name -> new Removed(write, name)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1133")
     @ParameterizedTest(name = "{0}")
     @MethodSource("removedArguments")
     @DisplayName("OPK-006: request_id, batch_request_id and author_id (each alone, next to a valid operationKey) are "
@@ -470,6 +493,7 @@ class OperationKeyTest {
 
     // ---------------------------------------------------------------------------------------------- OPK-007
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0817")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
     @DisplayName("OPK-007: a write with request_id only (no operationKey) is VALIDATION_FAILED, operationKey is required "
@@ -492,8 +516,8 @@ class OperationKeyTest {
 
     // ---------------------------------------------------------------------------------------------- OPK-008
 
-    /** A call that sends an object or an array as text, and the refusal that is the answer. */
-    private record TextForm(String name, String tool, BiFunction<McpSession, Scenario, Args> call, ToolError.Issue issue) {
+    /** A call of the batch tool that sends an object or an array as text, and the refusal that is the answer. */
+    private record TextForm(String name, BiFunction<McpSession, Scenario, Args> call, ToolError.Issue issue) {
 
         @Override
         public String toString() {
@@ -517,20 +541,21 @@ class OperationKeyTest {
         ToolError.Issue fields = new ToolError.Issue("ops[0].fields", "must be of type SaveFields", List.of());
         ToolError.Issue ops = new ToolError.Issue("ops", "must be of type List", List.of());
         return Stream.of(
-                new TextForm("ops[0].fields as a JSON object text", "ledger_batch",
+                new TextForm("ops[0].fields as a JSON object text",
                         (session, scenario) -> batchSaveWithFields(session,
                                 session.mapper().writeValueAsString(Fields.issue(scenario.projectId(), "as text"))),
                         fields),
-                new TextForm("ops[0].fields as the text null", "ledger_batch",
-                        (session, scenario) -> batchSaveWithFields(session, "null"), fields),
-                new TextForm("ops as a JSON array text", "ledger_batch", (session, scenario) -> batchWith(session,
+                new TextForm("ops[0].fields as the text null",
+                        (session, _) -> batchSaveWithFields(session, "null"), fields),
+                new TextForm("ops as a JSON array text", (session, scenario) -> batchWith(session,
                         scenario, session.mapper().writeValueAsString(
                                 List.of(Calls.Op.save("issue", Fields.issue(scenario.projectId(), "as text"))))),
                         ops),
-                new TextForm("ops as the text null", "ledger_batch",
+                new TextForm("ops as the text null",
                         (session, scenario) -> batchWith(session, scenario, "null"), ops));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1134")
     @ParameterizedTest(name = "{0}")
     @MethodSource("textForms")
     @DisplayName("OPK-008: an object or an array sent as a JSON string (ops[0].fields, ops), and the text null for such a "
@@ -538,14 +563,15 @@ class OperationKeyTest {
     void anObjectAsTextIsTheWrongType(TextForm form, McpSession session, Scenario scenario) {
         Args call = form.call().apply(session, scenario);
 
-        ToolError error = session.failed(form.tool(), call);
+        ToolError error = session.failed("ledger_batch", call);
 
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(error.issues()).containsExactly(form.issue());
         assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
-        assertThat(Ledger.receipts(scenario, (String) call.values().get(KEY))).isZero();
+        assertThat(Ledger.receipts(scenario, Objects.requireNonNull((String) call.values().get(KEY)))).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0821")
     @Test
     @DisplayName("OPK-008: the text null for a String parameter is the text null, not a missing argument: a reason of four "
             + "characters is REASON_INVALID")
@@ -563,6 +589,7 @@ class OperationKeyTest {
 
     // ---------------------------------------------------------------------------------------------- OPK-012
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0815")
     @Test
     @DisplayName("OPK-012: the history read output has operation_key and no request_id; its value is the key of the write, "
             + "and for the operations of a batch a key derived from the batch key (one per operation, none of them the batch key)")

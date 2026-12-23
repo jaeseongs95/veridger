@@ -18,13 +18,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
-import org.veridger.application.tests.ingest.TestRecord.CaseLine;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.tests.ingest.TestRecord.Header;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
-import org.veridger.application.write.TestResultsOperation;
+import org.veridger.application.tests.ingest.TestRecord.TestLine;
 import org.veridger.domain.error.ValidationException;
-import org.veridger.domain.rule.TestCasePriority;
+import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestResultPart;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestCaseKey;
 import org.veridger.domain.value.TestCaseText;
@@ -37,40 +38,43 @@ import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.core.json.JsonFactory;
 
 /**
- * Reads a file of the Veridger test manifest v2: newline-delimited JSON objects, each with {@code format_version} 2 and
- * a {@code kind}: first one {@code header}, then {@code case} or {@code result} lines. Unknown fields are skipped for
- * forward compatibility; duplicate fields, project fields, duplicate case refs, and format versions other than 2 are
- * refused. A refusal names the line, never its text.
+ * Reads a file of the Veridger test manifest v3: newline-delimited JSON objects, each with {@code format_version} 3 and
+ * a {@code kind}: first one {@code header}, then {@code test} or {@code result} lines. Unknown fields are skipped for
+ * forward compatibility; duplicate fields, project fields, a test name or a case number given twice, and format versions other
+ * than 3 are refused. A refusal names the line, never its text.
  */
 public final class TestNdjsonReader {
 
-    /** The one format version this v17 reader accepts. */
-    public static final int FORMAT_VERSION = 2;
+    /** The one format version that is read. */
+    public static final int FORMAT_VERSION = 3;
+
+    /** The most case numbers of one test. */
+    public static final int MAX_CASE_IDS = 100;
+
+    /** The most code points of the name and of the version of the tool in the header. */
+    static final int MAX_TOOL = 100;
 
     static final String FORMAT_VERSION_FIELD = "format_version";
     static final String KIND = "kind";
     static final String TOOL = "tool";
     static final String TOOL_VERSION = "tool_version";
+    static final String SUITE = "suite";
+    static final String VARIANT = "variant";
+    static final String NAME = "name";
     static final String CASE_KIND = "case_kind";
-    static final String TEST_REF = "test_ref";
+    static final String CASE_IDS = "case_ids";
     static final String CASE_ID = "case_id";
-    static final String TITLE = "title";
-    static final String PURPOSE = "purpose";
-    static final String PRECONDITIONS = "preconditions";
-    static final String STEPS = "steps";
-    static final String EXPECTED_RESULT = "expected_result";
-    static final String PRIORITY = "priority";
     static final String FRAMEWORK = "framework";
     static final String PATH = "path";
-    static final String TAGS = "tags";
     static final String DISABLED = "disabled";
     static final String OUTCOME = "outcome";
     static final String FLAKY = "flaky";
     static final String ATTEMPTS = "attempts";
     static final String DURATION_MS = "duration_ms";
     static final String MESSAGE = "message";
+    static final String PART_COUNT = "part_count";
+    static final String PARTS = "parts";
 
-    private static final int MAX_TOOL = 100;
     private static final int MAX_TOKEN = 16;
 
     /** The fields that would name a project: the project is the argument of the call, never a field of the file. */
@@ -85,284 +89,313 @@ public final class TestNdjsonReader {
     }
 
     /**
-     * Reads every line of {@code content} into {@code sink}, in the order of the file; returns how many case and result
+     * Reads every line of {@code content} into {@code sink}, in the order of the file; returns how many test and result
      * lines there were.
      */
     public static int read(InputStream content, Consumer<TestRecord> sink) throws IOException {
         Lines lines = new Lines(content);
-        Set<String> caseRefs = new HashSet<>();
-        Set<String> resultRefs = new HashSet<>();
-        boolean header = false;
+        Seen seen = new Seen();
+        Header header = null;
         int records = 0;
         for (String text = lines.next(); text != null; text = lines.next()) {
             if (text.isBlank()) {
                 continue;
             }
             long line = lines.number();
-            Map<String, Object> fields = object(text, line);
-            TestRecord record = record(fields, line);
-            if (record instanceof Header) {
-                if (header) {
+            Fields fields = new Fields(topLevel(text, line), line);
+            LineKind kind = kind(fields);
+            TestRecord record;
+            if (kind == LineKind.HEADER) {
+                if (header != null) {
                     throw new IngestFormatException(IngestProblem.HEADER_TWICE, line);
                 }
-                header = true;
+                header = header(fields);
+                record = header;
             } else {
-                if (!header) {
+                if (header == null) {
                     throw new IngestFormatException(IngestProblem.NO_HEADER, line);
                 }
                 if (++records > IngestLimits.MAX_CASES) {
                     throw new IngestFormatException(IngestProblem.TOO_MANY_CASES, line);
                 }
-                if (record instanceof CaseLine c) {
-                    if (!caseRefs.add(c.testRef().value())) {
-                        throw new IngestFormatException(IngestProblem.KEY_TWICE, line, TEST_REF);
-                    }
-                } else {
-                    ResultLine r = (ResultLine) record;
-                    if (!resultRefs.add(r.refKey())) {
-                        throw new IngestFormatException(IngestProblem.KEY_TWICE, line,
-                                r.caseId() != null ? CASE_ID : TEST_REF);
-                    }
-                }
+                record = kind == LineKind.TEST ? seen.add(test(fields)) : seen.add(result(fields, header.variant()));
             }
             sink.accept(record);
         }
-        if (!header) {
+        if (header == null) {
             throw new IngestFormatException(IngestProblem.NO_HEADER, lines.number());
         }
         return records;
     }
 
-    private static TestRecord record(Map<String, Object> fields, long line) {
-        Object version = fields.get(FORMAT_VERSION_FIELD);
+    /** What the lines read so far name: a test name, and a case number of a test or of a result, is named once in a file. */
+    private static final class Seen {
+
+        private final Set<String> names = new HashSet<>();
+        private final Set<String> linked = new HashSet<>();
+        private final Set<String> reported = new HashSet<>();
+
+        TestLine add(TestLine test) {
+            if (!names.add(test.name())) {
+                throw new IngestFormatException(IngestProblem.KEY_TWICE, test.line(), NAME);
+            }
+            for (String caseId : test.caseIds()) {
+                if (!linked.add(caseId)) {
+                    throw new IngestFormatException(IngestProblem.KEY_TWICE, test.line(), CASE_IDS);
+                }
+            }
+            if (linked.size() > IngestLimits.MAX_CASES) {
+                throw new IngestFormatException(IngestProblem.TOO_MANY_CASES, test.line());
+            }
+            return test;
+        }
+
+        ResultLine add(ResultLine result) {
+            if (!reported.add(result.caseId())) {
+                throw new IngestFormatException(IngestProblem.KEY_TWICE, result.line(), CASE_ID);
+            }
+            return result;
+        }
+    }
+
+    private static LineKind kind(Fields fields) {
+        Object version = fields.values().get(FORMAT_VERSION_FIELD);
         if (version == null) {
-            throw new IngestFormatException(IngestProblem.NO_FORMAT_VERSION, line);
+            throw new IngestFormatException(IngestProblem.NO_FORMAT_VERSION, fields.line());
         }
         if (!(version instanceof Long number) || number != FORMAT_VERSION) {
-            throw new IngestFormatException(IngestProblem.UNKNOWN_FORMAT_VERSION, line);
+            throw new IngestFormatException(IngestProblem.UNKNOWN_FORMAT_VERSION, fields.line());
         }
-        LineKind kind = LineKind.ofToken(token(fields, KIND, line))
-                .orElseThrow(() -> new IngestFormatException(IngestProblem.UNKNOWN_KIND, line, KIND));
-        return switch (kind) {
-            case HEADER -> new Header(free(fields, TOOL, line, MAX_TOOL), free(fields, TOOL_VERSION, line, MAX_TOOL), line);
-            case CASE -> caseLine(fields, line);
-            case RESULT -> result(fields, line);
-        };
+        return LineKind.ofToken(fields.token(KIND))
+                .orElseThrow(() -> new IngestFormatException(IngestProblem.UNKNOWN_KIND, fields.line(), KIND));
     }
 
-    private static CaseLine caseLine(Map<String, Object> fields, long line) {
-        String caseKind = caseKind(fields, line);
-        TestCaseKey ref = testRef(fields, line);
-        String title = title(fields, line);
-        String purpose = purpose(fields, line);
-        String preconditions = optionalQaProse(fields, PRECONDITIONS, TestCaseText.MAX_PRECONDITIONS, line);
-        String steps = optionalQaProse(fields, STEPS, TestCaseText.MAX_STEPS, line);
-        String expectedResult = optionalQaProse(fields, EXPECTED_RESULT, TestCaseText.MAX_EXPECTED_RESULT, line);
-        TestCasePriority priority = priority(fields, line);
-        return new CaseLine(caseKind, ref, title, purpose, preconditions, steps, expectedResult, priority,
-                free(fields, FRAMEWORK, line, TestCaseText.MAX_FRAMEWORK),
-                free(fields, PATH, line, TestCaseText.MAX_PATH),
-                tags(fields, line), flag(fields, DISABLED, line), line);
+    private static Header header(Fields fields) {
+        String suite = fields.label(SUITE);
+        if (suite == null) {
+            throw fields.bad(SUITE);
+        }
+        return new Header(fields.singleLine(TOOL, MAX_TOOL), fields.singleLine(TOOL_VERSION, MAX_TOOL), suite, fields.label(VARIANT), fields.line());
     }
 
-    private static ResultLine result(Map<String, Object> fields, long line) {
-        String rawRef = optionalText(fields, TEST_REF, line);
-        String rawCaseId = optionalText(fields, CASE_ID, line);
-        boolean hasRef = rawRef != null && !rawRef.isBlank();
-        boolean hasCaseId = rawCaseId != null && !rawCaseId.isBlank();
-        if (hasRef == hasCaseId) {
-            throw new IngestFormatException(IngestProblem.BAD_KEY, line, hasCaseId ? CASE_ID : TEST_REF);
+    private static TestLine test(Fields fields) {
+        String name = fields.name();
+        if (name == null) {
+            throw fields.bad(NAME);
         }
-        TestCaseKey ref = null;
-        String caseId = null;
-        if (hasRef) {
+        String caseKind = fields.caseKind();
+        List<String> caseIds = fields.caseIds();
+        if (caseIds.stream().anyMatch(id -> !Objects.equals(TestCaseId.of(id).kindCode(), caseKind))) {
+            throw new IngestFormatException(IngestProblem.KIND_MISMATCH, fields.line(), CASE_IDS);
+        }
+        return new TestLine(name, caseKind, caseIds, fields.singleLine(FRAMEWORK, TestCaseText.MAX_FRAMEWORK),
+                fields.singleLine(PATH, TestCaseText.MAX_PATH), fields.flag(DISABLED), fields.line());
+    }
+
+    private static ResultLine result(Fields fields, @Nullable String variant) {
+        String caseId = fields.text(CASE_ID);
+        if (!TestCaseId.isValid(caseId)) {
+            throw new IngestFormatException(IngestProblem.BAD_KEY, fields.line(), CASE_ID);
+        }
+        TestOutcome outcome = fields.outcome();
+        boolean flaky = fields.flaky(outcome);
+        int attempts = fields.attempts(flaky);
+        Long durationMs = fields.durationMs();
+        String message = ResultMessage.of(fields.text(MESSAGE));
+        List<TestResultPart> parts = fields.parts(variant);
+        Long partCount = fields.number(PART_COUNT);
+        if (parts.isEmpty() && partCount == null) {
+            return new ResultLine(caseId, TestCaseResult.single(variant, outcome, flaky, attempts, durationMs, message),
+                    fields.line());
+        }
+        if (partCount == null || partCount < parts.size() || partCount > Integer.MAX_VALUE) {
+            throw fields.bad(PART_COUNT);
+        }
+        try {
+            return new ResultLine(caseId, new TestCaseResult(outcome, flaky, attempts, durationMs, message,
+                    partCount.intValue(), parts), fields.line());
+        } catch (IllegalArgumentException contradiction) {
+            // no part, a part given twice, or a part that is graver than the result of the case
+            throw fields.bad(PARTS);
+        }
+    }
+
+    /** The fields of one object of a line; every refusal names the line and the field. */
+    private record Fields(Map<String, @Nullable Object> values, long line) {
+
+        IngestFormatException bad(String name) {
+            return new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
+        }
+
+        @Nullable String text(String name) {
+            Object value = values.get(name);
+            if (value == null || value instanceof String) {
+                return (String) value;
+            }
+            throw bad(name);
+        }
+
+        boolean flag(String name) {
+            Object value = values.get(name);
+            if (value == null || value instanceof Boolean) {
+                return Boolean.TRUE.equals(value);
+            }
+            throw bad(name);
+        }
+
+        @Nullable Long number(String name) {
+            Object value = values.get(name);
+            if (value == null || value instanceof Long) {
+                return (Long) value;
+            }
+            throw bad(name);
+        }
+
+        /** The items of an array; none when the field is not there. */
+        List<?> items(String name) {
+            Object value = values.get(name);
+            if (value == null) {
+                return List.of();
+            }
+            if (value instanceof List<?> list) {
+                return list;
+            }
+            throw bad(name);
+        }
+
+        /** A required short token (a kind or an outcome): present, not blank and at most {@link #MAX_TOKEN} chars. */
+        String token(String name) {
+            String value = text(name);
+            if (value == null || value.isBlank() || value.length() > MAX_TOKEN) {
+                throw bad(name);
+            }
+            return value;
+        }
+
+        /** The name of a suite or of a variant; null when the field is not there. */
+        @Nullable String label(String name) {
+            String value = text(name);
+            if (value != null && TestNames.isInvalidLabel(value)) {
+                throw bad(name);
+            }
+            return value;
+        }
+
+        /** The name of a test or of a part, as the producers clean it; null when the field is not there. */
+        @Nullable String name() {
+            String value = text(NAME);
+            if (value != null && !TestNames.isClean(value)) {
+                throw bad(NAME);
+            }
+            return value;
+        }
+
+        String caseKind() {
+            String value = text(CASE_KIND);
+            if (value == null || !TestCaseText.KIND_CODE_PATTERN.matcher(value).matches()) {
+                throw bad(CASE_KIND);
+            }
+            return value;
+        }
+
+        List<String> caseIds() {
+            List<?> items = items(CASE_IDS);
+            if (items.size() > MAX_CASE_IDS) {
+                throw bad(CASE_IDS);
+            }
+            List<String> out = new ArrayList<>(items.size());
+            for (Object item : items) {
+                if (!(item instanceof String caseId) || !TestCaseId.isValid(caseId)) {
+                    throw new IngestFormatException(IngestProblem.BAD_KEY, line, CASE_IDS);
+                }
+                out.add(caseId);
+            }
+            return out;
+        }
+
+        /**
+         * An optional text of one line, held to the rule of the sync ({@link TestCaseText#optionalSingleLine}) as it is
+         * read: a character the field may not hold is refused wherever it stands, an edge included, and the length is that of
+         * the text once its ledger ids are masked.
+         */
+        @Nullable String singleLine(String name, int max) {
+            String raw = text(name);
             try {
-                ref = TestCaseKey.of(rawRef, TEST_REF);
-            } catch (ValidationException | IllegalArgumentException refused) {
-                throw new IngestFormatException(IngestProblem.BAD_KEY, line, TEST_REF);
-            }
-        } else {
-            try {
-                caseId = TestCaseId.of(rawCaseId.strip()).value();
-            } catch (ValidationException | IllegalArgumentException refused) {
-                throw new IngestFormatException(IngestProblem.BAD_KEY, line, CASE_ID);
-            }
-        }
-        TestOutcome outcome = outcome(token(fields, OUTCOME, line), line);
-        boolean flaky = flag(fields, FLAKY, line);
-        if (flaky && outcome != TestOutcome.PASS) {
-            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, FLAKY);
-        }
-        Long attempts = number(fields, ATTEMPTS, line);
-        int tries = attempts == null ? (flaky ? 2 : 1) : Math.clamp(attempts, 0, 1000);
-        if (tries < (flaky ? 2 : 1) || tries > 100) {
-            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, ATTEMPTS);
-        }
-        Long duration = number(fields, DURATION_MS, line);
-        if (duration != null && duration < 0) {
-            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, DURATION_MS);
-        }
-        return new ResultLine(ref, caseId, outcome, flaky, tries, duration,
-                JUnitXmlReader.clipped(TestCaseKey.withoutLedgerIds(optionalText(fields, MESSAGE, line)),
-                        TestResultsOperation.MAX_MESSAGE), line);
-    }
-
-    private static String caseKind(Map<String, Object> fields, long line) {
-        String raw = optionalText(fields, CASE_KIND, line);
-        try {
-            return TestCaseText.requiredKindCode(raw, CASE_KIND);
-        } catch (ValidationException refused) {
-            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, CASE_KIND);
-        }
-    }
-
-    private static TestCasePriority priority(Map<String, Object> fields, long line) {
-        String raw = optionalText(fields, PRIORITY, line);
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        String trimmed = raw.strip();
-        for (TestCasePriority p : TestCasePriority.values()) {
-            if (Objects.equals(p.token(), trimmed)) {
-                return p;
-            }
-        }
-        throw new IngestFormatException(IngestProblem.BAD_FIELD, line, PRIORITY);
-    }
-
-    private static String title(Map<String, Object> fields, long line) {
-        String raw = optionalText(fields, TITLE, line);
-        try {
-            return TestCaseText.requiredTitle(raw, TITLE);
-        } catch (ValidationException refused) {
-            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, TITLE);
-        }
-    }
-
-    private static String purpose(Map<String, Object> fields, long line) {
-        String raw = optionalText(fields, PURPOSE, line);
-        try {
-            return TestCaseText.requiredPurpose(raw, PURPOSE);
-        } catch (ValidationException refused) {
-            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, PURPOSE);
-        }
-    }
-
-    private static String optionalQaProse(Map<String, Object> fields, String name, int max, long line) {
-        String raw = optionalText(fields, name, line);
-        try {
-            return TestCaseText.optionalMultiLine(raw, name, max);
-        } catch (ValidationException refused) {
-            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
-        }
-    }
-
-    private static TestOutcome outcome(String value, long line) {
-        for (TestOutcome outcome : TestOutcome.values()) {
-            if (Objects.equals(outcome.name(), value)) {
-                return outcome;
-            }
-        }
-        throw new IngestFormatException(IngestProblem.BAD_FIELD, line, OUTCOME);
-    }
-
-    private static TestCaseKey testRef(Map<String, Object> fields, long line) {
-        String raw = optionalText(fields, TEST_REF, line);
-        try {
-            return TestCaseKey.of(raw, TEST_REF);
-        } catch (ValidationException | IllegalArgumentException refused) {
-            throw new IngestFormatException(IngestProblem.BAD_KEY, line, TEST_REF);
-        }
-    }
-
-    private static List<String> tags(Map<String, Object> fields, long line) {
-        Object value = fields.get(TAGS);
-        if (value == null) {
-            return List.of();
-        }
-        if (!(value instanceof List<?> list) || list.size() > TestCaseText.MAX_TAG_COUNT) {
-            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, TAGS);
-        }
-        List<String> tags = new ArrayList<>(list.size());
-        for (Object tag : list) {
-            if (!(tag instanceof String text)) {
-                throw new IngestFormatException(IngestProblem.BAD_FIELD, line, TAGS);
-            }
-            try {
-                tags.add(TestCaseKey.check(text, TAGS));
+                return TestCaseText.optionalSingleLine(TestCaseKey.withoutLedgerIds(raw), name, max);
             } catch (ValidationException refused) {
-                throw new IngestFormatException(IngestProblem.BAD_FIELD, line, TAGS);
+                throw bad(name);
             }
         }
-        return tags;
+
+        TestOutcome outcome() {
+            String value = token(OUTCOME);
+            for (TestOutcome outcome : TestOutcome.values()) {
+                if (Objects.equals(outcome.name(), value)) {
+                    return outcome;
+                }
+            }
+            throw bad(OUTCOME);
+        }
+
+        boolean flaky(TestOutcome outcome) {
+            boolean flaky = flag(FLAKY);
+            if (flaky && outcome != TestOutcome.PASS) {
+                throw bad(FLAKY);
+            }
+            return flaky;
+        }
+
+        /** How many attempts there were: at least two for a flaky pass, which is also what such a line means without the field. */
+        int attempts(boolean flaky) {
+            int least = flaky ? 2 : 1;
+            Long attempts = number(ATTEMPTS);
+            if (attempts == null) {
+                return least;
+            }
+            if (attempts < least || attempts > TestCaseResult.MAX_ATTEMPTS) {
+                throw bad(ATTEMPTS);
+            }
+            return attempts.intValue();
+        }
+
+        @Nullable Long durationMs() {
+            Long duration = number(DURATION_MS);
+            if (duration != null && duration < 0) {
+                throw bad(DURATION_MS);
+            }
+            return duration;
+        }
+
+        /** The parts of a result, each in the environment it names, or else in that of the file. */
+        List<TestResultPart> parts(@Nullable String variant) {
+            List<?> items = items(PARTS);
+            if (items.size() > TestCaseResult.MAX_PARTS) {
+                throw bad(PARTS);
+            }
+            List<TestResultPart> out = new ArrayList<>(items.size());
+            for (Object item : items) {
+                if (!(item instanceof Fields part)) {
+                    throw bad(PARTS);
+                }
+                TestOutcome outcome = part.outcome();
+                String own = part.label(VARIANT);
+                out.add(new TestResultPart(own == null ? variant : own, part.name(), outcome, part.flaky(outcome),
+                        part.durationMs(), ResultMessage.of(part.text(MESSAGE), ResultMessage.MAX_PART_CHARS)));
+            }
+            return out;
+        }
     }
 
-    /** A required short token (a kind or an outcome): present, not blank and at most {@link #MAX_TOKEN} chars. */
-    private static String token(Map<String, Object> fields, String name, long line) {
-        String value = optionalText(fields, name, line);
-        if (value == null || value.isBlank() || value.length() > MAX_TOKEN) {
-            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
-        }
-        return value;
-    }
-
-    /** An optional free text: masked of ledger ids and refused when longer than {@code max} code points. */
-    private static String free(Map<String, Object> fields, String name, long line, int max) {
-        String value = optionalText(fields, name, line);
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        String masked = TestCaseKey.withoutLedgerIds(value.strip());
-        if (masked.codePointCount(0, masked.length()) > max) {
-            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
-        }
-        return masked;
-    }
-
-    private static String optionalText(Map<String, Object> fields, String name, long line) {
-        Object value = fields.get(name);
-        if (value == null || value instanceof String) {
-            return (String) value;
-        }
-        throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
-    }
-
-    private static boolean flag(Map<String, Object> fields, String name, long line) {
-        Object value = fields.get(name);
-        if (value == null || value instanceof Boolean) {
-            return Boolean.TRUE.equals(value);
-        }
-        throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
-    }
-
-    private static Long number(Map<String, Object> fields, String name, long line) {
-        Object value = fields.get(name);
-        if (value == null || value instanceof Long) {
-            return (Long) value;
-        }
-        throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
-    }
-
-    private static Map<String, Object> object(String text, long line) {
+    private static Map<String, @Nullable Object> topLevel(String text, long line) {
         try (JsonParser parser = JSON.createParser(ObjectReadContext.empty(), text)) {
             if (parser.nextToken() != JsonToken.START_OBJECT) {
                 throw new IngestFormatException(IngestProblem.BAD_JSON, line);
             }
-            Map<String, Object> fields = new HashMap<>();
-            while (parser.nextToken() != JsonToken.END_OBJECT) {
-                if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
-                    throw new IngestFormatException(IngestProblem.BAD_JSON, line);
-                }
-                String name = parser.currentName();
+            Map<String, @Nullable Object> fields = object(parser, line);
+            for (String name : fields.keySet()) {
                 if (PROJECT_FIELDS.contains(name)) {
                     throw new IngestFormatException(IngestProblem.PROJECT_FIELD, line, name);
                 }
-                parser.nextToken();
-                Object value = value(parser, line);
-                if (fields.containsKey(name)) {
-                    throw new IngestFormatException(IngestProblem.DUPLICATE_FIELD, line, name);
-                }
-                fields.put(name, value);
             }
             if (parser.nextToken() != null) {
                 throw new IngestFormatException(IngestProblem.BAD_JSON, line);
@@ -375,7 +408,24 @@ public final class TestNdjsonReader {
         }
     }
 
-    private static Object value(JsonParser parser, long line) {
+    /** The fields of the object that the parser stands at the start of; the parser ends at its end. */
+    private static Map<String, @Nullable Object> object(JsonParser parser, long line) {
+        Map<String, @Nullable Object> fields = new HashMap<>();
+        while (parser.nextToken() != JsonToken.END_OBJECT) {
+            if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
+                throw new IngestFormatException(IngestProblem.BAD_JSON, line);
+            }
+            String name = parser.currentName();
+            if (fields.containsKey(name)) {
+                throw new IngestFormatException(IngestProblem.DUPLICATE_FIELD, line, name);
+            }
+            parser.nextToken();
+            fields.put(name, value(parser, line));
+        }
+        return fields;
+    }
+
+    private static @Nullable Object value(JsonParser parser, long line) {
         JsonToken token = parser.currentToken();
         if (token == JsonToken.VALUE_STRING) {
             return parser.getString();
@@ -397,44 +447,19 @@ public final class TestNdjsonReader {
             return null;
         }
         if (token == JsonToken.START_ARRAY) {
-            List<Object> items = new ArrayList<>();
+            List<@Nullable Object> items = new ArrayList<>();
             while (parser.nextToken() != JsonToken.END_ARRAY) {
                 items.add(value(parser, line));
             }
             return items;
         }
         if (token == JsonToken.START_OBJECT) {
-            skipObject(parser, line);
-            return Map.of();
+            return new Fields(object(parser, line), line);
         }
         if (token == JsonToken.VALUE_NUMBER_FLOAT) {
             return parser.getDoubleValue();
         }
         throw new IngestFormatException(IngestProblem.BAD_JSON, line);
-    }
-
-    private static void skipObject(JsonParser parser, long line) {
-        Set<String> seen = new HashSet<>();
-        while (parser.nextToken() != JsonToken.END_OBJECT) {
-            if (parser.currentToken() == JsonToken.PROPERTY_NAME) {
-                String name = parser.currentName();
-                if (!seen.add(name)) {
-                    throw new IngestFormatException(IngestProblem.DUPLICATE_FIELD, line, name);
-                }
-                parser.nextToken();
-                skipValue(parser, line);
-            }
-        }
-    }
-
-    private static void skipValue(JsonParser parser, long line) {
-        if (parser.currentToken() == JsonToken.START_OBJECT) {
-            skipObject(parser, line);
-        } else if (parser.currentToken() == JsonToken.START_ARRAY) {
-            while (parser.nextToken() != JsonToken.END_ARRAY) {
-                skipValue(parser, line);
-            }
-        }
     }
 
     /** Reads UTF-8 lines bounded to {@link IngestLimits#MAX_LINE_BYTES} bytes, refusing malformed UTF-8. */
@@ -455,7 +480,7 @@ public final class TestNdjsonReader {
             return number;
         }
 
-        String next() throws IOException {
+        @Nullable String next() throws IOException {
             if (eof) {
                 return null;
             }

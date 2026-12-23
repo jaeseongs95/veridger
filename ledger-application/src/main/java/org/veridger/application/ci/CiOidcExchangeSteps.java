@@ -24,6 +24,22 @@ import org.veridger.domain.rule.Scope;
 @Transactional
 class CiOidcExchangeSteps {
 
+    /** What became of an exchange when it was stored. */
+    sealed interface Commit {
+
+        /** The exchange token is stored and the token is used up; the scopes follow the current state of the policy. */
+        record Issued(List<String> scopes) implements Commit {
+        }
+
+        /** The policy was paused, revoked or removed since it verified the token; the token is not used up. */
+        record PolicyInactive() implements Commit {
+        }
+
+        /** The token was exchanged before. */
+        record TokenUsed() implements Commit {
+        }
+    }
+
     private final OidcTrustService trustService;
     private final OidcTrustRepository trusts;
     private final OidcJtiRepository jtis;
@@ -44,18 +60,17 @@ class CiOidcExchangeSteps {
 
     /**
      * Atomically re-checks that {@code policyId} is still {@link OidcTrustState#ACTIVE}, consumes {@code jtiHash}
-     * to prevent replay, and persists the short-lived {@code vdc_} exchange token. Returns the granted scopes
-     * derived from the current policy state, or empty if the policy was paused/revoked or the JTI was replayed.
+     * to prevent replay, and persists the short-lived {@code vdc_} exchange token.
      */
-    Optional<List<String>> commitExchange(String policyId, String projectId, String exchangeId, String tokenHash,
+    Commit commitExchange(String policyId, String projectId, String exchangeId, String tokenHash,
             VerifiedToken verified, Instant jtiExpiry, Instant issuedAt, Instant expiresAt) {
         Optional<OidcTrustRepository.PolicyRow> policyOpt = trusts.findById(policyId);
         if (policyOpt.isEmpty() || policyOpt.orElseThrow().state() != OidcTrustState.ACTIVE) {
-            return Optional.empty();
+            return new Commit.PolicyInactive();
         }
         OidcTrustRepository.PolicyRow livePolicy = policyOpt.orElseThrow();
         if (!jtis.consume(policyId, verified.jtiHash(), jtiExpiry, issuedAt)) {
-            return Optional.empty();
+            return new Commit.TokenUsed();
         }
         boolean allowsSync = livePolicy.allowSyncFlag() == 1;
         String allowedScopes = allowsSync
@@ -67,7 +82,7 @@ class CiOidcExchangeSteps {
         List<String> scopes = allowsSync
                 ? List.of(Scope.TEST_UPLOAD.token(), Scope.TEST_SYNC.token())
                 : List.of(Scope.TEST_UPLOAD.token());
-        return Optional.of(scopes);
+        return new Commit.Issued(scopes);
     }
 
     @Transactional(readOnly = true)

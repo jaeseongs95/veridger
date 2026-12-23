@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.repository.AdrRepository;
@@ -30,6 +31,7 @@ import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * The reads of architecture decision records: the list of a project (newest number first; by default the records in force
@@ -53,12 +55,13 @@ public class AdrReadService {
     private static final int TEXT_MAX = 300;
 
     /** The list of a project: the status filter (a status, {@code valid} or {@code all}), a text of the id or title. */
-    public record ListQuery(String project, String status, String text, Number maxRows, String cursor) {
+    public record ListQuery(@Nullable String project, @Nullable String status, @Nullable String text,
+            @Nullable Number maxRows, @Nullable String cursor) {
     }
 
     /** One record of a list. */
-    public record AdrItem(String id, String projectId, long number, String title, String status, Instant decidedAt,
-            String supersededBy, Instant createdAt, Instant updatedAt) {
+    public record AdrItem(String id, String projectId, long number, String title, String status,
+            @Nullable Instant decidedAt, @Nullable String supersededBy, Instant createdAt, Instant updatedAt) {
     }
 
     /** A linked record: its kind ({@code issue}, {@code spec}, {@code task}), id, title and state. */
@@ -69,7 +72,7 @@ public class AdrReadService {
      * A record of the supersede chain of a detail. {@code depth} is negative for a record that the record of the detail
      * replaced (directly or through others), 0 for the record of the detail, positive for its successors.
      */
-    public record ChainEntry(String id, String title, String status, Instant decidedAt, int depth) {
+    public record ChainEntry(String id, String title, String status, @Nullable Instant decidedAt, int depth) {
     }
 
     /**
@@ -78,15 +81,16 @@ public class AdrReadService {
      * in force (null when the last record is not accepted). {@code truncated} is true when a side was cut at
      * {@link #CHAIN_LIMIT}.
      */
-    public record Chain(List<ChainEntry> entries, String current, boolean truncated) {
+    public record Chain(List<ChainEntry> entries, @Nullable String current, boolean truncated) {
     }
 
     /** The detail of one record. */
     public record AdrDetail(String id, String projectId, long number, String title, String status, String context,
-            String decision, String alternatives, String consequences, Instant decidedAt, String supersededBy,
-            List<String> supersedes, String ownerActorId, String originRef, long version, Instant createdAt,
-            Instant updatedAt, String createdBy, List<LinkView> links, List<DetailService.MilestoneRef> milestones,
-            Chain chain, List<DetailService.ChangeSummary> recentChanges) {
+            String decision, String alternatives, String consequences, @Nullable Instant decidedAt,
+            @Nullable String supersededBy, List<String> supersedes, @Nullable String ownerActorId,
+            @Nullable String originRef, long version, Instant createdAt, Instant updatedAt, String createdBy,
+            List<LinkView> links, List<DetailService.MilestoneRef> milestones, Chain chain,
+            List<DetailService.ChangeSummary> recentChanges) {
     }
 
     private final AdrRepository adrs;
@@ -108,24 +112,22 @@ public class AdrReadService {
             throw ValidationException.invalid("project", ValidationReason.REQUIRED);
         }
         ProjectId project = ProjectId.of(q.project());
-        String text = q.text() == null || q.text().isBlank() ? null : q.text().strip();
-        if (text != null && text.codePointCount(0, text.length()) > TEXT_MAX) {
-            throw ValidationException.invalid("query", ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(TEXT_MAX));
-        }
-        AdrRepository.Filter filter = new AdrRepository.Filter(project, statuses(q.status()), text);
+        String text = VisibleText.text("query", q.text(), true, true, TEXT_MAX);
+        Set<AdrStatus> statuses = statuses(q.status());
+        AdrRepository.Filter filter = new AdrRepository.Filter(project, statuses, text);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
-        String key = project.value() + "|" + filter.statuses().stream().map(Enum::name).sorted().toList() + "|" + text;
+        String key = project.value() + "|" + statuses.stream().map(Enum::name).sorted().toList() + "|" + text;
         Optional<Long> before = cursors.decode(q.cursor(), PageCursor.Kind.ADRS, key).map(Cursors.Position::number);
         KeysetPage<Adr> page = before.map(no -> adrs.page(filter, no, maxRows.value()))
                 .orElseGet(() -> adrs.page(filter, null, maxRows.value()));
-        Page<AdrItem> result = cursors.page(page, PageCursor.Kind.ADRS, key, AdrReadService::item, adr -> null,
+        Page<AdrItem> result = cursors.page(page, PageCursor.Kind.ADRS, key, AdrReadService::item, _ -> null,
                 adr -> Long.toString(adr.id().number()));
         long total = before.isEmpty() && !page.truncated() ? page.rows().size() : adrs.count(filter);
         return result.withMatchingCount(total);
     }
 
     /** The statuses of a filter value: none (every status) for {@code all}, the valid ones for null and {@code valid}. */
-    static Set<AdrStatus> statuses(String raw) {
+    static Set<AdrStatus> statuses(@Nullable String raw) {
         if (raw == null || raw.isBlank() || VALID.equals(raw.strip().toLowerCase(Locale.ROOT))) {
             return AdrStatus.VALID;
         }
@@ -136,7 +138,7 @@ public class AdrReadService {
     }
 
     /** The record of the id, or empty for a text that is no ADR id or an id that no record has. */
-    public Optional<AdrDetail> find(String rawId) {
+    public Optional<AdrDetail> find(@Nullable String rawId) {
         return AdrId.parse(rawId).flatMap(adrs::findById).map(adr -> detail(adr, null));
     }
 
@@ -152,7 +154,7 @@ public class AdrReadService {
     /**
      * The detail of a record, refusing records outside {@code allowedProjects} with {@code NOT_FOUND}.
      */
-    public AdrDetail detail(String rawId, Set<ProjectId> allowedProjects) {
+    public AdrDetail detail(String rawId, @Nullable Set<ProjectId> allowedProjects) {
         AdrId id = AdrId.of(rawId);
         return adrs.findById(id)
                 .filter(adr -> allowedProjects == null || allowedProjects.contains(adr.projectId()))
@@ -160,7 +162,7 @@ public class AdrReadService {
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of(HistoryEntity.ADR.token(), rawId)));
     }
 
-    private AdrDetail detail(Adr adr, Set<ProjectId> allowedProjects) {
+    private AdrDetail detail(Adr adr, @Nullable Set<ProjectId> allowedProjects) {
         List<String> supersedes = adrs.supersededBy(adr.id()).stream()
                 .filter(other -> allowedProjects == null || allowedProjects.contains(other.projectId()))
                 .map(other -> other.id().value()).toList();
@@ -189,7 +191,7 @@ public class AdrReadService {
      * record may have replaced several, so the records before are read level by level. Each side stops at
      * {@link #CHAIN_LIMIT} records and never visits a record twice.
      */
-    private Chain chain(Adr adr, Set<ProjectId> allowedProjects) {
+    private Chain chain(Adr adr, @Nullable Set<ProjectId> allowedProjects) {
         Set<String> seen = new HashSet<>(List.of(adr.id().value()));
         boolean truncated = false;
         List<ChainEntry> before = new ArrayList<>();
@@ -220,15 +222,16 @@ public class AdrReadService {
         entries.add(entry(adr, 0));
         Adr last = adr;
         int ahead = 0;
-        while (last.supersededBy() != null) {
+        AdrId nextId;
+        while ((nextId = last.supersededBy()) != null) {
             if (ahead == CHAIN_LIMIT) {
                 truncated = true;
                 break;
             }
-            if (!seen.add(last.supersededBy().value())) {
+            if (!seen.add(nextId.value())) {
                 break;
             }
-            Optional<Adr> successor = adrs.findById(last.supersededBy())
+            Optional<Adr> successor = adrs.findById(nextId)
                     .filter(s -> allowedProjects == null || allowedProjects.contains(s.projectId()));
             if (successor.isEmpty()) {
                 break;

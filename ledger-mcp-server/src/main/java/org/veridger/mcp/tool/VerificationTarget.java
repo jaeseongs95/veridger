@@ -3,7 +3,10 @@
 package org.veridger.mcp.tool;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.domain.rule.DeliverableTarget;
 
@@ -13,8 +16,15 @@ public record VerificationTarget(
         @JsonProperty("id") String id) {
 
     /** The targets as the application takes them; a missing entry stays missing (the operation refuses it with its place). */
-    public static List<RecordVerificationCommand.TargetInput> inputs(List<VerificationTarget> targets) {
-        return targets == null ? null : targets.stream()
-                .map(t -> t == null ? null : new RecordVerificationCommand.TargetInput(t.entity(), t.id())).toList();
+    public static @Nullable List<RecordVerificationCommand.@Nullable TargetInput> inputs(
+            @Nullable List<@Nullable VerificationTarget> targets) {
+        if (targets == null) {
+            return null;
+        }
+        List<RecordVerificationCommand.@Nullable TargetInput> out = new ArrayList<>(targets.size());
+        for (@Nullable VerificationTarget t : targets) {
+            out.add(t == null ? null : new RecordVerificationCommand.TargetInput(t.entity(), t.id()));
+        }
+        return Collections.unmodifiableList(out);
     }
 }

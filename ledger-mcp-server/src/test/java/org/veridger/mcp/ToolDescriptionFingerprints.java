@@ -56,6 +56,7 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.veridger.domain.rule.LifecycleState;
@@ -72,10 +73,10 @@ import org.veridger.testing.ArchitectureRules;
  * <ol>
  * <li>The tool adapter's Java source file (UTF-8, line endings normalized to LF for Windows/Linux parity), so any edit to
  * the tool class changes only that tool's fingerprint.</li>
- * <li>The tool's canonical I/O contract (its {@code @McpTool} metadata, parameter types and annotations including
+ * <li>The tool's canonical I/O contract: its {@code @McpTool} metadata, parameter types and annotations including
  * {@code @Choice}/{@code @CommonCode}, and the recursive type graph of all referenced input/output records, sealed
- * subtypes, generic wildcards/arrays, and enums), so adding or renaming a field or wire annotation in a shared DTO record
- * (such as {@code ReadOutputs} or {@code SaveFields}) invalidates every tool that exposes that DTO even if the tool class
+ * subtypes, generic wildcards/arrays, and enums. So adding or renaming a field or wire annotation in a shared DTO record
+ * (such as {@code ReadOutputs} or {@code SaveFields}) invalidates every tool that exposes that DTO, even if the tool class
  * file itself was untouched. Every runtime annotation of a reachable type is part of it: on the type, on a record component
  * (wherever Java puts it: component, accessor, field, canonical constructor parameter), on an enum constant and on any
  * other annotated method, field or constructor. Annotations that the contract writes in its own form ({@code @JsonProperty}
@@ -134,14 +135,14 @@ final class ToolDescriptionFingerprints {
     }
 
     /**
-     * The source files of the central processing of the served schema below {@code sourceRoot}, sorted by path: every Java file
+     * The source files of the central processing of the served schema below {@link #MAIN_JAVA}, sorted by path: every Java file
      * of {@link #SCHEMA_PROCESSING_PACKAGES} except {@link #NOT_SCHEMA_PROCESSING}. A class added to those packages is part
      * of it without a list to update.
      */
-    static List<Path> schemaProcessingSources(Path sourceRoot) throws IOException {
+    static List<Path> schemaProcessingSources() throws IOException {
         List<Path> files = new ArrayList<>();
         for (String packageName : SCHEMA_PROCESSING_PACKAGES) {
-            Path directory = sourceRoot.resolve(packageName.replace('.', '/'));
+            Path directory = MAIN_JAVA.resolve(packageName.replace('.', '/'));
             try (Stream<Path> listing = Files.list(directory)) {
                 listing.filter(file -> file.getFileName().toString().endsWith(".java"))
                         .filter(file -> !NOT_SCHEMA_PROCESSING.contains(packageName + "."
@@ -149,26 +150,26 @@ final class ToolDescriptionFingerprints {
                         .forEach(files::add);
             }
         }
-        files.sort(Comparator.comparing(file -> sourceRoot.relativize(file).toString().replace('\\', '/')));
+        files.sort(Comparator.comparing(file -> MAIN_JAVA.relativize(file).toString().replace('\\', '/')));
         return files;
     }
 
     /**
      * The SHA-256 fingerprint of the central processing of the served schema: the sources of
-     * {@link #schemaProcessingSources} (line endings normalized, each under its path relative to {@code sourceRoot}) and the
-     * versions of {@link #SCHEMA_LIBRARIES} in the version catalog. It changes for every tool at once when the schema that all
+     * {@link #schemaProcessingSources} (line endings normalized, each under its path relative to {@link #MAIN_JAVA}) and the
+     * versions of {@link #SCHEMA_LIBRARIES} in {@link #VERSION_CATALOG}. It changes for every tool at once when the schema that all
      * tools are served changes outside the classes and types of the tools.
      */
-    static String computeSchemaProcessing(Path sourceRoot, Path versionCatalog) throws IOException {
+    static String computeSchemaProcessing() throws IOException {
         Map<String, String> sources = new LinkedHashMap<>();
-        for (Path file : schemaProcessingSources(sourceRoot)) {
-            sources.put(sourceRoot.relativize(file).toString().replace('\\', '/'),
+        for (Path file : schemaProcessingSources()) {
+            sources.put(MAIN_JAVA.relativize(file).toString().replace('\\', '/'),
                     Files.readString(file, StandardCharsets.UTF_8));
         }
-        return computeSchemaProcessing(sources, Files.readString(versionCatalog, StandardCharsets.UTF_8));
+        return computeSchemaProcessing(sources, Files.readString(VERSION_CATALOG, StandardCharsets.UTF_8));
     }
 
-    /** The fingerprint of {@link #computeSchemaProcessing(Path, Path)} from explicit sources by path and catalog text. */
+    /** The fingerprint of {@link #computeSchemaProcessing()} from explicit sources by path and catalog text. */
     static String computeSchemaProcessing(Map<String, String> sourcesByPath, String versionCatalogText) {
         StringBuilder payload = new StringBuilder("SCHEMA_PROCESSING\n");
         new TreeMap<>(sourcesByPath).forEach((path, source) -> payload.append("SOURCE:").append(path).append('\n')
@@ -292,33 +293,31 @@ final class ToolDescriptionFingerprints {
     }
 
     private static void collectDescriptionKeys(Type type, Set<Class<?>> visited, Set<String> keys) {
-        if (type instanceof ParameterizedType parameterized) {
-            collectDescriptionKeys(parameterized.getRawType(), visited, keys);
-            for (Type arg : parameterized.getActualTypeArguments()) {
-                collectDescriptionKeys(arg, visited, keys);
-            }
-            return;
-        }
-        if (type instanceof WildcardType wildcard) {
-            for (Type upper : wildcard.getUpperBounds()) {
-                collectDescriptionKeys(upper, visited, keys);
-            }
-            for (Type lower : wildcard.getLowerBounds()) {
-                collectDescriptionKeys(lower, visited, keys);
-            }
-            return;
-        }
-        if (type instanceof GenericArrayType array) {
-            collectDescriptionKeys(array.getGenericComponentType(), visited, keys);
-            return;
-        }
-        if (type instanceof TypeVariable<?> variable) {
-            for (Type bound : variable.getBounds()) {
-                collectDescriptionKeys(bound, visited, keys);
-            }
-            return;
-        }
         if (!(type instanceof Class<?> raw)) {
+            switch (type) {
+                case ParameterizedType parameterized -> {
+                    collectDescriptionKeys(parameterized.getRawType(), visited, keys);
+                    for (Type arg : parameterized.getActualTypeArguments()) {
+                        collectDescriptionKeys(arg, visited, keys);
+                    }
+                }
+                case WildcardType wildcard -> {
+                    for (Type upper : wildcard.getUpperBounds()) {
+                        collectDescriptionKeys(upper, visited, keys);
+                    }
+                    for (Type lower : wildcard.getLowerBounds()) {
+                        collectDescriptionKeys(lower, visited, keys);
+                    }
+                }
+                case GenericArrayType array -> collectDescriptionKeys(array.getGenericComponentType(), visited, keys);
+                case TypeVariable<?> variable -> {
+                    for (Type bound : variable.getBounds()) {
+                        collectDescriptionKeys(bound, visited, keys);
+                    }
+                }
+                default -> {
+                }
+            }
             return;
         }
         if (raw.isArray()) {
@@ -403,7 +402,7 @@ final class ToolDescriptionFingerprints {
         return String.join("", referencedTypes.values());
     }
 
-    private static <A extends Annotation> A componentAnnotation(RecordComponent component, Class<A> annotationType) {
+    private static <A extends Annotation> @Nullable A componentAnnotation(RecordComponent component, Class<A> annotationType) {
         A found = component.getAnnotation(annotationType);
         return found != null ? found : component.getAccessor().getAnnotation(annotationType);
     }
@@ -436,33 +435,31 @@ final class ToolDescriptionFingerprints {
     }
 
     private static void collectTypeGraph(Type type, Set<Class<?>> visited, Map<String, String> descriptions) {
-        if (type instanceof ParameterizedType parameterized) {
-            collectTypeGraph(parameterized.getRawType(), visited, descriptions);
-            for (Type arg : parameterized.getActualTypeArguments()) {
-                collectTypeGraph(arg, visited, descriptions);
-            }
-            return;
-        }
-        if (type instanceof WildcardType wildcard) {
-            for (Type upper : wildcard.getUpperBounds()) {
-                collectTypeGraph(upper, visited, descriptions);
-            }
-            for (Type lower : wildcard.getLowerBounds()) {
-                collectTypeGraph(lower, visited, descriptions);
-            }
-            return;
-        }
-        if (type instanceof GenericArrayType array) {
-            collectTypeGraph(array.getGenericComponentType(), visited, descriptions);
-            return;
-        }
-        if (type instanceof TypeVariable<?> variable) {
-            for (Type bound : variable.getBounds()) {
-                collectTypeGraph(bound, visited, descriptions);
-            }
-            return;
-        }
         if (!(type instanceof Class<?> raw)) {
+            switch (type) {
+                case ParameterizedType parameterized -> {
+                    collectTypeGraph(parameterized.getRawType(), visited, descriptions);
+                    for (Type arg : parameterized.getActualTypeArguments()) {
+                        collectTypeGraph(arg, visited, descriptions);
+                    }
+                }
+                case WildcardType wildcard -> {
+                    for (Type upper : wildcard.getUpperBounds()) {
+                        collectTypeGraph(upper, visited, descriptions);
+                    }
+                    for (Type lower : wildcard.getLowerBounds()) {
+                        collectTypeGraph(lower, visited, descriptions);
+                    }
+                }
+                case GenericArrayType array -> collectTypeGraph(array.getGenericComponentType(), visited, descriptions);
+                case TypeVariable<?> variable -> {
+                    for (Type bound : variable.getBounds()) {
+                        collectTypeGraph(bound, visited, descriptions);
+                    }
+                }
+                default -> {
+                }
+            }
             return;
         }
         if (raw.isArray()) {
@@ -588,12 +585,12 @@ final class ToolDescriptionFingerprints {
 
     /**
      * The members of the annotations that the lines above already write in their own form, by annotation type. Every other
-     * annotation, and every annotation of these types that sets another member to a value that is not its default (for
-     * example {@code @JsonProperty(access = READ_ONLY)} or {@code @JsonInclude(content = ...)}), is written in full by
-     * {@link #renderAnnotation}. So no annotation that can change the JSON (de)serialization of a type is left out because
-     * a list forgot it ({@code @JsonDeserialize}, {@code @JsonSerialize}, {@code @JsonFormat}, {@code @JsonCreator},
-     * {@code @JsonIgnoreProperties}, {@code @JsonNaming}, {@code @JsonSetter} and those that a later Jackson adds), while a
-     * type whose annotations were all written already keeps the fingerprint it had.
+     * annotation is written in full by {@link #renderAnnotation}. So is an annotation of these types that sets another
+     * member to a value that is not its default, for example {@code @JsonProperty(access = READ_ONLY)} or
+     * {@code @JsonInclude(content = ...)}. No annotation that can change the JSON (de)serialization of a type is left out
+     * because a list forgot it: not {@code @JsonDeserialize}, {@code @JsonSerialize}, {@code @JsonFormat},
+     * {@code @JsonCreator}, {@code @JsonIgnoreProperties}, {@code @JsonNaming} or {@code @JsonSetter}, and not those that a
+     * later Jackson adds. A type whose annotations were all written already keeps the fingerprint it had.
      */
     private static final Map<Class<? extends Annotation>, Set<String>> COMPONENT_RENDERED = Map.of(
             JsonProperty.class, Set.of("value", "required"),
@@ -649,7 +646,7 @@ final class ToolDescriptionFingerprints {
      * each known type (an equal annotation found at another place of the same component counts as the same one).
      */
     private static Map<Annotation, Set<String>> written(Map<Class<? extends Annotation>, Set<String>> known,
-            Function<Class<? extends Annotation>, Annotation> reader) {
+            Function<Class<? extends Annotation>, @Nullable Annotation> reader) {
         Map<Annotation, Set<String>> written = new HashMap<>();
         known.forEach((type, members) -> {
             Annotation read = reader.apply(type);
@@ -677,7 +674,7 @@ final class ToolDescriptionFingerprints {
         }
     }
 
-    private static boolean saidInFull(Annotation annotation, Set<String> writtenMembers) {
+    private static boolean saidInFull(Annotation annotation, @Nullable Set<String> writtenMembers) {
         if (writtenMembers == null) {
             return false;
         }
@@ -797,53 +794,45 @@ final class ToolDescriptionFingerprints {
         return fallback != null && Objects.deepEquals(value, fallback);
     }
 
-    private static String renderValue(Object value) {
-        if (value instanceof Class<?> type) {
-            return type.getName();
-        }
-        if (value instanceof Enum<?> constant) {
-            return constant.getDeclaringClass().getName() + "." + constant.name();
-        }
-        if (value instanceof String text) {
-            return '"' + text.replace("\\", "\\\\").replace("\"", "\\\"") + '"';
-        }
-        if (value instanceof Annotation nested) {
-            return renderAnnotation(nested);
-        }
-        if (value != null && value.getClass().isArray()) {
-            List<String> items = new ArrayList<>();
-            for (int i = 0; i < Array.getLength(value); i++) {
-                items.add(renderValue(Array.get(value, i)));
+    private static String renderValue(@Nullable Object value) {
+        return switch (value) {
+            case Class<?> type -> type.getName();
+            case Enum<?> constant -> constant.getDeclaringClass().getName() + "." + constant.name();
+            case String text -> '"' + text.replace("\\", "\\\\").replace("\"", "\\\"") + '"';
+            case Annotation nested -> renderAnnotation(nested);
+            case Object array when array.getClass().isArray() -> {
+                List<String> items = new ArrayList<>();
+                for (int i = 0; i < Array.getLength(array); i++) {
+                    items.add(renderValue(Array.get(array, i)));
+                }
+                yield "[" + String.join(",", items) + "]";
             }
-            return "[" + String.join(",", items) + "]";
-        }
-        return String.valueOf(value);
+            case null, default -> String.valueOf(value);
+        };
     }
 
     private static String canonicalTypeName(Type type) {
-        if (type instanceof ParameterizedType parameterized) {
-            String args = Arrays.stream(parameterized.getActualTypeArguments())
-                    .map(ToolDescriptionFingerprints::canonicalTypeName)
-                    .reduce((a, b) -> a + "," + b)
-                    .orElse("");
-            return canonicalTypeName(parameterized.getRawType()) + "<" + args + ">";
-        }
-        if (type instanceof WildcardType wildcard) {
-            StringBuilder sb = new StringBuilder("?");
-            if (wildcard.getLowerBounds().length > 0) {
-                sb.append(" super ").append(canonicalTypeName(wildcard.getLowerBounds()[0]));
-            } else if (wildcard.getUpperBounds().length > 0 && wildcard.getUpperBounds()[0] != Object.class) {
-                sb.append(" extends ").append(canonicalTypeName(wildcard.getUpperBounds()[0]));
+        return switch (type) {
+            case ParameterizedType parameterized -> {
+                String args = Arrays.stream(parameterized.getActualTypeArguments())
+                        .map(ToolDescriptionFingerprints::canonicalTypeName)
+                        .reduce((a, b) -> a + "," + b)
+                        .orElse("");
+                yield canonicalTypeName(parameterized.getRawType()) + "<" + args + ">";
             }
-            return sb.toString();
-        }
-        if (type instanceof GenericArrayType array) {
-            return canonicalTypeName(array.getGenericComponentType()) + "[]";
-        }
-        if (type instanceof Class<?> raw) {
-            return raw.getName();
-        }
-        return type.getTypeName();
+            case WildcardType wildcard -> {
+                StringBuilder sb = new StringBuilder("?");
+                if (wildcard.getLowerBounds().length > 0) {
+                    sb.append(" super ").append(canonicalTypeName(wildcard.getLowerBounds()[0]));
+                } else if (wildcard.getUpperBounds().length > 0 && wildcard.getUpperBounds()[0] != Object.class) {
+                    sb.append(" extends ").append(canonicalTypeName(wildcard.getUpperBounds()[0]));
+                }
+                yield sb.toString();
+            }
+            case GenericArrayType array -> canonicalTypeName(array.getGenericComponentType()) + "[]";
+            case Class<?> raw -> raw.getName();
+            default -> type.getTypeName();
+        };
     }
 
     private static String normalizeLineEndings(String text) {

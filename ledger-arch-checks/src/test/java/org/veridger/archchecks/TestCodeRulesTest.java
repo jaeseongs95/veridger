@@ -16,10 +16,12 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * Rules of the test code of every module, read from the sources (each source set but main, and the main part of the test platform,
- * which is test code too):
+ * Rules for the test code of every module, read from the sources: every source set but main, and the main part of the test
+ * platform, which holds test code only.
  * <ul>
  *   <li>a test waits for a condition, never for a fixed time: time passes through {@code Waits} of the test platform only;</li>
  *   <li>a small test that changes state of the whole JVM says so with {@code @Isolated} or {@code @ResourceLock}: the small tests
@@ -28,9 +30,10 @@ import org.junit.jupiter.api.Test;
  *       test JVM.</li>
  * </ul>
  */
+@VeridgerKind("UNIT")
 class TestCodeRulesTest {
 
-    /** A pause of a fixed time: Thread.sleep (also as a method reference), TimeUnit.X.sleep, LockSupport.park*. */
+    /** A pause of a fixed time by {@code Thread} (also as a method reference), {@code TimeUnit} or {@code LockSupport}. */
     static final Pattern PAUSE = Pattern.compile(
             "\\bThread\\s*\\.\\s*sleep\\s*\\(|\\bThread\\s*::\\s*sleep\\b|\\bTimeUnit\\s*\\.\\s*\\w+\\s*\\.\\s*sleep\\s*\\("
                     + "|\\bLockSupport\\s*\\.\\s*park(?:Nanos|Until)?\\s*\\(");
@@ -69,20 +72,21 @@ class TestCodeRulesTest {
      * </ul>
      */
     private static final Map<String, Integer> PAUSES = Map.of(
-            WAITS, 3,
+            WAITS, 2,
             HOOK_CLIENT_PROCESS + "HookClientCallBudgetTest.java", 1,
             HOOK_CLIENT_PROCESS + "HookClientStartDeadlineTest.java", 2,
             HOOK_CLIENT_PROCESS + "ResidentLauncherLifecycleTest.java", 2,
             "ledger-admin-web/src/test/java/org/veridger/admin/support/HeadlessBrowser.java", 1);
 
     /**
-     * The small test sources that change state of the JVM without a declaration, with the reason: the stand-in drivers of the
-     * database module mark that their class was initialised with a system property of their own name, which no other test reads
-     * but the boundary test of the drivers, in a JVM of the integration tests.
+     * The state of the JVM that no test of the database layer changes, in any of its suites: the default time zone or locale, a
+     * system property, the drivers of DriverManager. The layer is tested in the zones it must work in through the zone of the
+     * database session and through a child JVM (JvmZoneTest), never by changing the JVM the other tests run in.
      */
-    private static final List<String> UNDECLARED_STATE = List.of(
-            "ledger-database/src/test/java/org/veridger/database/fake/FakeDriverA.java",
-            "ledger-database/src/test/java/org/veridger/database/fake/FakeDriverB.java");
+    static final Pattern DATABASE_TEST_GLOBALS = Pattern.compile(
+            "\\bSystem\\s*\\.\\s*(?:setProperty|clearProperty|setProperties)\\s*\\("
+                    + "|\\b(?:TimeZone|Locale)\\s*\\.\\s*setDefault\\s*\\("
+                    + "|\\bDriverManager\\s*\\.\\s*(?:registerDriver|deregisterDriver|setLoginTimeout|setLogWriter)\\s*\\(");
 
     /** The one file that imports classes: three imports, the two caches and the import of a few named classes. */
     private static final Map<String, Integer> IMPORTERS = Map.of(
@@ -186,12 +190,14 @@ class TestCodeRulesTest {
         return problems;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5844")
     @Test
     @DisplayName("ARC-040 no test code pauses for a fixed time (Thread.sleep, TimeUnit sleep, LockSupport park) but the waits of the test platform; the stubs copied alone into a jar and the stop of a browser group are named with their number of pauses")
     void testsWaitForConditions() {
         assertThat(countsOff(PAUSE, PAUSES)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5845")
     @Test
     @DisplayName("ARC-041 a small test source that changes state of the whole JVM (system properties, default time zone or locale, standard streams, security providers, appenders or levels of a logger, drivers, default handlers) declares @Isolated or @ResourceLock")
     void smallTestsDeclareTheirChangesOfTheJvm() {
@@ -207,11 +213,8 @@ class TestCodeRulesTest {
             String text = read(file);
             boolean changes = !found(JVM_STATE, text).isEmpty();
             boolean declared = !found(DECLARED, text).isEmpty();
-            if (changes && !declared && !UNDECLARED_STATE.contains(name)) {
+            if (changes && !declared) {
                 problems.add(name + ": " + found(JVM_STATE, text));
-            }
-            if (UNDECLARED_STATE.contains(name) && !changes) {
-                problems.add(name + " is named as a change of the JVM and changes nothing: take it off the list");
             }
         }
         assertThat(small).as("the small test sources were found").isGreaterThan(300);
@@ -219,11 +222,50 @@ class TestCodeRulesTest {
     }
 
     @Test
+    @DisplayName("ARC-043 no test source of the database layer, in any suite, changes the default time zone or locale, a system property or the drivers of DriverManager")
+    void databaseTestsLeaveTheJvmAlone() {
+        Path root = BuildScriptRulesTest.repoRoot();
+        List<String> problems = new ArrayList<>();
+        int suites = 0;
+        for (Path file : testCode(root)) {
+            String name = relative(root, file);
+            if (!name.startsWith("ledger-database/src/")) {
+                continue;
+            }
+            suites++;
+            List<String> places = found(DATABASE_TEST_GLOBALS, read(file));
+            if (!places.isEmpty()) {
+                problems.add(name + ": " + places);
+            }
+        }
+        assertThat(suites).as("the test sources of the database layer were found").isGreaterThan(100);
+        assertThat(problems).isEmpty();
+    }
+
+    @Test
+    @DisplayName("ARC-043 the rule finds a change of the default zone or locale, of a system property and of DriverManager, and not a read of them, a text literal or a comment")
+    void theDatabaseGlobalsRuleFindsEveryForm() {
+        String text = String.join("\n",
+                "TimeZone.setDefault(TimeZone.getTimeZone(\"Asia/Seoul\"));",
+                "Locale . setDefault (Locale.KOREA);",
+                "System.setProperty(\"a\", \"b\");",
+                "System.clearProperty(\"a\");",
+                "DriverManager.registerDriver(driver);",
+                "TimeZone zone = TimeZone.getDefault();",
+                "String read = System.getProperty(\"a\");",
+                "String code = \"TimeZone.setDefault(x)\"; // System.setProperty(a, b)");
+
+        assertThat(found(DATABASE_TEST_GLOBALS, text)).hasSize(5);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5846")
+    @Test
     @DisplayName("ARC-042 test code imports classes for ArchUnit through the test platform only (new ClassFileImporter in ArchitectureRules alone), which imports a package tree once per test JVM")
     void classesAreImportedThroughThePlatform() {
         assertThat(countsOff(IMPORTER, IMPORTERS)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5847")
     @Test
     @DisplayName("ARC-040 the pause rule finds Thread.sleep, its method reference, a TimeUnit sleep and a park, and not Waits, a text literal, a text block, a comment or a line of a doc comment")
     void thePauseRuleFindsEveryForm() {
@@ -244,6 +286,7 @@ class TestCodeRulesTest {
                 "5: LockSupport.parkNanos(100);");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5848")
     @Test
     @DisplayName("ARC-041 the rule finds each change of the JVM and the declarations, and not a read of a property")
     void theStateRuleFindsEveryForm() {
@@ -265,6 +308,7 @@ class TestCodeRulesTest {
         assertThat(found(DECLARED, "@IsolatedSomething")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5849")
     @Test
     @DisplayName("ARC-042 the import rule finds a new ClassFileImporter, and not the calls of the platform")
     void theImportRuleFindsTheImporter() {

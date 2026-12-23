@@ -17,6 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -74,7 +75,7 @@ public class AttachmentPanels {
     }
 
     /** One attachment bundle as the page shows it. */
-    public record Panel(String id, State state, String uploadedBy, Instant uploadedAt, List<FilePanel> files) {
+    public record Panel(String id, State state, String uploadedBy, @Nullable Instant uploadedAt, List<FilePanel> files) {
     }
 
     /** What a download needs; the place of the file stays inside. */
@@ -115,7 +116,8 @@ public class AttachmentPanels {
     }
 
     /** Preloads downloadable file metadata for many bundles in a single batched query when attachments are enabled. */
-    public Map<String, List<AttachmentFile>> downloadableFilesByAttachment(Collection<String> attachmentIds) {
+    public Map<String, List<AttachmentFile>> downloadableFilesByAttachment(
+            @Nullable Collection<String> attachmentIds) {
         if (!configured() || attachmentIds == null || attachmentIds.isEmpty()) {
             return Map.of();
         }
@@ -128,7 +130,7 @@ public class AttachmentPanels {
                 .orElseGet(() -> new Panel(attachmentId, State.NOT_FOUND, "", null, List.of()));
     }
 
-    private Panel panel(Attachment attachment, AttachmentStore store, boolean preview) {
+    private Panel panel(Attachment attachment, @Nullable AttachmentStore store, boolean preview) {
         List<AttachmentFile> bundleFiles = read.filesOf(attachment.id());
         if (bundleFiles.isEmpty()) {
             State fallback = store == null ? State.NOT_CONFIGURED : State.UNAVAILABLE;
@@ -151,8 +153,8 @@ public class AttachmentPanels {
                 List.copyOf(panels));
     }
 
-    private FilePanel filePanel(String attachmentId, AttachmentFile file, AttachmentStore store,
-            AttachmentStorage storage, boolean preview) {
+    private FilePanel filePanel(String attachmentId, AttachmentFile file, @Nullable AttachmentStore store,
+            @Nullable AttachmentStorage storage, boolean preview) {
         if (store == null) {
             return ofFile(file, State.NOT_CONFIGURED, "", false);
         }
@@ -215,7 +217,7 @@ public class AttachmentPanels {
      *
      * @throws LookupException ARTIFACT_NOT_FOUND when the id is no attachment, when the file index is missing, or when attachments are not configured
      */
-    public Download download(String attachmentId, int seq) {
+    public Download download(@Nullable String attachmentId, int seq) {
         if (stores.getIfAvailable() == null || seq < 0 || attachmentId == null
                 || !UUID_PATTERN.matcher(attachmentId).matches()) {
             throw notFound(attachmentId == null ? "" : attachmentId);

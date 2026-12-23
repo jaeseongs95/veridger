@@ -8,8 +8,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.nio.file.Path;
 import java.security.KeyPair;
@@ -21,10 +24,13 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceAccessMode;
 import org.junit.jupiter.api.parallel.ResourceLock;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
@@ -39,9 +45,10 @@ import org.veridger.attestation.ProductVersion;
 import org.veridger.attestation.PublicKeys;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.HostKeyStateRepository;
+import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
@@ -51,11 +58,13 @@ import org.veridger.domain.value.ProjectId;
  * Unit boundary tests for {@link WriteGate}, {@link ReadGate}, {@link GateSession}, {@link SignedAttestationVerifier},
  * and {@link AttachmentStore#folder(String)}.
  */
+@VeridgerKind("UNIT")
 class GatesAndStoreBoundaryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-13T10:00:00Z");
     private static final Clock FIXED_CLOCK = Clock.fixed(T0, ZoneOffset.UTC);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1492")
     @Test
     @DisplayName("WriteGate enforces authorizeAnyOnProject refusal and requireWorkRulesAcknowledged short-circuit branches")
     void writeGateAuthorizeAnyAndWorkRuleAckGuards() {
@@ -93,6 +102,7 @@ class GatesAndStoreBoundaryTest {
         assertThat(consoleSession.ci()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1491")
     @Test
     @DisplayName("ReadGate enforces live READ grants on openProjectRead and openAnyRead, rejects blank projects, and returns allowedProjectsOf")
     void readGateCoversProjectValuesAndBlankGuards() {
@@ -109,9 +119,9 @@ class GatesAndStoreBoundaryTest {
         when(grants.hasLive(author, p2, Scope.READ, T0)).thenReturn(false);
 
         assertThatThrownBy(() -> readGate.openProjectRead("tok", null))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("project", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> readGate.openProjectRead("tok", "   "))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("project", ValidationReason.REQUIRED));
 
         // openProjectRead refuses ungranted project with SESSION_NOT_GRANTED and grants permitted project
         assertThatThrownBy(() -> readGate.openProjectRead("tok", "P2"))
@@ -141,27 +151,47 @@ class GatesAndStoreBoundaryTest {
     }
 
     @Test
-    @DisplayName("WriteGate preserves underlying TrustException cause when verification author check fails")
-    void writeGatePreservesCauseOnUnprovenVerification() {
+    @DisplayName("WriteGate looks up nothing for a caller that cannot prove its author, even for a verification")
+    void nothingIsLookedUpForAnUnprovenCaller() {
         McpCallerResolver resolver = mock(McpCallerResolver.class);
         GrantStateRepository grants = mock(GrantStateRepository.class);
-        CiAuthService ciAuth = mock(CiAuthService.class);
-        WorkRuleAckGate ackGate = mock(WorkRuleAckGate.class);
-        WriteGate gate = new WriteGate(resolver, grants, ciAuth, ackGate, FIXED_CLOCK);
+        WriteGate gate = new WriteGate(resolver, grants, mock(CiAuthService.class), mock(WorkRuleAckGate.class), FIXED_CLOCK);
+        TrustException unproven = new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of());
+        when(resolver.verifyForWrite(eq("bad-actor"), any(), eq("op-v"))).thenThrow(unproven);
+        AtomicInteger lookups = new AtomicInteger();
 
-        TrustException rootCause = new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of());
-        when(resolver.verifyForWrite(eq("bad-actor"), any(), eq("op-v"))).thenThrow(rootCause);
+        assertThatThrownBy(() -> gate.open("bad-actor", "op-v", Channel.AUTHOR, () -> {
+            lookups.incrementAndGet();
+            return Resolution.found(ProjectId.of("P1"), "issue", "P1-I-0001", Scope.VERIFY);
+        }, (_, _) -> Optional.empty(), null)).isSameAs(unproven);
 
-        Lookup verifyLookup = Lookup.verifiable(
-                () -> new Resolution.Resolved(List.of(new Target(ProjectId.of("P1"), Scope.VERIFY))));
-        assertThatThrownBy(() -> gate.open("bad-actor", "op-v", Channel.AUTHOR, verifyLookup,
-                (a, now) -> Optional.empty()))
-                .isInstanceOfSatisfying(TrustException.class, ex -> {
-                    assertThat(ex.code()).isEqualTo(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
-                    assertThat(ex.getCause()).isSameAs(rootCause);
-                });
+        assertThat(lookups).hasValue(0);
+        verifyNoInteractions(grants);
     }
 
+    @Test
+    @DisplayName("WriteGate reads all the grants of an author only when it refuses a record found by its id")
+    void aWriteThatGoesOnCostsNoLookupOfTheGrants() {
+        McpCallerResolver resolver = mock(McpCallerResolver.class);
+        GrantStateRepository grants = mock(GrantStateRepository.class);
+        WriteGate gate = new WriteGate(resolver, grants, mock(CiAuthService.class), mock(WorkRuleAckGate.class), FIXED_CLOCK);
+        AuthorId author = AuthorId.of("claude:s1");
+        ProjectId project = ProjectId.of("P1");
+        when(resolver.verifyForWrite(any(), any(), any())).thenReturn(author);
+        when(grants.hasLive(eq(author), eq(project), eq(Scope.ISSUE_UPDATE), any())).thenReturn(true);
+        Resolution issue = Resolution.found(project, "issue", "P1-I-0001", Scope.ISSUE_UPDATE);
+
+        gate.open("actor", "op", Channel.AUTHOR, () -> issue, (_, _) -> Optional.empty(), null);
+
+        verify(grants, never()).findLive(any(), any());
+        assertThatThrownBy(() -> gate.open("actor", "op", Channel.AUTHOR,
+                () -> issue.and(Resolution.found(ProjectId.of("P2"), "task", "P2-T-0001", Scope.ISSUE_UPDATE)),
+                (_, _) -> Optional.empty(), null)).isInstanceOfSatisfying(LookupException.class,
+                        hidden -> assertThat(hidden.args()).containsExactly("issue", "P1-I-0001"));
+        verify(grants, times(1)).findLive(any(), any());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1489")
     @Test
     @ResourceLock(value = SignedAttestationVerifierDummyKeyTest.VERIFIER_LOG, mode = ResourceAccessMode.READ)
     @DisplayName("SignedAttestationVerifier treats host-attested tokens claiming ci/ci-oidc namespaces as malformed authors")
@@ -182,6 +212,7 @@ class GatesAndStoreBoundaryTest {
                 malformed -> assertThat(malformed.text()).isEqualTo("ci:tok-123"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1490")
     @Test
     @DisplayName("AttachmentStore.folder rejects null, invalid names, and reserved orphans folder")
     void attachmentStoreFolderValidatesNames() {
@@ -190,9 +221,12 @@ class GatesAndStoreBoundaryTest {
         AttachmentStore store = new AttachmentStore(props, mock(PrivateFiles.class), mock(AttachmentKeys.class),
                 mock(SegmentCipher.class));
 
-        assertThatThrownBy(() -> store.folder(null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> store.folder("BadName")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> store.folder("orphans")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> store.folder(null)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("not a folder of the product: null");
+        assertThatThrownBy(() -> store.folder("BadName")).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("not a folder of the product: BadName");
+        assertThatThrownBy(() -> store.folder("orphans")).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("not a folder of the product: orphans");
         assertThat(store.folder("test-ingest")).isNotNull();
     }
 }

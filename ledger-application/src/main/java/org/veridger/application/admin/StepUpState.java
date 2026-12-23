@@ -35,8 +35,11 @@ public record StepUpState(boolean verified, String signInMethod, @Nullable Insta
 
     private static final Proof NONE = () -> false;
 
-    public StepUpState {
-        signInMethod = signInMethod == null ? METHOD_UNKNOWN : signInMethod;
+    public StepUpState(boolean verified, @Nullable String signInMethod, @Nullable Instant verifiedAt, Proof proof) {
+        this.verified = verified;
+        this.signInMethod = signInMethod == null ? METHOD_UNKNOWN : signInMethod;
+        this.verifiedAt = verifiedAt;
+        this.proof = proof;
     }
 
     /** A session that has no proof and cannot get one in this request (no request, no owner, unknown sign-in method). */

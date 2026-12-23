@@ -8,30 +8,35 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationException;
 
 /** DOM-006, DOM-036, DOM-047: the free-text ids of tasks, specs and criteria, and the number of a server-issued one. */
+@VeridgerKind("UNIT")
 class EntityIdTest {
 
     @DisplayName("DOM-006: task and spec ids are free text with issued pattern")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.IdentityTest.dom006_taskAndSpecIdsAreFreeTextWithIssuedPattern()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2183")
     void dom006_taskAndSpecIdsAreFreeTextWithIssuedPattern() {
         for (String ok : List.of("E2E-T-0001", "E2E-T-1", "E2E-T|PIPE")) {
             assertThat(TaskId.of(ok).value()).isEqualTo(ok);
             assertThat(SpecId.of(ok).value()).isEqualTo(ok);
         }
-        Expect.invalid(() -> TaskId.of(" "));
-        Expect.invalid(() -> TaskId.of(""));
-        Expect.invalid(() -> SpecId.of(" "));
+        Expect.assertInvalid(() -> TaskId.of(" "));
+        Expect.assertInvalid(() -> TaskId.of(""));
+        Expect.assertInvalid(() -> SpecId.of(" "));
+        Expect.assertInvalid(() -> TaskId.of(null));
+        Expect.assertInvalid(() -> SpecId.of(null));
+        Expect.assertInvalid(() -> CriterionId.of(null));
         assertThat(TaskId.issue(ProjectCode.of("E2E"), 7).value()).isEqualTo("E2E-T-0007");
         assertThat(SpecId.issue(ProjectCode.of("E2E"), 7).value()).isEqualTo("E2E-S-0007");
     }
 
     @DisplayName("DOM-047 / VRF-048: task and spec number of a server issued id")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.IdentityTest.dom006_taskAndSpecNumberOfAServerIssuedId()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2176")
     void dom006_taskAndSpecNumberOfAServerIssuedId() {
         ProjectCode e2e = ProjectCode.of("E2E");
         assertThat(TaskId.of("E2E-T-0007").number()).hasValue(7);
@@ -59,7 +64,7 @@ class EntityIdTest {
 
     @DisplayName("DOM-036: free text ids are kept")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.IdentityTest.dom036_freeTextIdsAreKept()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2180")
     void dom036_freeTextIdsAreKept() {
         for (String ok : List.of("E2E-I-0001", "E2E-T-1", "E2E-T|PIPE", "OLD-PIPE-C|A", "OLD-C-1", "E2E-t-1", "Abc",
                 "AGS:A01", "AGS:A07-a", "USER_BACKLOG:revision58:task:ledger-storage-reliability-design",
@@ -78,9 +83,9 @@ class EntityIdTest {
                 zeroWidthSpace, "A\u0000B", "A\u0085B", "AGS:A01 ")) {
             ValidationException refused = (ValidationException) Expect.invalid(() -> EntityId.of(bad));
             assertThat(refused.issues().getFirst().reason().name()).as("reason for %s", bad).isEqualTo("MUST_BE_ID");
-            Expect.invalid(() -> TaskId.of(bad));
-            Expect.invalid(() -> SpecId.of(bad));
-            Expect.invalid(() -> CriterionId.of(bad));
+            Expect.assertInvalid(() -> TaskId.of(bad));
+            Expect.assertInvalid(() -> SpecId.of(bad));
+            Expect.assertInvalid(() -> CriterionId.of(bad));
             assertThat(TaskId.parse(bad)).isEmpty();
             assertThat(SpecId.parse(bad)).isEmpty();
             assertThat(CriterionId.parse(bad)).isEmpty();
@@ -92,7 +97,7 @@ class EntityIdTest {
 
     @DisplayName("equality of ids is exact")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.IdentityTest.equalityOfIdsIsExact()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2187")
     void equalityOfIdsIsExact() {
         assertThat(TaskId.of("AGS:A07-a")).isNotEqualTo(TaskId.of("AGS:A07-A")).isEqualTo(TaskId.of("AGS:A07-a"));
         assertThat(SpecId.of("ags:s1")).isNotEqualTo(SpecId.of("AGS:S1"));

@@ -83,8 +83,7 @@
         </span>
       </summary>
       <div class="rollup-grid" role="region" tabindex="0" th:attr="aria-label=#{criteria.rollup.heading}">
-        <article th:each="r : ${rollups}" class="rollup-card"
-                 th:classappend="${r.milestone() == filter.milestone() ? 'rollup-card-active' : ''}">
+        <article th:each="r : ${rollups}" class="rollup-card">
           <a th:href="@{/criteria(project=${choice.selected()},milestone=${r.milestone() == filter.milestone() ? null : r.milestone()},archived=${filter.showsArchived() ? true : null})}"
              th:attr="aria-current=${r.milestone() == filter.milestone() ? 'page' : null}"
              class="rollup-card-link">
@@ -127,7 +126,7 @@
           <tr th:each="c : ${page.items()}" th:with="lc=${linkCounts[c.id()]}" role="row">
             <!--/*@thymesVar id="c" type="org.veridger.application.read.ListService.CriterionItem"*/-->
             <td class="cell-criterion col-p1" role="cell"><span class="cell-label" th:text="#{criteria.text}">Criterion</span><a th:href="@{/criteria/detail(id=${c.id()})}" th:title="${c.criterionText()}"><th:block th:replace="~{fragments :: linkTextPreview(${c.criterionText()}, 80)}"></th:block></a></td>
-            <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span th:class="'badge badge-' + ${c.state()}" th:text="${@labels.criterionState(c.state())}">Unknown</span></td>
+            <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span class="badge" th:data-state="${c.state()}" th:text="${@labels.criterionState(c.state())}">Unknown</span></td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{criteria.milestone}">Milestone</span>
               <span th:if="${#strings.isEmpty(c.milestone())}" class="muted" th:text="#{common.noneValue}">—</span>
@@ -135,7 +134,7 @@
                  th:href="@{/criteria(project=${choice.selected()},milestone=${c.milestone()},archived=${filter.showsArchived() ? true : null})}"
                  th:title="${c.milestone()}" th:text="${c.milestone()}">v1.0</a>
             </td>
-            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a class="criterion-id-link" th:href="@{/criteria/detail(id=${c.id()})}"
+            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a class="code criterion-id-link" th:href="@{/criteria/detail(id=${c.id()})}"
                                    th:title="${c.id()}" th:text="${c.id()}">ID</a></td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{criteria.linkedWork}">Linked work</span>

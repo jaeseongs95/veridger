@@ -11,13 +11,17 @@ import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -31,11 +35,12 @@ import org.veridger.testing.OwnerOnlyFiles;
 import org.veridger.testing.database.TestDatabaseSettings;
 
 /**
- * .. 04: {@code driver-register} on a run of the installer that was interrupted (the registration file is there, the
+ * {@code driver-register} on a run of the installer that was interrupted (the registration file is there, the
  * ledger schema is not migrated or was dropped). The command used to fail with DATABASE_FAILED because it wrote its audit row
  * through the ledger schema ({@code relation "id_counter" does not exist}). Now the registration file is replaced, the command
  * says that the audit row is still to come, and {@code migrate} and {@code setup} record it.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class DriverBeforeMigrateTest {
 
@@ -72,7 +77,8 @@ class DriverBeforeMigrateTest {
 
     private Cli configured(Cli cli, String url) {
         return cli.withArguments("--ledger.cli.driver.file=" + slashed(file), "--ledger.cli.driver.directory=" + slashed(drivers),
-                "--ledger.jdbc.url=" + url)
+                "--ledger.jdbc.url=" + url,
+                "--ledger.schema.name=" + database.schemaName())
                 .asProcessUser("alice");
     }
 
@@ -98,6 +104,7 @@ class DriverBeforeMigrateTest {
         return new DriverRegistrationFile(new DriverRegistrationFile.Location(file)).read().orElseThrow();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8958")
     @Test
     @DisplayName("driver-register again on a database whose schema is not migrated (dropped): exit 0, the file is replaced, the output says that migrate or setup records the audit row; no error is swallowed")
     void drv01_registersBeforeTheSchemaExists(Cli cli) {
@@ -113,6 +120,7 @@ class DriverBeforeMigrateTest {
         assertThat(output.info()).contains(jar.toString()).contains(DRIVER).contains("migrate or setup records it");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8959")
     @Test
     @DisplayName("setup after it (and migrate in another run) records one DRIVER_REGISTERED row for the registration (actor cli:<user>, the class, jar, digest and registered_at), a second run adds none")
     void drv02_setupAndMigrateRecordThePendingRegistration(Cli cli) {
@@ -122,19 +130,20 @@ class DriverBeforeMigrateTest {
         Outcome setup = run(cli, "setup", "--app-account=" + database.appAccount());
 
         assertThat(setup.exitCode()).isZero();
-        List<Map<String, Object>> rows = database.rows(REGISTERED);
+        List<Map<String, @Nullable Object>> rows = database.jdbc().sql(REGISTERED).query().listOfRows();
         assertThat(rows).hasSize(1);
         assertThat(rows.getFirst().get("actor")).isEqualTo("cli:alice");
         assertThat(rows.getFirst().get("subject")).isEqualTo(DRIVER);
-        assertThat(rows.getFirst().get("detail").toString()).contains("jar=" + jar).contains("sha256=" + registered().sha256())
+        assertThat(Objects.requireNonNull(rows.getFirst().get("detail")).toString()).contains("jar=" + jar).contains("sha256=" + registered().sha256())
                 .contains("registered_at=" + registered().registeredAt());
-        assertThat(database.rows("SELECT COUNT(*) AS n FROM owner_audit WHERE operation = 'CODE_SET'").getFirst().get("n"))
-                .isEqualTo(14L);
+        assertThat(database.jdbc().sql("SELECT COUNT(*) AS n FROM owner_audit WHERE operation = 'CODE_SET'")
+                .query().singleRow().get("n")).isEqualTo(14L);
         assertThat(run(cli, "setup", "--app-account=" + database.appAccount()).exitCode()).isZero();
         assertThat(run(cli, "migrate").exitCode()).isZero();
-        assertThat(database.rows(REGISTERED)).hasSize(1);
+        assertThat(database.jdbc().sql(REGISTERED).query().listOfRows()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8960")
     @Test
     @DisplayName("migrate alone records the pending registration too")
     void drv02_migrateRecordsIt(Cli cli) {
@@ -144,9 +153,10 @@ class DriverBeforeMigrateTest {
         Outcome migrate = run(cli, "migrate");
 
         assertThat(migrate.exitCode()).isZero();
-        assertThat(database.rows(REGISTERED)).hasSize(1);
+        assertThat(database.jdbc().sql(REGISTERED).query().listOfRows()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8961")
     @Test
     @DisplayName("a registration whose audit row was written at once (a migrated schema) is not recorded a second time by setup")
     void drv03_noSecondRow(Cli cli) {
@@ -155,14 +165,15 @@ class DriverBeforeMigrateTest {
         RecordingOutput output = new RecordingOutput();
         assertThat(registerAgain(cli, output).exitCode()).isZero();
         assertThat(output.info()).doesNotContain("migrate or setup records it");
-        assertThat(database.rows(REGISTERED)).hasSize(1);
+        assertThat(database.jdbc().sql(REGISTERED).query().listOfRows()).hasSize(1);
 
         Outcome setup = run(cli, "setup", "--app-account=" + database.appAccount());
 
         assertThat(setup.exitCode()).isZero();
-        assertThat(database.rows(REGISTERED)).hasSize(1);
+        assertThat(database.jdbc().sql(REGISTERED).query().listOfRows()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8962")
     @Test
     @DisplayName("a database that cannot be reached is no deferral: DATABASE_FAILED (exit 1), the registration file as it was")
     void drv04_unreachableIsAFailure(Cli cli) throws Exception {
@@ -185,7 +196,7 @@ class DriverBeforeMigrateTest {
     private DataSource goesDownAtTheSchemaCheck() {
         DataSource real = database.dataSource();
         return (DataSource) Proxy.newProxyInstance(DataSource.class.getClassLoader(), new Class<?>[] {DataSource.class},
-                (proxy, method, arguments) -> {
+                (_, method, arguments) -> {
                     if ("getConnection".equals(method.getName()) && StackWalker.getInstance().walk(frames -> frames
                             .anyMatch(frame -> SchemaVerifier.class.getName().equals(frame.getClassName())))) {
                         throw new SQLException("connection refused");

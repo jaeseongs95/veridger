@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.system.purpose;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.system.purpose.Session.operation;
+import static org.veridger.system.purpose.Session.with;
+
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Work is approved by a session that had no part in it. The sessions of these tests may both work and review, so that a refusal
+ * comes from what the session did and not from what it may do.
+ */
+@VeridgerKind("E2E")
+@ShowsPurpose(Purpose.INDEPENDENT_REVIEW)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class IndependentReviewPurposeTest {
+
+    private static final String APPROVED = "VERIFIED";
+    private static final String SHOP = "shop";
+    private static final String MILESTONE = "Spring";
+    @AutoClose
+    private final Ledger ledger;
+
+    IndependentReviewPurposeTest(@TempDir Path work) throws Exception {
+        ledger = Ledger.install(work);
+    }
+
+    @BeforeAll
+    void addProject() {
+        ledger.project(SHOP, Map.of());
+        session().batch(List.of(operation("milestone", Map.of("project_id", SHOP, "name", MILESTONE, "create", true)))).data();
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @DisplayName("one session does the work and another approves it, with evidence of its own")
+    void anotherSessionApproves(Unit unit) {
+        Session worker = session();
+        Session reviewer = ledger.session(SHOP, Ledger.REVIEW);
+        String record = worker.creates(unit);
+        worker.finishes(unit, record);
+        assertThat(reviewer.ask("ledger_review", reviewer.transition(unit, record, APPROVED)).refusal())
+                .as("an approval without evidence").isEqualTo("EVIDENCE_REQUIRED");
+
+        reviewer.reviews(unit, record, APPROVED, reviewer.evidence("Opened the cart: the total is 90")).data();
+
+        assertThat(worker.state(record)).isEqualTo(APPROVED);
+        JsonNode approval = worker.history(record).valueStream().toList().getLast();
+        assertThat(approval.path("author_id").asString()).isEqualTo(reviewer.author());
+        assertThat(approval.path("to_state").asString()).isEqualTo(APPROVED);
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @DisplayName("whoever had a part in the work neither approves it nor sends it back")
+    void nobodyJudgesTheirOwnWork(Unit unit) {
+        Map<String, Session> parts = new LinkedHashMap<>();
+        for (String part : List.of("creator", "editor", "former owner", "owner", "deliverer", "reporter")) {
+            parts.put(part, session());
+        }
+        Session editor = parts.get("editor");
+        String record = parts.get("creator").creates(unit);
+        editor.edits(unit, record, Map.of("title", "The total of the cart subtracts the discount"));
+        editor.edits(unit, record, Map.of("owner_actor_id", parts.get("former owner").author()));
+        editor.edits(unit, record, Map.of("owner_actor_id", parts.get("owner").author()));
+        Session deliverer = parts.get("deliverer");
+        deliverer.delivers(unit, record, Map.of("attachment_id", deliverer.evidence("The change of the total"), "mark_done", false)).data();
+        parts.get("reporter").finishes(unit, record);
+        if (unit == Unit.ISSUE) {
+            // to report a problem is no part of its solution: whoever registered an issue may judge the solution
+            parts.remove("creator");
+        }
+
+        parts.forEach((part, session) -> {
+            String evidence = session.evidence("I looked at the cart myself");
+            assertThat(session.reviews(unit, record, APPROVED, evidence).refusal()).as("the approval of the %s", part)
+                    .isEqualTo("SAME_SESSION");
+            assertThat(session.reviews(unit, record, unit.working(), evidence).refusal()).as("the return of the %s", part)
+                    .isEqualTo("SAME_SESSION");
+        });
+        assertThat(editor.state(record)).isEqualTo(unit.reported());
+    }
+
+    @Test
+    @DisplayName("whoever only registered an issue may approve its solution")
+    void theRegistrantOfAnIssueApproves() {
+        Session registrant = session();
+        Session worker = session();
+        String issue = registrant.creates(Unit.ISSUE);
+        worker.finishes(Unit.ISSUE, issue);
+
+        registrant.reviews(Unit.ISSUE, issue, APPROVED, registrant.evidence("The total is right now")).data();
+
+        assertThat(worker.state(issue)).isEqualTo(APPROVED);
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @DisplayName("work on something else does not keep a session from approving")
+    void otherWorkDoesNotMatter(Unit unit) {
+        Session worker = session();
+        Session colleague = session();
+        String record = worker.creates(unit);
+        worker.finishes(unit, record);
+        String other = colleague.creates(unit);
+        colleague.finishes(unit, other);
+
+        colleague.reviews(unit, record, APPROVED, colleague.evidence("Opened the cart")).data();
+        worker.reviews(unit, other, APPROVED, worker.evidence("Opened the other cart")).data();
+
+        assertThat(worker.state(record)).isEqualTo(APPROVED);
+        assertThat(worker.state(other)).isEqualTo(APPROVED);
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @DisplayName("a reviewer who sent work back, or took that back, is still its reviewer")
+    void aReturnIsNoPartInTheWork(Unit unit) {
+        Session worker = session();
+        Session reviewer = session();
+        String record = worker.creates(unit);
+        worker.finishes(unit, record);
+
+        reviewer.reviews(unit, record, unit.working(), reviewer.evidence("The total is still 100")).data();
+        reviewer.reviews(unit, record, unit.reported(), reviewer.evidence("I had opened an old page")).data();
+        reviewer.reviews(unit, record, unit.working(), reviewer.evidence("An empty cart fails")).data();
+        worker.finishes(unit, record);
+        reviewer.reviews(unit, record, APPROVED, reviewer.evidence("Both carts are right")).data();
+
+        assertThat(worker.state(record)).isEqualTo(APPROVED);
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @DisplayName("a reviewer who does the work that was sent back is a worker, also when the tool of the reviewer reports it")
+    void aReviewerWhoFinishesTheWorkIsAWorker(Unit unit) {
+        Session worker = session();
+        Session reviewer = session();
+        String record = worker.creates(unit);
+        worker.finishes(unit, record);
+        reviewer.reviews(unit, record, unit.working(), reviewer.evidence("The total is still 100")).data();
+        worker.delivers(unit, record, Map.of("attachment_id", worker.evidence("The next change"), "mark_done", false)).data();
+        reviewer.checks(unit, record, "PASS");
+        String evidence = reviewer.evidence("I finished it");
+
+        reviewer.reviews(unit, record, unit.reported(), evidence).data();
+
+        assertThat(worker.state(record)).isEqualTo(unit.reported());
+        assertThat(reviewer.reviews(unit, record, APPROVED, evidence).refusal()).isEqualTo("SAME_SESSION");
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @DisplayName("a worker cannot approve after a return, however the work is reported again")
+    void reportingAgainDoesNotMakeAReviewer(Unit unit) {
+        Session worker = session();
+        Session reviewer = session();
+        String record = worker.creates(unit);
+        worker.finishes(unit, record);
+        reviewer.reviews(unit, record, unit.working(), reviewer.evidence("The total is still 100")).data();
+        worker.finishes(unit, record);
+
+        assertThat(worker.reviews(unit, record, APPROVED, worker.evidence("It is right")).refusal()).isEqualTo("SAME_SESSION");
+        assertThat(worker.state(record)).isEqualTo(unit.reported());
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @DisplayName("the tools of the worker approve nothing, one by one or in a batch")
+    void theToolsOfTheWorkerApproveNothing(Unit unit) {
+        Session worker = session();
+        String record = worker.creates(unit);
+        worker.finishes(unit, record);
+
+        for (Session session : List.of(worker, session())) {
+            Map<String, String> evidence = Map.of("attachment_id", session.evidence("It is right"));
+            session.moves(unit, record, APPROVED, evidence).refusal();
+            session.batch(List.of(operation("transition", with(session.transition(unit, record, APPROVED), evidence)))).refusal();
+        }
+
+        assertThat(worker.state(record)).isEqualTo(unit.reported());
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @DisplayName("work that nobody reported as done cannot be approved")
+    void unreportedWorkCannotBeApproved(Unit unit) {
+        Session worker = session();
+        Session reviewer = session();
+        String record = worker.creates(unit);
+
+        reviewer.reviews(unit, record, APPROVED, reviewer.evidence("It looks right")).refusal();
+
+        assertThat(worker.state(record)).isNotEqualTo(APPROVED);
+    }
+
+    @Test
+    @DisplayName("to merge an issue into another does not make its workers strangers to the other")
+    void mergedWorkIsStillOnesOwn() {
+        Session worker = session();
+        Session finisher = session();
+        String merged = worker.creates(Unit.ISSUE);
+        String target = finisher.creates(Unit.ISSUE);
+        worker.delivers(Unit.ISSUE, merged, Map.of("attachment_id", worker.evidence("The change"), "mark_done", false)).data();
+        finisher.moves(Unit.ISSUE, merged, "MERGED", Map.of("merged_into", target)).data();
+        finisher.finishes(Unit.ISSUE, target);
+
+        assertThat(worker.reviews(Unit.ISSUE, target, APPROVED, worker.evidence("It is right")).refusal()).isEqualTo("SAME_SESSION");
+        assertThat(worker.state(target)).isEqualTo(Unit.ISSUE.reported());
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @DisplayName("whoever wrote a release criterion, chose what it is judged by or did that work does not decide on it")
+    void nobodyDecidesOnTheirOwnCriterion(Unit unit) {
+        Map<String, Session> parts = new LinkedHashMap<>();
+        for (String part : List.of("writer", "editor", "one who linked", "one who unlinked", "deliverer", "worker")) {
+            parts.put(part, session());
+        }
+        Session worker = parts.get("worker");
+        String record = worker.creates(unit);
+        Session deliverer = parts.get("deliverer");
+        deliverer.delivers(unit, record, Map.of("attachment_id", deliverer.evidence("The change of the total"), "mark_done", false)).data();
+        worker.finishes(unit, record);
+        String criterion = criterion(parts.get("writer"));
+        parts.get("editor").does("ledger_criterion_save", Map.of("id", criterion, "expected_version", 1,
+                "criterion_text", "Every total subtracts the discount", "reason", Session.REASON));
+        links(parts.get("one who linked"), unit, criterion, record, false);
+        String other = session().creates(unit);
+        links(session(), unit, criterion, other, false);
+        links(parts.get("one who unlinked"), unit, criterion, other, true);
+
+        parts.forEach((part, session) -> {
+            for (String verdict : List.of("MET", "NOT_MET")) {
+                assertThat(decides(session, criterion, verdict).refusal()).as("%s of the %s", verdict, part).isEqualTo("SAME_SESSION");
+            }
+        });
+        assertThat(worker.state(criterion)).isEqualTo("UNKNOWN");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"MET", "NOT_MET"})
+    @DisplayName("a session without a part in a release criterion decides on it, also when it reviewed the work behind it")
+    void aStrangerDecidesOnACriterion(String verdict) {
+        Session worker = session();
+        Session reviewer = session();
+        String task = worker.creates(Unit.TASK);
+        worker.finishes(Unit.TASK, task);
+        String criterion = criterion(worker);
+        links(worker, Unit.TASK, criterion, task, false);
+        reviewer.reviews(Unit.TASK, task, APPROVED, reviewer.evidence("Opened the cart: the total is 90")).data();
+
+        decides(reviewer, criterion, verdict).data();
+
+        assertThat(worker.state(criterion)).isEqualTo(verdict);
+    }
+
+    private static String criterion(Session writer) {
+        String id = "criterion-" + UUID.randomUUID();
+        writer.does("ledger_criterion_save", Map.of("id", id, "code", id, "project_id", SHOP, "milestone", MILESTONE,
+                "criterion_text", "The total subtracts the discount", "reason", Session.REASON));
+        return id;
+    }
+
+    private static void links(Session session, Unit unit, String criterion, String record, boolean remove) {
+        session.does("ledger_link", Map.of("kind", "criterion_" + unit.token(), "a", criterion, "b", record, "remove", remove,
+                "reason", Session.REASON));
+    }
+
+    private static Session.Answer decides(Session session, String criterion, String verdict) {
+        return session.ask("ledger_review", Map.of("entity", "criterion", "id", criterion, "expected_version",
+                session.version(criterion), "to", verdict, "attachment_id", session.evidence("Opened the cart"),
+                "reason", Session.REASON));
+    }
+
+    /** A session that may do everything that these tests ask for, so that only what it did stands in its way. */
+    private Session session() {
+        return ledger.session(SHOP, Ledger.WORK_AND_REVIEW);
+    }
+}

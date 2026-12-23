@@ -2,21 +2,18 @@
 
 package org.veridger.database.repository;
 
+import java.sql.Types;
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.time.UtcTime;
 
 /** Optional date range and keyset order. SQL column names come from the fixed column set. */
-public record DateQuery(Column field, Instant from, Instant until, Column sort, boolean ascending) {
+public record DateQuery(@Nullable Column field, @Nullable Instant from, @Nullable Instant until,
+        @Nullable Column sort, boolean ascending) {
 
     public enum Column {
-        CREATED("created_at"), UPDATED("updated_at"), OCCURRED("h.occurred_at");
-
-        private final String sql;
-
-        Column(String sql) {
-            this.sql = sql;
-        }
+        CREATED, UPDATED, OCCURRED
     }
 
     public static final DateQuery NONE = new DateQuery(null, null, null, null, false);
@@ -29,62 +26,33 @@ public record DateQuery(Column field, Instant from, Instant until, Column sort, 
         return sort == null ? new DateQuery(field, from, until, column, oldestFirst) : this;
     }
 
-    public Instant sortKey(Instant created, Instant updated) {
+    public @Nullable Instant sortKey(@Nullable Instant created, @Nullable Instant updated) {
         return sort == Column.UPDATED ? updated : created;
     }
 
-    void appendRange(StringBuilder sql) {
-        if (from != null) {
-            sql.append(" AND ").append(field.sql).append(" >= :dateFrom");
+    /**
+     * Binds the range to the four parameters of a fixed statement ({@code createdFrom}, {@code createdUntil}, {@code updatedFrom}
+     * and {@code updatedUntil}); those of the column that is not asked for are null.
+     *
+     * @param item what the list holds, as a refusal names it
+     * @throws IllegalArgumentException when the range is of a time that the items do not have
+     */
+    JdbcClient.StatementSpec bindItemRange(JdbcClient.StatementSpec stmt, String item) {
+        if (field == Column.OCCURRED && (from != null || until != null)) {
+            throw new IllegalArgumentException("unsupported " + item + " date column: " + field);
         }
-        if (until != null) {
-            sql.append(" AND ").append(field.sql).append(" < :dateUntil");
-        }
+        boolean created = field == Column.CREATED;
+        boolean updated = field == Column.UPDATED;
+        return stmt.param("createdFrom", created ? UtcTime.toDb(from) : null, Types.TIMESTAMP)
+                .param("createdUntil", created ? UtcTime.toDb(until) : null, Types.TIMESTAMP)
+                .param("updatedFrom", updated ? UtcTime.toDb(from) : null, Types.TIMESTAMP)
+                .param("updatedUntil", updated ? UtcTime.toDb(until) : null, Types.TIMESTAMP);
     }
 
-    JdbcClient.StatementSpec bindRange(JdbcClient.StatementSpec stmt) {
-        if (from != null) {
-            stmt = stmt.param("dateFrom", UtcTime.toDb(from));
-        }
-        if (until != null) {
-            stmt = stmt.param("dateUntil", UtcTime.toDb(until));
-        }
-        return stmt;
-    }
-
-    void appendSeek(StringBuilder sql, String id, Instant after, boolean nullable) {
-        String cmp = ascending ? " > " : " < ";
-        String column = sort.sql;
-        if (after == null) {
-            sql.append(" AND ").append(column).append(" IS NULL AND ").append(id).append(cmp).append(":dateAfterId");
-            return;
-        }
-        if (!nullable) {
-            // the same bound again as a plain range ("<=" or ">="): the OR form below does not narrow an index range
-            // by itself, so a deep page would read every newer row; the bound makes the index start at the position
-            sql.append(" AND ").append(column).append(ascending ? " >= " : " <= ").append(":dateAfter");
-        }
-        sql.append(" AND (").append(column).append(cmp).append(":dateAfter OR (").append(column)
-                .append(" = :dateAfter AND ").append(id).append(cmp).append(":dateAfterId)");
-        if (nullable) {
-            sql.append(" OR ").append(column).append(" IS NULL");
-        }
-        sql.append(')');
-    }
-
-    JdbcClient.StatementSpec bindSeek(JdbcClient.StatementSpec stmt, Instant after, Object id) {
+    JdbcClient.StatementSpec bindSeek(JdbcClient.StatementSpec stmt, @Nullable Instant after, Object id) {
         if (after != null) {
             stmt = stmt.param("dateAfter", UtcTime.toDb(after));
         }
         return stmt.param("dateAfterId", id);
-    }
-
-    void appendOrder(StringBuilder sql, String id, boolean nullable) {
-        String direction = ascending ? " ASC" : " DESC";
-        sql.append(" ORDER BY ");
-        if (nullable) {
-            sql.append("CASE WHEN ").append(sort.sql).append(" IS NULL THEN 1 ELSE 0 END, ");
-        }
-        sql.append(sort.sql).append(direction).append(", ").append(id).append(direction);
     }
 }

@@ -3,7 +3,7 @@
 // The attention card of the overview: a kind chip narrows the attention list in place (no page navigation) with the rows the
 // server answers; a request that fails says so above the list. The address keeps the chosen kind.
 
-import { isSafeInternalHref, showToast } from "./dom.js";
+import { isSafeInternalHref } from "./dom.js";
 import { replaceAttentionRows } from "./grid.js";
 
 const isPlainClick = (event) => !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
@@ -44,7 +44,6 @@ export function connectAttention(signal) {
 
   function showAttentionError() {
     const msg = document.getElementById("navigation-status")?.dataset.loadFailed || "Could not load the page.";
-    showToast(msg);
     clearAttentionError();
     const banner = document.createElement("p");
     banner.className = "alert alert-danger";
@@ -65,7 +64,6 @@ export function connectAttention(signal) {
       const selected = activeKind !== "" && chipKind === activeKind;
       if (selected) { chip.setAttribute("aria-current", "true"); }
       else { chip.removeAttribute("aria-current"); }
-      chip.classList.toggle("count-chip-selected", selected);
       chip.href = buildAttentionPageHref(selected ? "" : chipKind);
     });
     if (resetChipBtn && resetChipBtn.tagName === "A") {
@@ -134,13 +132,17 @@ export function connectAttention(signal) {
       }
       const data = await resp.json();
       if (superseded()) { return; }
-      if (!replaceAttentionRows(tableWrap, data.items || [])) {
+      const shown = await replaceAttentionRows(tableWrap, data.items || [], localCtrl.signal);
+      if (superseded()) { return; }
+      if (!shown) {
         showAttentionError();
         return;
       }
+      clearAttentionError();
       showResult(data);
     } catch (err) {
-      if ((err && err.name === "AbortError") || superseded()) { return; }
+      // a request that a later one or the end of the page replaced has nothing to tell, however it ended
+      if (localCtrl.signal.aborted) { return; }
       console.error("Failed to load attention drilldown", err);
       showAttentionError();
     } finally {

@@ -29,6 +29,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.DirectoryLinks;
 
 /**
@@ -36,6 +37,7 @@ import org.veridger.testing.DirectoryLinks;
  * directory junction that cmd.exe makes (so these tests start processes). What the link points at is read before and after and stays
  * as it was.
  */
+@VeridgerKind("CLI")
 class FilesLinkTest {
 
     private static final FileSystem HOST = FileSystems.getDefault();
@@ -87,7 +89,7 @@ class FilesLinkTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileModesTest.aLinkIsNeverFollowed(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1398")
     @DisplayName("apply, makeReadOnly and makeWritable refuse a link to a folder (and a dangling one) and change nothing behind it")
     void theModesRefuseALink(@TempDir Path temp) throws IOException {
         Path target = Files.createDirectory(temp.resolve("target"));
@@ -107,7 +109,7 @@ class FilesLinkTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileProtectionTest.openExposureAndSettleRefuseLinksAndJunctionsWithoutModifyingTarget(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1399")
     @DisplayName("openExposure and settle refuse a link to an open folder, which stays open: the protection never settles a target")
     void theProtectionRefusesALink(@TempDir Path temp) throws IOException {
         Path target = Files.createDirectory(temp.resolve("real-dir"));
@@ -121,7 +123,7 @@ class FilesLinkTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.HostAccessTest.aclRefusesDirectoryJunction(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1400")
     @DisplayName("the ACL and POSIX access of a folder of a host refuse a link: read, set or give, and restore")
     void theHostAccessRefusesALink(@TempDir Path temp) throws IOException {
         Path target = Files.createDirectory(temp.resolve("real-folder"));
@@ -140,7 +142,7 @@ class FilesLinkTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.PrivateFolderTest.refusesLinksJunctionsAndRegularFiles(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1401")
     @DisplayName("a private folder is never made through a link: refused before the ACL is looked up, and the target stays open")
     void thePrivateFolderRefusesALink(@TempDir Path temp) throws IOException {
         Path target = Files.createDirectory(temp.resolve("real-target"));
@@ -157,7 +159,7 @@ class FilesLinkTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.PrivateTempTest.temporaryPathsInsideOpenParentStayOwnerOnlyAndRefuseLinks(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1402")
     @DisplayName("temporary paths made in a folder open to every account are still private, and a link to that folder is refused")
     void temporaryPathsInAnOpenFolder(@TempDir Path temp) throws IOException {
         Path open = Files.createDirectory(temp.resolve("open-parent"));
@@ -178,7 +180,7 @@ class FilesLinkTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.PrivateTempTest.defaultTempParentVerificationRefusesLinkAndCleansUp(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1403")
     @DisplayName("a new temporary folder whose parent is a link is refused and deleted")
     void aTemporaryFolderBehindALinkIsDeleted(@TempDir Path temp) throws IOException {
         Path target = Files.createDirectory(temp.resolve("real-tmp"));

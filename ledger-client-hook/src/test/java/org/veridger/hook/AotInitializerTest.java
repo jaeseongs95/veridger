@@ -17,12 +17,17 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Isolated;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * {@link Main} starts the hook from the pre-generated AOT initializer that the packaged jar carries, found by the class
  * loader that it is given, through the initializer type of Spring (no cast of its own). The generated class exists only in the
  * packaged jar, so the test compiles a stand-in of that name into a folder and loads it from there.
  */
+@VeridgerKind("UNIT")
+@Isolated("calls Main.execute which configures the shared Logback context of the JVM")
 class AotInitializerTest {
 
     private static final String INITIALIZER = "org.veridger.hook.Main__ApplicationContextInitializer";
@@ -40,6 +45,7 @@ class AotInitializerTest {
         return new URLClassLoader(new URL[] {classes.toUri().toURL()}, AotInitializerTest.class.getClassLoader());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1845")
     @Test
     @DisplayName("with the generated initializer in the class loader, the hook starts from it, runs its ApplicationRunner with the arguments, exits with the code that the context gives, and closes the context")
     void startsFromTheGeneratedInitializer(@TempDir Path folder) throws Exception {
@@ -81,6 +87,7 @@ class AotInitializerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1846")
     @Test
     @DisplayName("a class of that name that is not an application context initializer is refused")
     void refusesAClassThatIsNotAnInitializer(@TempDir Path folder) throws Exception {

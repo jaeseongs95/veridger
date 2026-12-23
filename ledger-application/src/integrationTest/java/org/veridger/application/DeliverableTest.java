@@ -3,18 +3,20 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
-import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.veridger.application.history.Change;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.Expect;
@@ -32,6 +34,7 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -45,11 +48,13 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Universal deliverable recording and check amendments across issues, specifications, and tasks.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class DeliverableTest {
 
-    private static RecordDeliverableCommand cmd(String targetEntity, String targetId, String ref, String checkRef,
-            String checkResult, String checkedAt, Boolean mark) {
+    private static RecordDeliverableCommand cmd(String targetEntity, String targetId, String ref,
+            @Nullable String checkRef, @Nullable String checkResult, @Nullable String checkedAt,
+            @Nullable Boolean mark) {
         return new RecordDeliverableCommand(Scenario.uuid(), targetEntity, targetId, "code_change", ref,
                 Scenario.REASON, "repo/e2e", "Deliverable summary", checkRef, checkResult, checkedAt, mark);
     }
@@ -58,12 +63,13 @@ class DeliverableTest {
         return s.bean(RecordDeliverableService.class).recordDeliverable(actor, s.withEvidence(actor, command));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8205")
     @Test
     @DisplayName("DLV-01: recording a deliverable on an OPEN issue moves it to RESOLVED and assigns owner")
     void dlv01_firstIssueDeliverable(Scenario s) {
         SaveResult i = s.newIssue("i");
         RecordDeliverableResult result = record(s, Scenario.AUTHOR,
-                cmd("issue", i.id(), Scenario.ref('a'), null, null, null, null));
+                cmd("issue", i.id(), Scenario.ref('a'), null, null, null, true));
         assertThat(result.targetState()).isEqualTo("RESOLVED");
         assertThat(result.ownerActorId()).isEqualTo(Scenario.AUTHOR);
         assertThat(result.version()).isEqualTo(2);
@@ -75,6 +81,7 @@ class DeliverableTest {
                 "login"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8206")
     @ParameterizedTest
     @EnumSource(DeliverableTarget.class)
     void amendingCheckMetadataDoesNotReportCompletion(DeliverableTarget kind, Scenario s) {
@@ -85,7 +92,7 @@ class DeliverableTest {
         };
         String entity = kind.token();
         String creator = s.actorWith("deliverable_create");
-        String updater = s.actorWith("deliverable_update");
+        String updater = s.actorWith("deliverable_update", kind.historyEntity().updateScope().token());
         var reference = Scenario.ref('a');
         var added = record(s, creator, cmd(entity, target.id(), reference, "check", "failed", null, false));
         var amended = record(s, updater, cmd(entity, target.id(), reference, "check", "passed", null, true));
@@ -94,6 +101,7 @@ class DeliverableTest {
         assertThat(amended.transitionHistoryId()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8207")
     @Test
     @DisplayName("DLV-02: check_result must be passed, failed, or cancelled, and requires check_ref")
     void dlv02_checkResultValidation(Scenario s) {
@@ -101,15 +109,17 @@ class DeliverableTest {
         ValidationException e = (ValidationException) Expect.failure(() -> record(s, Scenario.AUTHOR,
                 cmd("issue", i.id(), Scenario.ref('a'), "check-1", "green", null, null)),
                 ValidationCode.VALIDATION_FAILED);
+        assertThat(e).satisfies(refusal("check_result", ValidationReason.UNKNOWN_VALUE, "green"));
         assertThat(e.issues().getFirst().allowed()).containsExactly("passed", "failed", "cancelled");
 
         for (String blank : new String[] {"", "   "}) {
-            Expect.fails(() -> record(s, Scenario.AUTHOR,
-                    cmd("issue", i.id(), Scenario.ref('a'), blank, "passed", null, null)),
-                    ValidationCode.VALIDATION_FAILED);
+            Expect.refused(() -> record(s, Scenario.AUTHOR,
+                    cmd("issue", i.id(), Scenario.ref('a'), blank, "passed", null, null)), "check_ref",
+                    ValidationReason.REQUIRED_WHEN_SET, "check_result");
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8208")
     @Test
     @DisplayName("DLV-03: unknown DELIVERABLE_KIND code is refused with CODE_INVALID")
     void dlv03_unknownDeliverableKind(Scenario s) {
@@ -120,25 +130,23 @@ class DeliverableTest {
     }
 
     @Test
-    @DisplayName("DLV-04: second deliverable by another actor updates owner while keeping RESOLVED")
-    void dlv04_ownerChangesOnSecondDeliverable(Scenario s) {
+    @DisplayName("DLV-04: a second deliverable by another actor keeps RESOLVED and the owner who completed the issue")
+    void dlv04_ownerStaysOnSecondDeliverable(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
         RecordDeliverableResult second = record(s, Scenario.REVIEWER,
                 cmd("issue", i.id(), Scenario.ref('b'), null, null, null, null));
         assertThat(second.version()).isEqualTo(3);
         assertThat(second.targetState()).isEqualTo("RESOLVED");
-        assertThat(second.ownerActorId()).isEqualTo(Scenario.REVIEWER);
-        HistoryEntry edit = s.historyRow(second.transitionHistoryId());
-        assertThat(edit.op()).isEqualTo(HistoryOp.EDIT);
-        assertThat(s.changes(edit.id()).entries()).containsExactly(Map.entry("owner_actor_id",
-                new Change(Scenario.AUTHOR, Scenario.REVIEWER)));
+        assertThat(second.ownerActorId()).isEqualTo(Scenario.AUTHOR);
+        assertThat(second.transitionHistoryId()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8209")
     @Test
     @DisplayName("DLV-05: duplicate deliverable without check_ref is DELIVERABLE_ALREADY_RECORDED; amending check facts writes EDIT and blocks amender from self-verifying (VRF-052)")
     void dlv05_amendAndSelfVerifyGuard(Scenario s) {
         SaveResult i = s.newIssue("i");
-        record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('a'), "chk-1", "failed", null, null));
+        record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('a'), "chk-1", "failed", null, true));
         Expect.fails(() -> record(s, Scenario.AUTHOR,
                 cmd("issue", i.id(), Scenario.ref('a'), null, null, null, null)),
                 TransitionCode.DELIVERABLE_ALREADY_RECORDED);
@@ -149,7 +157,7 @@ class DeliverableTest {
         HistoryEntry row = s.historyRow(update.historyId());
         assertThat(row.entity()).isEqualTo(HistoryEntity.DELIVERABLE);
         assertThat(row.op()).isEqualTo(HistoryOp.EDIT);
-        assertThat(s.changes(row.id()).entries()).containsOnlyKeys("check_result", "checked_at");
+        assertThat(s.changes(Objects.requireNonNull(row.id())).entries()).containsOnlyKeys("check_result", "checked_at");
         assertThat(update.transitionHistoryId()).isNull();
         assertThat(update.version()).isEqualTo(3);
 
@@ -162,6 +170,7 @@ class DeliverableTest {
                 s.withEvidence(amender, s.move("issue", i.id(), 3, "VERIFIED", Scenario.EVIDENCE))), TransitionCode.SAME_SESSION);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8210")
     @Test
     @DisplayName("DLV-06: mark_completed=false keeps OPEN status; task deliverable moves PLANNED task to COMPLETED")
     void dlv06_noMarkAndTaskDeliverable(Scenario s) {
@@ -169,7 +178,7 @@ class DeliverableTest {
         RecordDeliverableResult noMark = record(s, Scenario.AUTHOR,
                 cmd("issue", i.id(), Scenario.ref('a'), null, null, null, false));
         assertThat(noMark.targetState()).isEqualTo("OPEN");
-        assertThat(s.issue(i.id()).ownerActorId().value()).isEqualTo(Scenario.AUTHOR);
+        assertThat(s.issue(i.id()).ownerActorId()).isNull();
 
         SaveResult t = s.newTask("render reel");
         RecordDeliverableResult taskDeliv = record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
@@ -179,7 +188,7 @@ class DeliverableTest {
         assertThat(s.task(t.id()).state()).isEqualTo(TaskState.COMPLETED);
     }
 
-    record CheckCase(String name, String result) {
+    record CheckCase(String name, @Nullable String result) {
         @Override
         public String toString() {
             return name;
@@ -191,6 +200,7 @@ class DeliverableTest {
                 new CheckCase("none", null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8211")
     @ParameterizedTest
     @MethodSource("checkCases")
     @DisplayName("DLV-07: external check metadata is optional; independent reviewer can verify")
@@ -198,7 +208,7 @@ class DeliverableTest {
         SaveResult i = s.newIssue("i");
         String res = checkCase.result();
         record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('a'), res == null ? null : "chk-1", res, null,
-                null));
+                true));
         s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("issue", i.id(), 2, "VERIFIED",
                 Scenario.EVIDENCE)));
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.VERIFIED);
@@ -210,6 +220,7 @@ class DeliverableTest {
         assertThat(stored == null ? null : stored.token()).isEqualTo(res);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8212")
     @Test
     @DisplayName("DLV-08: history, unknown target, missing grant, UTC offset normalization, and merged issue deliverable")
     void dlv08_historyAuthTimeAndMerged(Scenario s) {
@@ -228,8 +239,8 @@ class DeliverableTest {
                 null)), TrustCode.SESSION_NOT_GRANTED);
 
         for (String naive : new String[] {"2026-11-05T10:00:00", "2026-11-05"}) {
-            Expect.fails(() -> record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('c'), "chk", "passed",
-                    naive, null)), ValidationCode.VALIDATION_FAILED);
+            Expect.refused(() -> record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('c'), "chk", "passed",
+                    naive, null)), "checked_at", ValidationReason.MUST_BE_ISO_8601_INSTANT);
         }
 
         SaveResult source = s.newIssue("source");
@@ -240,6 +251,7 @@ class DeliverableTest {
         assertThat(onMerged.targetState()).isEqualTo("MERGED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8213")
     @Test
     @DisplayName("DLV-09: same deliverable_ref at distinct locations records separate deliverables, while same location amends")
     void dlv09_distinctLocationsAreDistinctDeliverables(Scenario s) {

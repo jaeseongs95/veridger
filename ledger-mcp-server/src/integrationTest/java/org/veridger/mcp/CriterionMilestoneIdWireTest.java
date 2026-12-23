@@ -4,10 +4,11 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
@@ -23,6 +24,7 @@ import org.veridger.mcp.tool.WriteOutputs;
  * Verifies that {@code ledger_criterion_save} exposes {@code milestone_id} in its closed MCP input schema and wires it
  * cleanly for create, edit/move, and mismatch rejection over the live MCP server transport.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class CriterionMilestoneIdWireTest {
 
@@ -33,6 +35,7 @@ class CriterionMilestoneIdWireTest {
                 .id();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0909")
     @Test
     @DisplayName("ledger_criterion_save exposes milestone_id in its input schema and supports create, move, and mismatch rejection")
     void criterionSaveSupportsMilestoneIdOverMcpWire(McpSession session, Scenario scenario) {

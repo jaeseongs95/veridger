@@ -1,8 +1,0 @@
-# The kind of each test case of this repository, by the path of its source file (see docs/test-adapters.md).
-# One '<glob> = <KIND>' rule per line; the first rule that matches wins; a path that no rule matches is UNIT.
-# A kind declared on a test (@VeridgerCase(kind), veridgerCase({ kind }), @veridger_case(kind=)) wins over this file.
-**/src/integrationTest/** = INT
-**/src/processTest/** = CLI
-**/src/systemTest/** = E2E
-**/src/repositoryScanTest/** = UNIT
-**/src/test/** = UNIT

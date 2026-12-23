@@ -3,6 +3,7 @@
 package org.veridger.application.gate;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.value.AuthorId;
@@ -52,10 +53,10 @@ public interface McpCallerResolver {
      * @param call         current tool call metadata
      * @param operationKey operation key bound to the call, or empty when none applies
      */
-    Proof prove(String presented, ToolCall call, String operationKey);
+    Proof prove(@Nullable String presented, ToolCall call, String operationKey);
 
     /** Resolves and requires a valid {@link AuthorId} for a read path. */
-    default AuthorId verify(String presented, ToolCall call, String operationKey) {
+    default AuthorId verify(@Nullable String presented, ToolCall call, String operationKey) {
         return prove(presented, call, operationKey).requireAuthor();
     }
 
@@ -64,5 +65,5 @@ public interface McpCallerResolver {
      *
      * @throws TrustException when caller authentication or binding fails
      */
-    AuthorId verifyForWrite(String presented, ToolCall call, String operationKey);
+    AuthorId verifyForWrite(@Nullable String presented, ToolCall call, String operationKey);
 }

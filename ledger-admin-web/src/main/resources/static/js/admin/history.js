@@ -4,6 +4,7 @@
 // dialog, and the attachment view of a row loaded into a dialog (or its single file downloaded directly). A request that
 // fails says so in the dialog.
 
+import { parseJsonObject } from "./dom.js";
 import { redrawWrap } from "./grid.js";
 import { closeModal, openModal } from "./modal.js";
 
@@ -48,17 +49,10 @@ function enhanceHistoryChangeCells() {
       showNone(cell);
       return;
     }
-    let parsed = null;
-    try {
-      parsed = JSON.parse(raw);
-    } catch (err) {
-      if (err instanceof SyntaxError) {
-        console.warn("Skipping non-JSON history changes payload", err);
-        return;
-      }
-      throw err;
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) { return; }
+    // changes that cannot be read stay as their text (the failure is logged)
+    const read = parseJsonObject(raw, "the changes of a history row");
+    if (!read.ok) { return; }
+    const parsed = read.value;
     const keys = Object.keys(parsed);
     if (keys.length === 0) {
       showNone(cell);
@@ -99,7 +93,7 @@ export function connectAttachments(signal) {
   };
   // The view of an attachment that the server answers with; a failed request or an answer without the view is an error.
   const attachmentView = async (url) => {
-    const response = await fetch(url, { signal, redirect: "error" });
+    const response = await fetch(url, { signal, redirect: "error", headers: { "X-Veridger-Partial": "1" } });
     if (!response.ok) { throw new Error("Attachment request failed"); }
     const content = new DOMParser().parseFromString(await response.text(), "text/html")
       .querySelector("[data-attachment-content]");
@@ -172,7 +166,7 @@ export function connectCellDialogs(signal) {
     const dialog = document.getElementById("modal-project-links");
     const grid = document.getElementById("modal-project-links-grid");
     const metaEl = document.getElementById("modal-project-links-meta");
-    const source = linksBtn.closest(".vg-cell-content, td")?.querySelector(".project-links-list");
+    const source = linksBtn.closest("[data-vg-cell], td")?.querySelector(".project-links-list");
     if (!dialog || !grid || !source) { return; }
     grid.replaceChildren(...Array.from(source.querySelectorAll(":scope > a"), (link) => {
       const cloned = link.cloneNode(true);

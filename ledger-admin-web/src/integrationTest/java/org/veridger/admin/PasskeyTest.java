@@ -25,14 +25,17 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * PSK-SIN-01, PSK-SIN-02, PSK-ENR-05 (v4.0.0): passkeys protect owner sign-in (with one-time-code
  * enrollment and last-key protection). Once signed in, owner writes execute directly with CSRF protection without
- * redundant per-write passkey re-approval. The registration of the one passkey (PSK-ENR-04, PSK-ENR-06 .. PSK-ENR-09, SEC-AW-01)
+ * redundant per-write passkey re-approval. The registration of the one passkey (PSK-ENR-04, PSK-ENR-06 to PSK-ENR-09, SEC-AW-01)
  * needs a database with no live passkey and is in {@code PasskeyRegistrationTest}; the context of this class has the passkey of
  * the owner, which is live.
  */
+@VeridgerKind("INT")
 @AdminTest
 class PasskeyTest {
 
@@ -57,6 +60,7 @@ class PasskeyTest {
         return jdbc.sql("SELECT COUNT(*) FROM project WHERE id = :id").param("id", id).query(Integer.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7830")
     @Test
     @DisplayName("PSK-SIN-01: sign-in with a passkey opens an owner session that writes directly with CSRF (no per-write passkey re-approval) and audits as passkey:owner")
     void sin01_signInWithAPasskeyAndWriteDirectly() throws Exception {
@@ -94,6 +98,7 @@ class PasskeyTest {
                 "{\"method\":\"POST\",\"path\":\"/projects\",\"fields\":[]}")).andExpect(status().isNotFound());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7831")
     @Test
     @DisplayName("PSK-SIN-02 (changed by LGN-003): a wrong assertion at the sign-in opens no session; ten of them lock nobody (no 429), and the right assertion signs in")
     void sin02_failuresDoNotLock() throws Exception {
@@ -120,6 +125,7 @@ class PasskeyTest {
                 .andExpect(jsonPath("$.signIn").value("PASSKEY"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7832")
     @Test
     @DisplayName("PSK-ENR-05: a session of the owner (a passkey sign-in) cannot register a passkey: the registration endpoints are 403 for it, nothing is stored, and it still reads and closes passkeys on the page; only the session of a one-time code registers")
     void enr05_anOwnerSessionCannotRegister() throws Exception {

@@ -14,6 +14,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthConsentService;
 import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
@@ -33,11 +35,12 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * LKO-04 .. LKO-06: the retention cleanup of the unused dynamically registered clients meets a consent for the same client
+ * LKO-04 to LKO-06: the retention cleanup of the unused dynamically registered clients meets a consent for the same client
  * and the revocation of the client. The meetings are made deterministic by the locks of the database (a connection holds
  * a transaction open, the operation under test is waited for in {@code pg_stat_activity}), not by the clock. No test
  * retries a deadlock or a failed statement.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthClientCleanupRaceTest {
 
@@ -91,6 +94,7 @@ class OAuthClientCleanupRaceTest {
                 .until(() -> operation.isDone() || LockWaits.waitingFor(s.ctx().jdbc(), holder) > 0);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8400")
     @Test
     @DisplayName("LKO-04: a consent for a client that the cleanup is deleting waits for the cleanup and is refused as NOT_FOUND oauth_client: no code, no audit row and no database error are left, and the client is gone")
     void consentBehindTheCleanupIsRefusedCleanly(Scenario s) throws Exception {
@@ -113,6 +117,7 @@ class OAuthClientCleanupRaceTest {
         assertThat(grantAudits(s, clientId)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8401")
     @Test
     @DisplayName("LKO-05: a cleanup that meets a consent for the same client still open waits for it and keeps the client the consent used: the cleanup ends without an error, the consent's code and audit row stay")
     void cleanupBehindAConsentKeepsTheClient(Scenario s) throws Exception {
@@ -130,6 +135,7 @@ class OAuthClientCleanupRaceTest {
         assertThat(grantAudits(s, clientId)).isEqualTo(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8402")
     @Test
     @DisplayName("LKO-06: a cleanup that removes the last expired family of a client and then the client, and a revocation of that client, never deadlock: both end, the family and the client are removed, and the revocation writes its audit row")
     void cleanupAndClientRevocationNeverDeadlock(Scenario s) throws Exception {

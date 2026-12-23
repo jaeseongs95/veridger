@@ -13,9 +13,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.AttestationException.Reason;
 
 /** The one Ed25519 signature and base64url text of the module, and that the token and the JWS take both from it. */
+@VeridgerKind("UNIT")
 class Ed25519Test {
 
     private static final byte[] DATA = "signed bytes".getBytes(StandardCharsets.UTF_8);
@@ -45,6 +47,16 @@ class Ed25519Test {
                 Reason.SIGNATURE_INVALID);
         assertRefused(() -> Ed25519.verify(DATA, new byte[3], SIGNER.getPublic()), Reason.SIGNATURE_INVALID);
         assertRefused(() -> Ed25519.verify(DATA, signature, FOREIGN.getPublic()), Reason.KEY_INVALID);
+    }
+
+    @Test
+    @DisplayName("the two keys of one pair are a pair; keys of two pairs, and a key of another algorithm on either side, are KEY_INVALID")
+    void aPairIsCheckedBySigning() {
+        Ed25519Jws.requirePair(SIGNER.getPrivate(), SIGNER.getPublic());
+        assertRefused(() -> Ed25519Jws.requirePair(SIGNER.getPrivate(), OTHER_SIGNER.getPublic()), Reason.KEY_INVALID);
+        assertRefused(() -> Ed25519Jws.requirePair(OTHER_SIGNER.getPrivate(), SIGNER.getPublic()), Reason.KEY_INVALID);
+        assertRefused(() -> Ed25519Jws.requirePair(FOREIGN.getPrivate(), SIGNER.getPublic()), Reason.KEY_INVALID);
+        assertRefused(() -> Ed25519Jws.requirePair(SIGNER.getPrivate(), FOREIGN.getPublic()), Reason.KEY_INVALID);
     }
 
     @Test

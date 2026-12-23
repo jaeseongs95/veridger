@@ -6,12 +6,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.veridger.admin.reauth.StepUpReauthResolver;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.StepUpState;
@@ -29,22 +30,22 @@ import org.veridger.domain.value.OwnerIdentity;
 @Controller
 public class ProjectCiController {
 
+    /** The inputs by the wire path of the failure; the page holds both forms, so the labels have names of their own. */
     private static final Map<String, String> TOKEN_INPUTS = Map.of(
-            "label", "label",
-            "milestoneId", "milestoneId",
+            "label", "tokenLabel",
+            "ttl_days", "ttlDays",
             "ttlDays", "ttlDays");
 
     private static final Map<String, String> TRUST_INPUTS = Map.of(
-            "label", "label",
+            "label", "policyLabel",
             "issuer", "issuer",
             "audience", "audience",
-            "subjectPattern", "subjectPattern",
+            "subject_pattern", "subjectPattern",
             "claimRulesText", "claimRulesText",
-            "claimRules", "claimRulesText",
-            "allowSync", "allowSync",
-            "refClaim", "refClaim",
-            "commitClaim", "commitClaim",
-            "state", "state");
+            "claim_rules", "claimRulesText",
+            "allow_sync", "allowSync",
+            "ref_claim", "refClaim",
+            "commit_claim", "commitClaim");
 
     /** Form payload for issuing a project CI upload token. */
     public record IssueTokenForm(@Nullable String label, @Nullable String milestoneId, @Nullable String ttlDays) {
@@ -78,64 +79,67 @@ public class ProjectCiController {
     private final OAuthUiProperties oauthProperties;
     private final ProjectCiPages ciPages;
     private final Pages pages;
+    private final StepUpReauthResolver stepUps;
 
     public ProjectCiController(ProjectCiScreens screens, OAuthUiProperties oauthProperties, ProjectCiPages ciPages,
-            Pages pages) {
+            Pages pages, StepUpReauthResolver stepUps) {
         this.screens = screens;
         this.oauthProperties = oauthProperties;
         this.ciPages = ciPages;
         this.pages = pages;
+        this.stepUps = stepUps;
     }
 
     @GetMapping("/projects/{id}/ci")
-    String page(@PathVariable("id") String projectId, StepUpState stepUp, Model model) {
-        pages.fill(model, ciPages.page(projectId, screens.page(projectId, oauthProperties.mcpResourceUrl()), stepUp));
-        return "project-ci";
+    ModelAndView page(@PathVariable("id") String projectId, StepUpState stepUp) {
+        return pages.page("project-ci",
+                ciPages.page(projectId, screens.page(projectId, oauthProperties.mcpResourceUrl()), stepUp));
     }
 
     @PostMapping("/projects/{id}/ci/tokens")
     String issueToken(@PathVariable("id") String projectId, @ModelAttribute IssueTokenForm form, OwnerIdentity actor,
-            StepUpState stepUp, HttpServletRequest request, RedirectAttributes flash) {
+            HttpServletRequest request, RedirectAttributes flash) {
         CreatedCiToken created = screens.issueToken(projectId, form.input(), oauthProperties.mcpResourceUrl(), actor,
-                failure(request, projectId, TOKEN_INPUTS, stepUp));
-        flash.addFlashAttribute("flashKey", "flash.ciTokenIssued");
+                failure(request, projectId, TOKEN_INPUTS));
         flash.addFlashAttribute("createdCiToken", created);
         flash.addAttribute("id", projectId);
-        return "redirect:/projects/{id}/ci";
+        return FlashKeys.redirect(flash, "flash.ciTokenIssued", "/projects/{id}/ci");
     }
 
     @PostMapping("/projects/{id}/ci/tokens/revoke")
     String revokeToken(@PathVariable("id") String projectId, @ModelAttribute RevokeTokenForm form, OwnerIdentity actor,
-            StepUpState stepUp, HttpServletRequest request, RedirectAttributes flash) {
+            HttpServletRequest request, RedirectAttributes flash) {
         screens.revokeToken(projectId, form.tokenId(), oauthProperties.mcpResourceUrl(), actor,
-                failure(request, projectId, null, stepUp));
-        flash.addFlashAttribute("flashKey", "flash.ciTokenRevoked");
+                failure(request, projectId, null));
         flash.addAttribute("id", projectId);
-        return "redirect:/projects/{id}/ci";
+        return FlashKeys.redirect(flash, "flash.ciTokenRevoked", "/projects/{id}/ci");
     }
 
     @PostMapping("/projects/{id}/ci/trust")
     String saveTrustPolicy(@PathVariable("id") String projectId, @ModelAttribute TrustPolicyForm form,
             OwnerIdentity actor, StepUpState stepUp, HttpServletRequest request, RedirectAttributes flash) {
         screens.saveTrustPolicy(projectId, form.input(), oauthProperties.mcpResourceUrl(), actor, stepUp,
-                failure(request, projectId, TRUST_INPUTS, stepUp));
-        flash.addFlashAttribute("flashKey", "flash.ciTrustSaved");
+                failure(request, projectId, TRUST_INPUTS));
         flash.addAttribute("id", projectId);
-        return "redirect:/projects/{id}/ci";
+        return FlashKeys.redirect(flash, "flash.ciTrustSaved", "/projects/{id}/ci");
     }
 
     @PostMapping("/projects/{id}/ci/trust/state")
     String setTrustPolicyState(@PathVariable("id") String projectId, @ModelAttribute TrustStateForm form,
             OwnerIdentity actor, StepUpState stepUp, HttpServletRequest request, RedirectAttributes flash) {
         screens.setTrustPolicyState(projectId, form.policyId(), form.state(), form.version(),
-                oauthProperties.mcpResourceUrl(), actor, stepUp, failure(request, projectId, null, stepUp));
-        flash.addFlashAttribute("flashKey", "flash.ciTrustUpdated");
+                oauthProperties.mcpResourceUrl(), actor, stepUp, failure(request, projectId, null));
         flash.addAttribute("id", projectId);
-        return "redirect:/projects/{id}/ci";
+        return FlashKeys.redirect(flash, "flash.ciTrustUpdated", "/projects/{id}/ci");
     }
 
-    private FailurePage<PageModel> failure(HttpServletRequest request, String projectId, @Nullable Map<String, String> inputs,
-            StepUpState stepUp) {
-        return pages.failure(request, "project-ci", inputs, screen -> ciPages.page(projectId, screen, stepUp));
+    /**
+     * The page a refusal shows again. Its step-up state is read when the page is rendered, not when the request started: a
+     * refusal that comes after the action spent the proof shows the session without it.
+     */
+    private FailurePage<PageModel> failure(HttpServletRequest request, String projectId,
+            @Nullable Map<String, String> inputs) {
+        return pages.failure(request, "project-ci", inputs,
+                screen -> ciPages.page(projectId, screen, stepUps.resolve(request)));
     }
 }

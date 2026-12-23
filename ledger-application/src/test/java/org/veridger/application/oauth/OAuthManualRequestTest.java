@@ -19,8 +19,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
@@ -39,6 +42,7 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OwnerIdentity;
 
 /** The owner's own registration checks its input before the owner audit lock, and is never limited like dynamic ones. */
+@VeridgerKind("UNIT")
 class OAuthManualRequestTest {
 
     private static final List<String> REDIRECTS = List.of("http://127.0.0.1:51234/oauth/callback");
@@ -51,7 +55,7 @@ class OAuthManualRequestTest {
     private final OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
     private final OAuthAdminService service = new OAuthAdminService(clients, mock(OAuthTokenRepository.class), json, audit, Clock.systemUTC(), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class));
 
-    private void refused(ManualClientCommand command, String path, ValidationReason reason) {
+    private void refused(@Nullable ManualClientCommand command, String path, ValidationReason reason) {
         assertThatThrownBy(() -> service.registerManualClient(command, OWNER))
                 .isInstanceOfSatisfying(ValidationException.class, invalid -> {
                     assertThat(invalid.issues().getFirst().path()).isEqualTo(path);
@@ -59,7 +63,7 @@ class OAuthManualRequestTest {
                 });
     }
 
-    private void refusedUpdate(UpdateManualClientCommand command, String path, ValidationReason reason) {
+    private void refusedUpdate(@Nullable UpdateManualClientCommand command, String path, ValidationReason reason) {
         assertThatThrownBy(() -> service.updateManualClient(command, OWNER))
                 .isInstanceOfSatisfying(ValidationException.class, invalid -> {
                     assertThat(invalid.issues().getFirst().path()).isEqualTo(path);
@@ -67,6 +71,7 @@ class OAuthManualRequestTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0724")
     @Test
     @DisplayName("OAS-29: an owner registration without a command or a name, or with a name over 200 characters, is refused before the audit; a valid one (including a manual path wildcard) goes to the audit with the stripped name and is not counted against the dynamic registration limit")
     void manualRegistrationChecks() {
@@ -87,6 +92,19 @@ class OAuthManualRequestTest {
         verifyNoInteractions(clients);
     }
 
+    @Test
+    @DisplayName("the name of a manual client follows the rule of visible text on registration and edit: blank fillers are no name, a format character is refused")
+    void clientNamesAreVisibleText() {
+        String filler = Character.toString(0x3164);
+        refused(new ManualClientCommand(filler, REDIRECTS, null), "client_name", ValidationReason.REQUIRED);
+        refused(new ManualClientCommand("De\u202Esk", REDIRECTS, null), "client_name", ValidationReason.CONTAINS_CONTROL_CHAR);
+        refusedUpdate(new UpdateManualClientCommand("oc_1", filler, REDIRECTS), "client_name", ValidationReason.REQUIRED);
+        refusedUpdate(new UpdateManualClientCommand("oc_1", "De\u202Esk", REDIRECTS), "client_name",
+                ValidationReason.CONTAINS_CONTROL_CHAR);
+        verifyNoInteractions(clients, audit);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0725")
     @Test
     @DisplayName("manual client edit validates input before lookup, refuses missing/revoked/DCR clients, and audits OAUTH_CLIENT_EDITED for a live MANUAL client")
     void manualUpdateChecks() {

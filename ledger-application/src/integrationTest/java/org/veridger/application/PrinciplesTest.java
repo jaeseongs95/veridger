@@ -12,12 +12,16 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.HistoryService;
@@ -62,16 +66,18 @@ import org.veridger.domain.value.ImportedActorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.PageCursor;
+import org.veridger.testing.GrantSets;
 
 /**
- * SVC-PRN-01 .. SVC-PRN-07, -10 .. -12: correctness invariants in the application module (F1, F4, F5, 2.5, 2.6).
+ * SVC-PRN-01 to SVC-PRN-07 and SVC-PRN-10 to SVC-PRN-12: correctness invariants in the application module (F1, F4, F5, 2.5, 2.6).
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class PrinciplesTest {
 
     private static final String IMPORTED_AUTHOR = "claude:old";
 
-    private static void importedTransition(Scenario s, String taskId, String from, String to) {
+    private static void importedTransition(Scenario s, String taskId, @Nullable String from, String to) {
         IdAllocator ids = s.bean(IdAllocator.class);
         s.ctx().tx(() -> s.bean(HistoryRepository.class).insert(new HistoryEntry(ids.next(Counter.HISTORY),
                 Instant.parse("2027-01-01T00:00:00Z"), new ImportedActorId(IMPORTED_AUTHOR), "ledger_author",
@@ -80,6 +86,7 @@ class PrinciplesTest {
                 new OperationKey(UUID.randomUUID().toString()), "import-" + UUID.randomUUID())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8492")
     @Test
     @DisplayName("SVC-PRN-01: an imported transition whose state is NULL or none of the task states is not a report: the detail of the task reads it and names the real reporter")
     void prn01_detailIgnoresImportedTransitionsOfUnknownStates(Scenario s) {
@@ -98,6 +105,7 @@ class PrinciplesTest {
         assertThat(s.bean(DetailService.class).task(onlyImported.id()).completedBy()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8493")
     @Test
     @DisplayName("SVC-PRN-02: a transition of a task whose history holds such rows is decided by the rules of the state machine, never by an exception of the parser")
     void prn02_transitionIgnoresImportedTransitionsOfUnknownStates(Scenario s) {
@@ -114,21 +122,23 @@ class PrinciplesTest {
         assertThat(verified.to()).isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8494")
     @Test
     @DisplayName("SVC-PRN-03 (changed by VRF-026): a free task id with a number of 19 digits has no number and raises no counter; one of 18 digits is a number above the next number and is refused (ID_NUMBER_AHEAD), so it cannot stop the automatic ids; neither is a NumberFormatException")
     void prn03_taskIdNumbers(Scenario s) {
         SaveService save = s.bean(SaveService.class);
         String free = s.code() + "-T-" + "9".repeat(19);
         assertThat(save.save(Scenario.AUTHOR, s.create("task", free, s.taskFields("long"))).id()).isEqualTo(free);
-        assertThat(s.count("SELECT next_task_no FROM project WHERE id = ?", s.projectId())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT next_task_no FROM project WHERE id = ?").param(s.projectId()).query(Long.class).single()).isZero();
 
         String issued = s.code() + "-T-123456789012345678";
         Expect.fails(() -> save.save(Scenario.AUTHOR, s.create("task", issued, s.taskFields("max"))),
                 ValidationCode.ID_NUMBER_AHEAD);
-        assertThat(s.count("SELECT next_task_no FROM project WHERE id = ?", s.projectId())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT next_task_no FROM project WHERE id = ?").param(s.projectId()).query(Long.class).single()).isZero();
         assertThat(s.newTask("automatic").id()).isEqualTo(s.taskId(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8495")
     @ParameterizedTest(name = "a history cursor whose id is \"{0}\"")
     @ValueSource(strings = {"12x", "-5", "9999999999999999999", "1234567890123456789", "0x10", " 7"})
     @DisplayName("SVC-PRN-04: a cursor that is well formed but whose id is no number of at most 18 digits is a damaged cursor (VALIDATION_FAILED on cursor), never a NumberFormatException")
@@ -140,6 +150,7 @@ class PrinciplesTest {
         assertThat(refused.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8496")
     @Test
     @DisplayName("SVC-PRN-04: a cursor with an id of 18 digits is read")
     void prn04_historyCursorWithTheLargestId(LedgerAppContext ctx) {
@@ -148,12 +159,15 @@ class PrinciplesTest {
     }
 
     private static HistoryQuery query(LedgerAppContext ctx, String id) {
-        HistoryQueryRepository.Filter none = new HistoryQueryRepository.Filter(null, null, null, null, null, null,
+        // the history of one record is in the order of the ids, so its cursor holds an id alone
+        String record = "PRJ-I-0001";
+        HistoryQueryRepository.Filter ofRecord = new HistoryQueryRepository.Filter(null, null, null, null, record, null,
                 null, null, null, null);
-        String cursor = ctx.bean(Cursors.class).encode(PageCursor.Kind.HISTORY, none, null, id);
-        return new HistoryQuery(null, null, null, null, null, null, null, null, null, null, null, null, cursor);
+        String cursor = ctx.bean(Cursors.class).encode(PageCursor.Kind.HISTORY, ofRecord, null, id);
+        return new HistoryQuery(null, null, null, null, record, null, null, null, null, null, null, null, cursor);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8497")
     @Test
     @DisplayName("SVC-PRN-06: the stale save of an issue, a spec, a task and a criterion is a VERSION_CONFLICT with the version the row was read at and the version in the database now")
     void prn06_staleSaves(Scenario s) {
@@ -188,6 +202,7 @@ class PrinciplesTest {
         assertThat(s.issue(issue.id()).title()).isEqualTo("i2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8498")
     @Test
     @DisplayName("SVC-PRN-07: only Rows.java and CommonCodeService.java make a VERSION_CONFLICT")
     void prn07_oneVersionConflictOfASave() throws java.io.IOException {
@@ -220,6 +235,7 @@ class PrinciplesTest {
                 Arguments.of(new BatchOpInput.Save("issue", null, reason, null, null), "ops[0].fields", "save"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8499")
     @ParameterizedTest(name = "{1} of a {2}")
     @MethodSource("batchOperationsWithoutAKey")
     @DisplayName("SVC-PRN-10: a required key that is missing (null) is REQUIRED on its path in the request, the failure names the operation, and nothing is written")
@@ -232,16 +248,17 @@ class PrinciplesTest {
         assertThat(refused.details()).containsEntry("op_index", List.of("1")).containsEntry("op", List.of(op));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8500")
     @Test
     @DisplayName("SVC-PRN-11: finishing a receipt that was never reserved is an INTEGRITY_VIOLATION of the infrastructure, not an IllegalStateException")
     void prn11_receiptIntegrity(Scenario s) {
         ReceiptService receipts = s.bean(ReceiptService.class);
-        Expect.fails(() -> s.ctx().tx(() -> {
-            receipts.finish(new OperationKey(UUID.randomUUID().toString()), AuthorId.of(Scenario.AUTHOR), Map.of());
-            return null;
-        }), InfrastructureCode.INTEGRITY_VIOLATION);
+        Expect.fails(() -> s.bean(TransactionTemplate.class).executeWithoutResult(_ ->
+            receipts.finish(new OperationKey(UUID.randomUUID().toString()), AuthorId.of(Scenario.AUTHOR), Map.of())
+        ), InfrastructureCode.INTEGRITY_VIOLATION);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8501")
     @Test
     @DisplayName("SVC-PRN-12: whoami answers a value that is no author as data (authorFormatOk false, the text, no grants), for either channel; a real author gets its grants")
     void prn12_whoamiAnswersAMalformedAuthor(Scenario s) {
@@ -259,7 +276,7 @@ class PrinciplesTest {
         assertThat(granted.login()).isEqualTo("ledger_reviewer");
         assertThat(granted.author()).isEqualTo(Scenario.AUTHOR);
         assertThat(granted.grants().stream().filter(grant -> Objects.equals(grant.project(), s.projectId()))
-                .map(WhoamiService.GrantView::scope).toList()).containsExactlyInAnyOrder("issue", "spec", "task",
-                        "deliverable", "verify");
+                .map(WhoamiService.GrantView::scope).toList()).containsExactlyInAnyOrderElementsOf(
+                        GrantSets.tokens("issue", "spec", "task", "deliverable", "verify"));
     }
 }

@@ -9,6 +9,7 @@ import java.sql.Driver;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.slf4j.Logger;
@@ -41,7 +42,7 @@ public final class RegisteredDriver implements AutoCloseable {
     }
 
     /** Fails with DRIVER_INVALID unless the driver accepts {@code url}; the URL in the message has no password. */
-    public void requireAccepts(String url) {
+    public void requireAccepts(@Nullable String url) {
         try {
             if (url != null && driver.acceptsURL(url)) {
                 return;
@@ -55,7 +56,7 @@ public final class RegisteredDriver implements AutoCloseable {
     }
 
     /** The URL without any password. */
-    public static String sanitize(String url) {
+    public static String sanitize(@Nullable String url) {
         if (url == null) {
             return "(none)";
         }

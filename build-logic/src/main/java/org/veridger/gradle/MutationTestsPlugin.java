@@ -37,9 +37,9 @@ public class MutationTestsPlugin implements Plugin<Project> {
             // The mutants are run by the small tests and, where the module has them, its integration tests (src/integrationTest/java)
             // and its process tests (src/processTest/java): a database module proves much of its logic on the test database, and the
             // client of the hook proves its launcher with programs it starts. The JVM of the mutants gets what the test tasks of those
-            // suites give theirs (system properties such as the test database settings, JVM arguments such as native access, and the
-            // values of their argument providers such as the path of a driver jar), read when PIT starts, without a Java agent of the
-            // coverage report.
+            // suites give theirs. That includes system properties such as the test database settings, JVM arguments such as native
+            // access, and the values of their argument providers such as the path of a driver jar. These are read when PIT starts,
+            // without a Java agent of the coverage report.
             List<String> suites = new java.util.ArrayList<>(List.of("test"));
             for (String suite : List.of(TestSuites.INTEGRATION, TestSuites.PROCESS)) {
                 if (project.file("src/" + suite + "/java").isDirectory()) {

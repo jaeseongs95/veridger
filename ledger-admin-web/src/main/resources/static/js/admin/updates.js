@@ -4,48 +4,33 @@
 // dialog closes), and a light status poll while the update is staged or waits for the host updater; the page reloads when
 // the state changes. The poll ends with the page.
 
+import { sendOnce } from "./modal.js";
+
 const POLL_MS = 2000;
 const POLL_MAX_MS = 15000;
 
-function setApplyLocked(form, locked, defaultSubmitText) {
-  const submitBtn = form.querySelector('button[type="submit"]');
-  if (submitBtn) {
-    submitBtn.disabled = locked;
-    if (locked && submitBtn.dataset.busyText) { submitBtn.textContent = submitBtn.dataset.busyText; }
-    if (!locked) { submitBtn.textContent = defaultSubmitText; }
-  }
-  const dialog = form.closest("dialog");
-  if (!dialog) { return; }
-  if (locked) { dialog.dataset.modalLocked = "true"; }
-  else { delete dialog.dataset.modalLocked; }
-  dialog.querySelectorAll("[data-modal-close]").forEach((btn) => { btn.disabled = locked; });
-  const statusEl = dialog.querySelector("[data-update-modal-status]");
-  if (!statusEl) { return; }
-  if (!locked) {
-    statusEl.textContent = "";
-    statusEl.hidden = true;
-  } else if (form.dataset.submittingStatus) {
-    statusEl.textContent = form.dataset.submittingStatus;
-    statusEl.hidden = false;
-  }
+function connectApplyForm(applyUpdateForm, signal) {
+  const statusEl = applyUpdateForm.closest("dialog")?.querySelector("[data-update-modal-status]");
+  sendOnce(applyUpdateForm, signal, (locked) => {
+    if (!statusEl) { return; }
+    if (!locked) {
+      statusEl.textContent = "";
+      statusEl.hidden = true;
+    } else if (applyUpdateForm.dataset.submittingStatus) {
+      statusEl.textContent = applyUpdateForm.dataset.submittingStatus;
+      statusEl.hidden = false;
+    }
+  });
 }
 
-function connectApplyForm(applyUpdateForm, signal) {
-  const defaultSubmitText = applyUpdateForm.querySelector('button[type="submit"]')?.textContent || "";
-  const reset = () => {
-    delete applyUpdateForm.dataset.submitting;
-    setApplyLocked(applyUpdateForm, false, defaultSubmitText);
-  };
-  applyUpdateForm.addEventListener("veridger:write-failed", reset, { signal });
-  applyUpdateForm.closest("dialog")?.addEventListener("close", reset, { signal });
-  applyUpdateForm.addEventListener("submit", (event) => {
-    if (applyUpdateForm.dataset.submitting === "true") {
-      event.preventDefault();
-      return;
-    }
-    applyUpdateForm.dataset.submitting = "true";
-    setApplyLocked(applyUpdateForm, true, defaultSubmitText);
-  }, { capture: true, signal });
+/**
+ * The update status in {@code res}. An answer that holds no state is refused like one that is no JSON.
+ * @returns {Promise<{state: string, currentVersion: (string|undefined)}>}
+ */
+async function readSnapshot(res) {
+  const snap = await res.json();
+  if (!snap?.state) { throw new SyntaxError("The answer holds no update state"); }
+  return snap;
 }
 
 function connectStatusPoll(updateCard, signal) {
@@ -54,6 +39,7 @@ function connectStatusPoll(updateCard, signal) {
   if (initialState !== "STAGING" && initialState !== "PENDING") { return; }
   const statusUrl = updateCard.dataset.updateStatusUrl;
   const progressText = updateCard.querySelector("[data-update-progress] p");
+  const waitingText = progressText?.textContent ?? "";
   const pollAbort = new AbortController();
   let timerId = 0;
   let pollFailures = 0;
@@ -69,44 +55,51 @@ function connectStatusPoll(updateCard, signal) {
       window.location.reload();
     }
   };
-  const backOff = () => {
+  const tell = (text) => {
+    if (progressText && text && progressText.textContent !== text) { progressText.textContent = text; }
+  };
+  const backOff = (text) => {
     pollFailures = Math.min(pollFailures + 1, 4);
-    if (progressText && updateCard.dataset.updateRestarting) {
-      progressText.textContent = updateCard.dataset.updateRestarting;
-    }
+    tell(text);
     return Math.min(POLL_MS * Math.pow(2, pollFailures - 1), POLL_MAX_MS);
   };
+  const notRead = (status) => (updateCard.dataset.updatePollFailed || "").replace("{0}", String(status));
   const schedule = (delay) => {
     if (!pollAbort.signal.aborted) { timerId = window.setTimeout(poll, delay); }
   };
   const poll = async () => {
     if (pollAbort.signal.aborted) { return; }
+    let status = 0;
     try {
       const res = await fetch(statusUrl, {
         cache: "no-store",
         headers: { Accept: "application/json" },
         signal: pollAbort.signal
       });
+      status = res.status;
       if (res.status === 401 || res.status === 403 || res.redirected) {
         triggerReload({ state: "UNAUTHORIZED", status: res.status });
         return;
       }
       let delay = POLL_MS;
       if (res.ok) {
+        const snap = await readSnapshot(res);
         pollFailures = 0;
-        const snap = await res.json();
+        tell(waitingText);
         if (snap.state !== initialState || (snap.currentVersion && snap.currentVersion !== initialVersion)) {
           triggerReload(snap);
           return;
         }
-      } else if (res.status >= 500) {
-        delay = backOff();
+      } else {
+        console.warn("The update status was refused; backing off", res.status);
+        delay = backOff(res.status >= 500 ? updateCard.dataset.updateRestarting : notRead(res.status));
       }
       schedule(delay);
     } catch (err) {
       if (pollAbort.signal.aborted) { return; }
       console.warn("Update status poll failed; backing off", err);
-      schedule(backOff());
+      // an answer that arrived but is no status comes from a running server; only a lost connection means a restart
+      schedule(backOff(err instanceof SyntaxError ? notRead(status) : updateCard.dataset.updateRestarting));
     }
   };
   timerId = window.setTimeout(poll, POLL_MS);

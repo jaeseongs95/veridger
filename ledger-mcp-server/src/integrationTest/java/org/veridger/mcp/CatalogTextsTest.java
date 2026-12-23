@@ -18,6 +18,7 @@ import java.util.ResourceBundle;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,11 +32,14 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The texts of the tools: a description that reaches the model is a text, never a message key, and every key that the
  * adapters name exists in the bundle.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class CatalogTextsTest {
 
@@ -46,6 +50,7 @@ class CatalogTextsTest {
         return schema.nodes().map(SchemaView::description).filter(Objects::nonNull).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0731")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ToolNames#all")
     @DisplayName("1.5/MCW-017 texts: no description of a tool, of its input or of its output is still a message key")
@@ -60,6 +65,7 @@ class CatalogTextsTest {
                 .satisfies(value -> KEY_PREFIXES.forEach(prefix -> assertThat(value).doesNotStartWith(prefix))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0732")
     @Test
     @DisplayName("1.5/MCW-017 texts: the tools of the server are 50 and each has a clear domain-neutral description")
     void everyToolHasADescription(McpSession session) {
@@ -91,11 +97,12 @@ class CatalogTextsTest {
         return Stream.concat(own, components);
     }
 
-    private static String keyOfComponent(RecordComponent component) {
+    private static @Nullable String keyOfComponent(RecordComponent component) {
         JsonPropertyDescription description = component.getAccessor().getAnnotation(JsonPropertyDescription.class);
         return description == null ? null : description.value();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0734")
     @Test
     @DisplayName("1.5/MCW-017 texts: every message key that an adapter names exists in both messages/mcp.properties and messages/mcp_ko.properties")
     void everyKeyOfTheAdaptersExists(@Autowired List<ToolAdapter> adapters) throws IOException {
@@ -119,6 +126,7 @@ class CatalogTextsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0733")
     @Test
     void bothToolCatalogsReferOnlyToRegisteredTools() throws IOException {
         for (String bundle : List.of("/messages/mcp.properties", "/messages/mcp_ko.properties")) {

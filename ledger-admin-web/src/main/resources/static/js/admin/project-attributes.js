@@ -4,69 +4,22 @@
 // data-attrs (JSON: name -> values, and "<name>.main" -> main code); an attribute without stored values shows its default.
 // Attributes shown only while a flag is on (data-show-when), and the work rules enforcement with its guard.
 
-import { setField } from "./dom.js";
-import { onModalOpen } from "./modal.js";
+import { parseJsonObject, setField } from "./dom.js";
+import { onModalOpen, setUnreadable } from "./modal.js";
 
-// The project attributes of a JSON text: its object, or undefined (logged) when the text is no JSON or no object.
-function attributesObject(attrsJson) {
-  let parsed;
-  try {
-    parsed = JSON.parse(attrsJson);
-  } catch (err) {
-    if (err instanceof SyntaxError) {
-      console.error("Failed to parse project attributes JSON", err);
-      return undefined;
-    }
-    throw err;
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    console.error("Expected JSON object for project attributes");
-    return undefined;
-  }
-  return parsed;
-}
-
-// Stored attributes that cannot be read must not be replaced by defaults: the dialog says so and cannot be sent.
-function lockForUnreadableAttributes(dialog, submitBtn) {
-  const body = dialog.querySelector(".modal-body");
-  if (body) {
-    const alertEl = document.createElement("p");
-    alertEl.className = "alert alert-danger";
-    alertEl.setAttribute("role", "alert");
-    alertEl.dataset.attrsParseError = "true";
-    alertEl.textContent = document.getElementById("navigation-status")?.dataset.loadFailed
-      || "Could not load project attributes.";
-    body.prepend(alertEl);
-  }
-  if (submitBtn) {
-    submitBtn.disabled = true;
-    submitBtn.dataset.attrsLocked = "true";
-  }
-}
-
+// Stored attributes that cannot be read must not be replaced by defaults: the dialog says so and cannot be sent, and its
+// fields are empty instead of showing the values of the project opened before.
 function fillProjectAttributes(dialog, attrsJson) {
-  dialog.querySelector("[data-attrs-parse-error]")?.remove();
-  const submitBtn = dialog.querySelector('button[type="submit"]');
-  if (submitBtn && submitBtn.dataset.attrsLocked === "true") {
-    submitBtn.disabled = false;
-    delete submitBtn.dataset.attrsLocked;
-  }
-  let values = {};
-  if (attrsJson) {
-    const parsed = attributesObject(attrsJson);
-    if (parsed === undefined) {
-      lockForUnreadableAttributes(dialog, submitBtn);
-      return;
-    }
-    values = parsed;
-  }
+  const parsed = parseJsonObject(attrsJson, "the attributes of a project");
+  setUnreadable(dialog, !parsed.ok);
+  const values = parsed.ok ? parsed.value : {};
   dialog.querySelectorAll("[data-attr-name]").forEach((field) => {
     const name = field.dataset.attrName;
-    const fallback = field.dataset.attrDefault ? [field.dataset.attrDefault] : [];
+    const fallback = parsed.ok && field.dataset.attrDefault ? [field.dataset.attrDefault] : [];
     const list = Array.isArray(values[name]) ? values[name] : fallback;
     field.querySelectorAll("input[type=checkbox]").forEach((box) => { box.checked = list.includes(box.value); });
     field.querySelectorAll("select:not([data-attr-main]), input:not([type=checkbox]):not([type=hidden])").forEach((input) => {
-      if (input.tagName === "SELECT" && input.hasAttribute("data-attr-flag")) {
+      if (parsed.ok && input.tagName === "SELECT" && input.hasAttribute("data-attr-flag")) {
         input.value = list.includes("Y") ? "Y" : "N";
       } else {
         input.value = list.length > 0 ? list[0] : "";
@@ -95,9 +48,10 @@ function syncRulesEnforceInfo(set) {
   const guard = info.querySelector("[data-rules-check-guard]");
   if (guard) { guard.hidden = verifyRequired; }
   const summary = info.querySelector("[data-rules-enforce-summary]");
-  if (summary && info.dataset.msgPattern) {
+  // without the version of the page the sentence that the server wrote stays
+  if (summary && info.dataset.msgPattern && info.dataset.minHook) {
     summary.textContent = info.dataset.msgPattern
-      .replace("{0}", info.dataset.minHook || "17.0.0")
+      .replace("{0}", info.dataset.minHook)
       .replace("{1}", unacked);
   }
   info.hidden = select.value !== "ACK" && select.value !== "CHECK" && verifyRequired;

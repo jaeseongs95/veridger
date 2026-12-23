@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.domain.error.InfrastructureCode;
@@ -27,6 +29,7 @@ import org.veridger.domain.value.StorageKey;
  * place is empty for the check (nothing to prepare, nothing to list), so the screen's process, which may not write there, can run
  * the check.
  */
+@VeridgerKind("UNIT")
 class AttachmentManagedLocationTest {
 
     private StoreFixture fixture;
@@ -43,6 +46,7 @@ class AttachmentManagedLocationTest {
         fixture.close();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1131")
     @Test
     @DisplayName("a chosen place that is not made yet is empty for the check: prepare makes nothing, the lists are empty")
     void pendingPlaceIsEmptyForTheCheck() {
@@ -56,6 +60,7 @@ class AttachmentManagedLocationTest {
         assertThat(fixture.properties().locationsDirectory()).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1134")
     @Test
     @DisplayName("the begin of the next upload (the disk check) makes the folder of the place, the quarantine folder and the locations folder; the first chunk is written in it")
     void theUploadMakesThePlace() {
@@ -75,6 +80,7 @@ class AttachmentManagedLocationTest {
         assertThat(target.list()).singleElement().satisfies(file -> assertThat(file.key()).isEqualTo(key));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1132")
     @Test
     @DisplayName("(POSIX; runs when the volume supports POSIX permissions): the locations folder and the place are made owner-only (0700), the folder of a file below them too")
     void ownerOnlyOnPosix() throws IOException {
@@ -94,6 +100,7 @@ class AttachmentManagedLocationTest {
         assertThat(mode(place.resolve(key.folder()).resolve(key.hex()))).isEqualTo("rw-------");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1135")
     @Test
     @DisplayName("a directory that is not a place of the screen (another volume, or a folder that is not directly below locations) is still the operator's to make: a missing one is refused, nothing is made")
     void otherDirectoriesStayTheOperatorsToMake() {
@@ -109,6 +116,7 @@ class AttachmentManagedLocationTest {
         assertThat(fixture.properties().locationsDirectory()).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1133")
     @Test
     @DisplayName("the installation directory is not a managed place: a prepared one keeps working as before and the folder of an operator that exists is used as it is")
     void existingOperatorDirectoryIsUsed() throws IOException {

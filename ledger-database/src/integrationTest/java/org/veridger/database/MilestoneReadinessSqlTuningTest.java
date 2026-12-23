@@ -8,6 +8,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.support.DatabaseTest;
@@ -19,6 +21,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 
 /** Readiness counts per milestone in single-query joins across issue, spec, task, and criterion. */
+@VeridgerKind("INT")
 @DatabaseTest
 class MilestoneReadinessSqlTuningTest {
 
@@ -31,6 +34,7 @@ class MilestoneReadinessSqlTuningTest {
         seed = new Seed(ctx);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0342")
     @Test
     @DisplayName("every kind is counted per milestone, gate progress reflects MET/NOT_MET/COMPLETED, and includeInactive toggles CLOSED/ARCHIVED")
     void readinessCountsEachKindPerMilestone() {
@@ -45,7 +49,7 @@ class MilestoneReadinessSqlTuningTest {
 
         MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
         String projectId = project.id().value();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             milestones.insert(projectId, "ma", "a-full", "d");
             milestones.insert(projectId, "mb", "b-empty", "d");
             milestones.insert(projectId, "mc", "c-issues-only", "d");
@@ -60,7 +64,6 @@ class MilestoneReadinessSqlTuningTest {
             milestones.linkItem(projectId, HistoryEntity.SPEC, spec.id().value(), "ma");
             milestones.linkItem(projectId, HistoryEntity.TASK, task.id().value(), "ma");
             milestones.linkItem(other.id().value(), HistoryEntity.ISSUE, otherIssue.id().value(), "mx");
-            return null;
         });
 
         var met = seed.criterion(project, p + "-C-1", "a-full", "c1");
@@ -68,13 +71,12 @@ class MilestoneReadinessSqlTuningTest {
         var notMet = seed.criterion(project, p + "-C-3", "a-full", "c3");
         var comp = seed.criterion(project, p + "-C-4", "a-full", "c4");
         var archived = seed.criterion(project, p + "-C-5", "d-archived", "c5");
-        LedgerTestContext.as(Seed.ALICE, () -> ctx.tx(() -> {
+        LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> {
             CriterionRepository repo = ctx.bean(CriterionRepository.class);
             repo.save(met.transitioned(CriterionState.MET));
             repo.save(notMet.transitioned(CriterionState.NOT_MET));
             repo.save(comp.transitioned(CriterionState.COMPLETED));
             repo.save(archived.transitioned(CriterionState.MET));
-            return null;
         }));
         assertThat(open.state()).isEqualTo(CriterionState.UNKNOWN);
 

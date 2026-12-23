@@ -13,6 +13,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ARC-035 (the unit files): no file that {@code render-deploy} makes (the systemd units of a Linux server, the service definitions
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.Test;
  * through the secret store, which the units import as a config tree of files, never through an argument. The installer scripts are
  * scanned by INS-022 and INS-034.
  */
+@VeridgerKind("UNIT")
 class UnitFilesCarryNoSecretTest {
 
     private static final Pattern OPTION = Pattern.compile("--([A-Za-z][A-Za-z0-9.-]*)(?:=|\\s|$)");
@@ -68,6 +71,7 @@ class UnitFilesCarryNoSecretTest {
         return found;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6331")
     @Test
     @DisplayName("ARC-035: no rendered unit or service definition of a Linux server or of a Windows PC has an option or an environment assignment that carries a secret")
     void noRenderedFileCarriesASecretOnAnArgumentList() {
@@ -80,12 +84,15 @@ class UnitFilesCarryNoSecretTest {
         assertThat(secretsOnTheCommandLines(windows)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6332")
     @Test
     @DisplayName("ARC-035: the scan sees a secret option and an environment assignment when a file has one (negative control)")
     void theScanSeesASecretWhenThereIsOne() {
         List<RenderedFile> bad = List.of(new RenderedFile("/etc/systemd/system/bad.service",
-                "ExecStart=/usr/bin/java -jar x.jar --ledger.jdbc.password=hunter2 --ledger.secrets.directory=/etc/x\n"
-                        + "Environment=LEDGER_ADMIN_TOKEN=abc\n"));
+                """
+                        ExecStart=/usr/bin/java -jar x.jar --ledger.jdbc.password=hunter2 --ledger.secrets.directory=/etc/x
+                        Environment=LEDGER_ADMIN_TOKEN=abc
+                        """));
 
         assertThat(secretsOnTheCommandLines(bad)).containsExactly("/etc/systemd/system/bad.service: --ledger.jdbc.password",
                 "/etc/systemd/system/bad.service: Environment=LEDGER_ADMIN_TOKEN=abc");

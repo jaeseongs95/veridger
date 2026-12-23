@@ -11,10 +11,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,13 +35,16 @@ import org.veridger.cli.support.TestLedgerDatabase;
 import org.veridger.seed.SeedBundle;
 import org.veridger.seed.SeedCode;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * SET-010 .. SET-014, SET-016, SET-019, SET-020: {@code setup}, the first setup of the ledger database, over the test
+ * SET-010 to SET-014, SET-016, SET-019, SET-020: {@code setup}, the first setup of the ledger database, over the test
  * PostgreSQL (a schema of its own, migrated by the command itself). The connection of the run is the owner account of the test
  * database (the DDL account); the application account of the tests ({@code ledger.test.app-user}) is the account whose right to
  * use the schema the command checks over a connection of its own. The seed is the bundle that the build made.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class SetupCommandTest {
 
@@ -68,26 +73,31 @@ class SetupCommandTest {
     /** @param accountMayUseTheSchema whether the operator has done the step that lets the application account into the schema */
     private Outcome run(Cli cli, RecordingOutput output, boolean accountMayUseTheSchema, String... args) {
         return cli.withDatabase(database.dataSource()).withApplicationAccount(database.applicationDataSource(accountMayUseTheSchema))
+                .withArguments("--ledger.schema.name=" + database.schemaName())
                 .asProcessUser("alice")
                 .run(tmp.resolve("secrets"), null, output, args);
     }
 
-    private long number(String sql) {
-        return ((Number) database.rows(sql).getFirst().values().iterator().next()).longValue();
-    }
-
     private List<SeedCode> codesOfTheDatabase() {
-        return database.rows(CODES).stream().map(row -> new SeedCode((String) row.get("code_group"), (String) row.get("code"),
-                (String) row.get("name_ko"), (String) row.get("name_en"), (String) row.get("description_ko"),
-                (String) row.get("description_en"), ((Number) row.get("sort_order")).intValue(), (String) row.get("state")))
+        return database.jdbc().sql(CODES).query().listOfRows().stream()
+                .map(row -> new SeedCode(
+                        Objects.requireNonNull((String) row.get("code_group")),
+                        Objects.requireNonNull((String) row.get("code")),
+                        Objects.requireNonNull((String) row.get("name_ko")),
+                        Objects.requireNonNull((String) row.get("name_en")),
+                        Objects.requireNonNull((String) row.get("description_ko")),
+                        Objects.requireNonNull((String) row.get("description_en")),
+                        ((Number) Objects.requireNonNull(row.get("sort_order"))).intValue(),
+                        Objects.requireNonNull((String) row.get("state"))))
                 .toList();
     }
 
     /** Everything a run of setup could change: the codes, their revision, the audit trail and the history. */
     private List<Object> state() {
-        return List.of(database.rows("SELECT * FROM common_code ORDER BY code_group, code"),
-                number("SELECT revision FROM code_revision WHERE id = 1"), number("SELECT COUNT(*) FROM owner_audit"),
-                number("SELECT COUNT(*) FROM history"));
+        return List.of(database.jdbc().sql("SELECT * FROM common_code ORDER BY code_group, code").query().listOfRows(),
+                database.jdbc().sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).single(),
+                database.jdbc().sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single(),
+                database.jdbc().sql("SELECT COUNT(*) FROM history").query(Long.class).single());
     }
 
     private static String report(RecordingOutput output) {
@@ -98,6 +108,7 @@ class SetupCommandTest {
         return database.appAccount();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9082")
     @Test
     @DisplayName("SET-010 setup on a migrated-by-itself schema: schema, grants, the 14 codes of the seed through the code service (revision and audit trail kept), and a report with equal counts and digests")
     void set010_theFirstSetup(Cli cli) {
@@ -110,8 +121,11 @@ class SetupCommandTest {
         assertThat(result.failure()).isNull();
         assertThat(seed).hasSize(14);
         assertThat(codesOfTheDatabase()).isEqualTo(seed);
-        assertThat(number("SELECT revision FROM code_revision WHERE id = 1")).isEqualTo(14);
-        List<Map<String, Object>> audit = database.rows("SELECT actor, subject FROM owner_audit WHERE operation = 'CODE_SET' ORDER BY id");
+        assertThat(database.jdbc().sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).single())
+                .isEqualTo(14);
+        List<Map<String, @Nullable Object>> audit = database.jdbc()
+                .sql("SELECT actor, subject FROM owner_audit WHERE operation = 'CODE_SET' ORDER BY id")
+                .query().listOfRows();
         assertThat(audit).hasSize(14).allSatisfy(row -> assertThat(row.get("actor")).isEqualTo("cli:alice"));
         assertThat(audit.stream().map(row -> (String) row.get("subject"))).containsExactlyInAnyOrderElementsOf(
                 seed.stream().map(code -> "ISSUE_CATEGORY/" + code.code()).toList());
@@ -123,6 +137,7 @@ class SetupCommandTest {
         assertThat(digests.group(1)).isEqualTo(digests.group(2)).isEqualTo(SeedBundle.packaged().digest());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9083")
     @Test
     @DisplayName("SET-011 a second setup changes nothing (codes, revision, audit trail, history) and prints the same report")
     void set011_aSecondRunChangesNothing(Cli cli) {
@@ -139,6 +154,7 @@ class SetupCommandTest {
         assertThat(second.info()).contains("Added 0 seed code(s)").contains("up to date");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9084")
     @Test
     @DisplayName("SET-012 a code the owner changed or retired is kept as he left it, his own code is untouched, nothing is audited, and the report says 12 equal and 2 changed")
     void set012_aChangedCodeIsKept(Cli cli) {
@@ -153,24 +169,26 @@ class SetupCommandTest {
 
         assertThat(result.exitCode()).isZero();
         assertThat(state()).as("not a row, the revision or the audit trail changed").isEqualTo(before);
-        assertThat(database.rows("SELECT name_ko, state FROM common_code WHERE code = 'ARC'").getFirst())
+        assertThat(database.jdbc().sql("SELECT name_ko, state FROM common_code WHERE code = 'ARC'").query().singleRow())
                 .containsEntry("name_ko", "내 이름").containsEntry("state", "ACTIVE");
-        assertThat(database.rows("SELECT state FROM common_code WHERE code = 'CON'").getFirst()).containsEntry("state", "INACTIVE");
+        assertThat(database.jdbc().sql("SELECT state FROM common_code WHERE code = 'CON'").query().singleRow())
+                .containsEntry("state", "INACTIVE");
         assertThat(report(output)).startsWith("Seed check: 14 codes in the seed, 14 present in the database, 12 equal to the seed, 2 differ from the seed and were kept (" + KEPT_REASON + ")");
         Matcher digests = DIGESTS.matcher(report(output));
         assertThat(digests.find()).isTrue();
         assertThat(digests.group(2)).isNotEqualTo(digests.group(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9085")
     @Test
     @DisplayName("after the categories were replaced as an import of a ledger with other categories leaves them (two codes with the names and the order of the old ledger, written without the code service), setup keeps them and says 12 equal and 2 differ; the exit code is 0 and nothing changes")
     void reh4Seed01_categoriesThatAnImportReplaced(Cli cli) {
         run(cli, new RecordingOutput(), true, "setup", "--app-account=" + account(database));
         // what an import writes over the seed: the names, the descriptions and the order of two categories
-        database.update("UPDATE common_code SET name_ko = ?, name_en = ?, sort_order = ? WHERE code_group = 'ISSUE_CATEGORY' AND code = ?",
-                "옛 구조", "Old structure", 91, "ARC");
-        database.update("UPDATE common_code SET name_ko = ?, name_en = ?, sort_order = ? WHERE code_group = 'ISSUE_CATEGORY' AND code = ?",
-                "옛 동시성", "Old concurrency", 92, "CON");
+        database.jdbc().sql("UPDATE common_code SET name_ko = ?, name_en = ?, sort_order = ? WHERE code_group = 'ISSUE_CATEGORY' AND code = ?")
+                .params("옛 구조", "Old structure", 91, "ARC").update();
+        database.jdbc().sql("UPDATE common_code SET name_ko = ?, name_en = ?, sort_order = ? WHERE code_group = 'ISSUE_CATEGORY' AND code = ?")
+                .params("옛 동시성", "Old concurrency", 92, "CON").update();
         List<Object> before = state();
         RecordingOutput output = new RecordingOutput();
 
@@ -178,8 +196,9 @@ class SetupCommandTest {
 
         assertThat(result.exitCode()).isZero();
         assertThat(state()).as("the second setup changes no row, revision or audit row").isEqualTo(before);
-        assertThat(number("SELECT sort_order FROM common_code WHERE code = 'ARC'")).isEqualTo(91);
-        assertThat(database.rows("SELECT name_ko FROM common_code WHERE code = 'ARC'").getFirst())
+        assertThat(database.jdbc().sql("SELECT sort_order FROM common_code WHERE code = 'ARC'").query(Long.class).single())
+                .isEqualTo(91);
+        assertThat(database.jdbc().sql("SELECT name_ko FROM common_code WHERE code = 'ARC'").query().singleRow())
                 .containsEntry("name_ko", "옛 구조");
         assertThat(report(output)).startsWith("Seed check: 14 codes in the seed, 14 present in the database, 12 equal to the seed, 2 differ from the seed and were kept (" + KEPT_REASON + ")");
         Matcher digests = DIGESTS.matcher(report(output));
@@ -195,36 +214,41 @@ class SetupCommandTest {
         return properties;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9086")
     @Test
-    @DisplayName("SET-013 the application account may not use the schema yet: exit 3, the account is named, the guidance is generic (no statement of a DBMS), the schema is migrated and no code is added")
+    @DisplayName("SET-013 the application account may not use the schema yet (setup run without --app-account): exit 3, the account is named, the guidance points to --app-account, the schema is migrated and no code is added")
     void set013_theOperatorStepIsMissing(Cli cli) throws IOException {
-        Outcome result = run(cli, new RecordingOutput(), false, "setup", "--app-account=" + account(database));
+        Outcome result = run(cli, new RecordingOutput(), false, "setup");
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.OPERATOR_STEP.code());
         assertThat(result.code()).contains(ErrorCode.APP_ACCOUNT_NO_ACCESS);
         assertThat(result.refusal().orElseThrow().arguments()).containsExactly(CliExtension.APPLICATION_ACCOUNT_NAME);
-        assertThat(number("SELECT COUNT(*) FROM schema_history")).isPositive();
-        assertThat(number("SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'")).isZero();
-        assertThat(number("SELECT revision FROM code_revision WHERE id = 1")).isZero();
-        assertThat(number("SELECT COUNT(*) FROM owner_audit")).isZero();
+        assertThat(database.jdbc().sql("SELECT COUNT(*) FROM schema_history").query(Long.class).single()).isPositive();
+        assertThat(database.jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'")
+                .query(Long.class).single()).isZero();
+        assertThat(database.jdbc().sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).single())
+                .isZero();
+        assertThat(database.jdbc().sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single()).isZero();
         String guidance = bundle().getProperty(ErrorCode.APP_ACCOUNT_NO_ACCESS.messageKey());
-        assertThat(guidance).contains("let this account use the schema").contains("run setup again")
-                .doesNotContain("GRANT").doesNotContain("USAGE").doesNotContainIgnoringCase("postgres");
+        assertThat(guidance).contains("setup --app-account=").contains("migrate --app-account=")
+                .contains("let this account use the schema");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9087")
     @Test
-    @DisplayName("SET-014 after the operator did the step, the next setup finishes what the one before stopped: the result of SET-010")
+    @DisplayName("SET-014 after setup stopped without --app-account, running setup --app-account grants schema usage and finishes what the one before stopped: the result of SET-010")
     void set014_aRerunFinishesTheStoppedRun(Cli cli) {
-        run(cli, new RecordingOutput(), false, "setup", "--app-account=" + account(database));
+        run(cli, new RecordingOutput(), false, "setup");
         RecordingOutput output = new RecordingOutput();
 
-        Outcome result = run(cli, output, true, "setup", "--app-account=" + account(database));
+        Outcome result = run(cli, output, false, "setup", "--app-account=" + account(database));
 
         assertThat(result.exitCode()).isZero();
         assertThat(codesOfTheDatabase()).isEqualTo(SeedBundle.packaged().codes());
         assertThat(report(output)).startsWith("Seed check: 14 codes in the seed, 14 present in the database, 14 equal to the seed, 0 differ from the seed and were kept (" + KEPT_REASON + ")");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9088")
     @Test
     @DisplayName("the Korean report says that a code that differs from the seed was kept whether the operator changed it or it was imported, with the same six values")
     void reh4Seed02_theKoreanReport() throws IOException {
@@ -249,6 +273,7 @@ class SetupCommandTest {
                 Arguments.of(new String[] { "setup", "--mcp-account=a" }, ErrorCode.UNKNOWN_OPTION));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9089")
     @ParameterizedTest
     @MethodSource("usageRefusals")
     @DisplayName("SET-016 setup takes the options of migrate and refuses a wrong command line (exit 2) before anything is changed")
@@ -257,10 +282,11 @@ class SetupCommandTest {
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(result.code()).contains(code);
-        assertThat(database.rows("SELECT 1 FROM information_schema.tables WHERE table_schema = ? AND table_name = 'schema_history'",
-                database.schemaName())).as("nothing was migrated").isEmpty();
+        assertThat(database.jdbc().sql("SELECT 1 FROM information_schema.tables WHERE table_schema = ? AND table_name = 'schema_history'")
+                .param(database.schemaName()).query().listOfRows()).as("nothing was migrated").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9090")
     @Test
     @DisplayName("SET-019 an application account the DBMS does not know is GRANT_FAILED (exit 1) after the schema was migrated, no code is added, and setup with the right account finishes")
     void set019_anUnknownAccount(Cli cli) {
@@ -268,7 +294,8 @@ class SetupCommandTest {
 
         assertThat(refused.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(refused.code()).contains(ErrorCode.GRANT_FAILED);
-        assertThat(number("SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'")).isZero();
+        assertThat(database.jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'")
+                .query(Long.class).single()).isZero();
 
         Outcome finished = run(cli, new RecordingOutput(), true, "setup", "--app-account=" + account(database));
 
@@ -276,6 +303,7 @@ class SetupCommandTest {
         assertThat(codesOfTheDatabase()).isEqualTo(SeedBundle.packaged().codes());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9091")
     @Test
     @DisplayName("SET-020 setup without options after a migrate --app-account: the same check and the same complete seed")
     void set020_withoutOptions(Cli cli) {

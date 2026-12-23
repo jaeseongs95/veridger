@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.HostShells;
 
@@ -23,12 +25,14 @@ import org.veridger.testing.HostShells;
  * The environment that a test gives a child process holds one variable of each name, whatever the case in which the shell that
  * started the tests handed the names down ({@link ChildEnvironment}).
  */
+@VeridgerKind("CLI")
 class ChildEnvironmentTest {
 
     private static List<String> namesLike(Map<String, String> environment, String name) {
         return environment.keySet().stream().filter(name::equalsIgnoreCase).sorted().toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-0069")
     @Test
     @DisplayName("a variable set by a test replaces every inherited name that differs from it in case only (PROGRAMFILES, programfiles), so one name with the new value is left, and the other variables keep their names and values")
     void replacesTheNamesOfAnotherCase() {
@@ -45,6 +49,7 @@ class ChildEnvironmentTest {
                 "temp", "C:/test-temp", "ProgramW6432", "C:/w6432"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-0067")
     @Test
     @DisplayName("a variable that the environment does not hold in any case is added, and the variables it holds are left as they were")
     void addsAMissingVariable() {
@@ -57,6 +62,7 @@ class ChildEnvironmentTest {
                 "LOCALAPPDATA", "C:/test-local"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-0068")
     @Test
     @DisplayName("on Windows a child cmd.exe started with an environment that inherited PROGRAMFILES in capitals and was given ProgramFiles (and ProgramW6432, from which a 64-bit child takes it) by the test sees one ProgramFiles variable, with the value of the test")
     void theChildSeesOneVariable(@TempDir Path tmp) throws Exception {
@@ -82,6 +88,7 @@ class ChildEnvironmentTest {
         assertThat(lines).containsExactly("ProgramFiles=" + tmp);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-0066")
     @Test
     @DisplayName("HEI-01 removing a variable takes away every name that equals it without case (PSMODULEPATH, psmodulepath, classpath, Java_Tool_Options), as a shell may hand them down, and keeps every other variable with its name and value")
     void hei01_removesTheNamesOfEveryCase() {
@@ -98,6 +105,7 @@ class ChildEnvironmentTest {
                 "JDK_JAVA_OPTIONS");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-0065")
     @Test
     @DisplayName("HEI-02 on Windows a child cmd.exe whose environment inherited PSMODULEPATH, classpath and Java_Tool_Options in another case than the test names them sees none of them after the test removed PSModulePath and the JVM option variables")
     void hei02_theChildSeesNoRemovedVariable(@TempDir Path tmp) throws Exception {

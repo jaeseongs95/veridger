@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
  * padding, which is 43 characters of {@code A-Z a-z 0-9 - _}: no character that needs quoting in a header, a file name or a
  * command line, and well over the 16 characters the servers require. The random source is given by the caller; the
  * product uses the platform's default {@code SecureRandom} (on Linux a CSPRNG seeded by the kernel). Reference:
- * https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/security/SecureRandom.html
+ * <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/security/SecureRandom.html">SecureRandom</a>
  */
 @Component
 public final class TokenGenerator {

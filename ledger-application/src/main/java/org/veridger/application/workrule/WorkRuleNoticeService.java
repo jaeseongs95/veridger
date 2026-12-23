@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.workrule.WorkRuleModels.RuleNotice;
@@ -37,7 +38,7 @@ public class WorkRuleNoticeService {
     }
 
     /** Computes notices for a single write result, optionally enriched with extra target project IDs (e.g. dual-project link/move). */
-    public List<RuleNotice> forWrite(WriteResult result, Collection<String> extraProjects) {
+    public List<RuleNotice> forWrite(@Nullable WriteResult result, @Nullable Collection<@Nullable String> extraProjects) {
         if (result == null || result instanceof WriteResult.RulesAckResult) {
             return List.of();
         }
@@ -58,7 +59,7 @@ public class WorkRuleNoticeService {
     }
 
     /** Computes notices across all distinct target projects of a {@code ledger_batch} result. */
-    public List<RuleNotice> forBatch(BatchResult batch, Collection<String> extraProjects) {
+    public List<RuleNotice> forBatch(@Nullable BatchResult batch, @Nullable Collection<@Nullable String> extraProjects) {
         if (batch == null || batch.results().isEmpty()) {
             return List.of();
         }
@@ -84,8 +85,8 @@ public class WorkRuleNoticeService {
     }
 
     /** Computes notices from MCP output metadata (author, explicit project IDs, history IDs, and linked entity IDs). */
-    public List<RuleNotice> forHints(String authorText, Collection<String> projectIds, Collection<Long> historyIds,
-            Collection<String> entityIds) {
+    public List<RuleNotice> forHints(@Nullable String authorText, @Nullable Collection<@Nullable String> projectIds,
+            @Nullable Collection<@Nullable Long> historyIds, @Nullable Collection<@Nullable String> entityIds) {
         if (!AuthorId.isSessionId(authorText)) {
             return List.of();
         }
@@ -111,7 +112,7 @@ public class WorkRuleNoticeService {
     }
 
     /** Resolves project IDs for arbitrary entity IDs (issue, spec, task, criterion, adr) for link/move notice coverage. */
-    public Set<String> projectsOfEntities(Collection<String> entityIds) {
+    public Set<String> projectsOfEntities(@Nullable Collection<@Nullable String> entityIds) {
         if (entityIds == null || entityIds.isEmpty()) {
             return Set.of();
         }
@@ -121,9 +122,7 @@ public class WorkRuleNoticeService {
         }
         Set<String> out = new LinkedHashSet<>();
         for (EntityLookupRepository.TypedFound found : lookup.findAny(nonBlank)) {
-            if (found.row().projectId() != null) {
-                out.add(found.row().projectId());
-            }
+            addIfPresent(found.row().projectId(), out);
         }
         return out;
     }
@@ -143,6 +142,7 @@ public class WorkRuleNoticeService {
             case WriteResult.TestResultsResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.TestScopeResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.TestWaiverResult r -> addIfPresent(r.projectId(), out);
+            case WriteResult.TestTagResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.MilestoneResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.RuleProposeResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.RuleDecideResult r -> addIfPresent(r.projectId(), out);
@@ -159,7 +159,7 @@ public class WorkRuleNoticeService {
         }
     }
 
-    private static void addIfPresent(String projectId, Set<String> out) {
+    private static void addIfPresent(@Nullable String projectId, Set<String> out) {
         if (projectId != null && !projectId.isBlank()) {
             out.add(projectId);
         }
@@ -180,6 +180,7 @@ public class WorkRuleNoticeService {
             case WriteResult.TestResultsResult r -> r.author();
             case WriteResult.TestScopeResult r -> r.author();
             case WriteResult.TestWaiverResult r -> r.author();
+            case WriteResult.TestTagResult r -> r.author();
             case WriteResult.MilestoneResult r -> r.author();
             case WriteResult.RuleProposeResult r -> r.author();
             case WriteResult.RuleDecideResult r -> r.author();

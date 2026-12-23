@@ -4,20 +4,24 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -51,6 +55,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
@@ -61,7 +66,8 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
 
-/** SVC-GATE-01 .. SVC-GATE-19, 43 .. 47: the write gate, in the order the catalogue fixes. */
+/** SVC-GATE-01 to SVC-GATE-19 and SVC-GATE-43 to SVC-GATE-47: the write gate, in the order the catalogue fixes. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class GateTest {
 
@@ -69,19 +75,21 @@ class GateTest {
         return WriteCall.all().stream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8240")
     @ParameterizedTest
     @MethodSource("everyWrite")
     @DisplayName("SVC-GATE-01: no or blank attestation, nothing written")
     void gate01_noAttestationIsRefusedAndLeavesNothing(WriteCall call, Scenario s) {
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long receipts = s.requestReceiptCount();
+        long history = s.historyCount();
         Expect.fails(() -> call.invoke().accept(s, null), TrustCode.HOST_ATTESTATION_REQUIRED);
         Expect.fails(() -> call.invoke().accept(s, ""), TrustCode.HOST_ATTESTATION_REQUIRED);
         Expect.fails(() -> call.invoke().accept(s, "   "), TrustCode.HOST_ATTESTATION_REQUIRED);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
+        assertThat(s.historyCount()).isEqualTo(history);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8241")
     @ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"claude", "user:someone", "claude:bad id", "Claude:x", "claude:"})
     @DisplayName("SVC-GATE-02: a malformed author id")
@@ -90,6 +98,7 @@ class GateTest {
                 TrustCode.AUTHOR_ID_FORMAT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8242")
     @Test
     @DisplayName("E-03 / SVC-GATE-03: no grant names the author, the scope and the project")
     void gate03_noGrant(Scenario s) {
@@ -136,6 +145,7 @@ class GateTest {
                 }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8243")
     @ParameterizedTest
     @MethodSource("verificationsThroughTheAuthorChannel")
     @DisplayName("SVC-GATE-04 / SVC-BAT-05: a verification needs the reviewer channel even with a verify grant")
@@ -143,6 +153,7 @@ class GateTest {
         Expect.fails(() -> attempt.accept(s), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8244")
     @Test
     @DisplayName("SVC-GATE-05: the reviewer channel does non-verify transitions with an issue grant")
     void gate05_reviewerChannelNeedsOnlyTheScopeOfTheMove(Scenario s) {
@@ -153,6 +164,7 @@ class GateTest {
         assertThat(s.historyRow(result.historyId()).login()).isEqualTo("ledger_reviewer");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8245")
     @Test
     @DisplayName("SVC-GATE-05: a verification through the reviewer channel needs the verify grant")
     void gate05_verificationNeedsTheVerifyGrant(Scenario s) {
@@ -164,7 +176,7 @@ class GateTest {
     /** One write and the scope it needs; {@code prepare} builds what it works on and returns the call for an actor. */
     record Op(String name, Scope scope, Function<Scenario, Function<String, Object>> prepare) {
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return name + " needs " + scope.token();
         }
     }
@@ -224,7 +236,9 @@ class GateTest {
                 }),
                 new Op("record_deliverable", Scope.DELIVERABLE_ADD, s -> {
                     SaveResult i = s.newIssue("g");
-                    return a -> s.deliver(a, i.id(), Scenario.ref('b'));
+                    return a -> s.bean(RecordDeliverableService.class).recordDeliverable(a, s.withEvidence(a,
+                            new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('b'),
+                                    Scenario.REASON, "repo/e2e", "Deliverable", null, null, null, null)));
                 }),
                 new Op("record_case", Scope.ISSUE_UPDATE, s -> {
                     SaveResult i = s.newIssue("g");
@@ -296,9 +310,9 @@ class GateTest {
                 }),
                 new Op("correct a verification row", Scope.VERIFY, s -> {
                     SaveResult i = s.verifiedIssue("g");
-                    long verification = s.history(HistoryEntity.ISSUE, i.id()).stream()
+                    long verification = Objects.requireNonNull(s.history(HistoryEntity.ISSUE, i.id()).stream()
                             .filter(h -> h.op() == HistoryOp.TRANSITION && "VERIFIED".equals(h.toState()))
-                            .findFirst().orElseThrow().id();
+                            .findFirst().orElseThrow().id());
                     return a -> s.bean(ReviewService.class).reviewCorrect(a,
                             new CorrectCommand(Scenario.uuid(), verification, Scenario.REASON));
                 }),
@@ -313,6 +327,7 @@ class GateTest {
                 }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8246")
     @ParameterizedTest
     @MethodSource("operations")
     @DisplayName("SVC-GATE-06: an author with every scope but the needed one is refused, naming the scope")
@@ -325,6 +340,7 @@ class GateTest {
         assertThat(e.details()).containsEntry("scope", List.of(op.scope().token()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8247")
     @ParameterizedTest
     @MethodSource("operations")
     @DisplayName("SVC-GATE-06: an author with only the needed scope is accepted")
@@ -334,6 +350,7 @@ class GateTest {
         assertThat(Expect.outcome(() -> call.apply(actor))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8248")
     @Test
     @DisplayName("SVC-GATE-07: a grant on one project does not allow writes to another")
     void gate07_grantsAreProjectScoped(Scenario s) {
@@ -346,19 +363,20 @@ class GateTest {
     }
 
     /** Which of the two projects ("source" = the scenario's, "target" = another) the actor holds a grant on. */
-    record Grants(String name, List<String> on, ErrorCode expected) {
+    record Grants(String name, List<String> on, @Nullable ErrorCode expected) {
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return name;
         }
     }
 
     static Stream<Grants> movedTaskGrants() {
         return Stream.of(new Grants("only the source project", List.of("source"), TrustCode.SESSION_NOT_GRANTED),
-                new Grants("only the target project", List.of("target"), TrustCode.SESSION_NOT_GRANTED),
+                new Grants("only the target project, so that the task is hidden", List.of("target"), LookupCode.NOT_FOUND),
                 new Grants("both projects", List.of("source", "target"), null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8249")
     @ParameterizedTest
     @MethodSource("movedTaskGrants")
     @DisplayName("SVC-GATE-08: moving a free-text task needs grants on the source and the target project")
@@ -375,10 +393,11 @@ class GateTest {
     }
 
     static Stream<Grants> relationGrants() {
-        return Stream.of(new Grants("only the first project", List.of("source"), TrustCode.SESSION_NOT_GRANTED),
+        return Stream.of(new Grants("only the first project, so that the second issue is hidden", List.of("source"), LookupCode.NOT_FOUND),
                 new Grants("both projects", List.of("source", "target"), null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8250")
     @ParameterizedTest
     @MethodSource("relationGrants")
     @DisplayName("SVC-GATE-09: a relation between issues of two projects needs the issue grant on both")
@@ -397,10 +416,10 @@ class GateTest {
                 .isEqualTo(Optional.ofNullable(grants.expected()));
     }
 
-    /** A grant that expires at 11:00:00Z, used when the clock reads {@code at}; the write is accepted or not. */
-    record Expiry(String name, String expiresAt, String at, ErrorCode expected) {
+    /** A grant that expires at 11:00:00Z, used when the clock reads {@code at}; the save is accepted or not. */
+    record Expiry(String name, @Nullable String expiresAt, String at, @Nullable ErrorCode expected) {
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return name;
         }
     }
@@ -415,24 +434,25 @@ class GateTest {
                 new Expiry("a grant that never expires", null, "2036-01-01T00:00:00Z", null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8251")
     @ParameterizedTest
     @MethodSource("expiries")
     @DisplayName("SVC-GATE-10: expiry is judged against the clock, equality is expired")
     void gate10_expiry(Expiry expiry, Scenario s) {
         String actor = "claude:exp" + Math.abs(expiry.name().hashCode());
-        s.ctx().enroll(actor);
-        s.bean(GrantService.class).grant(new GrantCommand(actor, s.projectId(), List.of("issue"),
+        s.bean(GrantService.class).grant(new GrantCommand(actor, s.projectId(), List.of("issue_create"),
                 expiry.expiresAt(), null), TestOwners.OWNER);
         s.ctx().clock().set(java.time.Instant.parse(expiry.at()));
         assertThat(Expect.outcome(() -> s.bean(SaveService.class).save(actor,
                 s.create("issue", null, s.issueFields("t"))))).isEqualTo(Optional.ofNullable(expiry.expected()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8252")
     @Test
     @DisplayName("SVC-GATE-11: refused while revoked, accepted after a new grant")
     void gate11_revokeAndRegrant(Scenario s) {
         String actor = s.actorWith("issue");
-        s.bean(GrantService.class).revoke(new RevokeCommand(actor, s.projectId(), "issue"), TestOwners.OWNER);
+        s.bean(GrantService.class).revoke(new RevokeCommand(actor, s.projectId(), null), TestOwners.OWNER);
         Expect.fails(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("t"))),
                 TrustCode.SESSION_NOT_GRANTED);
         s.grant(actor, s.projectId(), "issue");
@@ -440,6 +460,7 @@ class GateTest {
                 .isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8253")
     @Test
     @DisplayName("SVC-GATE-12: a revoked session cannot replay a stored receipt")
     void gate12_theGateRunsBeforeTheReceiptLookup(Scenario s) {
@@ -452,6 +473,7 @@ class GateTest {
         Expect.fails(() -> s.bean(SaveService.class).save(actor, command), TrustCode.SESSION_NOT_GRANTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8254")
     @Test
     void deliverableCreationAndReplayNeedCreateWhileAmendmentNeedsUpdate(Scenario s) {
         String creator = s.actorWith("deliverable_create");
@@ -459,7 +481,8 @@ class GateTest {
         String issue = s.newIssue("deliverable permission test").id();
         String reference = Scenario.ref('a');
         RecordDeliverableService service = s.bean(RecordDeliverableService.class);
-        RecordDeliverableCommand create = s.deliverableCommand(issue, reference);
+        var create = new RecordDeliverableCommand(Scenario.uuid(), "issue", issue, "code_change", reference,
+                Scenario.REASON, "repo/e2e", "Deliverable for " + issue, null, null, null, null);
         Expect.fails(() -> service.recordDeliverable(editor, s.withEvidence(editor, create)), TrustCode.SESSION_NOT_GRANTED);
         var created = service.recordDeliverable(creator, s.withEvidence(creator, create));
         assertThat(service.recordDeliverable(creator, s.withEvidence(creator, create))).isEqualTo(created);
@@ -472,26 +495,28 @@ class GateTest {
     }
 
     @Test
-    void revokingOnePermissionKeepsTheEffectiveExpiryOfTheRemainingGrant(Scenario s) {
+    void revokingOnePermissionLeavesTheOthersAsTheyAre(Scenario s) {
         String actor = s.actorWith("issue");
         var service = s.bean(GrantService.class);
         service.grant(new GrantCommand(actor, s.projectId(), List.of("issue_update"),
                 "2026-11-05T11:00:00Z", null), TestOwners.OWNER);
         assertThat(service.revoke(new RevokeCommand(actor, s.projectId(), "issue_create"), TestOwners.OWNER))
-                .isEqualTo(2);
+                .isEqualTo(1);
         var grants = service.live(actor);
         assertThat(grants).extracting(SessionGrant::scope).containsExactlyInAnyOrder(Scope.ISSUE_UPDATE,
                 Scope.MILESTONE_CREATE, Scope.MILESTONE_UPDATE);
-        assertThat(grants).allMatch(grant -> grant.expiresAt() == null);
+        assertThat(grants).allMatch(grant -> grant.scope() == Scope.ISSUE_UPDATE
+                ? java.time.Instant.parse("2026-11-05T11:00:00Z").equals(grant.expiresAt()) : grant.expiresAt() == null);
         Expect.fails(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("forbidden"))),
                 TrustCode.SESSION_NOT_GRANTED);
     }
 
     private SessionGrant issueGrant(Scenario s, String actor) {
         return s.bean(SessionGrantRepository.class).findByActiveKey(SessionGrant.liveKey(AuthorId.of(actor),
-                ProjectId.of(s.projectId()), Scope.ISSUE)).orElseThrow();
+                ProjectId.of(s.projectId()), Scope.ISSUE_CREATE)).orElseThrow();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8255")
     @Test
     @DisplayName("SVC-GATE-13: a write stamps the grant, a failed write does not")
     void gate13_lastUsedAt(Scenario s) {
@@ -505,6 +530,7 @@ class GateTest {
         assertThat(issueGrant(s, actor).lastUsedAt()).isEqualTo(java.time.Instant.parse("2026-11-05T12:34:56Z"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8256")
     @Test
     @DisplayName("SVC-GATE-19: the grant check and the write share a transaction")
     void gate19_anExceptionAfterTheGateRollsBackTheStamp(Scenario s) {
@@ -512,11 +538,12 @@ class GateTest {
         assertThatCode(() -> s.ctx().tx(() -> {
             s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("t")));
             throw new IllegalStateException("after the gate");
-        })).isInstanceOf(IllegalStateException.class);
+        })).isInstanceOf(IllegalStateException.class).hasMessage("after the gate");
         assertThat(issueGrant(s, actor).lastUsedAt()).isNull();
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isZero();
+        assertThat(s.issueCountInProject()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8257")
     @Test
     @DisplayName("SVC-GATE-14: author ids are compared case-sensitively")
     void gate14_caseSensitiveAuthors(Scenario s) {
@@ -527,6 +554,7 @@ class GateTest {
                 .version()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8258")
     @Test
     @DisplayName("SVC-GATE-16: user:owner is reserved for direct owner operations and refused as an agent session author")
     void gate16_ownerNeedsAGrantToo(Scenario s) {
@@ -535,6 +563,7 @@ class GateTest {
         Expect.fails(() -> s.grant("user:owner", s.projectId(), "issue"), TrustCode.AUTHOR_ID_FORMAT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8259")
     @Test
     @DisplayName("SVC-GATE-15: a save without project_id is a validation failure, an unknown id is not found")
     void gate15_theProjectMustBeDetermined(Scenario s) {
@@ -542,11 +571,12 @@ class GateTest {
         fields.remove("project_id");
         LedgerException e = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.create("issue", null, fields)), ValidationCode.VALIDATION_FAILED);
-        assertThat(e.args()).first().isEqualTo("project_id");
+        assertThat(e).satisfies(refusal("project_id", ValidationReason.REQUIRED));
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("issue", s.issueId(99), 1, java.util.Map.of("title", "x"))), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8260")
     @Test
     @DisplayName("SVC-GATE-17: no attestation beats an unknown project")
     void gate17_attestationBeforeProject(Scenario s) {
@@ -573,10 +603,11 @@ class GateTest {
                 Scenario.REASON)), TrustCode.HOST_ATTESTATION_REQUIRED);
         Expect.fails(() -> s.bean(ReviewService.class).reviewCorrect(null, new CorrectCommand(Scenario.uuid(), null,
                 Scenario.REASON)), TrustCode.HOST_ATTESTATION_REQUIRED);
-        Expect.fails(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue",
-                "no-such-id", 1, "DISPUTED", Scenario.EVIDENCE))), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue",
+                "no-such-id", 1, "DISPUTED", Scenario.EVIDENCE))), "issue_id", ValidationReason.ISSUE_ID_FORMAT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8261")
     @Test
     @DisplayName("SVC-GATE-17: a bad format beats a missing grant")
     void gate17_formatBeforeGrant(Scenario s) {
@@ -584,6 +615,7 @@ class GateTest {
                 s.issueFields("t"))), TrustCode.AUTHOR_ID_FORMAT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8262")
     @Test
     @DisplayName("SVC-GATE-17: a missing grant beats a short reason")
     void gate17_grantBeforeReason(Scenario s) {
@@ -591,6 +623,7 @@ class GateTest {
                 0L, Fields.of(s.issueFields("t")), "short")), TrustCode.SESSION_NOT_GRANTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8263")
     @Test
     @DisplayName("SVC-GATE-17: a short reason beats a stale version")
     void gate17_reasonBeforeVersion(Scenario s) {
@@ -599,6 +632,7 @@ class GateTest {
                 99L, Fields.of("title", "x"), "short")), ValidationCode.REASON_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8264")
     @Test
     @DisplayName("SVC-GATE-17: a stored receipt is replayed before the version is looked at")
     void gate17_receiptBeforeVersion(Scenario s) {
@@ -614,6 +648,7 @@ class GateTest {
                 .contains(ConflictCode.VERSION_CONFLICT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8265")
     @Test
     @DisplayName("SVC-GATE-18: the actor is bound per call, never leaks, and is unbound afterwards")
     void gate18_scopedValueActor(Scenario s) {
@@ -625,16 +660,18 @@ class GateTest {
         }
         List<Parallel.Outcome<SaveResult>> outcomes = Parallel.all(calls);
         assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).isNull());
-        assertThat(outcomes.stream().map(o -> o.value().author())).containsExactlyElementsOf(actors);
-        assertThat(outcomes).allSatisfy(o -> assertThat(s.issue(o.value().id()).createdBy().value())
-                .isEqualTo(o.value().author()));
+        assertThat(outcomes.stream().map(o -> Objects.requireNonNull(o.value()).author())).containsExactlyElementsOf(actors);
+        assertThat(outcomes).allSatisfy(o -> {
+            SaveResult value = Objects.requireNonNull(o.value());
+            assertThat(Objects.requireNonNull(s.issue(value.id()).createdBy()).value()).isEqualTo(value.author());
+        });
         assertThat(ActorScope.CURRENT.isBound()).isFalse();
     }
 
     /** A kind of link that is not a relation, with the scope that it needs on every project it touches. */
     record LinkKindCase(LinkKind kind, Scope scope) {
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return kind.token();
         }
     }
@@ -670,7 +707,8 @@ class GateTest {
             case CRITERION_TASK -> new Ends(s.newCriterion("1", "r1", "c1").id(), createIn(s, "task", second).id());
             case CRITERION_ISSUE -> new Ends(s.newCriterion("1", "r1", "c1").id(), createIn(s, "issue", second).id());
             case CRITERION_SPEC -> new Ends(s.newCriterion("1", "r1", "c1").id(), createIn(s, "spec", second).id());
-            case ISSUE_RULE, TEST_CASE_MILESTONE, RELATION -> throw new IllegalArgumentException(kind.token());
+            case ISSUE_RULE, TEST_CASE_MILESTONE, TEST_CASE_SPEC, RELATION ->
+                throw new IllegalArgumentException(kind.token());
         };
     }
 
@@ -678,10 +716,11 @@ class GateTest {
         return "claude:" + label + java.util.UUID.randomUUID().toString().substring(0, 8);
     }
 
-    private static LinkCommand link(LinkKind kind, Ends ends, Boolean remove) {
+    private static LinkCommand link(LinkKind kind, Ends ends, @Nullable Boolean remove) {
         return new LinkCommand(Scenario.uuid(), kind.token(), ends.a(), ends.b(), Scenario.REASON, remove);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8266")
     @ParameterizedTest
     @MethodSource("linkKinds")
     @DisplayName("SVC-GATE-43 (VRF-030, VRF-031): a link between rows of two projects needs the scope of the kind on both projects")
@@ -695,6 +734,7 @@ class GateTest {
         var lacking = java.util.Map.of("the first project only", other, "the second project only", s.projectId());
         for (Grants grants : cases) {
             String actor = newActor("lk");
+            projects.values().forEach(project -> s.grant(actor, project, "read"));
             grants.on().forEach(label -> s.grant(actor, projects.get(label), kind.scope().token()));
             Optional<ErrorCode> outcome = Expect.outcome(() -> s.bean(LinkService.class).link(actor,
                     link(kind.kind(), ends, null)));
@@ -708,6 +748,7 @@ class GateTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8267")
     @ParameterizedTest
     @MethodSource("linkKinds")
     @DisplayName("SVC-GATE-44 (VRF-032): both ends in one project need the scope there once, to link and to unlink")
@@ -719,7 +760,8 @@ class GateTest {
             case CRITERION_TASK -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newTask("one").id());
             case CRITERION_ISSUE -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newIssue("one").id());
             case CRITERION_SPEC -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newSpec("one").id());
-            case ISSUE_RULE, TEST_CASE_MILESTONE, RELATION -> throw new IllegalArgumentException(kind.kind().token());
+            case ISSUE_RULE, TEST_CASE_MILESTONE, TEST_CASE_SPEC, RELATION ->
+                throw new IllegalArgumentException(kind.kind().token());
         };
         String actor = newActor("lk");
         s.grant(actor, s.projectId(), kind.scope().token());
@@ -727,6 +769,7 @@ class GateTest {
         assertThat(s.bean(LinkService.class).link(actor, link(kind.kind(), ends, true)).removed()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8268")
     @ParameterizedTest
     @MethodSource("linkKinds")
     @DisplayName("SVC-GATE-45 (VRF-033): the unlink of a link across two projects passes the same check as the link")
@@ -736,19 +779,21 @@ class GateTest {
         var linked = s.bean(LinkService.class).link(Scenario.AUTHOR, link(kind.kind(), ends, null));
         String firstOnly = newActor("ul");
         s.grant(firstOnly, s.projectId(), kind.scope().token());
+        s.grant(firstOnly, other, "read");
         LedgerException e = Expect.failure(() -> s.bean(LinkService.class).link(firstOnly,
                 link(kind.kind(), ends, true)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(e.details()).containsEntry("project", List.of(other)).containsEntry("scope",
                 List.of(kind.scope().token()));
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE op = 'UNLINK' AND entity_id = ?", linked.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE op = 'UNLINK' AND entity_id = ?").param(linked.id()).query(Long.class).single()).isZero();
         String both = newActor("ul");
         s.grant(both, s.projectId(), kind.scope().token());
         s.grant(both, other, kind.scope().token());
         assertThat(s.bean(LinkService.class).link(both, link(kind.kind(), ends, true)).removed()).isTrue();
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE op = 'UNLINK' AND entity_id = ?", linked.id()))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE op = 'UNLINK' AND entity_id = ?").param(linked.id()).query(Long.class).single())
                 .isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8269")
     @Test
     @DisplayName("SVC-GATE-46 (VRF-034): a merge into an issue of another project needs the issue scope on both projects")
     void gate46_mergeNeedsBothProjects(Scenario s) {
@@ -762,33 +807,36 @@ class GateTest {
                         null, into);
         String firstOnly = newActor("mg");
         s.grant(firstOnly, s.projectId(), "issue");
+        s.grant(firstOnly, other, "read");
         LedgerException e = Expect.failure(() -> s.bean(TransitionService.class).transition(firstOnly,
                 s.withEvidence(firstOnly, merge.apply(source.id(), target.id()))), TrustCode.SESSION_NOT_GRANTED);
         assertThat(e.details()).containsEntry("project", List.of(other)).containsEntry("scope", List.of("issue_update"));
         String secondOnly = newActor("mg");
         s.grant(secondOnly, other, "issue");
+        s.grant(secondOnly, s.projectId(), "read");
         e = Expect.failure(() -> s.bean(TransitionService.class).transition(secondOnly,
                 s.withEvidence(secondOnly, merge.apply(source.id(), target.id()))), TrustCode.SESSION_NOT_GRANTED);
         assertThat(e.details()).containsEntry("project", List.of(s.projectId()));
         assertThat(s.issue(source.id()).status()).isEqualTo(IssueStatus.OPEN);
         s.bean(TransitionService.class).transition(firstOnly, s.withEvidence(firstOnly, merge.apply(sameProject.id(), source.id())));
-        assertThat(s.issue(sameProject.id()).mergedInto().value()).isEqualTo(source.id());
+        assertThat(Objects.requireNonNull(s.issue(sameProject.id()).mergedInto()).value()).isEqualTo(source.id());
         String both = newActor("mg");
         s.grant(both, s.projectId(), "issue");
         s.grant(both, other, "issue");
         Expect.fails(() -> s.bean(TransitionService.class).transition(both, s.withEvidence(both, merge.apply(source.id(), s.issueId(99)))),
                 LookupCode.NOT_FOUND);
         s.bean(TransitionService.class).transition(both, s.withEvidence(both, merge.apply(source.id(), target.id())));
-        assertThat(s.issue(source.id()).mergedInto().value()).isEqualTo(target.id());
+        assertThat(Objects.requireNonNull(s.issue(source.id()).mergedInto()).value()).isEqualTo(target.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8270")
     @Test
     @DisplayName("SVC-GATE-47 (VRF-035): the other end of a link that does not exist is NOT_FOUND and writes nothing")
     void gate47_unknownOtherEnd(Scenario s) {
         SaveResult issue = s.newIssue("i");
         SaveResult spec = s.newSpec("sp");
         SaveResult criterion = s.newCriterion("1", "r1", "c1");
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long history = s.historyCount();
         record Missing(LinkKind kind, String a, String b, String what) {
         }
         for (Missing missing : List.of(
@@ -802,6 +850,6 @@ class GateTest {
                     link(missing.kind(), new Ends(missing.a(), missing.b()), null)), LookupCode.NOT_FOUND);
             assertThat(e.args()).containsExactly(missing.what(), missing.b());
         }
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.historyCount()).isEqualTo(history);
     }
 }

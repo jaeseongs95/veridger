@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.oauth.OAuthKeyStore.SigningMaterial;
 import org.veridger.attestation.AttestationException;
@@ -41,7 +42,11 @@ public class OAuthAccessTokenCodec {
     }
 
     public record AccessTokenClaims(String iss, String aud, String sub, String cid, String fam, String scope, long iat,
-            long exp, String jti) {
+            long exp, @Nullable String jti) {
+    }
+
+    private record RawClaims(@Nullable String iss, @Nullable String aud, @Nullable String sub, @Nullable String cid,
+            @Nullable String fam, @Nullable String scope, long iat, long exp, @Nullable String jti) {
     }
 
     private final JsonMapper json;
@@ -99,7 +104,7 @@ public class OAuthAccessTokenCodec {
         if (!Ed25519Jws.looksLikeCompactJws(rawToken)) {
             return Optional.empty();
         }
-        OAuthSigningKey[] verifyingKey = {null};
+        @Nullable OAuthSigningKey[] verifyingKey = {null};
         Ed25519Jws.Verified verified;
         try {
             verified = Ed25519Jws.verify(rawToken, headerBytes -> {
@@ -122,36 +127,38 @@ public class OAuthAccessTokenCodec {
         } catch (AttestationException rejected) {
             return Optional.empty();
         }
-        if (verifyingKey[0] == null) {
+        OAuthSigningKey key = verifyingKey[0];
+        if (key == null) {
             return Optional.empty();
         }
 
-        AccessTokenClaims claims;
+        RawClaims raw;
         try {
-            claims = json.readValue(verified.payloadBytes(), AccessTokenClaims.class);
+            if (!(json.readValue(verified.payloadBytes(), Object.class) instanceof Map)) {
+                return Optional.empty();
+            }
+            raw = json.readValue(verified.payloadBytes(), RawClaims.class);
         } catch (JacksonException malformedPayload) {
             return Optional.empty();
         }
-        if (claims == null) {
-            return Optional.empty();
-        }
         long nowEpoch = now.getEpochSecond();
-        if (!Objects.equals(expectedIssuer, claims.iss())
-                || !Objects.equals(expectedAudience, claims.aud())
-                || !AuthorId.isSessionId(claims.sub())
-                || claims.cid() == null || claims.cid().isBlank()
-                || claims.fam() == null || claims.fam().isBlank()
-                || claims.scope() == null || claims.scope().isBlank()
-                || claims.exp() <= nowEpoch
-                || claims.iat() > nowEpoch + MAX_IAT_FUTURE_SKEW_SECONDS
-                || issuedAfterRetirement(verifyingKey[0], claims)) {
+        if (!Objects.equals(expectedIssuer, raw.iss())
+                || !Objects.equals(expectedAudience, raw.aud())
+                || !AuthorId.isSessionId(raw.sub())
+                || raw.cid() == null || raw.cid().isBlank()
+                || raw.fam() == null || raw.fam().isBlank()
+                || raw.scope() == null || raw.scope().isBlank()
+                || raw.exp() <= nowEpoch
+                || raw.iat() > nowEpoch + MAX_IAT_FUTURE_SKEW_SECONDS
+                || issuedAfterRetirement(key, raw.iat())) {
             return Optional.empty();
         }
-        return Optional.of(claims);
+        return Optional.of(new AccessTokenClaims(raw.iss(), raw.aud(), raw.sub(), raw.cid(), raw.fam(), raw.scope(),
+                raw.iat(), raw.exp(), raw.jti()));
     }
 
-    private static boolean issuedAfterRetirement(OAuthSigningKey key, AccessTokenClaims claims) {
-        return key.retiredAt() != null && claims.iat() > key.retiredAt().getEpochSecond();
+    private static boolean issuedAfterRetirement(OAuthSigningKey key, long iat) {
+        return key.retiredAt() != null && iat > key.retiredAt().getEpochSecond();
     }
 
     /**
@@ -161,7 +168,7 @@ public class OAuthAccessTokenCodec {
      * member it does not understand; the server understands no extension, and it never takes a key from the token
      * ({@code jku}, {@code jwk}, {@code x5u}, {@code x5c}), so every member it did not write is refused.
      */
-    private JwtHeader acceptedHeader(byte[] headerBytes) {
+    private @Nullable JwtHeader acceptedHeader(byte[] headerBytes) {
         Map<?, ?> members;
         try {
             members = json.readValue(headerBytes, Map.class);

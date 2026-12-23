@@ -19,10 +19,13 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
@@ -51,6 +54,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * that names clients, token families, authors and actors, and never a token, an authorization code, a handoff or a client
  * secret.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthOperationsLogTest {
 
@@ -61,6 +65,7 @@ class OAuthOperationsLogTest {
     private static final TokenPolicy POLICY = new TokenPolicy(ISSUER, RESOURCE, Duration.ofMinutes(15), Duration.ofDays(30));
     private static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-operations-log";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8446")
     @Test
     @DisplayName("OAW-19: registration, issue, refresh, refresh-token reuse, code replay, RFC 7009, owner and client revocation "
             + "are logged with their client and family IDs at INFO, DEBUG and WARN; no line carries a token, a code, a "
@@ -85,7 +90,7 @@ class OAuthOperationsLogTest {
                     .client().client().clientId();
             RegisteredClient confidential = admin.registerManualClient(new ManualClientCommand("Log Studio",
                     List.of("https://studio.example.test/cb"), OAuthClientAuthMethod.CLIENT_SECRET_POST), OWNER);
-            secrets.add(confidential.clientSecret());
+            secrets.add(Objects.requireNonNull(confidential.clientSecret()));
             admin.updateManualClient(new UpdateManualClientCommand(confidential.client().clientId(), "Renamed Studio",
                     List.of("https://studio.example.test/r/*")), OWNER);
 
@@ -93,10 +98,11 @@ class OAuthOperationsLogTest {
             String code = code(s, clientId, "oauth:log-a", secrets);
             TokenOutcome.Issued first = (TokenOutcome.Issued) tokens.exchange(exchange(clientId, code));
             String familyA = tokens.authenticateAccessToken(first.accessToken(), ISSUER, RESOURCE).orElseThrow().familyId();
-            TokenOutcome.Issued second = (TokenOutcome.Issued) tokens.exchange(refresh(clientId, first.refreshToken()));
-            assertThat(tokens.exchange(refresh(clientId, first.refreshToken()))).isInstanceOf(TokenOutcome.Rejected.class);
-            secrets.addAll(List.of(code, first.accessToken(), first.refreshToken(), second.accessToken(),
-                    second.refreshToken()));
+            String firstRefresh = Objects.requireNonNull(first.refreshToken());
+            TokenOutcome.Issued second = (TokenOutcome.Issued) tokens.exchange(refresh(clientId, firstRefresh));
+            assertThat(tokens.exchange(refresh(clientId, firstRefresh))).isInstanceOf(TokenOutcome.Rejected.class);
+            secrets.addAll(List.of(code, first.accessToken(), firstRefresh, second.accessToken(),
+                    Objects.requireNonNull(second.refreshToken())));
 
             // replay of a used code
             assertThat(tokens.exchange(exchange(clientId, code))).isInstanceOf(TokenOutcome.Rejected.class);
@@ -105,13 +111,13 @@ class OAuthOperationsLogTest {
             String codeB = code(s, clientId, "oauth:log-b", secrets);
             TokenOutcome.Issued third = (TokenOutcome.Issued) tokens.exchange(exchange(clientId, codeB));
             String familyB = tokens.authenticateAccessToken(third.accessToken(), ISSUER, RESOURCE).orElseThrow().familyId();
-            secrets.addAll(List.of(codeB, third.accessToken(), third.refreshToken()));
+            secrets.addAll(List.of(codeB, third.accessToken(), Objects.requireNonNull(third.refreshToken())));
             tokens.revoke(new RevokeRequest(third.refreshToken(), "refresh_token",
                     new ClientCredentials(null, clientId, null), POLICY));
             String codeC = code(s, clientId, "oauth:log-c", secrets);
             TokenOutcome.Issued fourth = (TokenOutcome.Issued) tokens.exchange(exchange(clientId, codeC));
             String familyC = tokens.authenticateAccessToken(fourth.accessToken(), ISSUER, RESOURCE).orElseThrow().familyId();
-            secrets.addAll(List.of(codeC, fourth.accessToken(), fourth.refreshToken()));
+            secrets.addAll(List.of(codeC, fourth.accessToken(), Objects.requireNonNull(fourth.refreshToken())));
             admin.revokeTokenFamily(familyC, OWNER);
             admin.revokeClient(clientId, OWNER);
 

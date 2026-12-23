@@ -23,16 +23,21 @@ import io.modelcontextprotocol.spec.McpSchema.ReadResourceRequest;
 import io.modelcontextprotocol.spec.McpSchema.ReadResourceResult;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.modelcontextprotocol.spec.McpSchema.TextResourceContents;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.StaticMessageSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.McpCatalogReadService;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TrustCode;
@@ -48,15 +53,18 @@ import org.veridger.mcp.oauth.OAuthCallerAuthentication;
  * Boundary tests for {@link WorkRuleMcpFeatures}: URI extraction, prompt parameter validation,
  * OAuth vs non-OAuth caller binding, and fail-closed MCP error translation.
  */
+@VeridgerKind("UNIT")
 class WorkRuleMcpFeaturesBoundaryTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6658")
     @Test
     @DisplayName("extractProjectId accepts valid project URIs and rejects null, wrong prefix/suffix, blank, and nested slashes")
     void extractProjectIdBoundaries() {
         assertThat(WorkRuleMcpFeatures.extractProjectId("veridger://projects/p1/rules")).isEqualTo("p1");
 
-        for (String bad : List.of(
-                "http://example.com/projects/p1/rules",
+        for (String bad : Arrays.asList(
+                null,
+                "https://example.com/projects/p1/rules",
                 "veridger://projects/p1/other",
                 "veridger://projects/   /rules",
                 "veridger://projects/a/b/rules")) {
@@ -64,18 +72,17 @@ class WorkRuleMcpFeaturesBoundaryTest {
                     .isInstanceOfSatisfying(McpError.class,
                             e -> assertThat(e.getJsonRpcError().code()).isEqualTo(ErrorCodes.INVALID_PARAMS));
         }
-        assertThatThrownBy(() -> WorkRuleMcpFeatures.extractProjectId(null))
-                .isInstanceOfSatisfying(McpError.class,
-                        e -> assertThat(e.getJsonRpcError().code()).isEqualTo(ErrorCodes.INVALID_PARAMS));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6659")
     @Test
     @DisplayName("Resource and prompt handlers bind OAuth caller, validate prompt args, and translate Trust/Lookup/Validation failures")
     void resourceAndPromptHandlersErrorMappingAndAuthBinding() {
         McpSyncServer server = mock(McpSyncServer.class);
         McpCatalogReadService reads = mock(McpCatalogReadService.class);
         MessageSourceAccessor messages = new MessageSourceAccessor(new StaticMessageSource(), Locale.ROOT);
-        DescriptionVersions versions = new DescriptionVersions("17.0.0", new Deprecations(List.of()), messages);
+        DescriptionVersions versions = new DescriptionVersions(ProductVersion.current().text(),
+                new Deprecations(List.of()), messages);
 
         WorkRuleMcpFeatures features = new WorkRuleMcpFeatures(server, reads, messages, versions);
         features.afterSingletonsInstantiated();
@@ -99,7 +106,7 @@ class WorkRuleMcpFeaturesBoundaryTest {
                 GetPromptRequest.builder(WorkRuleMcpFeatures.PROMPT_NAME).arguments(Map.of()).build()))
                 .isInstanceOfSatisfying(McpError.class,
                         e -> assertThat(e.getJsonRpcError().code()).isEqualTo(ErrorCodes.INVALID_PARAMS));
-        Map<String, Object> nullValMap = new HashMap<>();
+        Map<String, @Nullable Object> nullValMap = new HashMap<>();
         nullValMap.put("project", null);
         assertThatThrownBy(() -> promptHandler.apply(null,
                 GetPromptRequest.builder(WorkRuleMcpFeatures.PROMPT_NAME).arguments(nullValMap).build()))

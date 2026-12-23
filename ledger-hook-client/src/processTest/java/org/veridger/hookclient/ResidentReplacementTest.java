@@ -9,8 +9,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
-import java.net.InetAddress;
-import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -21,61 +19,48 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.files.ProcessAccount;
 import org.veridger.testing.Waits;
 import java.time.Duration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The replacement of a program of another build: the old program is ended, its address file removed and the copy of its jar
  * (the runtime folder of its build) pruned before the program of this build is started. The copy can only be pruned once the
  * old process has let go of it, and nothing of that happens while the old program is still running.
  */
+@VeridgerKind("CLI")
 class ResidentReplacementTest {
 
-    private static final String SECRET = ResidentAddress.newSecret();
     private static final String OLD_BUILD = "another-build";
 
     /** A client over a temporary home whose resident program file is a program that is not ready for 9.5 s. */
-    private record Parts(Path home, ClientEnvironment environment, StateFolder state, ResidentJar jar, AddressFile addressFile,
-            OwnerOnlyFiles files) {
+    private record Parts(ClientSetup setup) {
 
         static Parts in(Path dir) throws IOException {
-            Path home = Files.createDirectories(dir.resolve("home"));
-            Path tmp = Files.createDirectories(dir.resolve("tmp"));
-            Path keyDir = Files.createDirectories(dir.resolve("keys"));
-            Path clientJar = ResidentLauncherLifecycleTest.createStubJar(dir, HookClientStartDeadlineTest.LateResidentStub.class);
-            ClientEnvironment environment = new ClientEnvironment(home.toString(), ProcessAccount.name().orElse(""),
-                    keyDir.toString(), Path.of(ProcessHandle.current().info().command().orElseThrow()), tmp, clientJar);
-            StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
-            OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
-            files.createDirectories(state.directory());
-            return new Parts(home, environment, state, ResidentJar.besideClient(clientJar), new AddressFile(state.addressFile()),
-                    files);
+            return new Parts(ClientSetup.in(dir, StubJar.create(dir, HookClientStartDeadlineTest.LateResidentStub.class)));
+        }
+
+        /** The folder of the copy of the program of this build. */
+        Path copyFolder(String build) {
+            return setup.home().resolve(".veridger").resolve("resident-runtime").resolve(build);
         }
 
         Path oldCopy() throws IOException {
-            Path folder = Files.createDirectories(home.resolve(".veridger").resolve("resident-runtime").resolve(OLD_BUILD));
-            Path copy = folder.resolve(ResidentJar.FILE_NAME);
-            Files.write(copy, new byte[64]);
-            return copy;
+            return Files.write(Files.createDirectories(copyFolder(OLD_BUILD)).resolve(ResidentJar.FILE_NAME), new byte[64]);
         }
 
         /** An address file of the old build that names this JVM (live, so the finder sees another build) at a closed port. */
         ResidentAddress oldProgram() throws IOException {
-            ResidentAddress old = new ResidentAddress(unusedLoopbackPort(), ProcessHandle.current().pid(),
-                    new ResidentProcess().startOfCurrent(), OLD_BUILD, SECRET);
-            addressFile.write(old, files);
+            ResidentAddress old = new ResidentAddress(StopServer.closedPort(), ProcessHandle.current().pid(),
+                    setup.processes().startOfCurrent(), OLD_BUILD, ClientSetup.SECRET);
+            setup.publish(old);
             return old;
         }
 
         ResidentLauncher launcher(ResidentLauncher.ProcessControl processes) {
-            return launcher(processes, 5_000);
-        }
-
-        ResidentLauncher launcher(ResidentLauncher.ProcessControl processes, long goneWaitMillis) {
-            ResidentFinder finder = new ResidentFinder(addressFile, new ResidentProcess());
-            return new ResidentLauncher(state, environment, jar, finder, new ResidentClient(new Wire(), 1_000), processes,
-                    addressFile, goneWaitMillis);
+            return new ResidentLauncher(setup.state(), setup.environment(), setup.jar(), setup.finder(), setup.client(), processes,
+                    setup.addressFile(), 100);
         }
 
         /**
@@ -83,9 +68,8 @@ class ResidentReplacementTest {
          * process is started); {@code starts} counts the starts.
          */
         ResidentLauncher launcher(ResidentLauncher.ProcessControl processes, FakeTicker ticker, AtomicInteger starts) {
-            ResidentFinder finder = new ResidentFinder(addressFile, new ResidentProcess());
-            return new ResidentLauncher(state, environment, jar, finder, new ResidentClient(new Wire(), 1_000), processes,
-                    addressFile, ResidentLauncher.GONE_WAIT_MILLIS, ticker, command -> {
+            return new ResidentLauncher(setup.state(), setup.environment(), setup.jar(), setup.finder(), setup.client(), processes,
+                    setup.addressFile(), ResidentLauncher.GONE_WAIT_MILLIS, ticker, _ -> {
                         starts.incrementAndGet();
                         return new ResidentLauncher.StartedResident() {
                             @Override
@@ -122,12 +106,7 @@ class ResidentReplacementTest {
         };
     }
 
-    private static int unusedLoopbackPort() throws IOException {
-        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-            return socket.getLocalPort();
-        }
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1441")
     @Test
     @DisplayName("RHS-16 the copy of the jar of a replaced build is pruned once the old process has let go of it: on Windows an ended process holds its files a moment after its exit code is set, and the replacement waits for that before it prunes")
     void theCopyOfAReplacedBuildIsPrunedOnceTheOldProcessLetsGoOfIt(@TempDir Path dir) throws Exception {
@@ -139,8 +118,7 @@ class ResidentReplacementTest {
         AtomicInteger starts = new AtomicInteger();
         AtomicBoolean ended = new AtomicBoolean();
         AtomicLong letGoAt = new AtomicLong(-1L);
-        RandomAccessFile held = new RandomAccessFile(oldCopy.toFile(), "r");
-        try {
+        try (RandomAccessFile held = new RandomAccessFile(oldCopy.toFile(), "r")) {
             // the old program: seen ended at once when it is ended, but it holds the copy of its jar 400 ms longer (on the clock
             // of the test)
             ResidentLauncher.ProcessControl endingProcess = new ResidentLauncher.ProcessControl() {
@@ -157,11 +135,7 @@ class ResidentReplacementTest {
                     }
                     ended.set(true);
                     ticker.at(400, () -> {
-                        try {
-                            held.close();
-                        } catch (IOException failure) {
-                            throw new UncheckedIOException(failure);
-                        }
+                        closeEarly(held);
                         letGoAt.set(ticker.elapsedMillis());
                     });
                 }
@@ -177,11 +151,18 @@ class ResidentReplacementTest {
             assertThat(starts).as("the program of this build was started after it").hasValue(1);
             assertThat(ticker.elapsedMillis()).as("the start waited the rest of the deadline")
                     .isBetween(2_000L, 2_000L + ResidentLauncher.POLL_MILLIS);
-        } finally {
-            held.close();
         }
     }
 
+    private static void closeEarly(RandomAccessFile file) {
+        try {
+            file.close();
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1442")
     @Test
     @DisplayName("RHS-19 an old program that is still ending when the deadline of the start is reached is neither forgotten nor pruned: no program is started beside it, its address file and the copy of its jar stay, and the call says what to do")
     void anOldProgramThatEndsSlowlyIsNotPrunedWhileItRuns(@TempDir Path dir) throws Exception {
@@ -214,60 +195,61 @@ class ResidentReplacementTest {
             }
         };
         String expected = "the resident hook program of another build (pid " + old.pid() + ") did not end in time; try the call "
-                + "again in a few seconds (the log of the resident hook program is " + parts.state().logFile() + ")";
+                + "again in a few seconds (the log of the resident hook program is " + parts.setup().state().logFile() + ")";
         try {
             assertThatThrownBy(() -> parts.launcher(slowToEnd, ticker, starts).ensureRunning(1_000))
                     .isInstanceOf(ResidentException.class).hasMessage(expected);
 
             assertThat(ticker.elapsedMillis()).as("it gave up with the deadline").isEqualTo(1_000);
             assertThat(endingSince.get()).as("the old program was asked to end").isNotZero();
-            assertThat(parts.addressFile().read()).as("the address file still names the old program").contains(old);
+            assertThat(parts.setup().addressFile().read()).as("the address file still names the old program").contains(old);
             assertThat(oldCopy).as("the copy of the old build stays while its program runs").exists();
-            assertThat(parts.state().logFile()).as("no program of this build was started beside it").doesNotExist();
+            assertThat(parts.setup().state().logFile()).as("no program of this build was started beside it").doesNotExist();
             assertThat(starts).hasValue(0);
         } finally {
-            HookClientStartDeadlineTest.endStubs(parts.state());
+            HookClientStartDeadlineTest.endStubs(parts.setup().state());
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1443")
     @Test
     @DisplayName("RES-02 an old program that does not end when the deadline cuts the waits for its end is reported as out of time, even with half a millisecond of the deadline left after the waits; waits that ran their own length report a program that survived its forced end")
     void aWaitForTheEndCutByTheDeadlineIsOutOfTime(@TempDir Path dir) throws Exception {
         Parts parts = Parts.in(dir);
         ResidentAddress old = parts.oldProgram();
         AtomicInteger destroyed = new AtomicInteger();
-        ResidentLauncher launcher = parts.launcher(neverEnding(old, destroyed), 100);
+        ResidentLauncher launcher = parts.launcher(neverEnding(old, destroyed));
 
-        assertThatThrownBy(() -> launcher.retire(old, DeadlineTest.stopsHalfAMilliShort(100)))
+        assertThatThrownBy(() -> launcher.retire(old, DeadlineTest.stopsHalfAMilliShort()))
                 .isInstanceOf(ResidentException.class)
                 .hasMessage("the resident hook program of another build (pid " + old.pid() + ") did not end in time; try the call "
-                        + "again in a few seconds (the log of the resident hook program is " + parts.state().logFile() + ")");
+                        + "again in a few seconds (the log of the resident hook program is " + parts.setup().state().logFile() + ")");
         assertThat(destroyed.get()).as("it was ended by force after the stop was refused").isPositive();
 
         destroyed.set(0);
         assertThatThrownBy(() -> launcher.retire(old, Deadline.after(60_000))).isInstanceOf(ResidentException.class)
                 .hasMessage("the resident hook program (pid " + old.pid() + ") did not exit after stop and forced termination");
         assertThat(destroyed.get()).as("the refused stop and the wait that ran its length each end it by force").isEqualTo(2);
-        assertThat(parts.addressFile().read()).contains(old);
+        assertThat(parts.setup().addressFile().read()).contains(old);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1444")
     @Test
     @DisplayName("RHS-21 ResidentRuntime.pruneOtherBuilds removes an ended holder's copy via pure NIO backoff retry without native process polling")
     void endedHolderCopyIsPrunedByPureNioBackoff(@TempDir Path dir) throws Exception {
         Parts parts = Parts.in(dir);
-        ResidentProcess processes = new ResidentProcess();
-        ResidentRuntime runtime = new ResidentRuntime(parts.home(), parts.files());
+        ResidentProcess processes = parts.setup().processes();
+        ResidentRuntime runtime = new ResidentRuntime(parts.setup().home(), parts.setup().files());
         for (int round = 0; round < 5; round++) {
-            Path buildDir = Files.createDirectories(
-                    parts.home().resolve(".veridger").resolve("resident-runtime").resolve("held-" + round));
+            Path buildDir = Files.createDirectories(parts.copyFolder("held-" + round));
             Path held = Files.write(buildDir.resolve(ResidentJar.FILE_NAME), new byte[64]);
-            Process holder = new ProcessBuilder(Path.of(ProcessHandle.current().info().command().orElseThrow()).toString(),
+            Process holder = new ProcessBuilder(ClientSetup.currentJava().toString(),
                     "-XX:+UseSerialGC", "-Xmx32m", "-cp", System.getProperty("java.class.path"), FileHolder.class.getName(),
                     held.toString()).redirectErrorStream(true).start();
             try (InputStream output = holder.getInputStream()) {
                 assertThat(output.read()).as("the holder has the file open").isEqualTo('o');
                 ResidentAddress address = new ResidentAddress(1, holder.pid(),
-                        holder.info().startInstant().map(Instant::toEpochMilli).orElse(0L), "b", SECRET);
+                        holder.info().startInstant().map(Instant::toEpochMilli).orElse(0L), "b", ClientSetup.SECRET);
                 processes.destroy(address);
                 while (processes.isLive(address)) {
                     Thread.onSpinWait();
@@ -286,7 +268,7 @@ class ResidentReplacementTest {
 
         private FileHolder() {}
 
-        public static void main(String[] args) throws IOException, InterruptedException {
+        static void main(String[] args) throws IOException, InterruptedException {
             try (RandomAccessFile file = new RandomAccessFile(args[0], "r")) {
                 file.read();
                 System.out.print('o');

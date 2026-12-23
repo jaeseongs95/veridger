@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -24,7 +25,7 @@ public class TestResultsFlow {
         this.files = files;
     }
 
-    public TestResultsResult record(String actor, TestResultsCommand command) {
+    public TestResultsResult record(@Nullable String actor, TestResultsCommand command) {
         if (command.ingestId() == null || command.results() != null || command.upload() != null) {
             return inline.results(actor, command);
         }

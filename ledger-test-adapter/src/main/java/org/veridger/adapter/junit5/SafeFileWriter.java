@@ -12,44 +12,76 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
- * Cross-platform safe NDJSON file writer. Rejects UNC/mixed-slash UNC paths, Windows device prefixes and reserved
- * device names, and symbolic links or NTFS junctions (via {@link LinkOption#NOFOLLOW_LINKS}) on both target and
- * ancestor directories before atomically replacing the target file.
+ * Cross-platform safe NDJSON file writer, which checks the given path before it atomically replaces the target file. It
+ * rejects white space and control characters at an edge of the path (it is never trimmed), UNC/mixed-slash UNC paths, Windows
+ * device prefixes ({@code \\?\}, {@code \??\}), reserved device names, characters that change the direction of text, and
+ * alternate data streams (a colon outside the drive). It also rejects symbolic links and NTFS junctions (via
+ * {@link LinkOption#NOFOLLOW_LINKS}) on the target and its ancestor directories, and a link or a file that a {@code ..} of the
+ * given path steps back out of. The rules are those of the path checks of the ledger tools; this adapter keeps its own copy
+ * because it has no runtime dependencies.
  */
 final class SafeFileWriter {
 
     private static final Set<String> RESERVED_WINDOWS_NAMES = Set.of(
-            "CON", "PRN", "AUX", "NUL",
-            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9");
+            "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$",
+            "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³",
+            "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³");
+
+    /** A character that embeds, overrides or isolates the direction of text, so that a name reads as another one. */
+    private static final Pattern DIRECTION_CONTROL = Pattern.compile("[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]");
+
+    /** A white space or control character. */
+    private static final String INVISIBLE = "[\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]";
+
+    /** A white space or control character at the start or the end of a path, which one program would cut and another keep. */
+    private static final Pattern INVISIBLE_EDGE = Pattern.compile("\\A" + INVISIBLE + "|" + INVISIBLE + "\\z");
 
     private SafeFileWriter() {
     }
 
-    /** Validates {@code rawPath} against UNC, device, reserved-name, and link-traversal hazards. */
-    static Path validateOutputPath(String rawPath) throws IOException {
-        if (rawPath == null || rawPath.isBlank()) {
+    /** Validates {@code raw} against UNC, device, reserved-name, and link-traversal hazards. */
+    static Path validateOutputPath(@Nullable String raw) throws IOException {
+        if (raw == null || raw.isBlank()) {
             throw new IOException("output path must not be blank");
         }
-        String raw = rawPath.strip();
         if (raw.indexOf('\0') >= 0) {
             throw new IOException("output path must not contain NUL character");
         }
-        if (isUncOrDevicePath(raw)) {
+        if (DIRECTION_CONTROL.matcher(raw).find()) {
+            throw new IOException("output path must not contain a text direction control");
+        }
+        if (INVISIBLE_EDGE.matcher(raw).find()) {
+            throw new IOException("output path must not start or end with white space or a control character");
+        }
+        if (isUncOrDevicePath(raw) || isObjectManagerPath(raw)) {
             throw new IOException("UNC and device output paths are not permitted");
         }
         if (isDriveRelativePath(raw)) {
             throw new IOException("drive-relative output paths are not permitted");
         }
+        String[] given = raw.split("[\\\\/]+");
+        for (int i = 0; i < given.length; i++) {
+            String segment = given[i];
+            if (isReservedWindowsName(segment)) {
+                throw new IOException("reserved device name in output path: " + segment);
+            }
+            boolean drive = i == 0 && segment.length() == 2 && startsWithDrive(segment);
+            if (segment.indexOf(':') >= 0 && !drive) {
+                throw new IOException("alternate data streams are not permitted in output path: " + segment);
+            }
+        }
         Path path;
         try {
-            path = Path.of(raw).toAbsolutePath().normalize();
+            path = normalized(Path.of(raw));
         } catch (InvalidPathException invalid) {
             throw new IOException("invalid output path", invalid);
         }
@@ -69,16 +101,56 @@ final class SafeFileWriter {
         return path;
     }
 
-    /** Atomically writes UTF-8 NDJSON lines (LF endings, no BOM) to {@code rawPath}. */
-    static Path writeLinesAtomically(String rawPath, List<String> lines) throws IOException {
-        return writeLinesAtomically(rawPath, lines, SafeFileWriter::moveAtomically, Files::deleteIfExists);
+    /** The absolute, normalized form of {@code given}, refused when a {@code ..} in it steps back out of a link or a file. */
+    static Path normalized(Path given) throws IOException {
+        Path absolute = given.toAbsolutePath();
+        rejectLinksSteppedOutOf(absolute);
+        return absolute.normalize();
     }
 
     /**
-     * Deletes a plain regular file at {@code rawPath} if it exists, without following symbolic links or touching
-     * directories. Used to clear stale output files before a new test plan runs or after a fatal adapter error.
+     * Refuses a {@code ..} of {@code absolute} that steps back out of a symbolic link, a reparse point or a file: a POSIX
+     * system resolves the link before its parent, so the folder written to would not be the one the normalized path names,
+     * and a file has no parent to step back to.
      */
-    static void deletePlainFileIfExists(String rawPath) throws IOException {
+    private static void rejectLinksSteppedOutOf(Path absolute) throws IOException {
+        Path current = absolute.getRoot();
+        for (Path segment : absolute) {
+            String name = segment.toString();
+            if ("..".equals(name)) {
+                BasicFileAttributes attrs = current == null ? null : readNoFollowOrNull(current);
+                if (attrs != null && (attrs.isSymbolicLink() || attrs.isOther())) {
+                    throw new IOException("refusing to step back out of a symlink or reparse point: " + current);
+                }
+                if (attrs != null && !attrs.isDirectory()) {
+                    throw new IOException("refusing to step back out of a file: " + current);
+                }
+                Path parent = current == null ? null : current.getParent();
+                current = parent == null ? absolute.getRoot() : parent;
+            } else if (!".".equals(name)) {
+                current = current == null ? segment : current.resolve(segment);
+            }
+        }
+    }
+
+    /** Atomically writes UTF-8 NDJSON lines (LF endings, no BOM) to {@code rawPath}. */
+    static void writeLinesAtomically(String rawPath, List<String> lines) throws IOException {
+        writeLinesAtomically(rawPath, lines, SafeFileWriter::moveAtomically, Files::deleteIfExists);
+    }
+
+    /**
+     * Clears a stale output at {@code rawPath}, a plain regular file, without following symbolic links or touching
+     * directories, before a new test plan runs or after a fatal adapter error: deletes it, and when it cannot be deleted
+     * (a folder that refuses the removal of its entries), empties it, so that what is left is a file without a header,
+     * which the server refuses, never the content of an earlier run.
+     *
+     * @throws IOException when the file can be neither deleted nor emptied; the failure to empty it is suppressed
+     */
+    static void clearStaleOutput(@Nullable String rawPath) throws IOException {
+        clearStaleOutput(rawPath, Files::deleteIfExists);
+    }
+
+    static void clearStaleOutput(@Nullable String rawPath, TempCleaner deleter) throws IOException {
         if (rawPath == null || rawPath.isBlank()) {
             return;
         }
@@ -91,10 +163,20 @@ final class SafeFileWriter {
         if (attrs.isSymbolicLink() || attrs.isOther() || attrs.isDirectory()) {
             return;
         }
-        Files.deleteIfExists(target);
+        try {
+            deleter.deleteIfExists(target);
+        } catch (IOException notDeleted) {
+            try {
+                Files.write(target, new byte[0], StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING,
+                        LinkOption.NOFOLLOW_LINKS);
+            } catch (IOException notEmptied) {
+                notDeleted.addSuppressed(notEmptied);
+                throw notDeleted;
+            }
+        }
     }
 
-    static Path writeLinesAtomically(String rawPath, List<String> lines,
+    static void writeLinesAtomically(String rawPath, List<String> lines,
             AtomicReplacer replacer, TempCleaner cleaner) throws IOException {
         Path target = validateOutputPath(rawPath);
         Path parent = target.getParent();
@@ -114,7 +196,6 @@ final class SafeFileWriter {
             rejectSymlinkOrDirectoryTarget(target);
             replacer.move(temp, target);
             guard.moved();
-            return target;
         }
     }
 
@@ -189,7 +270,7 @@ final class SafeFileWriter {
     }
 
     /** Calls {@code readAttributes(..., NOFOLLOW_LINKS)} directly without a racy {@code exists} pre-check. */
-    private static BasicFileAttributes readNoFollowOrNull(Path path) throws IOException {
+    private static @Nullable BasicFileAttributes readNoFollowOrNull(Path path) throws IOException {
         try {
             return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         } catch (NoSuchFileException missing) {
@@ -206,15 +287,23 @@ final class SafeFileWriter {
         return (c0 == '\\' || c0 == '/') && (c1 == '\\' || c1 == '/');
     }
 
+    /** Whether {@code raw} starts with the prefix {@code \??\} that Windows passes through to the object manager. */
+    static boolean isObjectManagerPath(String raw) {
+        return raw.length() >= 3 && (raw.charAt(0) == '\\' || raw.charAt(0) == '/') && raw.charAt(1) == '?'
+                && raw.charAt(2) == '?' && (raw.length() == 3 || raw.charAt(3) == '\\' || raw.charAt(3) == '/');
+    }
+
     static boolean isDriveRelativePath(String raw) {
+        return startsWithDrive(raw) && (raw.length() == 2 || (raw.charAt(2) != '\\' && raw.charAt(2) != '/'));
+    }
+
+    /** Whether {@code raw} starts with an ASCII letter and a colon. */
+    private static boolean startsWithDrive(String raw) {
         if (raw.length() < 2 || raw.charAt(1) != ':') {
             return false;
         }
         int lower = raw.charAt(0) | 0x20;
-        if (lower < 'a' || lower > 'z') {
-            return false;
-        }
-        return raw.length() == 2 || (raw.charAt(2) != '\\' && raw.charAt(2) != '/');
+        return lower >= 'a' && lower <= 'z';
     }
 
     static boolean isReservedWindowsName(String segment) {
@@ -222,8 +311,11 @@ final class SafeFileWriter {
         while (trimmed.endsWith(".") || trimmed.endsWith(" ")) {
             trimmed = trimmed.substring(0, trimmed.length() - 1);
         }
-        int dot = trimmed.indexOf('.');
-        String base = dot >= 0 ? trimmed.substring(0, dot) : trimmed;
+        int cut = 0;
+        while (cut < trimmed.length() && trimmed.charAt(cut) != '.' && trimmed.charAt(cut) != ':') {
+            cut++;
+        }
+        String base = trimmed.substring(0, cut);
         while (base.endsWith(" ") || base.endsWith(".")) {
             base = base.substring(0, base.length() - 1);
         }

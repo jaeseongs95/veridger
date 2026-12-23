@@ -4,6 +4,7 @@ package org.veridger.domain.value;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -25,7 +26,7 @@ public record MaxRows(int value) {
     }
 
     /** {@code null} gives the default; non-integral, non-finite, or out-of-range numbers are rejected without truncation. */
-    public static MaxRows of(Number raw) {
+    public static MaxRows of(@Nullable Number raw) {
         if (raw == null) {
             return DEFAULT;
         }

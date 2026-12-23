@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A Markdown text as the documentation tests read it: lines outside fenced code blocks (prose), the fenced blocks,
@@ -20,8 +21,8 @@ import java.util.regex.Pattern;
 record Markdown(List<String> lines) {
 
     private static final Pattern CODE_SPAN = Pattern.compile("`([^`\\n]+)`");
-    private static final Pattern LINK = Pattern.compile("\\]\\(([^)\\s]+)\\)");
-    private static final Pattern INLINE_LINK = Pattern.compile("\\[([^\\]]+)]\\([^)]+\\)");
+    private static final Pattern LINK = Pattern.compile("]\\(([^)\\s]+)\\)");
+    private static final Pattern INLINE_LINK = Pattern.compile("\\[([^]]+)]\\([^)]+\\)");
     private static final Pattern HTML_TAG = Pattern.compile("</?[^>]+>");
 
     static Markdown of(String text) {
@@ -69,9 +70,9 @@ record Markdown(List<String> lines) {
         return blocks;
     }
 
-    /** The texts of the headings of one level ({@code ##} is level 2), outside code blocks. */
-    List<String> headings(int level) {
-        String prefix = "#".repeat(level) + " ";
+    /** The texts of the level-2 headings ({@code ##}), outside code blocks. */
+    List<String> headings() {
+        String prefix = "## ";
         return prose().stream().filter(line -> line.startsWith(prefix)).map(line -> line.substring(prefix.length()).strip())
                 .toList();
     }
@@ -175,7 +176,7 @@ record Markdown(List<String> lines) {
         return Set.copyOf(slugs);
     }
 
-    private static String extractAtxHeading(String line) {
+    private static @Nullable String extractAtxHeading(String line) {
         int hashes = 0;
         while (hashes < line.length() && hashes < 6 && line.charAt(hashes) == '#') {
             hashes++;
@@ -282,13 +283,13 @@ record Markdown(List<String> lines) {
             return header.getFirst();
         }
 
-        /** The first cell of every row, with the backticks around it removed. */
+        /** The first cell of every row, without the surrounding backticks. */
         List<String> firstCellNames() {
             return rows.stream().map(row -> unwrap(row.getFirst())).toList();
         }
 
         /** The row whose first cell is this name (in backticks or not), or null. */
-        List<String> rowOf(String name) {
+        @Nullable List<String> rowOf(String name) {
             return rows.stream().filter(row -> name.equals(unwrap(row.getFirst()))).findFirst().orElse(null);
         }
 

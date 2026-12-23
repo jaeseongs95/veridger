@@ -13,6 +13,7 @@ import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.schema.GrantApplier;
 
 /**
@@ -30,7 +31,7 @@ final class UpdateMigrationCatalog {
     }
 
     /** The migration files in version order and the digest of the grant template, {@code null} when there is none. */
-    private record Catalog(List<Migration> migrations, String grants) {
+    private record Catalog(List<Migration> migrations, @Nullable String grants) {
     }
 
     private UpdateMigrationCatalog() {

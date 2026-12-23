@@ -19,6 +19,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.mcp.catalog.DescriptionVersions;
 import org.veridger.mcp.support.CodeChanges;
@@ -27,11 +29,12 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.testing.TestOwners;
 
 /**
- *, criterion 4: {@code ToolCatalog.refreshIfChanged} used to switch only the input schema of a tool it already
- * registered, so a description that changed (the version marker included) stayed as it was registered. Here the marker of
+ * {@code ToolCatalog.refreshIfChanged} used to switch only the input schema of a tool it already registered, so a
+ * description that changed (the version marker included) stayed as it was registered. Here the marker of
  * one tool changes while the server runs, then the common codes change; the registration that follows has to show the new
  * description of that tool and leave the descriptions of the others as they are.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = "ledger.test.context=tool-description-refresh")
 @Import(ToolDescriptionRefreshTest.Switchable.class)
@@ -39,24 +42,24 @@ class ToolDescriptionRefreshTest {
 
     private static final Duration NOTIFICATION = Duration.ofSeconds(5);
     private static final String CHANGED = "ledger_get";
+    private static final String MOVED_MARKER = "[Veridger 0.0.1-moved] ";
 
     /** A marker that the test can move for one tool while the server runs; the other tools keep the version of the server. */
     static final class Declared extends DescriptionVersions {
 
-        private volatile String version;
+        private volatile boolean moved;
 
         Declared(McpServerProperties server, MessageSourceAccessor modelMessages) {
             super(server, modelMessages);
         }
 
-        void declare(String moved) {
-            this.version = moved;
+        void move() {
+            this.moved = true;
         }
 
         @Override
         public String marker(String tool) {
-            String moved = version;
-            return CHANGED.equals(tool) && moved != null ? "[" + PRODUCT + " " + moved + "] " : super.marker(tool);
+            return CHANGED.equals(tool) && moved ? MOVED_MARKER : super.marker(tool);
         }
     }
 
@@ -74,19 +77,20 @@ class ToolDescriptionRefreshTest {
         return tools.stream().collect(Collectors.toMap(Tool::name, Tool::description));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0558")
     @Test
     @DisplayName("a registration again replaces the description of a tool whose marker moved, and keeps the others")
     void aRefreshShowsTheNewDescription(McpSession session, ApplicationContext context) {
         Map<String, String> before = descriptions(session.tools());
-        context.getBean(Declared.class).declare("0.0.1-moved");
+        context.getBean(Declared.class).move();
 
         context.getBean(CommonCodeService.class).set(CodeChanges.active(CodeChanges.CATEGORY, "DESCRIPTION_MOVED"),
                 TestOwners.OWNER);
         List<Tool> announced = session.awaitListChange(NOTIFICATION);
 
         Map<String, String> after = descriptions(announced);
-        assertThat(before.get(CHANGED)).startsWith("[Veridger ").doesNotStartWith("[Veridger 0.0.1-moved] ");
-        assertThat(after.get(CHANGED)).isEqualTo("[Veridger 0.0.1-moved] "
+        assertThat(before.get(CHANGED)).startsWith("[Veridger ").doesNotStartWith(MOVED_MARKER);
+        assertThat(after.get(CHANGED)).isEqualTo(MOVED_MARKER
                 + before.get(CHANGED).substring(before.get(CHANGED).indexOf("] ") + 2));
         assertThat(descriptions(session.tools()).get(CHANGED)).isEqualTo(after.get(CHANGED));
         before.forEach((name, description) -> {

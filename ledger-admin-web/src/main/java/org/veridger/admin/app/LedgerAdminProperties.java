@@ -11,7 +11,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -19,6 +18,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.util.unit.DataSize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.release.RepositorySlug;
 import org.veridger.web.RequestBodyLimit;
 
 /**
@@ -45,7 +45,7 @@ import org.veridger.web.RequestBodyLimit;
  * @param signIn          how the owner signs in, {@code token}, {@code oidc} or {@code passkey}; absent means {@code passkey} for a new
  *                        installation, and an installation that has OpenID Connect settings but no choice is refused at start
  *                        (nothing is guessed)
- * @param passkey         the relying party of the passkeys (owner sign-in and one-time enrollment registration)
+ * @param passkey         the site the passkeys are bound to (owner sign-in and one-time enrollment registration)
  */
 @Validated
 @ConfigurationProperties(prefix = "ledger.admin")
@@ -145,12 +145,12 @@ public record LedgerAdminProperties(@Nullable String token, @Nullable String age
     }
 
     /**
-     * The relying party of the passkeys. A passkey is bound to a host name and to the origin the browser shows: both default to
+     * The site the passkeys are bound to. A passkey is bound to a host name and to the origin the browser shows: both default to
      * the one public host of the admin web (the one host of {@code allowed-hosts} that is not a loopback name, with
      * {@code https}), or to {@code localhost} and {@code http://localhost:<server.port>} when there is none. With several
      * public hosts, say which one in {@code rp-id} and list the origins. HTTPS is required for every origin but a loopback one.
      *
-     * @param rpId   the relying party id (a host name, never an address)
+     * @param rpId   the RP ID of WebAuthn (a host name, never an address)
      * @param origins the origins the browser may show (scheme, host and port as the address bar writes them)
      * @param rpName the name an authenticator shows
      */
@@ -199,15 +199,13 @@ public record LedgerAdminProperties(@Nullable String token, @Nullable String age
             @DefaultValue("0.0.0") String currentVersion,
             @Nullable Path schemaMigrationMarker) {
 
-        private static final Pattern REPOSITORY_PATTERN = Pattern.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$");
-
         public Update {
             allowedDownloadHosts = allowedDownloadHosts.stream().map(h -> h.toLowerCase(Locale.ROOT)).toList();
         }
 
         @AssertTrue(message = "ledger.admin.update.repository must be of the form owner/repo")
         public boolean isRepositoryUsable() {
-            return StringUtils.hasText(repository) && REPOSITORY_PATTERN.matcher(repository).matches();
+            return RepositorySlug.isValid(repository);
         }
 
         @AssertTrue(message = "ledger.admin.update.api-base-url must be an http or https URL with a host and without "

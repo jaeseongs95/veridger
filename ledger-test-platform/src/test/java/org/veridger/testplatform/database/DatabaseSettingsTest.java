@@ -16,7 +16,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class DatabaseSettingsTest {
 
     private static Map<String, String> properties(String url) {
@@ -27,6 +30,7 @@ class DatabaseSettingsTest {
         return properties;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5974")
     @Test
     @DisplayName("the base database is the last segment of the URL, and the URL of another database keeps host, port and parameters")
     void urlOfAnotherDatabaseKeepsTheRest() {
@@ -39,6 +43,7 @@ class DatabaseSettingsTest {
                 .isEqualTo("jdbc:postgresql://db/ledger_test_c1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5975")
     @ParameterizedTest
     @ValueSource(strings = {"jdbc:h2:mem:x", "jdbc:postgresql://host/", "jdbc:postgresql://host/Ledger", "jdbc:postgresql://host/a-b",
             "jdbc:postgresql://host/x;drop"})
@@ -48,6 +53,7 @@ class DatabaseSettingsTest {
                 .hasMessageContaining(DatabaseSettings.URL_PROPERTY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5976")
     @Test
     @DisplayName("a database name that would need quoting is refused when a URL is made for it")
     void urlOfRefusesAnUnplainName() {
@@ -57,6 +63,7 @@ class DatabaseSettingsTest {
         assertThatThrownBy(() -> settings.urlOf("Base")).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5977")
     @Test
     @DisplayName("a missing property fails with its name; an account that is not a plain name is refused")
     void missingPropertyAndBadAccount() {
@@ -69,6 +76,7 @@ class DatabaseSettingsTest {
         assertThatThrownBy(() -> DatabaseSettings.from(bad::get)).hasMessageContaining(DatabaseSettings.USER_PROPERTY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5978")
     @Test
     @DisplayName("a password is the first line of its file; a missing or empty file fails with the property and the path, never a content")
     void passwordFiles(@TempDir Path dir) throws IOException {

@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.domain.rule.Channel;
 import org.springframework.stereotype.Service;
@@ -18,7 +19,7 @@ public class CorrectService {
         this.operation = operation;
     }
 
-    public CorrectResult correct(String actor, CorrectCommand command) {
+    public CorrectResult correct(@Nullable String actor, CorrectCommand command) {
         return operation.run(actor, Channel.AUTHOR, command);
     }
 }

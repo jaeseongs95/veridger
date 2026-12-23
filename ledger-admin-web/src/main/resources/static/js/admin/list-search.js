@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The search box of a list that is filtered in the browser (projects), with its active-only switch; Korean IME-safe. The
-// SPA navigation replaces the filter controls with the rest of the page after a write: the values are kept across pages.
+// SPA navigation replaces the filter controls with the rest of the page after a form is saved: the values are kept across
+// pages.
 
 import { formatCount, onSettledInput } from "./dom.js";
 import { applyFilter, hasGrid, redrawTarget } from "./grid.js";

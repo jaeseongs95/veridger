@@ -27,7 +27,8 @@ import java.util.Base64;
  */
 public final class ResidentClient {
 
-    static final String HOST = "127.0.0.1";
+    /** The loopback, the one place that a request goes to; the port of the address follows. */
+    private static final String LOOPBACK = "http://127.0.0.1:";
     private static final String USER = "hook";
     private static final int CONNECT_TIMEOUT_MILLIS = 2_000;
     private static final int UNAUTHORIZED = 401;
@@ -85,7 +86,7 @@ public final class ResidentClient {
 
     /** {@link #stop(ResidentAddress)} within a budget. */
     void stop(ResidentAddress address, Deadline budget) throws ResidentException {
-        // the status 200 is the whole answer to a stop: the program has no body to send
+        // the status 200 is the whole answer to a stop: the program sends no content with it
         post(address, "/stop", new byte[0], budget, (_, _) -> Boolean.TRUE);
     }
 
@@ -111,7 +112,7 @@ public final class ResidentClient {
         }
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) URI.create("http://" + HOST + ":" + address.port() + path).toURL()
+            connection = (HttpURLConnection) URI.create(LOOPBACK + address.port() + path).toURL()
                     .openConnection(Proxy.NO_PROXY);
             connection.setRequestMethod("POST");
             connection.setConnectTimeout((int) Math.min(CONNECT_TIMEOUT_MILLIS, left));

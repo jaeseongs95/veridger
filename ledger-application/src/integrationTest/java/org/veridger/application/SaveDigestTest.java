@@ -7,9 +7,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.assertj.core.api.SoftAssertions;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
@@ -24,6 +28,7 @@ import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.OperationKey;
+import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -31,6 +36,7 @@ import org.veridger.testing.TestOwners;
  * batch-derived saves). Task digests remain pinned to the historical hex strings; issue, spec, and criterion digests
  * verify exact canonical encoding independent of map key order or blank/null spelling.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class SaveDigestTest {
 
@@ -52,9 +58,9 @@ class SaveDigestTest {
     private static final String BATCH_KEY = "00000000-0000-4000-8000-0000000000ff";
     private static final String BATCH_SAVE = OperationKey.parse(BATCH_KEY).derive(0).toString();
 
-    private static String expectedSave(String entity, String id, long v, Map<String, String> fields) {
+    private static String expectedSave(String entity, String id, long v, Map<String, @Nullable String> fields) {
         CanonicalPayload.Fields f = CanonicalPayload.Fields.empty();
-        for (Map.Entry<String, String> e : fields.entrySet()) {
+        for (Map.Entry<String, @Nullable String> e : fields.entrySet()) {
             f = f.text(e.getKey(), e.getValue());
         }
         return CanonicalPayload.digest("SAVE", CanonicalPayload.Fields.empty()
@@ -91,28 +97,30 @@ class SaveDigestTest {
                         "symptom", "b", "root_cause", "c")));
     }
 
-    private static Map<String, String> fields(String... keysAndValues) {
-        Map<String, String> fields = new LinkedHashMap<>();
+    /** The fields by their wire keys: a key and its value take turns, and only a value may be null. */
+    private static Map<String, @Nullable String> fields(@Nullable String... keysAndValues) {
+        Map<String, @Nullable String> fields = new LinkedHashMap<>();
         for (int i = 0; i < keysAndValues.length; i += 2) {
-            fields.put(keysAndValues[i], keysAndValues[i + 1]);
+            fields.put(Objects.requireNonNull(keysAndValues[i]), keysAndValues[i + 1]);
         }
         return fields;
     }
 
     private static SaveCommand save(String operationKey, String entity, String id, Long version,
-            Map<String, String> fields) {
+            Map<String, @Nullable String> fields) {
         return new SaveCommand(operationKey, entity, id, version, Fields.of(fields), Scenario.REASON);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8682")
     @Test
     @DisplayName("SVC-DIG-01: the receipt digest of a save matches its canonical specification across all entities")
     void theDigestOfASaveIsPinned(Scenario s) {
         s.bean(ProjectService.class).add(new ProjectCommand(PROJECT, CODE, "digest pin"), TestOwners.OWNER);
         s.bean(MilestoneService.class).add(PROJECT, "r1", null);
         s.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, PROJECT,
-                List.of("issue", "spec", "task"), null, null), TestOwners.OWNER);
+                GrantSets.tokens("issue", "spec", "task"), null, null), TestOwners.OWNER);
         SaveService saves = s.bean(SaveService.class);
-        Map<String, String> owner = fields("owner_actor_id", null);
+        Map<String, @Nullable String> owner = fields("owner_actor_id", null);
 
         saves.save(Scenario.AUTHOR, save(CREATE_ISSUE, "issue", CODE + "-I-0001", 0L,
                 fields("project_id", PROJECT, "title", "digest issue", "category", "ARC", "severity", "P2", "symptom",

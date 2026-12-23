@@ -10,12 +10,14 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** ATT-052, ATT-053: the one SHA-256 hex helper of the product, and that the digest and the fingerprint use it. */
+@VeridgerKind("UNIT")
 class Sha256HexTest {
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.ClaimsAndDigestTest.sha256Hex()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1778")
     @DisplayName("ATT-052 the one SHA-256 hex: known vectors in 64 lower-case characters, and the arguments digest and the key "
             + "fingerprint are it")
     void knownVectorsAndItsUsers() {
@@ -29,7 +31,7 @@ class Sha256HexTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.ClaimsAndDigestTest.sha256Stream()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1773")
     @DisplayName("ATT-053 the streamed SHA-256 takes slices and nothing, matches the digest of the whole bytes, and a failure of the "
             + "writer reaches the caller unchanged")
     void theStreamedDigest() {

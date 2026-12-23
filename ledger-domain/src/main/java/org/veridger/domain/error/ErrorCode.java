@@ -19,7 +19,5 @@ public sealed interface ErrorCode
     }
 
     /** Message bundle key of this code. */
-    default String messageKey() {
-        return "error." + name();
-    }
+    String messageKey();
 }

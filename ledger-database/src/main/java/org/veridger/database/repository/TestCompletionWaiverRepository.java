@@ -2,14 +2,18 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.PositiveOrZero;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * The waivers of the test gate: an issue resolved or a task completed with {@code tests_waived_reason} while cases of its scope
@@ -17,6 +21,7 @@ import org.springframework.stereotype.Repository;
  * transaction of its caller and opens none.
  */
 @Repository
+@Validated
 public class TestCompletionWaiverRepository {
 
     /**
@@ -24,8 +29,9 @@ public class TestCompletionWaiverRepository {
      * when the scope had no milestone to count against), the reason and who gave it.
      */
     public record Waiver(long historyId, String projectId, DeliverableTarget targetEntity, String targetId, String toState,
-            String milestoneId, int members, int notRun, int failed, int errored, int skipped,
-            int unstable, String reason, String waivedBy, Instant waivedAt) {
+            @Nullable String milestoneId, @PositiveOrZero int members, @PositiveOrZero int notRun, @PositiveOrZero int failed,
+            @PositiveOrZero int errored, @PositiveOrZero int skipped, @PositiveOrZero int unstable, String reason,
+            String waivedBy, Instant waivedAt) {
 
         /** How many cases of the scope were not met. */
         public int unmet() {
@@ -44,7 +50,7 @@ public class TestCompletionWaiverRepository {
     }
 
     /** Writes the waiver of a completion. */
-    public void insert(Waiver w) {
+    public void insert(@Valid Waiver w) {
         jdbc.sql("INSERT INTO test_completion_waiver (" + COLUMNS + ") VALUES (:history, :project, :entity, :target, "
                 + ":state, :milestone, :members, :notRun, :failed, :errored, :skipped, :unstable, :reason, :by, :at)")
                 .param("history", w.historyId()).param("project", w.projectId()).param("entity", w.targetEntity().name())
@@ -59,7 +65,7 @@ public class TestCompletionWaiverRepository {
     public List<Waiver> ofTarget(DeliverableTarget entity, String targetId) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_completion_waiver WHERE target_entity = :entity "
                 + "AND target_id = :target ORDER BY history_id DESC")
-                .param("entity", entity.name()).param("target", targetId).query((rs, n) -> row(rs)).list();
+                .param("entity", entity.name()).param("target", targetId).query((rs, _) -> row(rs)).list();
     }
 
     private static Waiver row(ResultSet rs) throws SQLException {
@@ -68,6 +74,6 @@ public class TestCompletionWaiverRepository {
                 rs.getString("to_state"), rs.getString("milestone_id"),
                 rs.getInt("member_count"), rs.getInt("not_run_count"), rs.getInt("fail_count"), rs.getInt("error_count"),
                 rs.getInt("skip_count"), rs.getInt("unstable_count"), rs.getString("reason"), rs.getString("waived_by"),
-                UtcTime.read(rs, "waived_at"));
+                UtcTime.readPresent(rs, "waived_at"));
     }
 }

@@ -16,6 +16,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.ToolContract;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
@@ -29,6 +31,7 @@ import org.veridger.mcp.support.SchemaView;
 /**
  * ATA-020 for the five snake_case attachment tools and the download tool aligned with Sennard ArtifactTools and wrapped in ApiResult.v1.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class AttachmentCatalogTest {
 
@@ -67,6 +70,7 @@ class AttachmentCatalogTest {
         return Stream.concat(keys.stream(), Stream.of(ATTESTATION, "fields", "structured_only")).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0921")
     @Test
     @DisplayName("ATA-020: the catalog lists the five snake_case attachment tools and the ticket download tool of ToolContract once each")
     void theSixToolsAreListedOnce(McpSession session) {
@@ -77,6 +81,7 @@ class AttachmentCatalogTest {
                 .containsAll(ToolContract.DOWNLOAD);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1122")
     @ParameterizedTest(name = "{0}")
     @MethodSource("expected")
     @DisplayName("ATA-020: the input schema has the keys of design 3, closed, the required ones, the attestation optional; the ApiResult.v1 output schema wraps data without path or storage key")
@@ -97,6 +102,7 @@ class AttachmentCatalogTest {
                         || name.toLowerCase(Locale.ROOT).contains("storage"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0919")
     @Test
     void downloadDataSchemaMatchesTheBase64WireValue(McpSession session) {
         Object dataType = SchemaView.of(session.mapper(), session.tool("artifact_download_chunk").outputSchema())
@@ -104,6 +110,7 @@ class AttachmentCatalogTest {
         assertThat(dataType).isIn("string", List.of("string", "null"), List.of("null", "string"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0923")
     @Test
     @DisplayName("ATA-020: the numbers of the contract are integers and the data of a chunk is a string")
     void theTypesAreThoseOfTheDesign(McpSession session) {
@@ -125,6 +132,7 @@ class AttachmentCatalogTest {
         assertThat(read.get("seq").type()).isEqualTo("integer");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1121")
     @ParameterizedTest(name = "{0}")
     @MethodSource("expected")
     @DisplayName("ATA-020: every description of the tool, of its input and of its output is a text, not a message key")
@@ -141,6 +149,7 @@ class AttachmentCatalogTest {
         expected.input().forEach(key -> assertThat(input.properties().get(key).description()).as(key).isNotBlank());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0918")
     @Test
     @DisplayName("ATA-020: upload descriptions explain file and chunk limits, retries, and how to resume")
     void theDescriptionsSayWhatTheCallerNeeds(McpSession session) {
@@ -157,6 +166,7 @@ class AttachmentCatalogTest {
                 "ARTIFACT_HASH_MISMATCH", "bytes are kept until expiry", "attachment_id");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0920")
     @Test
     @DisplayName("OPK-011: artifact_chunk and artifact_finish have no operationKey property, artifact_begin declares and requires it")
     void chunkAndFinishTakeNoOperationKey(McpSession session) {
@@ -176,6 +186,7 @@ class AttachmentCatalogTest {
         assertThat(session.tool("artifact_finish").description()).contains("idempotent retry");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0924")
     @Test
     @DisplayName("OPK-011: an operationKey sent to artifact_chunk or artifact_finish is refused as an unknown argument")
     void anOperationKeyToChunkOrFinishIsUnknown(McpSession session) {
@@ -195,6 +206,7 @@ class AttachmentCatalogTest {
         assertThat(finishError.issues()).containsExactly(unknown);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0926")
     @Test
     @DisplayName("ATA-020: the error codes a caller of the attachment tools can get have an English and a Korean text")
     void everyCodeHasEnglishAndKoreanText() {

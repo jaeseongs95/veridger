@@ -50,7 +50,7 @@ dependencies {
     // for the repository tests, on a database copied from the template (see the test fixtures below).
     integrationTestImplementation("org.springframework.boot:spring-boot-starter-jdbc-test")
     integrationTestImplementation("org.springframework.boot:spring-boot-starter-data-jdbc-test")
-    // JSON test data is written as records and serialised with Jackson 3 (Boot BOM)
+    // JSON test data is written as records and serialized with Jackson 3 (Boot BOM)
     integrationTestImplementation("tools.jackson.core:jackson-databind")
 }
 
@@ -77,6 +77,12 @@ sourceSets.named("integrationTest") {
 // the file protection of ledger-files looks up Windows accounts through its native boundary
 tasks.withType<Test>().configureEach {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
+
+// the documented table of the indexes is compared with the schema files
+tasks.named<Test>("repositoryScanTest") {
+    inputs.files(fileTree("../docs") { include("database-indexes*.md") })
+        .withPropertyName("indexDocuments").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // The mutations are made in the logic of the driver, the schema migration, the JDBC configuration and the time conversion; the

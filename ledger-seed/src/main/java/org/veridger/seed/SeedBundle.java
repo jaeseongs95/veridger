@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The seed: the initial data of a new installation, the default common codes and the defaults of the installation. It is read
@@ -36,7 +37,7 @@ public final class SeedBundle {
     }
 
     private final Supplier<Content> source;
-    private Content content;
+    private @Nullable Content content;
 
     private SeedBundle(Supplier<Content> source) {
         this.source = source;
@@ -85,10 +86,12 @@ public final class SeedBundle {
     }
 
     private Content content() {
-        if (content == null) {
-            content = source.get();
+        Content current = content;
+        if (current == null) {
+            current = source.get();
+            content = current;
         }
-        return content;
+        return current;
     }
 
     private static Content read(Source source) {

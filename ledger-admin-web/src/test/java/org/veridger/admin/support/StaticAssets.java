@@ -41,7 +41,7 @@ public final class StaticAssets {
         Files.createDirectories(dir.resolve("css"));
         for (String script : scripts) {
             if (script.endsWith("/")) {
-                copyFolder("static/js/", script, dir.resolve("js"));
+                copyFolder(script, dir.resolve("js"));
             } else {
                 copyResource(new ClassPathResource("static/js/" + script), dir.resolve("js").resolve(script));
             }
@@ -56,7 +56,8 @@ public final class StaticAssets {
         return html.replace("=\"/js/", "=\"js/").replace("=\"/css/", "=\"css/");
     }
 
-    private static void copyFolder(String root, String folder, Path target) throws IOException {
+    private static void copyFolder(String folder, Path target) throws IOException {
+        String root = "static/js/";
         Resource[] files = new PathMatchingResourcePatternResolver().getResources("classpath:" + root + folder + "**/*.js");
         if (files.length == 0) {
             throw new IOException("no scripts in " + root + folder);

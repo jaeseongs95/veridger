@@ -14,6 +14,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.Cursors;
 import org.veridger.database.repository.KeywordMatch;
 import org.veridger.database.repository.SearchQueryRepository.Filter;
@@ -26,6 +28,7 @@ import org.veridger.domain.value.PageCursor;
  * order that is chosen again by every start of the JVM, so a restart made a good cursor {@code CURSOR_OTHER_FILTERS}. No
  * thread of one JVM can show that, so the cursor is made by a second JVM (this class is its main) and read by this one.
  */
+@VeridgerKind("CLI")
 class SearchCursorRestartTest {
 
     /** More than one element in both sets, so that two starts of the JVM list them in another order. */
@@ -35,10 +38,11 @@ class SearchCursorRestartTest {
     }
 
     /** The second JVM: prints the cursor of the first page of the search that the test asks for. */
-    static void main(String[] args) {
+    static void main() {
         System.out.println(new Cursors().encode(PageCursor.Kind.SEARCH, filter(), "2026-11-05T00:00:00Z|issue", "X-I-0001"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1342")
     @Test
     @DisplayName("a search cursor made by another start of the JVM is read for the same filters")
     void aCursorOfAnotherJvmIsReadForTheSameFilters(@TempDir Path dir) throws Exception {

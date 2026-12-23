@@ -41,7 +41,7 @@ final class TransferTicketCsrf {
         return new TicketRepository(header, valid);
     }
 
-    /** The handler that reads the token of the request from the ticket header and nowhere else, so no body is parsed. */
+    /** The handler that reads the token of the request from the ticket header only: it never parses the body. */
     static CsrfTokenRequestHandler handler() {
         return new HeaderOnlyHandler();
     }

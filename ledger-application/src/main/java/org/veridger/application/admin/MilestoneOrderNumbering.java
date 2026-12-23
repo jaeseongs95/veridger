@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
@@ -51,7 +52,7 @@ import org.veridger.domain.value.ProjectId;
 @Transactional
 public class MilestoneOrderNumbering {
 
-    private record Placed(MilestoneRepository.Placement milestone, Instant madeAt) {
+    private record Placed(MilestoneRepository.Placement milestone, @Nullable Instant madeAt) {
     }
 
     private static final Comparator<Placed> ORDER = Comparator
@@ -84,7 +85,7 @@ public class MilestoneOrderNumbering {
      *
      * @param createdByReceipts the earliest receipt that created each milestone (milestone id to its time)
      */
-    public MilestoneOrderBackfill.Numbered number(String project, Map<String, Instant> createdByReceipts) {
+    public MilestoneOrderBackfill.@Nullable Numbered number(String project, Map<String, Instant> createdByReceipts) {
         projectPinner.pin(ProjectId.of(project));
         List<MilestoneRepository.Placement> current = milestones.placements(project);
         if (current.stream().allMatch(m -> m.sortOrder() > 0)) {
@@ -153,7 +154,7 @@ public class MilestoneOrderNumbering {
      * row are JSON written by the ledger or carried over from an older one; changes that cannot be read are INTEGRITY_VIOLATION
      * naming the row.
      */
-    private String milestoneAfter(MilestoneEvidenceRepository.Mention mention) {
+    private @Nullable String milestoneAfter(MilestoneEvidenceRepository.Mention mention) {
         ChangeSet read = json.readStored(mention.changes(), ChangeSet.class, "history row " + mention.id());
         var change = read.entries().get("milestone");
         return change == null ? null : change.after();

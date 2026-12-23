@@ -18,6 +18,8 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.Environment;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * HK-049: the hook is a Spring Boot application without a web server, with one entry (an {@code ApplicationRunner}) and
@@ -25,12 +27,14 @@ import org.springframework.core.env.Environment;
  * {@code application.properties}; the runner itself is not started by the context runner (it reads the process streams: the
  * tests of the real jar run it, see {@code StartupOutputTest} of the process tests).
  */
+@VeridgerKind("INT")
 class HookApplicationTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withInitializer(new ConfigDataApplicationContextInitializer())
             .withUserConfiguration(HookApplication.class);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9349")
     @Test
     @DisplayName("HK-049 the application has exactly one ApplicationRunner (ResidentRunner), no CommandLineRunner, and HookExitCode as its ExitCodeGenerator")
     void oneEntryAndTheExitCodeGenerator() {
@@ -42,6 +46,7 @@ class HookApplicationTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9350")
     @Test
     @DisplayName("HK-049 the exit code of the process is the one the runner recorded: 0 until then, and SpringApplication.exit returns it")
     void exitCodeIsWhatTheRunnerRecorded() {
@@ -53,6 +58,7 @@ class HookApplicationTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9351")
     @Test
     @DisplayName("HK-049 no web server, no banner and no startup log line: the settings of application.properties")
     void quietCommandLineProgram() {
@@ -64,6 +70,7 @@ class HookApplicationTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9352")
     @Test
     @DisplayName("Main bootstrap preserves DefaultApplicationArguments LSP, SpringApplication.exit, and zero internal bean-name surgery")
     void mainBootstrapFollowsStandardSpringContract() throws Exception {

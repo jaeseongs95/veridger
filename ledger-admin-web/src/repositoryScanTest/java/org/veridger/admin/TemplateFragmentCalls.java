@@ -33,6 +33,8 @@ final class TemplateFragmentCalls {
     private static final Pattern HINT = Pattern.compile("@thymesVar id=\"(.+?)\" type=\"(.*)\"", Pattern.DOTALL);
     /** A named argument: a name, then a single equals sign (not the comparison {@code ==}). */
     private static final Pattern NAMED_ARGUMENT = Pattern.compile("([A-Za-z_]\\w*)\\s*=(?!=)(.*)", Pattern.DOTALL);
+    /** A comment, but not one whose content Thymeleaf reads as a part of the template. */
+    private static final Pattern COMMENT = Pattern.compile("<!--(?!/\\*/).*?-->", Pattern.DOTALL);
 
     /** A fragment without a parameter list and the names its opening hints declare, in their order. */
     record Fragment(String template, String name, List<String> declared) {
@@ -75,6 +77,40 @@ final class TemplateFragmentCalls {
             }
         }
         return new Result(checked, violations);
+    }
+
+    /**
+     * The elements that a call of a fragment takes with it by mistake. The name of a fragment in a call is a selector of
+     * Thymeleaf: it means the fragment of that name and every element with that tag. An element inside the fragment comes with
+     * it anyway; one elsewhere in the template is put out by each call, too.
+     *
+     * @param templates the template name (the path under the templates folder, without {@code .html}) to its text
+     */
+    static List<String> elementsTakenForFragments(Map<String, String> templates) {
+        Set<String> called = new LinkedHashSet<>();
+        templates.forEach((template, html) -> calls(template, html)
+                .forEach(call -> called.add(key(call.targetTemplate(), call.fragment()))));
+        List<String> taken = new ArrayList<>();
+        templates.forEach((template, source) -> {
+            String html = COMMENT.matcher(source).replaceAll(comment -> comment.group().replaceAll("[^\\n]", " "));
+            Matcher attribute = FRAGMENT_ATTRIBUTE.matcher(html);
+            while (attribute.find()) {
+                Matcher signature = FRAGMENT_SIGNATURE.matcher(value(attribute));
+                if (!signature.matches() || !called.contains(key(template, signature.group(1)))) {
+                    continue;
+                }
+                int start = html.lastIndexOf('<', attribute.start());
+                int end = endOfElement(html, start);
+                Matcher element = openingTag(signature.group(1)).matcher(html);
+                while (element.find()) {
+                    if (element.start() < start || element.start() >= end) {
+                        taken.add(template + ".html:" + lineOf(html, element.start()) + " <" + signature.group(1)
+                                + "> is taken for the fragment of line " + lineOf(html, start));
+                    }
+                }
+            }
+        });
+        return taken;
     }
 
     /** The fragments of a template that have no parameter list (or an empty one), each with the hints that open it. */
@@ -217,6 +253,34 @@ final class TemplateFragmentCalls {
             declared.add(hint.group(1));
             i = end + 3;
         }
+    }
+
+    private static Pattern openingTag(String name) {
+        return Pattern.compile("<" + Pattern.quote(name) + "(?=[\\s/>])", Pattern.CASE_INSENSITIVE);
+    }
+
+    /** The index after the closing tag of the element that starts at {@code start}. */
+    private static int endOfElement(String html, int start) {
+        int nameEnd = start + 1;
+        while (isNameChar(html.charAt(nameEnd)) || html.charAt(nameEnd) == ':') {
+            nameEnd++;
+        }
+        String name = html.substring(start + 1, nameEnd);
+        Matcher tag = Pattern.compile("<(/?)" + Pattern.quote(name) + "(?=[\\s/>])", Pattern.CASE_INSENSITIVE).matcher(html);
+        int depth = 0;
+        int from = start;
+        while (tag.find(from)) {
+            from = endOfTag(html, tag.end());
+            if (tag.group(1).isEmpty()) {
+                depth += html.charAt(from - 2) == '/' ? 0 : 1;
+            } else {
+                depth--;
+            }
+            if (depth == 0) {
+                return from;
+            }
+        }
+        throw new IllegalArgumentException("the element <" + name + "> of line " + lineOf(html, start) + " is not closed");
     }
 
     /** The index after the {@code >} that closes the opening tag; a {@code >} inside a quoted attribute value does not close it. */

@@ -4,6 +4,7 @@ package org.veridger.mcp.upload;
 
 import java.io.IOException;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.write.TestIngestFlow;
 import org.veridger.domain.value.AuthorId;
@@ -21,8 +22,8 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * The transfer of the chunks of a file of test results that {@code ledger_test_results} staged. The only credential is the
  * signed ticket of that file (header {@code X-Veridger-Upload}); it names the author and the staged file. The controller checks
- * that the ticket is for the file of the request, and the application that the author owns the file, that the file is still
- * staged and that the grant {@code test_upload} of the author is live, on every call. A refusal of the application is
+ * that the ticket is for the file of the request. On every call the application checks that the author owns the file, that
+ * the file is still staged and that the grant {@code test_upload} of the author is live. A refusal of the application is
  * answered by {@link org.veridger.mcp.security.McpHttpExceptionAdvice}, as on every HTTP endpoint of the server.
  */
 @RestController
@@ -63,7 +64,7 @@ public class TestIngestChunkController {
         return Progress.of(flow.progress(AuthorId.of(claims.author()), ingestId, claims.ciCredentialId()));
     }
 
-    private TestIngestTickets.Claims authorize(String ticket, String ingestId) {
+    private TestIngestTickets.Claims authorize(@Nullable String ticket, String ingestId) {
         return tickets.verify(ticket).filter(claims -> Objects.equals(claims.ingestId(), ingestId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
     }

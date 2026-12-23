@@ -8,12 +8,16 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.IssueQueryRepository;
 import org.veridger.database.repository.IssueSummary;
@@ -33,6 +37,7 @@ import org.veridger.domain.value.MaxRows;
  * has to give every row once, in the order of the list read in one piece, whichever date and direction orders it
  * and whatever equal times the rows have.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class ListSeekSqlTuningTest {
 
@@ -59,10 +64,13 @@ class ListSeekSqlTuningTest {
     private record Row(String id, Instant created, Instant updated) {
     }
 
+    private static Instant sortKey(DateQuery dates, Row row) {
+        return Objects.requireNonNull(dates.sortKey(row.created(), row.updated()), "sort key");
+    }
+
     /** Walks the list with a page size of 2 and compares with the one-piece list ordered the same way. */
-    private void walk(DateQuery dates, List<Row> all, BiFunction<MaxRows, Row, KeysetPage<Row>> page) {
-        Comparator<Row> key = Comparator.comparing((Row r) -> dates.sortKey(r.created(), r.updated()))
-                .thenComparing(Row::id);
+    private void walk(DateQuery dates, List<Row> all, BiFunction<MaxRows, @Nullable Row, KeysetPage<Row>> page) {
+        Comparator<Row> key = Comparator.comparing((Row r) -> sortKey(dates, r)).thenComparing(Row::id);
         List<String> expected = all.stream().sorted(dates.ascending() ? key : key.reversed()).map(Row::id).toList();
         List<String> seen = new ArrayList<>();
         Row last = null;
@@ -85,6 +93,7 @@ class ListSeekSqlTuningTest {
         return orders;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0119")
     @Test
     @DisplayName("an issue list walked page by page in each of the four date orders gives every row once, "
             + "in the order of the one-piece list, through equal times")
@@ -102,13 +111,14 @@ class ListSeekSqlTuningTest {
             walk(dates, all, (max, after) -> {
                 var found = queries.page(project.id(), IssueQueryRepository.Filter.NONE, max,
                         IssueQueryRepository.Order.NEWEST_FIRST, dates, after == null ? null
-                                : new IssueQueryRepository.Position(dates.sortKey(after.created(), after.updated()),
+                                : new IssueQueryRepository.Position(sortKey(dates, after),
                                         org.veridger.domain.value.IssueId.of(after.id())), null);
                 return new KeysetPage<>(found.rows().stream().map(row).toList(), found.truncated());
             });
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0118")
     @Test
     @DisplayName("spec and task lists walked page by page in each date order give every row once, in the "
             + "order of the one-piece list")
@@ -130,7 +140,7 @@ class ListSeekSqlTuningTest {
             walk(dates, specs, (max, after) -> {
                 var found = specQueries.page(project.id(), SpecQueryRepository.Filter.NONE, max, dates,
                         after == null ? null : new SpecQueryRepository.Position(
-                                dates.sortKey(after.created(), after.updated()),
+                                sortKey(dates, after),
                                 org.veridger.domain.value.SpecId.of(after.id())), null);
                 return new KeysetPage<>(found.rows().stream()
                         .map((SpecSummary s) -> new Row(s.id().value(), s.createdAt(), s.updatedAt())).toList(),
@@ -139,7 +149,7 @@ class ListSeekSqlTuningTest {
             walk(dates, tasks, (max, after) -> {
                 var found = taskQueries.page(project.id(), TaskQueryRepository.Filter.NONE, max, dates,
                         after == null ? null : new TaskQueryRepository.Position(
-                                dates.sortKey(after.created(), after.updated()),
+                                sortKey(dates, after),
                                 org.veridger.domain.value.TaskId.of(after.id())), null);
                 return new KeysetPage<>(found.rows().stream()
                         .map(t -> new Row(t.id().value(), t.createdAt(), t.updatedAt())).toList(),

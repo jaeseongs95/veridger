@@ -16,6 +16,8 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ByteArrayResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-036: where an installation keeps the attachments (the layout of the folders), what is rendered into the settings that the two
@@ -23,6 +25,7 @@ import org.springframework.core.io.ByteArrayResource;
  * folders with owner and mode is {@code PrepareHostCommandTest} (Linux) and {@code WindowsPlatformTest} (Windows); the first key is
  * {@code AttachmentSetupTest}.
  */
+@VeridgerKind("UNIT")
 class AttachmentDeployTest {
 
     private static Map<String, String> linux() {
@@ -53,6 +56,7 @@ class AttachmentDeployTest {
         return (EnumerablePropertySource<?>) sources.getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6270")
     @Test
     @DisplayName("ATA-036 the layout: Linux keeps the data in /var/lib/<name> and the attachments below it, the keys in /etc/<name>/attachment-keys (beside the secrets, SPL-004); Windows below its home (data, data/attachments); the key folder is never inside the attachment folder or the secret directory")
     void ata036_theLayout() {
@@ -73,6 +77,7 @@ class AttachmentDeployTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6271")
     @Test
     @DisplayName("ATA-036 the shared settings carry ledger.attachments.directory and key-directory of the layout on both platforms, never the active key id (setup writes it into local.yaml) and no key; the other keys keep their defaults")
     void ata036_theSharedSettings() throws IOException {
@@ -98,6 +103,7 @@ class AttachmentDeployTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6272")
     @Test
     @DisplayName("ATA-036 the MCP unit may write the attachment folder and nothing else, the admin unit keeps its settings folder as the one writable path (the admin web only reads the attachments)")
     void ata036_theSandboxOfTheUnits() {

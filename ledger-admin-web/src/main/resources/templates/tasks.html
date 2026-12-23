@@ -95,8 +95,8 @@
           <tr th:each="t : ${page.items()}" role="row">
             <!--/*@thymesVar id="t" type="org.veridger.application.read.ListService.TaskItem"*/-->
             <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Title</span><a th:href="@{/tasks/detail(id=${t.id()})}" th:text="${t.title()}">Title</a></td>
-            <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span th:class="'badge badge-' + ${t.state()}" th:text="${@labels.taskState(t.state())}">Active</span></td>
-            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a th:href="@{/tasks/detail(id=${t.id()})}" th:text="${t.id()}">ID</a></td>
+            <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span class="badge" th:data-state="${t.state()}" th:text="${@labels.taskState(t.state())}">Active</span></td>
+            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a class="code" th:href="@{/tasks/detail(id=${t.id()})}" th:text="${t.id()}">ID</a></td>
             <td th:replace="~{fragments :: milestoneCell(names=${t.milestones()}, path='/tasks', project=${choice.selected()})}"></td>
             <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{common.owner}">Owner</span><span th:text="${t.ownerActorId() != null} ? ${@sessionNames.label(t.ownerActorId())} : #{common.noneValue}">owner</span></td>
             <td th:replace="~{fragments :: dateCellLabeled(${t.updatedAt()}, #{col.updated})}">t</td>

@@ -31,7 +31,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * An OpenID Connect provider inside the test JVM (discovery document, key set and token endpoint on a loopback
- * port), so that the sign-in of the admin runs end to end, with the ID token validation of Spring Security, without any
+ * port). The sign-in of the admin so runs end to end, with the ID token validation of Spring Security and without any
  * connection to a real provider. The tests make the ID token the token endpoint hands out; the provider has no
  * login page (the "browser" of a test goes straight to the callback).
  */
@@ -44,10 +44,6 @@ public final class MockOidcProvider implements AutoCloseable {
     record Discovery(String issuer, String authorization_endpoint, String token_endpoint, String jwks_uri,
             List<String> response_types_supported, List<String> subject_types_supported,
             List<String> id_token_signing_alg_values_supported) {
-    }
-
-    /** The answer of the token endpoint. */
-    record TokenAnswer(String access_token, String token_type, long expires_in, String id_token) {
     }
 
     private final HttpServer server;
@@ -108,7 +104,8 @@ public final class MockOidcProvider implements AutoCloseable {
         server.createContext("/jwks", exchange -> reply(exchange, new JWKSet(key).toString()));
         server.createContext("/token", exchange -> {
             exchange.getRequestBody().readAllBytes();
-            reply(exchange, json.writeValueAsString(new TokenAnswer("access-token", "Bearer", 3600, idToken.get())));
+            reply(exchange, json.writeValueAsString(Map.of("access_token", "access-token", "token_type", "Bearer",
+                    "expires_in", 3600, "id_token", idToken.get())));
         });
     }
 

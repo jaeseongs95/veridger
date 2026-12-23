@@ -18,13 +18,16 @@ import java.util.Locale;
 import java.util.Properties;
 import java.util.ResourceBundle;
 import java.util.Set;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.ToolContract;
 
 /** DOM-027, VRF-008: the message bundles of the error codes and the validation reasons. */
+@VeridgerKind("UNIT")
 class MessagesTest {
 
     static List<ErrorCode> allCodes() {
@@ -57,7 +60,7 @@ class MessagesTest {
 
     @DisplayName("DOM-027: bundles have the same keys and cover every code")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom027_bundlesHaveTheSameKeysAndCoverEveryCode()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2095")
     void dom027_bundlesHaveTheSameKeysAndCoverEveryCode() {
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
         ResourceBundle ko = ResourceBundle.getBundle("messages/ledger-errors", Locale.of("ko"));
@@ -77,7 +80,7 @@ class MessagesTest {
 
     @DisplayName("VRF-008: the messages of the verification rules and the ids say what to do")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.vrf008_theMessagesOfTheVerificationRulesAndTheIdsSayWhatToDo()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2092")
     void vrf008_theMessagesOfTheVerificationRulesAndTheIdsSayWhatToDo() {
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
         ResourceBundle ko = ResourceBundle.getBundle("messages/ledger-errors", Locale.of("ko"));
@@ -109,7 +112,7 @@ class MessagesTest {
 
     @DisplayName("DOM-027: reason bundles have a pattern for every validation reason")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom027_reasonBundlesHaveAPatternForEveryValidationReason()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2101")
     void dom027_reasonBundlesHaveAPatternForEveryValidationReason() {
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-reasons", Locale.ROOT);
         ResourceBundle ko = ResourceBundle.getBundle("messages/ledger-reasons", Locale.of("ko"));
@@ -125,7 +128,7 @@ class MessagesTest {
             MessageFormat korean = new MessageFormat(ko.getString(reason.messageKey()));
             assertThat(korean.getFormatsByArgumentIndex()).as(reason.messageKey()).hasSameSizeAs(
                     english.getFormatsByArgumentIndex());
-            assertThat(english.format(new Object[] {"a", "b", "c"})).as(reason.messageKey()).doesNotContain("{");
+            assertThat(english.format(new Object[] {"a", "b", "c", "d"})).as(reason.messageKey()).doesNotContain("{");
         }
         assertThat(Set.copyOf(en.keySet())).as("no unused key").isEqualTo(expected);
         assertThat(new MessageFormat(en.getString("reason.MUST_BE_AT_MOST_CHARS")).format(new Object[] {"200"}))
@@ -134,7 +137,7 @@ class MessagesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom027_aJakartaTemplateNamesOneReason()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2094")
     void dom027_aJakartaTemplateNamesOneReason() {
         for (ValidationReason reason : ValidationReason.values()) {
             assertThat(ValidationReason.ofTemplate("{" + reason.messageKey() + "}")).isSameAs(reason);
@@ -146,23 +149,23 @@ class MessagesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom027_aValidationFailureCarriesThePathAndTheReasonSeparately()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2098")
     void dom027_aValidationFailureCarriesThePathAndTheReasonSeparately() {
         ValidationException e = ValidationException.invalid("ops", ValidationReason.MUST_HOLD_ITEMS, "1", "100");
         assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
         assertThat(e.args()).containsExactly("ops");
         assertThat(e.issues()).hasSize(1);
-        assertThat(e.issues().get(0).reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
-        assertThat(e.issues().get(0).reasonArgs()).containsExactly("1", "100");
-        assertThat(e.issues().get(0).allowed()).isEmpty();
+        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
+        assertThat(e.issues().getFirst().reasonArgs()).containsExactly("1", "100");
+        assertThat(e.issues().getFirst().allowed()).isEmpty();
         ValidationException closed = ValidationException.invalid("kind", ValidationReason.UNKNOWN_VALUE,
                 List.of("a", "b"), "x");
-        assertThat(closed.issues().get(0).allowed()).containsExactly("a", "b");
-        assertThat(closed.issues().get(0).reasonArgs()).containsExactly("x");
+        assertThat(closed.issues().getFirst().allowed()).containsExactly("a", "b");
+        assertThat(closed.issues().getFirst().reasonArgs()).containsExactly("x");
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ErrorTextsTest.projectMoveForbiddenSaysWhichRecordsCannotMove()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2261")
     @DisplayName("DOM-051: PROJECT_MOVE_FORBIDDEN names the issue, the issued ids of a specification and a task, and the specification with children")
     void projectMoveForbiddenSaysWhichRecordsCannotMove() {
         String english = errors(Locale.ROOT).getString("error.PROJECT_MOVE_FORBIDDEN");
@@ -175,7 +178,7 @@ class MessagesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ErrorTextsTest.verificationTextsNameTheReviewTools()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2260")
     @DisplayName("DOM-051: VERIFY_NEEDS_REVIEWER_LOGIN and the reason of a verification name ledger_review and ledger_review_correct, not a channel")
     void verificationTextsNameTheReviewTools() {
         for (Locale locale : List.of(Locale.ROOT, Locale.of("ko"))) {
@@ -186,14 +189,14 @@ class MessagesTest {
                     "ledger_transition", "ledger_correct", "ledger_batch");
             assertThat(reason).as(locale.toString()).contains("ledger_review", "ledger_review_correct");
             assertThat(error + reason).as(locale.toString()).doesNotContain("channel").doesNotContain("채널");
-            assertThat(TOOL.matcher(error + " " + reason).results().map(match -> match.group()).distinct().toList())
+            assertThat(TOOL.matcher(error + " " + reason).results().map(MatchResult::group).distinct().toList())
                     .as(locale.toString()).isNotEmpty().contains("ledger_review", "ledger_review_correct")
                     .isSubsetOf(ToolContract.WRITE);
         }
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.PasskeyCodesTest.nineCodesWithTheirMessagesInBothLanguages()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2218")
     @DisplayName("PSK-DOM-01: AdminCode has nine PASSKEY_ codes, PASSKEY_ALREADY_REGISTERED among them, and each has an English and a Korean message that differ")
     void nineCodesWithTheirMessagesInBothLanguages() throws IOException {
         List<AdminCode> passkeyCodes = Arrays.stream(AdminCode.values()).filter(code -> code.name().startsWith("PASSKEY_"))
@@ -214,7 +217,7 @@ class MessagesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.StorageUnsafeMessageTest.sfr005_messageNamesTheKindOfThePath()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2263")
     @DisplayName("SFR-005: the English and the Korean message of ARTIFACT_STORAGE_UNSAFE name the kind of the path (a regular file or a folder) and the detail, and do not speak of safety")
     void sfr005_messageNamesTheKindOfThePath() {
         String en = MessageFormat.format(ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT)
@@ -227,7 +230,7 @@ class MessagesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.StorageUnsafeMessageTest.sfr005_keyMissingMeansNoUsableKey()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2264")
     @DisplayName("SFR-005 (design edition 11): the messages of ARTIFACT_KEY_MISSING name the key id and say that the key file is missing, empty or of the wrong length (256 bits) in English and Korean; ARTIFACT_STORAGE_IO_ERROR stays the disk failure")
     void sfr005_keyMissingMeansNoUsableKey() {
         String en = MessageFormat.format(ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT)

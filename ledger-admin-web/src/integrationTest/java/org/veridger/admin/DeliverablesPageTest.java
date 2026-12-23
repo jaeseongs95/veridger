@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.CopyButton;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.write.RecordDeliverableCommand;
@@ -32,12 +33,15 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.util.HtmlUtils;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * DLM-09 .. DLM-14: the deliverables menu, the list of the deliverables of every project and the page of one deliverable, on an
+ * DLM-09 to DLM-14: the deliverables menu, the list of the deliverables of every project and the page of one deliverable, on an
  * installation without attachment settings (the files of an attachment are not read; the inline files are in
  * {@link AttachmentPagesTest}).
  */
+@VeridgerKind("INT")
 @AdminTest
 class DeliverablesPageTest {
 
@@ -105,6 +109,7 @@ class DeliverablesPageTest {
         return row.group();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7615")
     @Test
     @DisplayName("DLM-09: the menu has Deliverables between Release gates and History in the work group, current on the list and on "
             + "the page of one deliverable, with the breadcrumb of its name, in English and in Korean")
@@ -125,6 +130,7 @@ class DeliverablesPageTest {
         assertThat(page(browser, "/history")).doesNotContain("href=\"/deliverables\" aria-current");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7616")
     @Test
     @DisplayName("DLM-10: the list of a project shows each deliverable newest first with its time linked to its page (the list address "
             + "in from), the project, the target badge with the id linked to the target and its title, the kind, the summary as text, "
@@ -145,19 +151,23 @@ class DeliverablesPageTest {
                 "href=\"/deliverables?project=" + r.project().project() + "\">" + r.project().code() + "</a>",
                 ">Issue</span>", "href=\"/issues/" + r.issue() + "\">" + r.issue() + "</a>", ">Issue with evidence</span>",
                 ">Code change</span>", "Fixed the &lt;script&gt;alert(1)&lt;/script&gt; issue",
-                "class=\"badge badge-passed\">Passed</span>",
+                "class=\"badge\" data-state=\"passed\">Passed</span>",
                 "data-attachment-url=\"/attachments/", "/details?preview=false\"", "data-attachment-details",
                 "aria-controls=\"modal-history-attachment\"", Seeds.AUTHOR);
+        assertThat(issueRow).as("the buttons of each row have their own names")
+                .containsPattern("aria-label=\"[^\":]+: " + r.issue() + " / " + r.issueRow() + "\" title=\"")
+                .containsPattern("data-attachment-details[^>]*aria-label=\"[^\":]+: " + r.issue() + " / " + r.issueRow() + "\"");
         assertThat(issueRow).as("the kind badge stays on one line").contains(
                 "<td class=\"cell-nowrap col-p1\" role=\"cell\"><span class=\"cell-label\">Kind</span><span class=\"badge\" title=\"code_change\">Code change</span></td>");
         assertThat(issueRow).doesNotContain("<script>");
         String specRow = row(list, r.specRow());
         assertThat(specRow).contains(">Spec</span>", "href=\"/specs/detail?id=" + r.spec() + "\"",
                 "Spec with a &lt;b&gt;document&lt;/b&gt;", ">Document</span>", "Spec document");
-        assertThat(specRow).doesNotContain("data-attachment-url", "badge-passed").contains("class=\"muted\">—</span>");
+        assertThat(specRow).doesNotContain("data-attachment-url", "data-state=").contains("class=\"muted\">—</span>");
         assertThat(list).contains("<dialog id=\"modal-history-attachment\"", "data-attachment-body");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7617")
     @Test
     @DisplayName("DLM-11: each filter of the form narrows the list and is kept in the form; the kinds, checks with No check and the "
             + "attachment choices are offered; a filter with no match shows the empty state with the reset link; a filter value "
@@ -202,6 +212,7 @@ class DeliverablesPageTest {
         browser.perform(browser.get("/deliverables?milestone=1.0")).andExpect(status().isBadRequest());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7618")
     @Test
     @DisplayName("DLM-12: the page of one deliverable has its number, the target badge, id link and title, the project, who recorded it "
             + "and when, the deliverable card, the note that no file is archived, the way back to the list it came from and the "
@@ -221,15 +232,16 @@ class DeliverablesPageTest {
                 "class=\"deliverable-card\"", "<code>doc-1</code>", "Spec document",
                 "<h2 id=\"deliverable-attachment-heading\">Attached files</h2>",
                 "<p class=\"hint\">No file archived on the server</p>", Seeds.AUTHOR);
-        assertThat(spec).as("the copy button of the reference looks like the other copy buttons of the attachments")
-                .contains("<button type=\"button\" class=\"secondary btn-sm\" data-copy=\"doc-1\">Copy</button>")
-                .doesNotContain("class=\"ghost btn-sm\" data-copy");
+        assertThat(CopyButton.of(spec)).as("the copy button of the reference looks like the other copy buttons of the attachments, "
+                        + "and its name tells what it copies")
+                .containsExactly(new CopyButton(CopyButton.LOOK, "doc-1", "Copy: doc-1", "Copy"));
         assertThat(spec).doesNotContain("data-attachment-content", "deliverable-target-missing");
         String korean = page(browser, "/deliverables/" + r.specRow(), "ko");
         assertThat(korean).contains("<h1>산출물 #" + r.specRow() + "</h1>", ">목록으로</a>", ">대상 열기</a>",
                 "서버에 보관된 파일 없음");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7619")
     @Test
     @DisplayName("DLM-13: the way back from the page of one deliverable is the list it came from only for an address of the "
             + "deliverable list; another page, another site, a scheme-relative or a backslash address is the first page of the list; "
@@ -248,7 +260,7 @@ class DeliverablesPageTest {
         String issue = page(browser, "/deliverables/" + r.issueRow());
         assertThat(issue).contains("id=\"deliverable-back\" href=\"/deliverables\"",
                 "href=\"https://git.example/repo/commit/1\" title=\"https://git.example/repo/commit/1\" rel=\"noopener noreferrer\"",
-                "class=\"badge badge-passed\">Passed</span>", "data-attachment-content",
+                "class=\"badge\" data-state=\"passed\">Passed</span>", "data-attachment-content",
                 "Attachments are not configured on this installation");
         String notConfigured = "<span class=\"hint\">Attachments are not configured on this installation";
         assertThat(issue).as("the card of the deliverable agrees with the attachment section").contains(notConfigured)
@@ -259,6 +271,7 @@ class DeliverablesPageTest {
                 .doesNotContain("없거나 손상");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7620")
     @Test
     @DisplayName("DLM-14: the list and the page of one deliverable need the sign-in; an id that is not a number is 400 and an unknown "
             + "id is 404 (a page for a browser, a problem for a client)")

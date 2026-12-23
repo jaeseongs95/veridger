@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -29,6 +30,7 @@ import org.veridger.database.repository.WorkRuleMutationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.WorkRuleReadRepository.DraftRow;
 import org.veridger.database.repository.WorkRuleReadRepository.HeadRow;
+import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.database.repository.WorkRuleReadRepository.SetRow;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -49,7 +51,6 @@ import org.veridger.domain.value.Reason;
 import org.veridger.domain.workrule.WorkRuleSetCode;
 import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
-import org.veridger.domain.workrule.WorkRuleText;
 
 /**
  * Publishes immutable work-rule revisions and updates affected project heads.
@@ -60,6 +61,9 @@ import org.veridger.domain.workrule.WorkRuleText;
 @Service
 @Transactional
 public class WorkRulePublishService {
+
+    private static final Runnable NO_REAUTH_CHECK = () -> {
+    };
 
     public record DelegatedPublishOutcome(PublishResult result, List<PublishedRuleVer> changedVersions,
             List<String> retiredRuleIds) {
@@ -102,16 +106,29 @@ public class WorkRulePublishService {
      * Owner publish for a {@code PROJECT} or {@code SHARED} set. Pass {@code expectedDraftRev} from the admin web
      * preview ({@code VERSION_CONFLICT} on mismatch) or {@code null} from {@code ledger-cli rules-publish}.
      */
-    public PublishResult publishAsOwner(String rawSetCode, String rawReason, Long expectedDraftRev,
+    public PublishResult publishAsOwner(String rawSetCode, @Nullable String rawReason, @Nullable Long expectedDraftRev,
             OwnerIdentity actor) {
+        return publishAsOwner(rawSetCode, rawReason, expectedDraftRev, actor, NO_REAUTH_CHECK);
+    }
+
+    /**
+     * Owner publish that runs {@code requireGlobalReauth} after acquiring {@code work_rule_lock -> work_rule_set} when
+     * the locked set targets {@code all_projects}, so a concurrent toggle cannot bypass step-up verification.
+     */
+    public PublishResult publishAsOwner(String rawSetCode, @Nullable String rawReason, @Nullable Long expectedDraftRev,
+            OwnerIdentity actor, Runnable requireGlobalReauth) {
+        Objects.requireNonNull(requireGlobalReauth, "requireGlobalReauth");
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
-        String reason = WorkRuleText.requiredReason("reason", rawReason);
+        String reason = Reason.validated(rawReason);
         mut.lockSentinel();
         lockSetForPublish(code.value(), expectedDraftRev);
 
         SetRow set = read.findSet(code.value()).orElseThrow();
         if (set.state() != WorkRuleSetState.ACTIVE) {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
+        }
+        if (set.allProjects()) {
+            requireGlobalReauth.run();
         }
         List<DraftRow> drafts = read.draftsOfSet(code.value());
         PublishPlan plan = planner.planPublish(set, drafts, true);
@@ -129,7 +146,8 @@ public class WorkRulePublishService {
         if (set.kind() == WorkRuleSetKind.PROJECT) {
             WriteContext ownerCtx = new WriteContext(new GateSession(AuthorId.OWNER, Channel.ADMIN),
                     Reason.of(reason), OperationKey.parse(UUID.randomUUID().toString()));
-            appendRuleHistory(ownerCtx, set.projectId(), plan.nextRevNo(), newVersions, plan.retiredRuleIds());
+            appendRuleHistory(ownerCtx, Objects.requireNonNull(set.projectId(), "project_id"), plan.nextRevNo(),
+                    newVersions, plan.retiredRuleIds());
         }
         return new PublishResult(code.value(), plan.nextRevNo(), plan.setSha256(), affected, newVersions);
     }
@@ -142,7 +160,7 @@ public class WorkRulePublishService {
      * and returns the result (caller writes {@code history} and stamps its {@code session_grant}).
      */
     public DelegatedPublishOutcome publishDelegatedProjectSet(String projectId, String setCode, long expectedDraftRev,
-            String reason, String publisherAuthorId, BiConsumer<Long, String> ackCheckOnLockedHead) {
+            String reason, String publisherAuthorId, BiConsumer<Long, @Nullable String> ackCheckOnLockedHead) {
         mut.lockSentinel();
         lockSetForPublish(setCode, expectedDraftRev);
 
@@ -198,7 +216,7 @@ public class WorkRulePublishService {
         }
     }
 
-    private void lockSetForPublish(String setCode, Long expectedDraftRev) {
+    private void lockSetForPublish(String setCode, @Nullable Long expectedDraftRev) {
         if (expectedDraftRev == null) {
             if (!mut.lockSet(setCode)) {
                 throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode));
@@ -228,9 +246,9 @@ public class WorkRulePublishService {
         // 2. Insert immutable work_rule_ver (+ phases) and advance work_rule pointers
         for (RuleEntry rule : plan.activeRules()) {
             if (rule.newVersion()) {
-                mut.insertRuleVer(rule.ruleId(), rule.verNo(), rule.level(), rule.role(), rule.kindCode(),
-                        rule.adrRef(), rule.sourceQuote(), rule.overridesRuleId(), rule.sortOrder(), rule.phases(),
-                        rule.title(), rule.body(), publishedBy, now);
+                mut.insertRuleVer(new RuleVerRow(rule.ruleId(), setCode, rule.verNo(), rule.level(), rule.role(),
+                        rule.kindCode(), rule.adrRef(), rule.sourceQuote(), rule.overridesRuleId(), rule.sortOrder(),
+                        rule.phases(), rule.title(), rule.body(), publishedBy, now));
                 if (!rule.insertRuleRow()) {
                     mut.updateRulePointer(rule.ruleId(), rule.verNo(), WorkRuleSetState.ACTIVE);
                 }

@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /** Token-endpoint client authentication method of an OAuth 2.1 client. */
 public enum OAuthClientAuthMethod {
@@ -33,7 +34,7 @@ public enum OAuthClientAuthMethod {
     }
 
     /** Resolves an RFC 7591 {@code token_endpoint_auth_method} value without string switch bytecode. */
-    public static Optional<OAuthClientAuthMethod> fromWireValue(String value) {
+    public static Optional<OAuthClientAuthMethod> fromWireValue(@Nullable String value) {
         if (value == null) {
             return Optional.empty();
         }

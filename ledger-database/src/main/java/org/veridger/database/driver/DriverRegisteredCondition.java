@@ -17,7 +17,7 @@ import org.springframework.core.type.AnnotatedTypeMetadata;
 
 /**
  * True when an application can have its database: a registered JDBC driver that the product's own loader accepts (jar
- * present, digest as registered, class loadable), loaded once for the context. Otherwise none of the database beans exists: the admin web starts in setup mode (login and driver
+ * present, digest as registered, class loadable), loaded once for the context. Otherwise, none of the database beans exists: the admin web starts in setup mode (login and driver
  * registration only), and the command line tool refuses a command that needs the database with DRIVER_NOT_CONFIGURED
  * while {@code secret-set} and {@code driver-register} still run on a machine that has no JDBC driver. The admin web and
  * the command line tool use this one condition; the command line tool adds only the question which commands use the
@@ -27,7 +27,7 @@ import org.springframework.core.type.AnnotatedTypeMetadata;
  * filled from {@code spring.config.import} when conditions are evaluated; Boot's own conditions
  * ({@code @ConditionalOnProperty}, {@code @ConditionalOnBean}) cannot ask whether the registered jar still matches its
  * digest. {@link Condition} is the Spring Framework contract for exactly this decision
- * (https://docs.spring.io/spring-framework/reference/core/beans/java/composing-configuration-classes.html). A condition is
+ * (<a href="https://docs.spring.io/spring-framework/reference/core/beans/java/composing-configuration-classes.html">https://docs.spring.io/spring-framework/reference/core/beans/java/composing-configuration-classes.html</a>). A condition is
  * made by Spring with {@code new} before any bean exists, so the {@link DriverLoader} is made here with {@code new} as
  * well, and not injected.
  *

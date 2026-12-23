@@ -17,7 +17,7 @@ import java.util.Set;
  * {@code CREATE_NEW}, so two processes that race for the same key never overwrite each other. The one that finds the
  * file already there gets {@code false} and reads the winner's file.
  *
- * <p>ceiling: a process that reads the file in the moment between the winner's create and its write (a few hundred
+ * <p>ceiling: a process that reads the file after the winner created it and before the winner wrote it (a few hundred
  * bytes) sees an empty file and refuses with {@link HostKeyException.Reason#CORRUPT}; the hook call is denied once and
  * the next call works. Within one process (the resident program, the one process that answers the calls of a key folder)
  * {@link HostKeyStore#load} takes turns and the window does not exist; between processes it remains. A temporary file plus

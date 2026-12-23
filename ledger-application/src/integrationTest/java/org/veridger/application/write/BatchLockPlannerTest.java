@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.domain.value.AuthorId;
@@ -21,6 +23,7 @@ import org.veridger.domain.value.TaskId;
  * takes, the entities that it pins and the grants that it authorizes are the same as before: the discovery is read-only and runs
  * before any operation, so an id that an earlier operation found need not be looked up again.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class BatchLockPlannerTest {
 
@@ -43,6 +46,7 @@ class BatchLockPlannerTest {
         return ops;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8898")
     @Test
     @DisplayName("the entities named by 1, 10 and 33 rounds of operations are pinned and authorized the same, and the planner reads them with the same statements")
     void theStatementsOfThePlannerDoNotGrowWithTheOperations(Scenario s) {

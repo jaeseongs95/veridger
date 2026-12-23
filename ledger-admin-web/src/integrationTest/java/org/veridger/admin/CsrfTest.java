@@ -18,14 +18,18 @@ import org.veridger.admin.support.Browser.Form;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** ADM-013, ADM-015: the CSRF token of Spring Security decides; the ledger workflow has no endpoint here. */
+@VeridgerKind("INT")
 @AdminTest
 class CsrfTest {
 
     @Autowired
     private MockMvc mvc;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7613")
     @Test
     @DisplayName("ADM-013: a post without the token, with a wrong token, or with only X-Requested-With is 403 CSRF_REJECTED; "
             + "with the token it succeeds")
@@ -51,6 +55,7 @@ class CsrfTest {
         return Stream.of("/api/save", "/api/transition", "/api/correct", "/api/record_fix", "/api/review");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7614")
     @ParameterizedTest
     @MethodSource("workflowPaths")
     @DisplayName("ADM-015: there is no ledger-workflow endpoint (404 or 405), also for a signed-in owner with a token")

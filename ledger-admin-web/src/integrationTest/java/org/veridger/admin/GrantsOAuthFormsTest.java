@@ -20,6 +20,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.FlashMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -32,11 +34,12 @@ import org.veridger.application.admin.SessionAliasService;
 import org.veridger.testing.TestOwners;
 
 /**
- * GRX-14 .. GRX-16: the forms of the session grants page and of the OAuth console against the server. Each change goes back to
+ * GRX-14 to GRX-16: the forms of the session grants page and of the OAuth console against the server. Each change goes back to
  * the page of the list it was sent from (its narrowing, order, page and selected session), and only to that page of that list;
  * a refusal shows the same page again with the form open; the dangerous changes need the name typed again, also when the
  * browser's check is passed by.
  */
+@VeridgerKind("INT")
 @AdminTest
 class GrantsOAuthFormsTest {
 
@@ -52,6 +55,7 @@ class GrantsOAuthFormsTest {
     @Autowired
     private SessionAliasService aliases;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7696")
     @Test
     @DisplayName("GRX-14: every change of the grants page goes back to the page it was sent from with the session of the form selected (a deletion without one), and puts the focus on the control that started it; another address, a path that is not the list or an unknown parameter goes back to the list without a narrowing")
     void grx14_changesGoBackToThePageTheyCameFrom() throws Exception {
@@ -63,7 +67,7 @@ class GrantsOAuthFormsTest {
         String csrf = owner.csrfOf("/grants");
 
         owner.perform(owner.form("/grants/author", Form.of("author", author, "alias", "Form one", "project",
-                        project.project(), "scopes", "issue", "returnTo", page), csrf))
+                        project.project(), "scopes", "issue_create", "returnTo", page), csrf))
                 .andExpect(redirectedUrl("/grants?host=" + host + "&status=granted&sort=recent&session=" + author
                         + "&limit=25"))
                 .andExpect(flash().attribute("focusTarget", "edit-scopes-" + project.project()));
@@ -77,7 +81,7 @@ class GrantsOAuthFormsTest {
         assertThat(shown).as("the page marks the control that started the change, and only it")
                 .containsPattern("id=\"session-alias-edit\"[^>]*data-form-result=\"true\" data-grants-focus=\"true\"")
                 .doesNotContainPattern("id=\"session-detail-title\"[^>]*data-grants-focus");
-        owner.perform(owner.form("/grants/sync", Form.of("author", author, "project", project.project(), "scopes", "issue",
+        owner.perform(owner.form("/grants/sync", Form.of("author", author, "project", project.project(), "scopes", "issue_create",
                         "scopes", "verify", "returnTo", selected), csrf))
                 .andExpect(redirectedUrl(selected))
                 .andExpect(flash().attribute("focusTarget", "edit-scopes-" + project.project()));
@@ -93,18 +97,19 @@ class GrantsOAuthFormsTest {
                     .andExpect(redirectedUrl("/grants?limit=50"));
         }
         owner.perform(owner.form("/grants/author", Form.of("author", author, "project", project.project(), "scopes",
-                        "task", "returnTo", "//evil.example/grants"), csrf))
+                        "task_create", "returnTo", "//evil.example/grants"), csrf))
                 .andExpect(redirectedUrl("/grants?session=" + author + "&limit=50"));
         assertThat(aliases.sessionsFor(List.of(author))).extracting(LedgerSession::alias).containsOnly("Form one");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7697")
     @Test
     @DisplayName("GRX-15: a refused change shows the page it was sent from again with its form open and the narrowing kept; a deletion needs the name of the session typed again, checked by the server: another name, none, or a stale generation deletes nothing; it needs the CSRF token")
     void grx15_refusalsKeepThePageAndDeletionNeedsTheName() throws Exception {
         Seeded project = seeds.project();
         String host = "gof" + SEQUENCE.incrementAndGet();
         String author = host + ":named";
-        aliases.grant(new GrantCommand(author, project.project(), List.of("issue"), null, null), "Typed name",
+        aliases.grant(new GrantCommand(author, project.project(), List.of("issue_create"), null, null), "Typed name",
                 TestOwners.OWNER);
         String unnamed = host + ":unnamed";
         String selected = "/grants?host=" + host + "&session=" + author + "&limit=25";
@@ -119,20 +124,20 @@ class GrantsOAuthFormsTest {
                 "<option value=\"" + host + "\" selected=\"selected\">", "data-session-id=\"" + author + "\"");
 
         owner.perform(owner.form("/grants/author", Form.of("author", unnamed, "alias", "", "project", project.project(),
-                        "scopes", "issue", "returnTo", selected), csrf))
+                        "scopes", "issue_create", "returnTo", selected), csrf))
                 .andExpect(status().isBadRequest());
         assertThat(grants.live(unnamed)).isEmpty();
         String withoutName = host + ":without-name";
-        grants.grant(new GrantCommand(withoutName, project.project(), List.of("issue"), null, null), TestOwners.OWNER);
+        grants.grant(new GrantCommand(withoutName, project.project(), List.of("issue_create"), null, null), TestOwners.OWNER);
         owner.perform(owner.form("/grants/author", Form.of("author", withoutName, "alias", "", "project",
-                project.project(), "scopes", "task", "returnTo", selected), csrf))
+                project.project(), "scopes", "task_create", "returnTo", selected), csrf))
                 .andExpect(status().isBadRequest());
         assertThat(grants.live(withoutName)).as("a listed session without a name needs one too").hasSize(1);
         owner.perform(owner.form("/grants/author", Form.of("author", author, "project", project.project(), "scopes",
-                "task", "returnTo", selected), csrf)).andExpect(status().is3xxRedirection());
+                "task_create", "returnTo", selected), csrf)).andExpect(status().is3xxRedirection());
         assertThat(grants.live(author)).as("a named session keeps its name without the field").hasSize(2);
         owner.perform(owner.form("/grants/sync", Form.of("author", author, "project", project.project(), "scopes",
-                "issue", "returnTo", selected), csrf)).andExpect(status().is3xxRedirection());
+                "issue_create", "returnTo", selected), csrf)).andExpect(status().is3xxRedirection());
         assertThat(owner.perform(owner.get(selected)).andReturn().getResponse().getContentAsString())
                 .contains("Typed name");
         String elsewhere = owner.perform(owner.get("/grants?host=" + host + "&limit=1&session=" + author))
@@ -165,10 +170,11 @@ class GrantsOAuthFormsTest {
                 .andExpect(flash().attribute("focusTarget", "sessions-directory-title"));
         assertThat(grants.live(author)).isEmpty();
         owner.perform(owner.form("/grants/author", Form.of("author", author, "alias", "", "project", project.project(),
-                "scopes", "issue", "returnTo", selected), csrf)).andExpect(status().isBadRequest());
+                "scopes", "issue_create", "returnTo", selected), csrf)).andExpect(status().isBadRequest());
         assertThat(grants.live(author)).as("a deleted session is granted again only with a name").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7698")
     @Test
     @DisplayName("GRX-16: the OAuth console names the refused lines of the redirect URIs and keeps the registration open; it shows the credentials once and never caches the page; the client list shows the active clients by default and every one with all, a page at a time; a revocation of a client needs its name, and every form goes back to the page of the console it came from")
     void grx16_oauthConsoleForms() throws Exception {
@@ -180,13 +186,22 @@ class GrantsOAuthFormsTest {
                         "https://ok.example/cb\nftp://bad.example/cb\nhttp://remote.example/cb\n\nhttp://127.0.0.1:9/cb",
                         "authMethod", "none", "returnTo", "/oauth?clients=all&limit=25"), csrf))
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(refused).contains("Line 2, 3: use an https:// address", "id=\"modal-register-client\"",
+        assertThat(refused).contains("Line 2, 3: use the scheme https", "id=\"modal-register-client\"",
                 "data-open-on-load=\"true\"", "ftp://bad.example/cb", "aria-invalid=\"true\"",
                 "name=\"returnTo\" value=\"/oauth?clients=all&amp;limit=25\"");
         String korean = owner.perform(owner.form("/oauth/clients", Form.of("clientName", name, "redirectUrisText",
                         "ftp://bad.example/cb", "authMethod", "none"), csrf).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
         assertThat(korean).contains("1번째 줄:");
+        String badMethod = owner.perform(owner.form("/oauth/clients", Form.of("clientName", name, "redirectUrisText",
+                        "https://ok.example/cb", "authMethod", "no_such_method"), csrf))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        int methods = badMethod.indexOf("class=\"form-field oauth-auth-methods\"");
+        assertThat(methods).as("the group of the authentication methods").isPositive();
+        assertThat(badMethod.substring(methods, badMethod.indexOf('>', methods)))
+                .as("the group names the sentence of its error").contains("aria-invalid=\"true\"")
+                .contains("aria-describedby=\"oauth-auth-method-error\"");
+        assertThat(badMethod).contains("id=\"oauth-auth-method-error\" class=\"field-error\"");
 
         FlashMap created = owner.perform(owner.form("/oauth/clients", Form.of("clientName", name, "redirectUrisText",
                         "https://forms.example.test/cb", "authMethod", "client_secret_basic", "returnTo",

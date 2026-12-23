@@ -7,7 +7,7 @@ import org.gradle.api.Project;
 
 /**
  * The checks of the root project: the plugins and their dependencies (the build script classpath of the root project, which
- * `./gradlew buildEnvironment` lists) hold no artifact that a trust rule of the verification metadata matches. Also the summary of
+ * `./gradlew buildEnvironment` lists) hold no artifact that a trust rule of the verification metadata matches. Also, the summary of
  * the test times of all modules ({@link TestTimeSummary}).
  */
 public class RootChecksPlugin implements Plugin<Project> {

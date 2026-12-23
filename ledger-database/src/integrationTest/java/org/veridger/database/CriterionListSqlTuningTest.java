@@ -12,6 +12,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.CriterionQueryRepository;
 import org.veridger.database.repository.DateQuery;
@@ -36,6 +38,7 @@ import org.veridger.domain.value.OperationKey;
  * history (first CREATE or IMPORT, last row of any kind), a criterion without history has no dates, and the date
  * filters and the date order still see the same rows as the list without them.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class CriterionListSqlTuningTest {
 
@@ -78,6 +81,7 @@ class CriterionListSqlTuningTest {
         return project;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0154")
     @Test
     @DisplayName("the dates shown without a date condition are the first CREATE/IMPORT and the last history row, "
             + "absent without history")
@@ -96,6 +100,7 @@ class CriterionListSqlTuningTest {
         assertThat(page.truncated()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0155")
     @Test
     @DisplayName("pages through ids keep their dates and end exactly where the list ends; count equals the list")
     void pagesKeepDatesAndTheCountEqualsTheList() {
@@ -119,6 +124,7 @@ class CriterionListSqlTuningTest {
                 DateQuery.NONE)).isEqualTo(2L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0153")
     @Test
     @DisplayName("a date range or a date order still joins the history: same dates, rows without history "
             + "follow the rule of the order, count equals the filtered list")

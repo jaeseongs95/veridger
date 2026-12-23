@@ -3,6 +3,7 @@
 package org.veridger.domain.context;
 
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What the current request called, carried by {@link ScopedValue}s like {@link ActorScope}: the tool binding of the MCP
@@ -20,14 +21,14 @@ public final class ToolScope {
 
     public static final ScopedValue<String> TOOL_NAME = ScopedValue.newInstance();
 
-    public static final ScopedValue<String> ARGUMENTS_DIGEST = ScopedValue.newInstance();
+    public static final ScopedValue<@Nullable String> ARGUMENTS_DIGEST = ScopedValue.newInstance();
 
     private ToolScope() {
     }
 
     /** The name of the tool being called; empty outside a tool call. */
     public static Optional<String> current() {
-        return TOOL_NAME.isBound() ? Optional.ofNullable(TOOL_NAME.get()) : Optional.empty();
+        return TOOL_NAME.isBound() ? Optional.of(TOOL_NAME.get()) : Optional.empty();
     }
 
     /**

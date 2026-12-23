@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.DomainFixtures;
 import org.veridger.domain.Expect;
 import org.veridger.domain.model.HistoryEntry;
@@ -17,24 +18,27 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 
 /** DOM-045: the verification states, the review returns and the reversal of a return. */
+@VeridgerKind("UNIT")
 class LifecycleStateTest {
 
-    private static HistoryEntry create(String reason) {
+    private static final String REASON = "a reason of enough length";
+
+    private static HistoryEntry create() {
         return new HistoryEntry(null, DomainFixtures.NOW, AuthorId.OWNER, Channel.AUTHOR.login(),
                 ActorAssurance.DECLARED, HistoryEntity.ISSUE, "E2E-I-0001", HistoryOp.CREATE, null, null,
-                JsonDocument.EMPTY_OBJECT, null, reason, null, null, null,
+                JsonDocument.EMPTY_OBJECT, null, REASON, null, null, null,
                 new OperationKey(UUID.randomUUID().toString()), null, null);
     }
 
     private static HistoryEntry transition(String from, String to, Channel channel) {
         return new HistoryEntry(null, DomainFixtures.NOW, AuthorId.OWNER, channel.login(), ActorAssurance.DECLARED,
                 HistoryEntity.ISSUE, "E2E-I-0001", HistoryOp.TRANSITION, from, to, JsonDocument.EMPTY_OBJECT,
-                JsonDocument.EMPTY_OBJECT, "a reason of enough length", null, null, null,
+                JsonDocument.EMPTY_OBJECT, REASON, null, null, null,
                 new OperationKey(UUID.randomUUID().toString()), null, null);
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValueKnowledgeTest.verificationOfStoredStates()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2144")
     @DisplayName("DOM-045 verification state check across all entities")
     void verificationOfStoredStates() {
         assertThat(LifecycleState.isVerification(HistoryEntity.TASK, "VERIFIED")).isTrue();
@@ -53,12 +57,12 @@ class LifecycleStateTest {
         assertThat(transition("RESOLVED", "VERIFIED", Channel.REVIEWER).involvesVerification()).isTrue();
         assertThat(transition("VERIFIED", "OPEN", Channel.AUTHOR).involvesVerification()).isTrue();
         assertThat(transition("OPEN", "DISPUTED", Channel.AUTHOR).involvesVerification()).isFalse();
-        assertThat(create("a reason of enough length").involvesVerification()).isFalse();
-        Expect.invalid(() -> transition("RESOLVED", "VERIFIED", Channel.AUTHOR));
+        assertThat(create().involvesVerification()).isFalse();
+        Expect.assertNotStorable(transition("RESOLVED", "VERIFIED", Channel.AUTHOR));
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValueKnowledgeTest.reversalOfAReturnIsAReviewDecision()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2137")
     @DisplayName("the undoing of a return is a review decision, whatever the entity; a return goes back from the reported state to the "
             + "working one; a verifying or reported move by the reviewer involves verification, the author may not verify")
     void reversalOfAReturnIsAReviewDecision() {
@@ -86,6 +90,6 @@ class LifecycleStateTest {
         assertThat(transition("OPEN", "RESOLVED", Channel.REVIEWER).involvesVerification()).isTrue();
         assertThat(transition("OPEN", "VERIFIED", Channel.REVIEWER).involvesVerification()).isTrue();
         assertThat(transition("OPEN", "RESOLVED", Channel.AUTHOR).involvesVerification()).isFalse();
-        Expect.invalid(() -> transition("OPEN", "VERIFIED", Channel.AUTHOR));
+        Expect.assertNotStorable(transition("OPEN", "VERIFIED", Channel.AUTHOR));
     }
 }

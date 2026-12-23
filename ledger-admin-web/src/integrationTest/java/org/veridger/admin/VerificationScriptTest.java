@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.HeadlessBrowser;
@@ -30,9 +32,6 @@ import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.RecordVerificationService;
-import org.veridger.application.write.TestSyncCommand;
-import org.veridger.application.write.TestSyncCommand.CaseInput;
-import org.veridger.application.write.TestSyncService;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.testing.TestOwners;
@@ -40,10 +39,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * VER-34 .. VER-35: the verification screens in a real browser engine (as {@link MilestoneDialogScriptTest}): the page the application
+ * VER-34 and VER-35: the verification screens in a real browser engine (as {@link MilestoneDialogScriptTest}): the page the application
  * renders is saved with its scripts and styles and opened by a headless Chrome or Edge, which runs the scripts and a scenario of
  * the test. A form that no script stops is recorded, not sent.
  */
+@VeridgerKind("INT")
 @AdminTest
 class VerificationScriptTest {
 
@@ -93,8 +93,6 @@ class VerificationScriptTest {
     @Autowired
     private MilestoneService milestones;
     @Autowired
-    private TestSyncService testSync;
-    @Autowired
     private BatchService batch;
 
     @TempDir
@@ -115,6 +113,7 @@ class VerificationScriptTest {
                 Seeds.REASON, null, null, null)).id();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7930")
     @Test
     @DisplayName("VER-34: in the browser, the state panel warns only when the completion is chosen, shows the waiver field then, names the button after a waiver reason, and sends the reason with the form")
     void completionWarningAndWaiver() throws Exception {
@@ -169,6 +168,7 @@ class VerificationScriptTest {
         assertThat(result.get("status").asString()).isEqualTo("Verified: failed");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7931")
     @Test
     @DisplayName("VER-35: in the browser, the menu item of the list is current, the waiver reason is a visible row under its completion that the result cell names, and the detail page opens the retraction dialog with a required reason")
     void listAndDetail() throws Exception {
@@ -220,6 +220,7 @@ class VerificationScriptTest {
                 .contains("reason=Recorded against the wrong task by mistake.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7932")
     @Test
     @DisplayName("Retraction 4xx failure automatically reopens the retraction dialog with error alert and preserved reason; retracted timestamp is localized")
     void retractFailureReopensModalAndLocalizesRetractedTimestamp() throws Exception {
@@ -264,6 +265,7 @@ class VerificationScriptTest {
         assertThat(retracted.get("text").asString()).isNotEmpty().isNotEqualTo(retracted.get("datetime").asString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7933")
     @Test
     @DisplayName("In the browser, the status panel warns about unmet tests only on completion, shows the test waiver field, updates the submit label, and posts testsWaivedReason")
     void testGateCompletionWarningAndWaiverInBrowser() throws Exception {
@@ -275,16 +277,12 @@ class VerificationScriptTest {
                 List.of("test_sync", "test_scope"), null, null), TestOwners.OWNER);
         milestones.add(project.project(), "15.1.0", null);
         String msId = milestones.list(project.project(), true).getFirst().id();
-        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, null,
-                null, List.of("15.1.0"), false,
-                List.of(new CaseInput("UI", "ui::gate", "UI gate check", "Verify task test gate UI flow.",
-                        null, null, null, "P1", "junit", null, null, false)),
-                List.of(), "c1", Seeds.REASON));
+        String gateCase = seeds.testCase(project, "UI", "UI gate check", "15.1.0");
         String task = seeds.task(project, "Task blocked by test gate");
         milestones.changeItemLink(project.project(), msId, HistoryEntity.TASK, task, true);
         batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
-                new BatchOpInput.TestScope(project.project(), "task", task, "add", null, null, "INCLUDE", "PREFIX",
-                        "ui::", null, Seeds.REASON)));
+                new BatchOpInput.TestScope(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE",
+                        gateCase, null, Seeds.REASON)));
 
         JsonNode result = run("/tasks/detail?id=" + task, """
                 const awm = window.awm;

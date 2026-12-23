@@ -92,7 +92,7 @@ final class TestWorkspace implements AutoCloseable {
         }
     }
 
-    /** The last refusal of a delete: there is one whenever the wait ends unsuccessfully, since Waits.until tries before it sleeps. */
+    /** Why the last deletion was refused. A wait that ends unsuccessfully has a refusal, since the wait tries before it sleeps. */
     private static FileSystemException refusal(AtomicReference<@Nullable FileSystemException> lastRefusal) {
         return Objects.requireNonNull(lastRefusal.get(), "Waits.until tries the condition before it sleeps");
     }

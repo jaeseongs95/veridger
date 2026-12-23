@@ -3,7 +3,6 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,6 +13,8 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthKeyBootstrapService;
 import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
@@ -25,7 +26,7 @@ import org.veridger.attestation.Ed25519Jws;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.rule.OAuthKeyState;
 
@@ -35,6 +36,7 @@ import org.veridger.domain.rule.OAuthKeyState;
  * is refused; the key that signs can only be one that is loaded. At startup the active key on disk stays active, a
  * verify-only key on disk signs again when no active key is on disk, and an empty key list is refused.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthKeyFilesTest {
 
@@ -44,6 +46,7 @@ class OAuthKeyFilesTest {
         return (InfrastructureException) failure;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8429")
     @Test
     @DisplayName("OAP-16: a missing key directory is made with its parents and holds one new key, which a second start loads again")
     void missingDirectoryIsMade(@TempDir Path root) {
@@ -56,6 +59,7 @@ class OAuthKeyFilesTest {
         assertThat(store.requireActiveSigningMaterial().keyId()).isEqualTo(first.getFirst().keyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8430")
     @Test
     @DisplayName("OAP-16: a key file without both lines, named for another key or with an unreadable key is refused as an unusable signing key")
     void brokenKeyFilesAreRefused(@TempDir Path root) throws Exception {
@@ -77,6 +81,7 @@ class OAuthKeyFilesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8431")
     @Test
     @DisplayName("OAP-16: a key path that is a file is refused as unsafe storage")
     void keyPathThatIsAFile(@TempDir Path root) throws Exception {
@@ -85,6 +90,7 @@ class OAuthKeyFilesTest {
                 InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8432")
     @Test
     @DisplayName("OAP-16: no key signs before one is loaded, an unknown key cannot be chosen, an in-memory key signs, and an unreadable public key row cannot be published")
     void keyChoiceAndPublication() {
@@ -104,6 +110,7 @@ class OAuthKeyFilesTest {
                 null)))).code()).isEqualTo(InfrastructureCode.INTEGRITY_VIOLATION);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8433")
     @Test
     @DisplayName("OAP-16: a new key file beside the active key is recorded as verify-only, and of two active keys on disk one stays active")
     void newKeyBesideTheActiveOne(Scenario s, @TempDir Path keys, @TempDir Path other) throws Exception {
@@ -114,7 +121,11 @@ class OAuthKeyFilesTest {
         LoadedKey extra = new OAuthKeyStore().prepareOnDisk(other).getFirst();
         Path copied = keys.resolve(extra.keyId() + ".ed25519");
         Files.copy(other.resolve(extra.keyId() + ".ed25519"), copied);
-        org.veridger.files.FileModes.apply(copied, org.veridger.files.FileModes.PRIVATE);
+        // a copy takes the entries its folder hands down (the read of a folder, which may run a file): the operator who puts a key
+        // in the folder gives it the protection of a key file, as the store gives the keys it writes
+        org.veridger.files.FileProtection.select(copied, fs -> new org.veridger.files.FileProtection.Acl(
+                org.veridger.files.ProcessAccount.principal(fs), org.veridger.files.ServicePrincipalAcl.principal(fs), true))
+                .orElseThrow().settle(copied, false);
 
         assertThat(bootstrap.reconcileDatabase(store.prepareOnDisk(keys)).keyId()).isEqualTo(active.keyId());
         assertThat(rows.findByKeyId(extra.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);
@@ -129,6 +140,7 @@ class OAuthKeyFilesTest {
                 .isEqualTo(OAuthKeyState.VERIFY_ONLY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8434")
     @Test
     @DisplayName("OAP-16: at startup the active key on disk stays active, a verify-only key on disk signs again when no active key is on disk, and an empty key list is refused")
     void reconciliation(Scenario s, @TempDir Path first, @TempDir Path second) {
@@ -147,7 +159,7 @@ class OAuthKeyFilesTest {
         assertThat(back.state()).isEqualTo(OAuthKeyState.ACTIVE);
         assertThat(rows.findByKeyId(current.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);
 
-        Expect.fails(() -> bootstrap.reconcileDatabase(List.of()), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> bootstrap.reconcileDatabase(null), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> bootstrap.reconcileDatabase(List.of()), "diskKeys", ValidationReason.REQUIRED);
+        Expect.refused(() -> bootstrap.reconcileDatabase(null), "diskKeys", ValidationReason.REQUIRED);
     }
 }

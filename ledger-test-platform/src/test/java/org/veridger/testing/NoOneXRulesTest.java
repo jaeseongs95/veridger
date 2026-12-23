@@ -11,15 +11,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** ARC-1X-04, OPK-017: the text rules of the test platform find what they are made for and never pass because a root is missing. */
+@VeridgerKind("UNIT")
 class NoOneXRulesTest {
 
     @TempDir
     Path directory;
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.NoOneXRulesTest.aMissingRootIsAProblem()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1767")
     @DisplayName("ARC-1X-04 / M1X-005 a root that does not exist is a problem, not a silent pass (a rule that cannot find the sources "
             + "checks nothing)")
     void aMissingRootIsAProblem() {
@@ -27,7 +29,7 @@ class NoOneXRulesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.NoOneXRulesTest.textThatNamesOneXIsFound()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1768")
     @DisplayName("ARC-1X-04 / M1X-005 a Java or SQL file that names 1.x is found with its file and line; other file types and clean "
             + "files are not")
     void textThatNamesOneXIsFound() throws IOException {
@@ -41,7 +43,7 @@ class NoOneXRulesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.NoOneXRulesTest.aMissingRootIsAProblemForTheRetiredNames()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1765")
     @DisplayName("OPK-017 a root that does not exist is a problem for the retired request key rule too")
     void aMissingRootIsAProblemForTheRetiredNames() {
         assertThat(NoOneXRules.retiredRequestKeyText(directory.resolve("no-such-folder"))).singleElement().asString()
@@ -49,14 +51,28 @@ class NoOneXRulesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.NoOneXRulesTest.retiredRequestKeyNamesAreFound()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1766")
     @DisplayName("OPK-017 the retired names of the request key in a Java, SQL or properties file are found with file and line; the words "
             + "'request id', operationKey, OPERATION_CONFLICT and request_receipt and other file types are not")
     void retiredRequestKeyNamesAreFound() throws IOException {
-        Files.writeString(directory.resolve("A.java"), "class A {\n    String request" + "_id;\n}\n");
-        Files.writeString(directory.resolve("b.sql"), "-- ok\nCREATE TABLE t (batch_request" + "_id VARCHAR(36));\n");
-        Files.writeString(directory.resolve("c.properties"), "param.x=the request id of a call\nparam.y=uses Request" + "Id\n");
-        Files.writeString(directory.resolve("E.java"), "record E(String request" + "Id) {}\nenum F { REQUEST" + "_ID }\n");
+        // the names are completed at run time, so this source does not hold them itself
+        Files.writeString(directory.resolve("A.java"), """
+                class A {
+                    String request%s;
+                }
+                """.formatted("_id"));
+        Files.writeString(directory.resolve("b.sql"), """
+                -- ok
+                CREATE TABLE t (batch_request%s VARCHAR(36));
+                """.formatted("_id"));
+        Files.writeString(directory.resolve("c.properties"), """
+                param.x=the request id of a call
+                param.y=uses Request%s
+                """.formatted("Id"));
+        Files.writeString(directory.resolve("E.java"), """
+                record E(String request%s) {}
+                enum F { REQUEST%s }
+                """.formatted("Id", "_ID"));
         Files.writeString(directory.resolve("g.txt"), "request" + "_id\n");
         Files.writeString(directory.resolve("H.java"), "class H {\n    String operationKey = \"OPERATION_CONFLICT request_receipt\";\n}\n");
 

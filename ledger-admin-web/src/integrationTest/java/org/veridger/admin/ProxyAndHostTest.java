@@ -28,6 +28,8 @@ import org.springframework.core.env.Environment;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
 import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-049 and ADM-051 (security audit D1, D2): what Tomcat believes of the forwarding headers, against a real server.
@@ -35,6 +37,7 @@ import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilter
  * address, is not the proxy and chooses neither the client address the application sees nor the host the firewall checks (the
  * address is only for the records: there is no limit per address, LGN-013).
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
@@ -60,6 +63,7 @@ class ProxyAndHostTest {
                 "X-Forwarded-For", forwardedFor);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7851")
     @ParameterizedTest
     @ValueSource(strings = {"127.0.0.1", "0:0:0:0:0:0:0:1", "::1"})
     @DisplayName("ADM-049: the trusted proxies are the loopback address of the host")
@@ -67,6 +71,7 @@ class ProxyAndHostTest {
         assertThat(proxies().matcher(proxy).matches()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7852")
     @ParameterizedTest
     @ValueSource(strings = {"127.0.0.2", "127.1.2.3", "10.1.2.3", "192.168.1.1", "172.16.0.1", "172.31.255.255",
         "100.64.0.1", "169.254.1.1", "203.0.113.9", "2001:db8::1", "::2"})
@@ -79,6 +84,7 @@ class ProxyAndHostTest {
         return Pattern.compile(environment.getRequiredProperty("server.tomcat.remoteip.internal-proxies"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7853")
     @Test
     @DisplayName("ADM-049 (changed by PSEC, LGN-013): a peer that is not the proxy cannot choose the client address the application sees with X-Forwarded-For: it is the address of the connection, whatever the header says")
     void adm049_anUntrustedPeerCannotChooseItsAddress() {
@@ -94,6 +100,7 @@ class ProxyAndHostTest {
         assertThat(probe.seen().subList(before, probe.seen().size())).containsOnly("127.0.0.2").hasSize(7);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7854")
     @Test
     @DisplayName("ADM-049 (changed by PSEC, LGN-013): the proxy of the host does tell the client address: the application sees the forwarded address, for the records, not for a limit")
     void adm049_theProxyTellsTheClientAddress() {
@@ -109,6 +116,7 @@ class ProxyAndHostTest {
                 "198.51.100.77", "198.51.100.77", "198.51.100.77", "198.51.100.77", "198.51.100.78");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7855")
     @Test
     @DisplayName("ADM-051: a forwarded host does not change the host the firewall checks: an unlisted Host with a listed "
             + "X-Forwarded-Host is refused, a listed Host with an unlisted X-Forwarded-Host is served")
@@ -125,6 +133,7 @@ class ProxyAndHostTest {
         assertThat(ignored.status()).isEqualTo(200);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7856")
     @Test
     @DisplayName("ADM-079: the names that the forwarded host and port were moved to are not believed either: an unlisted Host with a listed X-Ledger-Ignored-Forwarded-Host (and -Port) is refused with 403 DNS_REBINDING_BLOCKED, as a script of a rebound page could send it from the machine of the proxy")
     void adm051_theRenamedForwardedHeadersAreNotBelieved() {

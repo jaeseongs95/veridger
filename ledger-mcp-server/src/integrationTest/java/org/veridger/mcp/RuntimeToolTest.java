@@ -37,11 +37,14 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.util.StringUtils;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * MCC cases for extra test-only {@link ToolAdapter} beans, tools that fail, and a database outage during a code-revision
  * poll. This test class runs in a context of its own so the extra probe tools stay isolated from the main catalogue tests.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @Import(RuntimeToolTest.TestProbes.class)
 @ExtendWith(OutputCaptureExtension.class)
@@ -69,6 +72,7 @@ class RuntimeToolTest {
 
     private static final Duration NOTIFICATION = Duration.ofSeconds(5);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0633")
     @Test
     @DisplayName("MCC-002: an extra ToolAdapter bean registered in the test context is listed with closed schema and callable")
     void anExtraAdapterBeanIsListedAndCallable(McpSession session) {
@@ -94,6 +98,7 @@ class RuntimeToolTest {
                         List.of("insert into", "HISTORY_PK", "DataIntegrityViolationException", "statement")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1137")
     @ParameterizedTest(name = "{0}")
     @MethodSource("failingTools")
     @DisplayName("MCC-020: an unexpected exception and an integrity error are INTERNAL_ERROR and "
@@ -111,17 +116,32 @@ class RuntimeToolTest {
         assertThat(StringUtils.countOccurrencesOf(output.getAll(), failing.secrets().getFirst())).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0632")
     @Test
     @DisplayName("MCC-010: the database is gone for a poll, then back: the error is logged, the server keeps "
             + "serving, a later change is still announced")
     void aPollWithoutDatabaseIsSurvived(McpSession session, ApplicationContext context, CapturedOutput output) {
         JdbcClient database = JdbcClient.create(context.getBean(DataSource.class));
+        long revision = database.sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).single();
 
-        database.sql("ALTER TABLE code_revision RENAME TO code_revision_away").update();
-        Awaitility.await().atMost(Duration.ofSeconds(10))
-                .untilAsserted(() -> assertThat(output.getAll()).contains("a scheduled task failed"));
-        Whoami during = session.ok("ledger_whoami", Calls.Whoami.as("claude:nobody"), Whoami.class);
-        database.sql("ALTER TABLE code_revision_away RENAME TO code_revision").update();
+        database.sql("DROP TABLE code_revision").update();
+        Whoami during;
+        try {
+            Awaitility.await().atMost(Duration.ofSeconds(10))
+                    .untilAsserted(() -> assertThat(output.getAll()).contains("a scheduled task failed"));
+            during = session.ok("ledger_whoami", Calls.Whoami.as("claude:nobody"), Whoami.class);
+        } finally {
+            database.sql("""
+                    CREATE TABLE IF NOT EXISTS code_revision (
+                      id INTEGER NOT NULL,
+                      revision BIGINT NOT NULL,
+                      CONSTRAINT pk_code_revision PRIMARY KEY (id)
+                    )
+                    """).update();
+            database.sql("INSERT INTO code_revision (id, revision) VALUES (1, :revision) ON CONFLICT (id) DO NOTHING")
+                    .param("revision", revision)
+                    .update();
+        }
         context.getBean(CommonCodeService.class).set(CodeChanges.active(CodeChanges.CATEGORY, "AFTER_OUTAGE"), TestOwners.OWNER);
         List<Tool> announced = session.awaitListChange(NOTIFICATION);
 

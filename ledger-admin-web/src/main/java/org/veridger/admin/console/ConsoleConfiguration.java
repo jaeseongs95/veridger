@@ -52,16 +52,13 @@ public class ConsoleConfiguration {
     }
 
     /**
-     * Shared {@link RestClient} bean for release checks and artifact downloads. Redirects are disabled so every redirect
-     * hop can be validated against the configured download-host allowlist before following it.
+     * The {@link HttpClient} of release checks and artifact downloads. It follows no redirect, so that the release
+     * downloader validates every redirect target before it is contacted. A download that runs when the application stops is
+     * ended, not waited for.
      */
-    @Bean("updateRestClient")
-    public static RestClient updateRestClient(LedgerAdminProperties properties, RestClient.Builder builder) {
-        Duration timeout = properties.update().timeout();
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-                        .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(timeout).build());
-        factory.setReadTimeout(timeout);
-        return builder.requestFactory(factory).build();
+    @Bean(name = "updateHttpClient", destroyMethod = "shutdownNow")
+    public static HttpClient updateHttpClient(LedgerAdminProperties properties) {
+        return HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+                .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(properties.update().timeout()).build();
     }
 }

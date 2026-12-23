@@ -29,6 +29,7 @@ import org.springframework.security.web.webauthn.management.ImmutablePublicKeyCr
 import org.springframework.security.web.webauthn.management.RelyingPartyAuthenticationRequest;
 import org.springframework.security.web.webauthn.management.WebAuthnRelyingPartyOperations;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.WebUtils;
 import org.veridger.admin.security.AdminTokenProvider;
 import org.veridger.admin.security.LoginAttempts;
 import org.veridger.admin.security.LoginDelay;
@@ -114,7 +115,9 @@ public class ReauthService {
         PublicKeyCredentialRequestOptions options = operations.createCredentialRequestOptions(
                 new ImmutablePublicKeyCredentialRequestOptionsRequest(null));
         HttpSession session = request.getSession(true);
-        session.setAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR, options);
+        synchronized (WebUtils.getSessionMutex(session)) {
+            session.setAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR, options);
+        }
         List<AllowCredential> allow = new ArrayList<>();
         for (PublicKeyCredentialDescriptor desc : options.getAllowCredentials()) {
             Bytes id = desc.getId();
@@ -142,19 +145,25 @@ public class ReauthService {
         }
         HttpSession session = request.getSession(false);
         if (session == null) {
-            throw new AdminException(AdminCode.PASSKEY_ASSERTION_INVALID, List.of());
+            throw assertionInvalid("session");
         }
-        Object stored = session.getAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR);
-        session.removeAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR);
-        if (!(stored instanceof PublicKeyCredentialRequestOptions options) || body == null) {
-            throw new AdminException(AdminCode.PASSKEY_ASSERTION_INVALID, List.of());
+        Object stored;
+        synchronized (WebUtils.getSessionMutex(session)) {
+            stored = session.getAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR);
+            session.removeAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR);
+        }
+        if (!(stored instanceof PublicKeyCredentialRequestOptions options)) {
+            throw assertionInvalid("challenge");
+        }
+        if (body == null) {
+            throw assertionInvalid("response");
         }
         PasskeyAssertionResponse response = body.response();
         String id = body.id();
         String rawId = body.rawId();
         if (response == null || id == null || rawId == null || response.authenticatorData() == null
                 || response.clientDataJSON() == null || response.signature() == null) {
-            throw new AdminException(AdminCode.PASSKEY_ASSERTION_INVALID, List.of());
+            throw assertionInvalid("response");
         }
         String authenticatorData = response.authenticatorData();
         String clientDataJson = response.clientDataJSON();
@@ -184,7 +193,7 @@ public class ReauthService {
             PublicKeyCredential<AuthenticatorAssertionResponse> credential = credBuilder.build();
             operations.authenticate(new RelyingPartyAuthenticationRequest(options, credential));
         } catch (AuthenticationException | IllegalArgumentException | WebAuthnException invalid) {
-            throw new AdminException(AdminCode.PASSKEY_ASSERTION_INVALID, List.of());
+            throw assertionInvalid("signature");
         }
         attempts.succeeded();
         ReauthSession.markVerified(session, StepUpState.METHOD_PASSKEY, clock.instant());
@@ -199,10 +208,7 @@ public class ReauthService {
         if (registrationId == null) {
             throw ValidationException.invalid("reauth", ValidationReason.REAUTH_REQUIRED);
         }
-        HttpSession session = request.getSession(true);
-        session.setAttribute(ReauthSession.OIDC_PENDING_ATTR, Boolean.TRUE);
-        session.setAttribute(ReauthSession.OIDC_RETURN_ATTR, ReauthSession.safeReturnTo(returnTo));
-        session.setAttribute(ReauthSession.OIDC_ACTOR_ATTR, actor.value());
+        ReauthSession.requestOidc(request.getSession(true), actor, returnTo);
         return "/oauth2/authorization/" + registrationId;
     }
 
@@ -213,6 +219,11 @@ public class ReauthService {
             Thread.currentThread().interrupt();
             throw new AdminException(AdminCode.TOO_MANY_AUTH_FAILURES, List.of()); // interrupted
         }
+    }
+
+    /** The refusal of an assertion, with the part of the ceremony that is missing or wrong: its sentence shows it. */
+    private static AdminException assertionInvalid(String part) {
+        return new AdminException(AdminCode.PASSKEY_ASSERTION_INVALID, List.of(part));
     }
 
     private static void requireMethod(OwnerIdentity actor, String expectedMethod) {

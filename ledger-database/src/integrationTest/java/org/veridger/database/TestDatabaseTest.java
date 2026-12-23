@@ -27,6 +27,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.testing.database.TestDatabase;
@@ -34,10 +36,11 @@ import org.veridger.testing.database.TestDatabaseSettings;
 import org.veridger.testing.database.TestSchema;
 
 /**
- * Verifies that tests run against the local PostgreSQL instance, the schema of a test
- * exists while it runs and is gone after, the credentials come from a file by its path, and the application account is
- * never replaced by the owner account.
+ * Verifies that tests run against the local PostgreSQL instance and that the schema of a test exists while it runs and is
+ * gone after. The credentials come from a file by its path, and the application account is never replaced by the owner
+ * account.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class TestDatabaseTest {
 
@@ -59,6 +62,7 @@ class TestDatabaseTest {
         return properties;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0180")
     @Test
     @DisplayName("TDB-001 the tests run on PostgreSQL 18 or later, in the database of the configured URL")
     void theTestDatabaseIsPostgreSql() throws SQLException {
@@ -73,6 +77,7 @@ class TestDatabaseTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0182")
     @Test
     @DisplayName("TDB-002 a schema of the test support exists while its test runs and is gone after the drop")
     void aSchemaLivesOnlyAsLongAsItsTest(Databases databases) {
@@ -87,6 +92,7 @@ class TestDatabaseTest {
         assertThat(database.testSchemas()).doesNotContain(schema.name());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0183")
     @Test
     @DisplayName("TDB-002 the sweep drops a schema of the name pattern older than the cutoff and keeps younger or actively locked ones")
     void theSweepDropsOnlyTheOldLeftovers(Databases databases) throws Exception {
@@ -94,7 +100,7 @@ class TestDatabaseTest {
         Duration cutoff = TestDatabase.LEFTOVER_AGE;
         TestSchema young = databases.newSchema();
 
-        // the sweep drops the old schema; closing it afterwards is a drop of a schema that is gone, which ends quietly
+        // the sweep drops the old schema; closing it after that is a drop of a schema that is gone, which ends quietly
         try (TestSchema old = database.newSchema(Instant.now().minus(cutoff.plus(Duration.ofHours(1))));
                 TestSchema oldButActive = database.newSchema(Instant.now().minus(cutoff.plus(Duration.ofHours(1))));
                 Connection holder = database.pool().getConnection()) {
@@ -112,6 +118,7 @@ class TestDatabaseTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0178")
     @Test
     @DisplayName("TDB-003 a password file set by its path gives the pool its first line (without the line break); no path sets no password")
     void thePasswordComesFromTheFileOrFromNowhere() throws IOException {
@@ -140,6 +147,7 @@ class TestDatabaseTest {
         assertThat(withFiles.toString()).doesNotContain(FILE_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0179")
     @Test
     @DisplayName("TDB-003 a missing, an unreadable or an empty password file fails with a message that names the property and the path and never the content")
     void aBadPasswordFileNamesThePropertyAndThePath() throws IOException {
@@ -163,6 +171,7 @@ class TestDatabaseTest {
                 IOException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0184")
     @Test
     @DisplayName("TDB-004 an application account that cannot log in fails the test with a message that names the property; the owner account is not used instead")
     void anApplicationAccountThatCannotLogInFailsClearly() {
@@ -176,11 +185,12 @@ class TestDatabaseTest {
                 .hasMessageContaining("ledger_no_such_account");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0181")
     @Test
     @DisplayName("TDB-005 a drop of a schema that another session drops at the same time ends without an error: two test JVMs sweep the same leftover")
     void aDropRacingAnotherDropOfTheSameSchemaEndsQuietly(Databases databases) throws Exception {
         TestDatabase database = databases.database();
-        // both drops end the schema; closing it afterwards is a drop of a schema that is gone, which ends quietly
+        // both drops end the schema; closing it after that is a drop of a schema that is gone, which ends quietly
         try (TestSchema leftover = database.newSchema(
                 Instant.now().minus(TestDatabase.LEFTOVER_AGE.plus(Duration.ofHours(1))))) {
             String name = leftover.name();
@@ -199,13 +209,45 @@ class TestDatabaseTest {
         }
     }
 
+    @Test
+    @DisplayName("TDB-005 the sweep does not wait for a session that holds a lock of an old schema which neither its statement nor a lock of a table shows: the schema stays, and a later sweep drops it")
+    void theSweepLeavesASchemaThatIsLockedMeanwhile(Databases databases) throws Exception {
+        TestDatabase database = databases.database();
+        Duration cutoff = TestDatabase.LEFTOVER_AGE;
+        try (TestSchema old = database.newSchema(Instant.now().minus(cutoff.plus(Duration.ofHours(1))));
+                Connection holder = database.pool().getConnection()) {
+            holder.setAutoCommit(false);
+            try (PreparedStatement name = holder.prepareStatement("SELECT set_config('ledger.held_schema', ?, true)");
+                    Statement statement = holder.createStatement()) {
+                name.setString(1, old.name());
+                name.execute();
+                statement.execute("DO $$ BEGIN EXECUTE format('COMMENT ON SCHEMA %I IS ''held''', "
+                        + "current_setting('ledger.held_schema')); END $$");
+                // the session now shows this statement, which does not name the schema whose lock it still holds
+                statement.execute("SELECT 1");
+            }
+
+            List<String> dropped = CompletableFuture.supplyAsync(() -> database.sweep(cutoff)).get(30, TimeUnit.SECONDS);
+
+            assertThat(dropped).doesNotContain(old.name());
+            assertThat(database.exists(old.name())).isTrue();
+            holder.rollback();
+            assertThat(database.sweep(cutoff)).contains(old.name());
+            assertThat(database.exists(old.name())).isFalse();
+        }
+    }
+
     /** Waits until a session waits for a lock in a drop of the schema (or the drop already ended, which the caller sees). */
     private static void awaitLockWait(TestDatabase database, String name, CompletableFuture<Void> drop) throws SQLException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
         try (Connection watcher = database.pool().getConnection();
-                PreparedStatement waiting = watcher.prepareStatement("SELECT COUNT(*) FROM pg_stat_activity"
-                        + " WHERE wait_event_type = 'Lock' AND query LIKE ?")) {
-            waiting.setString(1, "DROP SCHEMA%" + name + "%");
+                PreparedStatement waiting = watcher.prepareStatement("SELECT COUNT(*) FROM pg_locks l"
+                        + " JOIN pg_namespace n ON n.oid = l.objid"
+                        + " WHERE l.locktype = 'object'"
+                        + " AND l.classid = 'pg_namespace'::regclass"
+                        + " AND NOT l.granted"
+                        + " AND n.nspname = ?")) {
+            waiting.setString(1, name);
             while (!drop.isDone() && System.nanoTime() < deadline) {
                 try (ResultSet count = waiting.executeQuery()) {
                     count.next();

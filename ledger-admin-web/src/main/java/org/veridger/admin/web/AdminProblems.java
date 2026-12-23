@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.ConflictCode;
@@ -46,6 +48,78 @@ public class AdminProblems {
     /** The token of a signed-in identity that is not the owner (the owner list of the OIDC sign-in). */
     public static final String FORBIDDEN = "FORBIDDEN";
 
+    private static final Map<String, String> ERROR_KEYS = Map.of(
+            "FORBIDDEN", "error.FORBIDDEN",
+            "OIDC_CANCELLED", "error.OIDC_CANCELLED",
+            "OIDC_EMAIL_UNVERIFIED", "error.OIDC_EMAIL_UNVERIFIED",
+            "OIDC_NOT_OWNER", "error.OIDC_NOT_OWNER",
+            "OIDC_SIGN_IN_EXPIRED", "error.OIDC_SIGN_IN_EXPIRED",
+            "OIDC_FAILED", "error.OIDC_FAILED");
+
+    private static final Map<String, String> FIELD_ERROR_KEYS = Map.ofEntries(
+            Map.entry("author.MUST_MATCH", "form.error.author.MUST_MATCH"),
+            Map.entry("author.MUST_START_WITH", "form.error.author.MUST_START_WITH"),
+            Map.entry("confirm_impact.REQUIRED", "form.error.confirm_impact.REQUIRED"),
+            Map.entry("confirm_reactivation.REQUIRED", "form.error.confirm_reactivation.REQUIRED"),
+            Map.entry("confirmName.MUST_MATCH", "form.error.confirmName.MUST_MATCH"),
+            Map.entry("family_ids.REQUIRED", "form.error.family_ids.REQUIRED"),
+            Map.entry("family_ids.MUST_HOLD_ITEMS", "form.error.family_ids.MUST_HOLD_ITEMS"),
+            Map.entry("project_code.MUST_MATCH", "form.error.project_code.MUST_MATCH"),
+            Map.entry("project_id.MUST_MATCH", "form.error.project_id.MUST_MATCH"),
+            Map.entry("redirectUrisText.OAUTH_REDIRECT_URI_INVALID", "form.error.redirectUrisText.OAUTH_REDIRECT_URI_INVALID"),
+            Map.entry("tags.NOT_ACTIVE_CODE", "form.error.tags.NOT_ACTIVE_CODE"),
+            Map.entry("ttlValue.OUT_OF_RANGE", "form.error.ttlValue.OUT_OF_RANGE"));
+
+    /** The label that an input has on its page, by its wire path: it names the input where the page cannot mark it. */
+    private static final Map<String, String> LABEL_KEYS = Map.ofEntries(
+            Map.entry("attributes", "projects.attributes"),
+            Map.entry("code_name", "tests.tags.name"),
+            Map.entry("code_description", "milestones.description"),
+            Map.entry("milestone_name", "milestones.name"),
+            Map.entry("milestone_description", "milestones.description"),
+            Map.entry("title", "col.title"),
+            Map.entry("symptom", "milestones.symptom"),
+            Map.entry("root_cause", "milestones.rootCause"),
+            Map.entry("summary", "milestones.summary"),
+            Map.entry("acceptance_criteria", "milestones.acceptance"),
+            Map.entry("purpose", "milestones.purpose"),
+            Map.entry("success_condition", "milestones.successCondition"),
+            Map.entry("criterion_code", "criteria.code"),
+            Map.entry("goal_label", "milestones.goal"),
+            Map.entry("criterion_text", "milestones.criterionText"),
+            Map.entry("category", "common.category"),
+            Map.entry("severity", "common.severity"),
+            Map.entry("reason", "history.reason"),
+            Map.entry("name", "rules.sets.name"),
+            Map.entry("set_code", "rules.sets.code"),
+            Map.entry("set_codes", "rules.linkedSets.reorderLabel"),
+            Map.entry("body", "rules.field.body"),
+            Map.entry("level", "rules.field.level"),
+            Map.entry("role", "rules.field.role"),
+            Map.entry("kind_code", "rules.field.kind"),
+            Map.entry("phases", "rules.field.phases"),
+            Map.entry("adr_ref", "rules.field.adrRef"),
+            Map.entry("overrides_rule_id", "rules.field.overrides"),
+            Map.entry("source_quote", "rules.field.sourceQuote"),
+            Map.entry("active", "projects.status"),
+            Map.entry("note", "oauth.keys.rotateNote"),
+            Map.entry("milestone_ids", "milestones.title"),
+            Map.entry("scope", "grants.scopes"),
+            Map.entry("scopes", "grants.scopes"),
+            Map.entry("projectScopes", "grants.scopes"),
+            Map.entry("project", "common.project"),
+            Map.entry("project_id", "common.project"));
+
+    private static final Map<String, String> REASON_ERROR_KEYS = Map.of(
+            "REQUIRED", "form.error.REQUIRED",
+            "MUST_NOT_BE_BLANK", "form.error.REQUIRED",
+            "MUST_MATCH", "form.error.MUST_MATCH",
+            "MUST_BE_AT_MOST_CHARS", "form.error.MUST_BE_AT_MOST_CHARS",
+            "MUST_BE_CHARS_RANGE", "form.error.MUST_BE_CHARS_RANGE",
+            "NOT_AN_INTEGER", "form.error.NOT_AN_INTEGER",
+            "OUT_OF_RANGE", "form.error.OUT_OF_RANGE",
+            "UNKNOWN_VALUE", "form.error.UNKNOWN_VALUE");
+
     private final MessageSource messages;
     private final IdGenerator ids;
 
@@ -75,8 +149,9 @@ public class AdminProblems {
 
     /** A problem for a status that has no business code: the sentence comes from the bundle key {@code error.<token>}. */
     public ProblemDetail problem(HttpStatus status, String token, Locale locale) {
+        String key = ERROR_KEYS.getOrDefault(token, "error." + token);
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status,
-                messages.getMessage("error." + token, new Object[0], token, locale));
+                messages.getMessage(key, new Object[0], token, locale));
         problem.setProperty("code", token);
         return problem;
     }
@@ -120,10 +195,12 @@ public class AdminProblems {
                     SCHEMA_FILES_UNREADABLE, SCHEMA_DATABASE_UNREACHABLE, SCHEMA_HISTORY_MISSING,
                     SCHEMA_HISTORY_NOT_CREATED, SCHEMA_APPLIED_FILE_MISSING, SCHEMA_DIGEST_MISMATCH,
                     SCHEMA_RECORDED_FAILED, SCHEMA_OUT_OF_ORDER, SCHEMA_PENDING, SCHEMA_MIGRATION_FAILED,
-                    SCHEMA_DATA_CONFLICT, SCHEMA_UPGRADE_PATH, SCHEMA_ENCODING_NOT_UTF8, SCHEMA_GRANT_FAILED, SCHEMA_TABLE_NOT_GRANTED, SCHEMA_NOT_USABLE,
+                    SCHEMA_DATA_CONFLICT, SCHEMA_UPGRADE_PATH, SCHEMA_UPGRADE_UNFINISHED, SCHEMA_ENCODING_NOT_UTF8,
+                    SCHEMA_GRANT_FAILED, SCHEMA_TABLE_NOT_GRANTED, SCHEMA_NOT_USABLE,
+                    SCHEMA_DATABASE_NOT_OWNED,
                     JVM_ZONE_NOT_UTC, SESSION_ZONE_NOT_UTC,
                     SESSION_CLOCK_UNREADABLE, DATABASE_COLLATION_INSENSITIVE, DATABASE_PRODUCT_UNREADABLE, DATABASE_PRODUCT_UNSUPPORTED,
-                    DATABASE_PRODUCT_MISMATCH, ARTIFACT_CORRUPTED, ARTIFACT_STORAGE_UNSAFE, ARTIFACT_KEY_MISSING,
+                    DATABASE_PRODUCT_MISMATCH, DATABASE_VERSION_TOO_OLD, ARTIFACT_CORRUPTED, ARTIFACT_STORAGE_UNSAFE, ARTIFACT_KEY_MISSING,
                     ARTIFACT_STORAGE_IO_ERROR, MANAGEMENT_PORT_SEPARATE, OAUTH_SIGNING_KEY_UNUSABLE,
                     OAUTH_KEY_STORAGE_UNSAFE, OAUTH_KEY_STORAGE_IO_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
             };
@@ -155,14 +232,48 @@ public class AdminProblems {
     public Map<String, String> fieldMessages(ValidationException failure, Locale locale) {
         Map<String, String> sentences = new LinkedHashMap<>();
         for (ValidationIssue issue : failure.issues()) {
-            String reason = issue.reason().name();
-            MessageSourceResolvable resolvable = new DefaultMessageSourceResolvable(
-                    new String[] {"form.error." + issue.path() + "." + reason, "form.error." + reason,
-                        issue.reason().messageKey()},
-                    issue.reasonArgs().toArray(), reason);
-            sentences.putIfAbsent(issue.path(), messages.getMessage(resolvable, locale));
+            sentences.putIfAbsent(issue.path(), sentence(issue, locale));
         }
         return sentences;
+    }
+
+    private String sentence(ValidationIssue issue, Locale locale) {
+        String reason = issue.reason().name();
+        String fieldKey = FIELD_ERROR_KEYS.getOrDefault(issue.path() + "." + reason,
+                "form.error." + issue.path() + "." + reason);
+        String reasonKey = REASON_ERROR_KEYS.getOrDefault(reason, "form.error." + reason);
+        MessageSourceResolvable resolvable = new DefaultMessageSourceResolvable(
+                new String[] {fieldKey, reasonKey, issue.reason().messageKey()},
+                issue.reasonArgs().toArray(), reason);
+        return messages.getMessage(resolvable, locale);
+    }
+
+    /**
+     * What the alert of a form says about the failed inputs that its page does not mark, those whose path is not in
+     * {@code marked}: the sentence of the input itself when it has one, else the sentence of the reason behind the label of the
+     * input. A value without a label is one that the page sends by itself, so the reader is told to load the page again. The
+     * wire path is never shown.
+     */
+    public String unmarkedMessage(ValidationException failure, Predicate<String> marked, Locale locale) {
+        return failure.issues().stream().filter(issue -> !marked.test(issue.path()))
+                .map(issue -> named(issue, locale)).distinct().collect(Collectors.joining(" "));
+    }
+
+    private String named(ValidationIssue issue, Locale locale) {
+        String sentence = sentence(issue, locale);
+        if (FIELD_ERROR_KEYS.containsKey(issue.path() + "." + issue.reason().name())) {
+            return sentence;
+        }
+        // the path of a project attribute carries its name: attributes.<name>
+        int dot = issue.path().indexOf('.');
+        String key = LABEL_KEYS.get(dot < 0 ? issue.path() : issue.path().substring(0, dot));
+        if (key == null) {
+            return Objects.requireNonNullElse(
+                    messages.getMessage("form.error.sentValue", new Object[] {sentence}, sentence, locale), sentence);
+        }
+        String label = messages.getMessage(key, new Object[0], key, locale)
+                + (dot < 0 ? "" : " (" + issue.path().substring(dot + 1) + ")");
+        return label + ": " + sentence;
     }
 
     /** The one sentence above a form whose inputs are marked: the details are next to the inputs. */

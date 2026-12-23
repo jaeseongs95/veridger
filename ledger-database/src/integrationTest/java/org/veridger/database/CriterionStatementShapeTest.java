@@ -10,6 +10,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CriterionQueryRepository;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.support.LedgerDataJdbcTest;
@@ -23,6 +25,7 @@ import org.veridger.domain.value.MaxRows;
  * The criterion list statements that the 12.0.0 change sends. The measurements that justify them are
  * in the evidence of the tasks; a test of the text keeps a later edit from dropping the part that makes them fast.
  */
+@VeridgerKind("INT")
 @LedgerDataJdbcTest
 class CriterionStatementShapeTest {
 
@@ -48,6 +51,7 @@ class CriterionStatementShapeTest {
         return spy.statements().getLast();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0152")
     @Test
     @DisplayName("a criterion list without a date condition reads the dates per row of the page; a date "
             + "range or order joins the grouped history; a date-ordered page after a position keeps the null rows")

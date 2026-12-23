@@ -1,0 +1,279 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.archchecks;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+
+/**
+ * Rules of the container files and of the workflows that need the module list or the sources of the whole repository: every image is
+ * pinned by digest, the repository checks run every module on both systems, and a published image moves no tag backwards.
+ */
+@VeridgerKind("UNIT")
+class ContainerAndWorkflowRulesTest {
+
+    private static final Path ROOT = BuildScriptRulesTest.repoRoot();
+    private static final String REPOSITORY_CHECKS = ".github/workflows/repository-checks.yml";
+    private static final String DOCKER_PUBLISH = ".github/workflows/docker-publish.yml";
+    private static final String COMPOSE = "deploy/docker/compose.yaml";
+
+    private static final Pattern PINNED = Pattern.compile("[^\\s@]+@sha256:[0-9a-f]{64}");
+    /** The places of a Dockerfile that name an image: the frontend, the default of an image argument and a stage. */
+    private static final Pattern DOCKERFILE_IMAGE = Pattern.compile(
+            "(?m)^(?:# syntax=|ARG \\w*IMAGE=|FROM (?:--\\S+ )*)(?<image>\\S+)");
+    private static final Pattern STAGE = Pattern.compile("(?mi)^FROM .+ AS (\\S+)$");
+    /** A variable of a Compose file that has a default, or that must be set. */
+    private static final Pattern VARIABLE_WITH_DEFAULT = Pattern.compile("\\$\\{\\w+:-(?<image>[^}]+)}");
+    private static final Pattern REQUIRED_VARIABLE = Pattern.compile("\\$\\{\\w+:\\?[^}]+}");
+
+    private static String read(String relative) {
+        try {
+            return Files.readString(ROOT.resolve(relative));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static Map<?, ?> yaml(String text) {
+        Object root = new Yaml(new SafeConstructor(new LoaderOptions())).load(text);
+        assertThat(root).isInstanceOf(Map.class);
+        return (Map<?, ?>) root;
+    }
+
+    private static Map<?, ?> map(Map<?, ?> parent, String key) {
+        assertThat(parent.get(key)).as(key).isInstanceOf(Map.class);
+        return (Map<?, ?>) parent.get(key);
+    }
+
+    private static List<Map<?, ?>> maps(Map<?, ?> parent, String key) {
+        assertThat(parent.get(key)).as(key).isInstanceOf(List.class);
+        List<Map<?, ?>> found = new ArrayList<>();
+        for (Object entry : (List<?>) parent.get(key)) {
+            assertThat(entry).isInstanceOf(Map.class);
+            found.add((Map<?, ?>) entry);
+        }
+        return found;
+    }
+
+    private static String text(Map<?, ?> parent, String key) {
+        return parent.get(key) instanceof String value ? value : "";
+    }
+
+    private static Map<?, ?> job(String workflow, String name) {
+        return map(map(yaml(read(workflow)), "jobs"), name);
+    }
+
+    // ---- images --------------------------------------------------------------------------------------------------------
+
+    /** The images that a Dockerfile names without a digest; a stage of its own and an image argument are no such name. */
+    static List<String> unpinnedDockerfileImages(String dockerfile) {
+        Set<String> stages = new TreeSet<>();
+        STAGE.matcher(dockerfile).results().forEach(stage -> stages.add(stage.group(1)));
+        List<String> unpinned = new ArrayList<>();
+        Matcher named = DOCKERFILE_IMAGE.matcher(dockerfile);
+        while (named.find()) {
+            String image = named.group("image");
+            if (!image.startsWith("${") && !stages.contains(image) && !PINNED.matcher(image).matches()) {
+                unpinned.add(image);
+            }
+        }
+        return unpinned;
+    }
+
+    /** Whether the image of a Compose service or of a workflow service is fixed: a digest, a default with one, or no default. */
+    static boolean isFixedImage(String image) {
+        Matcher variable = VARIABLE_WITH_DEFAULT.matcher(image);
+        return REQUIRED_VARIABLE.matcher(image).matches()
+                || PINNED.matcher(variable.matches() ? variable.group("image") : image).matches();
+    }
+
+    /** The value of every key {@code image} of a YAML document, at any depth. */
+    private static List<String> images(Object node) {
+        List<String> found = new ArrayList<>();
+        if (node instanceof Map<?, ?> mapping) {
+            mapping.forEach((key, value) -> {
+                if ("image".equals(key) && value instanceof String image) {
+                    found.add(image);
+                } else {
+                    found.addAll(images(value));
+                }
+            });
+        } else if (node instanceof List<?> list) {
+            list.forEach(entry -> found.addAll(images(entry)));
+        }
+        return found;
+    }
+
+    @Test
+    @DisplayName("The Dockerfile frontend, the base images, the images of the Compose files and the service images of the workflows are pinned by digest; the image of the product itself has no default")
+    void everyImageIsPinned() throws IOException {
+        assertThat(DOCKERFILE_IMAGE.matcher(read("Dockerfile")).results().count()).as("the frontend, two arguments, two stages")
+                .isEqualTo(5);
+        assertThat(unpinnedDockerfileImages(read("Dockerfile"))).isEmpty();
+
+        List<String> files = new ArrayList<>(List.of(COMPOSE, "dev/test-db/compose.yaml"));
+        try (Stream<Path> workflows = Files.list(ROOT.resolve(".github/workflows"))) {
+            workflows.map(file -> ".github/workflows/" + file.getFileName()).sorted().forEach(files::add);
+        }
+        int found = 0;
+        for (String file : files) {
+            List<String> images = images(yaml(read(file)));
+            found += images.size();
+            assertThat(images).as(file).allMatch(ContainerAndWorkflowRulesTest::isFixedImage);
+        }
+        assertThat(found).as("the images were found").isGreaterThanOrEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("The image rule finds a tag without a digest in every place and accepts a digest, a stage, an argument and a required variable")
+    void theImageRuleFindsMovingTags() {
+        String digest = "@sha256:" + "a".repeat(64);
+        assertThat(unpinnedDockerfileImages("# syntax=docker/dockerfile:1\nARG JRE_IMAGE=a:1\nFROM ${JRE_IMAGE} AS builder\n"
+                + "FROM --platform=linux/amd64 b:2 AS other\nFROM builder\nFROM c:3" + digest + "\n"))
+                .containsExactly("docker/dockerfile:1", "a:1", "b:2");
+        assertThat(List.of("a:latest", "${A:-a:1}", "${A}", "a:1@sha256:short")).noneMatch(ContainerAndWorkflowRulesTest::isFixedImage);
+        assertThat(List.of("a:1" + digest, "${A:-a:1" + digest + "}", "${A:?set A}")).allMatch(ContainerAndWorkflowRulesTest::isFixedImage);
+    }
+
+    @Test
+    @DisplayName("The one health check of the servers is the script of the image, and it goes past a proxy of the environment")
+    void theHealthCheckUsesNoProxy() {
+        assertThat(loopbackCalls("deploy/docker/healthcheck.sh")).hasSize(1).allMatch(line -> line.contains("wget --no-proxy "));
+        assertThat(read("Dockerfile")).contains("CMD [\"/opt/veridger/bin/healthcheck.sh\"]");
+        for (String file : List.of("Dockerfile", COMPOSE)) {
+            assertThat(loopbackCalls(file)).as(file).isEmpty();
+        }
+    }
+
+    private static List<String> loopbackCalls(String file) {
+        return read(file).lines().filter(line -> line.contains("wget ") && line.contains("127.0.0.1")).toList();
+    }
+
+    // ---- the repository checks ----------------------------------------------------------------------------------------
+
+    private static Set<String> modulesOfTheBuild() {
+        Set<String> modules = new TreeSet<>();
+        String settings = read("settings.gradle.kts");
+        Matcher include = Pattern.compile("(?s)\\binclude\\(([^)]*)\\)").matcher(settings);
+        while (include.find()) {
+            Pattern.compile("\"([^\"]+)\"").matcher(include.group(1)).results().forEach(module -> modules.add(module.group(1)));
+        }
+        return modules;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ubuntu-group", "windows-group"})
+    @DisplayName("The groups of the repository checks run the check of every module of settings.gradle.kts, and a task that one group leaves out runs in another")
+    void theGroupsCoverEveryModule(String name) {
+        List<Map<?, ?>> groups = maps(map(map(job(REPOSITORY_CHECKS, name), "strategy"), "matrix"), "include");
+        Set<String> checked = new TreeSet<>();
+        Set<String> leftOut = new TreeSet<>();
+        Set<String> asked = new TreeSet<>();
+        for (Map<?, ?> group : groups) {
+            List<String> tasks = Arrays.stream(text(group, "tasks").split(" ")).filter(task -> !task.isEmpty()).toList();
+            if (tasks.isEmpty()) {
+                checked.addAll(List.of(text(group, "modules").split(" ")));
+            }
+            for (int i = 0; i < tasks.size(); i++) {
+                if ("-x".equals(tasks.get(i))) {
+                    i++;
+                    leftOut.add(tasks.get(i));
+                } else {
+                    asked.add(tasks.get(i));
+                }
+            }
+        }
+        asked.stream().filter(task -> task.endsWith(":check")).map(task -> task.substring(1, task.lastIndexOf(':'))).forEach(checked::add);
+
+        assertThat(modulesOfTheBuild()).as("the modules were found").hasSizeGreaterThan(10);
+        assertThat(checked).isEqualTo(modulesOfTheBuild());
+        assertThat(asked).containsAll(leftOut);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ubuntu-group", "windows-group"})
+    @DisplayName("The core group installs pytest from hashed requirements before the checks, and the checks fail instead of skipping when pytest is missing")
+    void theChecksRequirePytest(String name) {
+        List<Map<?, ?>> steps = maps(job(REPOSITORY_CHECKS, name), "steps");
+        List<String> runs = steps.stream().map(step -> text(step, "run")).toList();
+        String install = "python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt";
+        int installed = runs.indexOf(install);
+        assertThat(installed).isNotNegative();
+        assertThat(text(steps.get(installed), "if")).isEqualTo("matrix.group == 'core'");
+        int checks = steps.stream().map(step -> text(step, "name")).toList().indexOf("Run the checks of the group");
+        assertThat(checks).isGreaterThan(installed);
+        assertThat(text(map(steps.get(checks), "env"), "VERIDGER_REQUIRE_PYTEST")).isEqualTo("true");
+    }
+
+    @Test
+    @DisplayName("Every VERIDGER_REQUIRE variable that a workflow sets is read by a test")
+    void everyRequirementOfAWorkflowIsRead() throws IOException {
+        Set<String> set = new TreeSet<>();
+        try (Stream<Path> workflows = Files.list(ROOT.resolve(".github/workflows"))) {
+            for (Path workflow : workflows.toList()) {
+                Pattern.compile("\\bVERIDGER_REQUIRE_\\w+").matcher(Files.readString(workflow)).results()
+                        .forEach(variable -> set.add(variable.group()));
+            }
+        }
+        assertThat(set).isNotEmpty();
+        String readers = TestCodeRulesTest.testCode(ROOT).stream().map(file -> {
+            try {
+                return Files.readString(file);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }).filter(source -> source.contains("System.getenv(\"VERIDGER_REQUIRE_")).reduce("", String::concat);
+        assertThat(set).allMatch(variable -> readers.contains("System.getenv(\"" + variable + "\")"));
+    }
+
+    // ---- the publication of the image ---------------------------------------------------------------------------------
+
+    @Test
+    @DisplayName("Publishing an image moves the major.minor tag and latest only when the release is the newest of its line and of all, one publication runs at a time, and the pushed digest gets a signed provenance")
+    void anOlderReleaseMovesNoTag() {
+        String meta = maps(job(DOCKER_PUBLISH, "build"), "steps").stream().filter(step -> "meta".equals(step.get("id")))
+                .map(step -> text(step, "run")).findFirst().orElseThrow();
+        assertThat(meta).contains("git tag --list 'v*' --merged origin/main", "sort -V",
+                "if [[ \"$version\" == \"$newest\" ]]; then moves_latest=true; fi",
+                "if [[ \"$version\" == \"$newest_of_line\" ]]; then moves_minor=true; fi");
+        assertThat(text(map(yaml(read(DOCKER_PUBLISH)), "concurrency"), "group")).isEqualTo("docker-publish");
+
+        Map<?, ?> publish = job(DOCKER_PUBLISH, "publish");
+        assertThat(map(publish, "permissions")).isEqualTo(Map.of("packages", "write", "id-token", "write", "attestations", "write"));
+        List<Map<?, ?>> steps = maps(publish, "steps");
+        List<String> ids = steps.stream().map(step -> text(step, "id")).toList();
+        int pushed = ids.indexOf("push");
+        assertThat(pushed).isNotNegative();
+        assertThat(text(steps.get(pushed), "run")).contains("tags=(\"$VERSION\")\n",
+                "if [[ \"$MOVES_MINOR\" == \"true\" ]]; then tags+=(\"$MAJOR_MINOR\"); fi",
+                "if [[ \"$MOVES_LATEST\" == \"true\" ]]; then tags+=(\"latest\"); fi")
+                .doesNotContain("$image:latest", "$image:$MAJOR_MINOR");
+        assertThat(steps.stream().map(step -> text(step, "run")).filter(run -> run.contains("docker push"))).hasSize(1);
+
+        Map<?, ?> attest = steps.get(pushed + 1);
+        assertThat(text(attest, "uses")).startsWith("actions/attest-build-provenance@");
+        assertThat(map(attest, "with").get("subject-digest")).isEqualTo("${{ steps.push.outputs.digest }}");
+        assertThat(map(attest, "with").get("push-to-registry")).isEqualTo(true);
+    }
+}

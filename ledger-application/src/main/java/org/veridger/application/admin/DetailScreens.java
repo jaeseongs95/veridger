@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.DetailService.ChangeSummary;
@@ -49,16 +50,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class DetailScreens {
 
     /** What the owner sent to change a state; kept so that a refusal shows the page again with the choice and the reason. */
-    public record StatusForm(HistoryEntity entity, String id, Long version, String to, String reason,
-            String operationKey, String verificationWaivedReason, String testsWaivedReason) {
+    public record StatusForm(HistoryEntity entity, String id, @Nullable Long version, @Nullable String to,
+            @Nullable String reason, @Nullable String operationKey, @Nullable String verificationWaivedReason,
+            @Nullable String testsWaivedReason) {
 
-        public StatusForm(HistoryEntity entity, String id, Long version, String to, String reason,
-                String operationKey) {
+        public StatusForm(HistoryEntity entity, String id, @Nullable Long version, @Nullable String to,
+                @Nullable String reason, @Nullable String operationKey) {
             this(entity, id, version, to, reason, operationKey, null, null);
         }
 
-        public StatusForm(HistoryEntity entity, String id, Long version, String to, String reason,
-                String operationKey, String verificationWaivedReason) {
+        public StatusForm(HistoryEntity entity, String id, @Nullable Long version, @Nullable String to,
+                @Nullable String reason, @Nullable String operationKey, @Nullable String verificationWaivedReason) {
             this(entity, id, version, to, reason, operationKey, verificationWaivedReason, null);
         }
     }
@@ -68,7 +70,7 @@ public class DetailScreens {
     }
 
     /** One unmet case shown in the preview list of the tests card. */
-    public record UnmetScopeCaseView(String caseId, String title, String testRef, String standing) {
+    public record UnmetScopeCaseView(String caseId, String title, String standing) {
     }
 
     /** One recorded test gate completion waiver shown on the tests card. */
@@ -78,7 +80,7 @@ public class DetailScreens {
 
     /** Test scope, standings tally, and completion waivers rendered in the detail page tests-card. */
     public record TestsCardView(boolean enabled, boolean supported, boolean gateEnabled, boolean hasScope,
-            String projectId, String milestoneId, String milestoneName, int members, int met,
+            String projectId, @Nullable String milestoneId, @Nullable String milestoneName, int members, int met,
             int waived, int unmet, boolean blocks, List<ScopeSelectorView> selectors,
             List<UnmetScopeCaseView> unmetPreview, boolean hasMoreUnmet,
             List<TestCompletionWaiverView> completionWaivers) {
@@ -192,8 +194,8 @@ public class DetailScreens {
      * The page with the panel that changes the state of the record: its choices, a fresh operation key for the form, and (after a
      * refusal) the form as it was sent.
      */
-    private PageModel withStatusPanel(PageModel page, HistoryEntity entity, String id, StatusForm refused) {
-        Map<String, Object> model = new LinkedHashMap<>(page.attributes());
+    private PageModel withStatusPanel(PageModel page, HistoryEntity entity, String id, @Nullable StatusForm refused) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         ItemStatusService.Choices choices = statusChoices(page, entity, id);
         String completion = entity == HistoryEntity.ISSUE
                 ? IssueStatus.RESOLVED.name()
@@ -208,7 +210,7 @@ public class DetailScreens {
         model.put("statusChoices", choices);
         if (entity == HistoryEntity.ISSUE || entity == HistoryEntity.TASK) {
             RuleCheckStatus ruleStatus = transitions.rulesCheckStatus(entity.token(), id);
-            if (ruleStatus != null && ruleStatus.hasMissing()) {
+            if (ruleStatus.hasMissing()) {
                 model.put("ruleCheckWarning", ruleStatus);
                 model.put("ruleCheckCompletion", completion);
             }
@@ -245,7 +247,7 @@ public class DetailScreens {
                 issue.cases().stream().map(DetailService.CaseView::by),
                 issue.recentChanges().stream().map(ChangeSummary::author),
                 waiverAuthors(testsCard)).flatMap(authors -> authors));
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("issue", issue);
         model.put("verification", verifications.forTarget(HistoryEntity.ISSUE, issue.id(), issue.projectId(),
                 VERIFICATIONS_SHOWN));
@@ -263,7 +265,7 @@ public class DetailScreens {
         var sessions = pageSessions.of(Stream.of(Stream.of(spec.ownerActorId(), spec.createdBy(), spec.completedBy()),
                 spec.deliverables().stream().map(DeliverableView::by),
                 spec.recentChanges().stream().map(ChangeSummary::author)).flatMap(authors -> authors));
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("spec", spec);
         model.put("verification", verifications.forTarget(HistoryEntity.SPEC, spec.id(), spec.projectId(),
                 VERIFICATIONS_SHOWN));
@@ -276,11 +278,14 @@ public class DetailScreens {
     private PageModel taskModel(String id) {
         var task = details.task(id);
         TestsCardView testsCard = testsCard(HistoryEntity.TASK, task.id(), task.projectId());
+        List<ChangeSummary> recentChanges = details.recentChanges(HistoryEntity.TASK, task.id());
         var sessions = pageSessions.of(Stream.of(Stream.of(task.ownerActorId(), task.createdBy(), task.completedBy()),
                 task.deliverables().stream().map(DeliverableView::by),
+                recentChanges.stream().map(ChangeSummary::author),
                 waiverAuthors(testsCard)).flatMap(authors -> authors));
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("task", task);
+        model.put("recentChanges", recentChanges);
         model.put("verification", verifications.forTarget(HistoryEntity.TASK, task.id(), task.projectId(),
                 VERIFICATIONS_SHOWN));
         model.put("testsCard", testsCard);
@@ -289,13 +294,13 @@ public class DetailScreens {
         return new PageModel(model, sessions);
     }
 
-    private static Stream<String> waiverAuthors(TestsCardView card) {
+    private static Stream<String> waiverAuthors(@Nullable TestsCardView card) {
         return card == null ? Stream.empty() : card.completionWaivers().stream().map(TestCompletionWaiverView::waivedBy);
     }
 
-    private TestsCardView testsCard(HistoryEntity entity, String id, String projectId) {
+    private @Nullable TestsCardView testsCard(HistoryEntity entity, String id, String projectId) {
         ProjectAttributes attrs = attributes.of(projectId);
-        if (attrs == null || !attrs.testsEnabled()) {
+        if (!attrs.testsEnabled()) {
             return null;
         }
         if (entity == HistoryEntity.SPEC) {
@@ -311,7 +316,7 @@ public class DetailScreens {
                 .toList();
         if (selectors.isEmpty()) {
             return new TestsCardView(true, true, attrs.testGate(), false, projectId, null, null, 0, 0, 0, 0,
-                    false, List.of(), List.of(), false, completionWaivers);
+                    attrs.testGate(), List.of(), List.of(), false, completionWaivers);
         }
         List<ScopeSelectorView> selectorViews = selectors.stream()
                 .map(s -> new ScopeSelectorView(s.selectorNo(), s.mode().name(), s.kind().name(), s.pattern())).toList();
@@ -343,8 +348,7 @@ public class DetailScreens {
                 : testCases.cases(unmetEntries.stream().map(Map.Entry::getKey).toList());
         List<UnmetScopeCaseView> preview = unmetEntries.stream().map(e -> {
             TestCaseRepository.Case found = cases.get(e.getKey());
-            return new UnmetScopeCaseView(e.getKey(), found == null ? e.getKey() : found.title(),
-                    found == null ? null : found.testRef(), e.getValue().name());
+            return new UnmetScopeCaseView(e.getKey(), found == null ? e.getKey() : found.title(), e.getValue().name());
         }).toList();
         boolean blocks = attrs.testGate() && !tally.satisfied();
         return new TestsCardView(true, true, attrs.testGate(), true, projectId, milestoneId, milestoneName,
@@ -352,7 +356,7 @@ public class DetailScreens {
                 completionWaivers);
     }
 
-    private void putMilestones(Map<String, Object> model, String projectId, List<String> linkedNames) {
+    private void putMilestones(Map<String, @Nullable Object> model, String projectId, List<String> linkedNames) {
         // the linked and the selectable milestones are listed by name, whatever the order of the project
         List<MilestoneService.Milestone> all = milestones.list(projectId, true).stream()
                 .sorted(Comparator.comparing(MilestoneService.Milestone::name)).toList();
@@ -361,7 +365,7 @@ public class DetailScreens {
                 all.stream().filter(m -> m.status().acceptsWork() && !linkedNames.contains(m.name())).toList());
     }
 
-    private Map<String, List<AttachmentFile>> attachedFiles(Stream<String> attachmentIds) {
+    private Map<String, List<AttachmentFile>> attachedFiles(Stream<@Nullable String> attachmentIds) {
         List<String> ids = attachmentIds.filter(Objects::nonNull).distinct().toList();
         return attachmentPanels.downloadableFilesByAttachment(ids);
     }
@@ -370,7 +374,7 @@ public class DetailScreens {
         var criterion = details.criterion(id);
         var sessions = pageSessions.of(Stream.concat(Stream.of(criterion.createdBy()),
                 criterion.recentChanges().stream().map(ChangeSummary::author)));
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("criterion", criterion);
         return new PageModel(model, sessions);
     }

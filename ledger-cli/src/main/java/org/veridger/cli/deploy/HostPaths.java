@@ -3,6 +3,10 @@
 package org.veridger.cli.deploy;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+import org.veridger.cli.secret.SecretFolder;
 
 /**
  * Where a path, as a platform writes it into the files it renders ({@code /etc/x} for systemd, {@code C:/ProgramData/x}
@@ -19,5 +23,20 @@ public interface HostPaths {
      * @throws org.veridger.cli.UsageException INVALID_DEPLOY_VALUE naming {@code platform} when there is no root and the path
      *         is not an absolute path of this host (it is a path of the other platform)
      */
-    Path hostPath(Path root, String path);
+    Path hostPath(@Nullable Path root, String path);
+
+    /**
+     * The folders of the secrets of an installation on this host: the secret directory, the folder of each use
+     * ({@link SecretFolder}) and the key folder of the attachments. The key folder is beside the others, in no folder that a
+     * process imports as a configuration tree.
+     */
+    default List<Path> secretFolders(DeployLayout layout, @Nullable Path root) {
+        List<Path> folders = new ArrayList<>();
+        folders.add(hostPath(root, layout.secretDirectory()));
+        for (SecretFolder folder : SecretFolder.all()) {
+            folders.add(hostPath(root, layout.secretFolder(folder)));
+        }
+        folders.add(hostPath(root, layout.attachmentKeyDirectory()));
+        return List.copyOf(folders);
+    }
 }

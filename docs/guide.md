@@ -23,16 +23,19 @@ for a client is stated in the release notes ([1.0.0](release-notes/1.0.0.md), [1
 | [README](../README.md) | Get an overview, see the admin console and quality badges, and get started. |
 | [User guide](user-guide.md) | Navigate projects, milestones, specifications, issues, tasks, release criteria, and history. |
 | [Administrator guide](administration.md) | Manage owner authentication, session permissions, attachments, and update settings. |
-| [Test client adapters](test-adapters.md) | Emit Veridger test manifest v2 and result files from JUnit 5, Maven, Gradle, Jest, Vitest, and pytest. |
+| [Test client adapters](test-adapters.md) | Emit Veridger test manifest v3 and result files from JUnit 5, Maven, Gradle, Jest, Vitest, and pytest. |
 | [Agent integration](client-hooks.md) | Connect an MCP client, install the host hook, register the host key of the PC, and verify the connection. |
 | [Remote MCP clients with OAuth](remote-mcp-clients.md) | Turn on OAuth, register and approve a remote MCP client, revoke it, replace the signing key, and solve connection problems. |
 | [Practical workflows](workflows.md) | Coordinate multiple agents, review evidence independently, and make release decisions. |
+| [Independent review guidelines](independent-review.md) | Review work independently: set the scope, check by running, compare against the gates, give a verdict, and record it. |
 | [Architecture](architecture.md) | Understand the modules, domain model, transactions, and trust boundaries. |
+| [Indexes](database-indexes.md) | Find the purpose, the queries, and the searched columns of each database index. |
 | [MCP reference](mcp.md) | Find tool inputs, outputs, errors, and permission requirements. |
 | [Operations and incident response](operations.md) | Install, migrate, back up, recover, and diagnose service failures. |
+| [Docker and Compose](docker.md) | Build the container image and run the servers, migrations, and CLI with Compose on Linux. |
 | [Compatibility and support](compatibility.md) | Check the upgrade path, which clients work with a server, how parts are deprecated, which releases get fixes, and the supported platforms. |
 
-[Ledger concepts](concepts.md) · [Installation and configuration](installation.md) · [Migration from 1.x](migration.md) · [Development and testing](development.md)
+[Ledger concepts](concepts.md) · [Installation and configuration](installation.md) · [Development and testing](development.md)
 
 <details>
 <summary>Links from the previous guide</summary>
@@ -52,9 +55,6 @@ for a client is stated in the release notes ([1.0.0](release-notes/1.0.0.md), [1
 - <a id="ledger-cli"></a>[ledger-cli](administration.md#ledger-cli)
 - <a id="admin-web"></a>[Admin web](administration.md#admin-web)
 - <a id="client-hooks"></a>[Client hooks](client-hooks.md#client-hooks)
-- <a id="upgrading-from-1x"></a>[Upgrading from 1.x](migration.md#upgrading-from-1x)
-- <a id="what-the-import-does"></a>[What the import does](migration.md#what-the-import-does)
-- <a id="settings-of-the-1x-source"></a>[Settings of the 1.x source](migration.md#settings-of-the-1x-source)
 - <a id="build-and-test"></a>[Build and test](development.md#build-and-test)
 - <a id="the-test-database"></a>[The test database](development.md#the-test-database)
 - <a id="optional-properties-for-machines-with-few-resources"></a>[Optional properties for machines with few resources](development.md#optional-properties-for-machines-with-few-resources)

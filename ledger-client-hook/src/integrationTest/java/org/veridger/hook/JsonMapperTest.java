@@ -14,6 +14,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.CodingScan;
 import org.veridger.testing.SourceRules;
 import tools.jackson.core.JacksonException;
@@ -25,6 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
  * settings of {@code application.properties} ({@code spring.jackson.*}), and the output is the one of the hand-built mapper
  * of the earlier versions (the contract vectors and the fidelity tests of HK-014 run on the same codec).
  */
+@VeridgerKind("INT")
 class JsonMapperTest {
 
     private static final JsonCodec CODEC = HookContext.bean(JsonCodec.class);
@@ -33,6 +36,7 @@ class JsonMapperTest {
         return text.getBytes(StandardCharsets.UTF_8);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9388")
     @Test
     @DisplayName("HK-053 the application has exactly one JsonMapper bean and the codec of the hook is built on the bean of the context")
     void oneMapperBean() {
@@ -44,6 +48,7 @@ class JsonMapperTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9389")
     @Test
     @DisplayName("HK-053 no class of the hook builds a JsonMapper, an ObjectMapper or a JSON factory itself")
     void noMapperBuiltByHand() {
@@ -54,6 +59,7 @@ class JsonMapperTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9390")
     @Test
     @DisplayName("HK-053 decimals are read as BigDecimal and written back with their trailing zeros: 0.10 stays 0.10, 1e300 stays exact, never a double")
     void decimalsAreExact() {
@@ -66,6 +72,7 @@ class JsonMapperTest {
         assertThat(((Map<?, ?>) CODEC.plain(tree)).get("a")).isEqualTo(new BigDecimal("0.10"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9391")
     @Test
     @DisplayName("HK-053 text after the first JSON value is an error, as with JSON.parse")
     void trailingTextIsAnError() {
@@ -73,6 +80,7 @@ class JsonMapperTest {
         assertThatThrownBy(() -> CODEC.readEvent(bytes("{\"tool_name\":\"x\"} x"), FlatEvent.class)).isInstanceOf(JacksonException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9392")
     @Test
     @DisplayName("HK-053 nesting up to 256 levels is read, 257 levels are refused as malformed input (never a stack overflow)")
     void nestingDepthIsLimited() {
@@ -80,6 +88,7 @@ class JsonMapperTest {
         assertThatThrownBy(() -> CODEC.read(bytes("[".repeat(257) + "]".repeat(257)))).isInstanceOf(JacksonException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9393")
     @Test
     @DisplayName("HK-053 unknown fields of a host event are ignored, a field of the wrong type counts as absent, and a document that is no object is no event")
     void hostEventsAreBoundLeniently() {
@@ -92,6 +101,7 @@ class JsonMapperTest {
         assertThat(CODEC.readEvent(bytes("null"), FlatEvent.class)).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9394")
     @Test
     @DisplayName("HK-053 the answers are written compact in UTF-8: {} for a record without components, absent fields left out")
     void answersAreCompactUtf8() {

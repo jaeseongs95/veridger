@@ -9,10 +9,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.gate.McpCallerResolver;
 import org.veridger.application.gate.SignedAttestationVerifier;
@@ -34,11 +37,12 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.testing.TestOwners;
 
 /**
- * SVC-HKA-01 .. SVC-HKA-12: the check of the host attestation by the real {@link SignedAttestationVerifier}: the form of
+ * SVC-HKA-01 to SVC-HKA-12: the check of the host attestation by the real {@link SignedAttestationVerifier}: the form of
  * the text, the host key that signed it (registered, revoked, unknown, made up), the binding to the call, the time window,
  * and the grant after the signature. The service tests of the other classes run the same verifier through the signing
  * stand-in of the test PC ({@code SigningAttestationVerifier}); here the tokens are made and refused one by one.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class HostKeyAttestationTest {
 
@@ -56,11 +60,12 @@ class HostKeyAttestationTest {
         return s.ctx().clock().instant();
     }
 
-    private static LedgerException refused(Scenario s, String text, ToolCall call, String operationKey) {
+    private static LedgerException refused(Scenario s, String text) {
         SignedAttestationVerifier verifier = s.bean(SignedAttestationVerifier.class);
-        return Expect.failure(() -> verifier.verifyForWrite(text, call, operationKey), TrustCode.ATTESTATION_SIGNATURE_INVALID);
+        return Expect.failure(() -> verifier.verifyForWrite(text, CALL, KEY), TrustCode.ATTESTATION_SIGNATURE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8293")
     @Test
     @DisplayName("SVC-HKA-01 a token signed by a registered host key proves its author for the tool, operation key and arguments it was signed for")
     void registeredHostKeyProvesTheAuthor(Scenario s) {
@@ -74,6 +79,7 @@ class HostKeyAttestationTest {
                 .isEqualTo(AuthorId.of("gemini:other"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8294")
     @Test
     @DisplayName("SVC-HKA-02 a plain <vendor>:<session-id> is ATTESTATION_UNSIGNED, a missing or blank value is HOST_ATTESTATION_REQUIRED, with no argument and no echo of the text")
     void plainAndMissingValues(Scenario s) {
@@ -85,11 +91,12 @@ class HostKeyAttestationTest {
             assertThat(Expect.message(failure)).doesNotContain(plain);
             Expect.fails(() -> verifier.prove(plain, CALL, KEY), TrustCode.ATTESTATION_UNSIGNED);
         }
-        for (String missing : new String[] {null, "", "   ", "\t"}) {
+        for (@Nullable String missing : new @Nullable String[] {null, "", "   ", "\t"}) {
             Expect.fails(() -> verifier.verifyForWrite(missing, CALL, KEY), TrustCode.HOST_ATTESTATION_REQUIRED);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8295")
     @ParameterizedTest
     @ValueSource(strings = {"ala5.a", "ala5.a.b.c.d.e.f.g.h.i", "pgla2.x", "ALA5.x.y", "token.with.dots",
             "ala5.MTUuMC4w.YQ.YQ.YQ.zzzz.1.zzzz.AAAA", "ala5.MTUuMA.YQ.YQ.YQ.zzzz.1.zzzz.AAAA", "ala6.c2l4dGVlbg.YQ"})
@@ -103,6 +110,7 @@ class HostKeyAttestationTest {
         assertThat(failure.getMessage() == null ? "" : failure.getMessage()).doesNotContain(text);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8296")
     @Test
     @DisplayName("SVC-HKA-04 a token of an older format (ala3 without a key id, ala4 without a client version) built from a valid token is CLIENT_VERSION_UNSUPPORTED: its hook is older than 15.0.0")
     void olderFormatsAreAnOlderClient(Scenario s) {
@@ -118,6 +126,7 @@ class HostKeyAttestationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8297")
     @Test
     @DisplayName("SVC-HKA-05 a token with a malformed author (and user:owner, which only the owner role has) is AUTHOR_ID_FORMAT on a write and data on prove")
     void malformedAuthors(Scenario s) {
@@ -135,6 +144,7 @@ class HostKeyAttestationTest {
         Expect.fails(() -> verifier.verifyForWrite("ala4", CALL, KEY), TrustCode.AUTHOR_ID_FORMAT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8298")
     @Test
     @DisplayName("SVC-HKA-06 a key that is not registered, a key pair made up for a registered key id, and a key that was revoked are ATTESTATION_SIGNATURE_INVALID with the same code, message and details whether or not the key id is live")
     void unregisteredMadeUpAndRevokedKeys(Scenario s) {
@@ -143,11 +153,9 @@ class HostKeyAttestationTest {
         // not registered: a key pair of its own
         KeyPair stranger = TestKeyRing.newPair();
         String strangerId = PublicKeys.fingerprint(stranger.getPublic());
-        LedgerException unknown = refused(s, TestKeyRing.token(stranger, strangerId, "claude:s-1", TOOL, KEY, now(s)),
-                CALL, KEY);
+        LedgerException unknown = refused(s, TestKeyRing.token(stranger, strangerId, "claude:s-1", TOOL, KEY, now(s)));
         // registered key id, made-up signature: any key pair signs and names the key id of the real host key
-        LedgerException madeUp = refused(s, TestKeyRing.token(stranger, keys.keyId(), "claude:s-1", TOOL, KEY, now(s)),
-                CALL, KEY);
+        LedgerException madeUp = refused(s, TestKeyRing.token(stranger, keys.keyId(), "claude:s-1", TOOL, KEY, now(s)));
         // registered and then revoked
         KeyPair revokedPair = TestKeyRing.newPair();
         String revokedId = PublicKeys.fingerprint(revokedPair.getPublic());
@@ -158,7 +166,7 @@ class HostKeyAttestationTest {
         assertThat(s.bean(SignedAttestationVerifier.class).verifyForWrite(live, CALL, KEY))
                 .isEqualTo(AuthorId.of("claude:s-1"));
         hostKeys.revoke(label, TestOwners.OWNER);
-        LedgerException revoked = refused(s, live, CALL, KEY);
+        LedgerException revoked = refused(s, live);
         for (LedgerException failure : List.of(unknown, madeUp, revoked)) {
             assertThat(failure.args()).isEmpty();
             assertThat(failure.code()).isEqualTo(TrustCode.ATTESTATION_SIGNATURE_INVALID);
@@ -167,6 +175,7 @@ class HostKeyAttestationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8299")
     @Test
     @DisplayName("SVC-HKA-07 the signature is checked before the grant: a token of an unregistered key for an author that holds no grant is SIGNATURE_INVALID, a good token for it is SESSION_NOT_GRANTED")
     void signatureBeforeGrant(Scenario s) {
@@ -183,6 +192,7 @@ class HostKeyAttestationTest {
         Expect.fails(() -> gate.openWithAnyGrant(ungranted, Channel.AUTHOR), TrustCode.SESSION_NOT_GRANTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8300")
     @Test
     @DisplayName("SVC-HKA-08 a token signed for another tool, operation key or arguments is ATTESTATION_BINDING_MISMATCH with details.field, in the order tool, operationKey, arguments")
     void bindingMismatch(Scenario s) {
@@ -210,6 +220,7 @@ class HostKeyAttestationTest {
         assertThat(reused.details()).containsEntry("field", List.of("arguments"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8301")
     @Test
     @DisplayName("SVC-HKA-09 a token issued more than the window (5 minutes) before or after the server time is ATTESTATION_TIME_WINDOW; the edge of the window is accepted")
     void timeWindow(Scenario s) {
@@ -229,6 +240,7 @@ class HostKeyAttestationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8302")
     @Test
     @DisplayName("SVC-HKA-10 a token whose signature or claims were changed after signing is SIGNATURE_INVALID (the key id is part of what is signed)")
     void changedClaimsAreRefused(Scenario s) {
@@ -249,6 +261,7 @@ class HostKeyAttestationTest {
         Expect.fails(() -> verifier.verifyForWrite(forged, CALL, "changed"), TrustCode.ATTESTATION_SIGNATURE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8303")
     @Test
     @DisplayName("SVC-HKA-11 a call sent again with the same token answers the same author: the verification keeps no state, the receipt of the operation key answers the replay")
     void replayIsTheSameRequest(Scenario s) {
@@ -258,6 +271,7 @@ class HostKeyAttestationTest {
         assertThat(verifier.verifyForWrite(token, CALL, KEY)).isEqualTo(verifier.verifyForWrite(token, CALL, KEY));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8304")
     @Test
     @DisplayName("SVC-HKA-12 whoami proves the host as a write does: a plain author is ATTESTATION_UNSIGNED and a registered key answers the grants of the author")
     void whoamiAsksForTheSignature(Scenario s) {

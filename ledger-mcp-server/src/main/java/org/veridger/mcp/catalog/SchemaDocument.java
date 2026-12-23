@@ -7,8 +7,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
+import org.jspecify.annotations.Nullable;
+import org.veridger.mcp.reflection.SlotPath;
 import org.springframework.util.StringUtils;
 
 /**
@@ -16,27 +19,28 @@ import org.springframework.util.StringUtils;
  * form) with the few edits the catalog makes: close every object, restrict a property to a list of values, set a
  * description, resolve the descriptions, allow null in an output. The map form is confined to this class.
  *
- * <p>A property is addressed by a path of property names separated by dots; an array item is the name followed by
- * {@code []}. A property that is a {@code $ref} into {@code $defs} is followed to its definition.
+ * <p>A property is addressed by a {@link SlotPath}: property names separated by dots, an array item is the name
+ * followed by {@code []}, and {@code {key=name}} after a union keeps only the variant whose type key is that name. A
+ * property that is a {@code $ref} into {@code $defs} is followed to its definition.
  *
  * <p><b>Why the schema is edited here</b> (principle 2.1: the answer to "does Spring offer it?" is recorded here).
  * Spring AI makes the input schema of an {@code @McpTool} method once, with a fixed generator
  * ({@code McpJsonSchemaGenerator}, victools with the Jackson and Swagger modules), and offers no hook to change the
  * result: the schema has no {@code additionalProperties} (spike report c8), it cannot list values that live in the
  * database and change while the server runs, and its descriptions are the annotation texts, not message-bundle
- * texts. The MCP SDK (2.1.0) takes a tool definition as given; {@code McpSyncServerCustomizer} changes the server
+ * texts. The MCP SDK (2.1.1) takes a tool definition as given; {@code McpSyncServerCustomizer} changes the server
  * specification, and the list filter ({@code McpSyncListFilter}) only decides whether a tool is visible. Evidence:
- * the bytecode of spring-ai-mcp-annotations 2.0.2, spring-ai-autoconfigure-mcp-server-common 2.0.2 and mcp-core
- * 2.1.0 ({@code javap}), and the spike report (SPIKE_REPORT.md, b and c).
+ * the bytecode of spring-ai-mcp-annotations 2.0.4, spring-ai-mcp 2.0.4 and mcp-core
+ * 2.1.1 ({@code javap}), and the spike report (SPIKE_REPORT.md, b and c).
  *
  * <p>Document (read): Spring AI reference "MCP Annotations - Server"
- * (https://docs.spring.io/spring-ai/reference/api/mcp/mcp-annotations-server.html). It does not describe a
+ * (<a href="https://docs.spring.io/spring-ai/reference/api/mcp/mcp-annotations-server.html">https://docs.spring.io/spring-ai/reference/api/mcp/mcp-annotations-server.html</a>). It does not describe a
  * customization of the input schema ({@code additionalProperties}, enumerations); the attributes of
  * {@code @McpToolParam} are only {@code description} and {@code required}: the documentation has no such feature.
  * Its section on dynamic schemas says "Tools can accept {@code CallToolRequest} for runtime schema handling", that is
  * the tool takes {@code request.arguments()} (a {@code Map<String, Object>}) and handles the arguments itself; a
  * schema that changes while the server runs, like the common codes here, is handled at the arguments in the same way
- * the official documentation shows. The MCP Java SDK javadoc was not opened; the SDK statements rest on {@code javap}.
+ * the official documentation shows. The Javadoc of the MCP Java SDK was not opened; the SDK statements rest on {@code javap}.
  * The map form is the SDK's own type for a schema ({@code Tool.inputSchema()}); this class and {@code LiveSchema} are
  * the only places that hold it, and the edits are the minimum the catalog needs.
  */
@@ -83,7 +87,8 @@ final class SchemaDocument {
     }
 
     void addResponseOptions(String fieldsDescription, String structuredDescription) {
-        Map<String, Object> properties = map(root.computeIfAbsent(PROPERTIES, ignored -> new SchemaNode()));
+        Map<String, Object> properties = Objects.requireNonNull(
+                map(root.computeIfAbsent(PROPERTIES, ignored -> new SchemaNode())));
         properties.put(ResultOptions.FIELD_SELECTION_ARGUMENT, copy(Map.of("type", "array", "minItems", 1,
                 "maxItems", ResultOptions.MAX_FIELDS, "items", Map.of("type", "string", "maxLength", ResultOptions.MAX_PATH_LENGTH),
                 DESCRIPTION, fieldsDescription)));
@@ -158,20 +163,14 @@ final class SchemaDocument {
         issueProps.put("path", Map.of("type", "string"));
         issueProps.put("reason", Map.of("type", "string"));
         issueProps.put("allowed", Map.of("type", "array", "items", Map.of("type", "string")));
-        Map<String, Object> issueSchema = new LinkedHashMap<>();
-        issueSchema.put("type", "object");
-        issueSchema.put("additionalProperties", Boolean.FALSE);
-        issueSchema.put(PROPERTIES, issueProps);
+        Map<String, Object> issueSchema = closedObjectSchema(issueProps);
 
         Map<String, Object> errorProps = new LinkedHashMap<>();
         errorProps.put("code", Map.of("type", "string"));
         errorProps.put("message", Map.of("type", "string"));
         errorProps.put("details", Map.of("type", "object"));
         errorProps.put("issues", Map.of("type", "array", "items", issueSchema));
-        Map<String, Object> errorSchema = new LinkedHashMap<>();
-        errorSchema.put("type", "object");
-        errorSchema.put("additionalProperties", Boolean.FALSE);
-        errorSchema.put(PROPERTIES, errorProps);
+        Map<String, Object> errorSchema = closedObjectSchema(errorProps);
 
         Map<String, Object> envelopeProps = new LinkedHashMap<>();
         envelopeProps.put("schemaVersion", Map.of("type", "string"));
@@ -192,22 +191,28 @@ final class SchemaDocument {
         root.put(PROPERTIES, copy(envelopeProps));
     }
 
+    private static Map<String, Object> closedObjectSchema(Map<String, Object> properties) {
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", "object");
+        schema.put("additionalProperties", Boolean.FALSE);
+        schema.put(PROPERTIES, properties);
+        return schema;
+    }
+
     private List<Map<String, Object>> nodes(String path) {
         List<Map<String, Object>> current = List.of(root);
-        for (String segment : StringUtils.delimitedListToStringArray(path, ".")) {
-            boolean item = segment.endsWith("[]");
-            String name = item ? segment.substring(0, segment.length() - 2) : segment;
+        for (SlotPath.Segment segment : SlotPath.parse(path)) {
             List<Map<String, Object>> next = new ArrayList<>();
             for (Map<String, Object> node : current) {
                 for (Map<String, Object> candidate : variants(resolve(node))) {
                     Map<String, Object> properties = map(candidate.get(PROPERTIES));
-                    Map<String, Object> field = map(properties == null ? null : properties.get(name));
+                    Map<String, Object> field = map(properties == null ? null : properties.get(segment.name()));
                     if (field == null) {
                         continue;
                     }
-                    Map<String, Object> target = item ? map(resolve(field).get("items")) : field;
+                    Map<String, Object> target = segment.item() ? map(resolve(field).get("items")) : field;
                     if (target != null) {
-                        next.add(resolve(target));
+                        next.addAll(segment.selectsVariant() ? branches(target, segment) : List.of(resolve(target)));
                     }
                 }
             }
@@ -217,6 +222,60 @@ final class SchemaDocument {
             current = next;
         }
         return current;
+    }
+
+    /**
+     * The branches of the union at {@code union} that are the variant the step names: those whose type key holds that
+     * name as its constant. The generator gives a variant as its definition and the constant of the type key, merged
+     * into one object or side by side in an {@code allOf}, the definition inline or as a {@code $ref}.
+     */
+    private List<Map<String, Object>> branches(Map<String, Object> union, SlotPath.Segment segment) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        Map<String, Object> resolved = resolve(union);
+        for (String keyword : List.of("anyOf", "oneOf")) {
+            if (resolved.get(keyword) instanceof List<?> alternatives) {
+                for (Object alternative : alternatives) {
+                    Map<String, Object> branch = map(alternative);
+                    String key = segment.typeKey();
+                    String name = segment.typeName();
+                    if (branch != null && key != null && name != null && names(branch, key, name)) {
+                        out.addAll(parts(branch));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The objects a branch is made of: the branch, its definition, and the definition of each part of its {@code allOf}. */
+    private List<Map<String, Object>> parts(Map<String, Object> branch) {
+        List<Map<String, Object>> parts = new ArrayList<>(List.of(branch));
+        Map<String, Object> definition = resolve(branch);
+        if (definition != branch) {
+            parts.add(definition);
+        }
+        if (branch.get("allOf") instanceof List<?> all) {
+            for (Object part : all) {
+                Map<String, Object> object = map(part);
+                if (object != null) {
+                    parts.add(resolve(object));
+                }
+            }
+        }
+        return parts;
+    }
+
+    /** Whether a part of the branch holds {@code name} as the constant of the type key. */
+    private boolean names(Map<String, Object> branch, String key, String name) {
+        for (Map<String, Object> part : parts(branch)) {
+            Map<String, Object> properties = map(part.get(PROPERTIES));
+            Map<String, Object> typeKey = properties == null ? null : map(properties.get(key));
+            if (typeKey != null && (Objects.equals(name, typeKey.get("const"))
+                    || Objects.equals(List.of(name), typeKey.get("enum")))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<Map<String, Object>> variants(Map<String, Object> resolved) {
@@ -284,7 +343,7 @@ final class SchemaDocument {
         }
     }
 
-    private static void visit(Object value, java.util.function.Consumer<Map<String, Object>> action) {
+    private static void visit(@Nullable Object value, java.util.function.Consumer<Map<String, Object>> action) {
         Map<String, Object> map = map(value);
         if (map != null) {
             action.accept(map);
@@ -297,7 +356,7 @@ final class SchemaDocument {
      * The value as an object of the schema, or null if it is not one. Every map of the document is a {@link SchemaNode}
      * (the copy makes it so), so the type is told by the class of the value and not by a cast.
      */
-    private static Map<String, Object> map(Object value) {
+    private static @Nullable Map<String, Object> map(@Nullable Object value) {
         return value instanceof SchemaNode node ? node : null;
     }
 

@@ -20,12 +20,15 @@ import org.veridger.cli.support.RequiresOwnerOnlyStorage;
 import org.veridger.cli.support.ScriptedSecretInput;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * SEC-024: {@code secret-set <name> --stdin} stores the first line of standard input (the convention of
  * {@code docker login --password-stdin}), for an installation without a terminal; nothing else changes, and the value never
  * reaches an output, a log or a refusal.
  */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
 class SecretSetStdinTest {
 
@@ -44,6 +47,7 @@ class SecretSetStdinTest {
         return directory().resolve("common");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9076")
     @Test
     @RequiresOwnerOnlyStorage
     @DisplayName("SEC-024 the first line of standard input is stored without its line end; the console input is not asked; only the name and the path are printed")
@@ -62,6 +66,7 @@ class SecretSetStdinTest {
         assertThat(captured.getAll()).doesNotContain(VALUE).doesNotContain("second line");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9077")
     @Test
     @RequiresOwnerOnlyStorage
     @DisplayName("SEC-024 without --stdin the input of standard input is never read: the console input answers")
@@ -76,6 +81,7 @@ class SecretSetStdinTest {
         assertThat(Files.readString(folder().resolve(NAME))).isEqualTo("typed-value");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9078")
     @Test
     @RequiresOwnerOnlyStorage
     @DisplayName("SEC-024 an empty first line or an empty input is EMPTY_SECRET (exit 1) and stores nothing")
@@ -90,6 +96,7 @@ class SecretSetStdinTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9079")
     @Test
     @RequiresOwnerOnlyStorage
     @DisplayName("SEC-024 a line longer than 1024 bytes is SECRET_TOO_LONG (exit 1), stores nothing and is not echoed")
@@ -105,6 +112,7 @@ class SecretSetStdinTest {
         assertThat(captured.getAll()).doesNotContain("Lq7");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9080")
     @Test
     @RequiresOwnerOnlyStorage
     @DisplayName("SEC-028 --if-absent: a secret that exists is kept and nothing is read or asked (the installer is run again without typing the password again); an absent one is stored as without the flag")
@@ -127,6 +135,7 @@ class SecretSetStdinTest {
         assertThat(captured.getAll()).doesNotContain("typed-first-value").doesNotContain("from-the-pipe");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9081")
     @Test
     @DisplayName("SEC-024 --stdin takes no value, and no other command declares it but the ones that take a secret")
     void sec024_theFlagIsAFlag(Cli cli) {

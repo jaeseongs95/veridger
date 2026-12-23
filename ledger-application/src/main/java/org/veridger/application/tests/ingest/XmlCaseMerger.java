@@ -3,114 +3,145 @@
 package org.veridger.application.tests.ingest;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.tests.ingest.JUnitXmlReader.XmlCase;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
+import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestResultPart;
 
 /**
- * Folds the cases of one or more JUnit XML files into one result per key. A key that a file lists more than once (a retry
- * that the tool writes as another {@code testcase}, or the same test in two files) is one case: it passed when any attempt
- * passed, and then counts as passed on a retry when an attempt failed; otherwise its outcome is the worst one (ERROR, then FAIL,
- * then SKIP). The attempts add up, at most 100.
+ * Folds the tests of one or more JUnit XML files into one result for each case number they carry. A name that one file lists more
+ * than once is a retry that the tool writes as another {@code testcase}: it passed when any attempt passed, on a retry when an
+ * attempt failed before; otherwise its outcome is the worst one. The same name in another file is another run of the same part, so
+ * the worse outcome stays: a pass there hides no failure here. Tests of different names with one number are the parts of its case.
  */
 public final class XmlCaseMerger {
 
-    private static final int MAX_ATTEMPTS = 100;
+    /** The tests by name, in the order they came first. */
+    private final Map<String, Test> tests = new LinkedHashMap<>();
+    private final Set<String> numbers = new HashSet<>();
+    private int file;
 
-    private final Map<String, Folded> byKey = new LinkedHashMap<>();
+    /** Tells that the tests added from now on come from another file. */
+    public void startFile() {
+        file++;
+    }
 
-    /** Adds one case; refuses the {@link IngestLimits#MAX_CASES}+1-th key. */
+    /** Adds one test; refuses the {@link IngestLimits#MAX_CASES}+1-th name and the same count of case numbers. */
     public void add(XmlCase found) {
-        Folded folded = byKey.get(found.key().value());
-        if (folded == null) {
-            if (byKey.size() >= IngestLimits.MAX_CASES) {
+        Test test = tests.get(found.name());
+        if (test == null) {
+            if (tests.size() >= IngestLimits.MAX_CASES) {
                 throw new IngestFormatException(IngestProblem.TOO_MANY_CASES, found.line());
             }
-            folded = new Folded(found);
-            byKey.put(found.key().value(), folded);
+            test = new Test(found.line());
+            tests.put(found.name(), test);
         }
-        folded.add(found);
+        test.add(file, found);
+        numbers.addAll(found.caseIds());
+        if (numbers.size() > IngestLimits.MAX_CASES) {
+            throw new IngestFormatException(IngestProblem.TOO_MANY_CASES, found.line());
+        }
     }
 
-    /** How many keys there are. */
+    /** How many case numbers have a result. */
     public int size() {
-        return byKey.size();
+        return numbers.size();
     }
 
-    /** One result for each key, in the order the keys came first. */
+    /** How many tests there are, told apart by their names. */
+    public int tests() {
+        return tests.size();
+    }
+
+    /** How many of the tests carry no case number, so that no result is recorded for them. */
+    public int unnumbered() {
+        return (int) tests.values().stream().filter(test -> test.caseIds.isEmpty()).count();
+    }
+
+    /** One result for each case number, in the order the numbers came first. */
     public List<ResultLine> results() {
-        List<ResultLine> out = new ArrayList<>(byKey.size());
-        for (Folded folded : byKey.values()) {
-            out.add(folded.result());
-        }
+        Map<String, Map<String, Test>> byCase = new LinkedHashMap<>();
+        tests.forEach((name, test) -> test.caseIds.forEach(
+                caseId -> byCase.computeIfAbsent(caseId, _ -> new LinkedHashMap<>()).put(name, test)));
+        List<ResultLine> out = new ArrayList<>(byCase.size());
+        byCase.forEach((caseId, parts) -> {
+            boolean several = parts.size() > 1;
+            TestCaseResult result = parts.entrySet().stream().map(e -> e.getValue().result(several ? e.getKey() : null))
+                    .reduce(TestCaseResult::mergedWith).orElseThrow();
+            out.add(new ResultLine(caseId, result, parts.values().iterator().next().line));
+        });
         return out;
     }
 
+    /** One test, told by its name, with its runs in the files that hold it. */
+    private static final class Test {
 
-    private static final class Folded {
+        private final long line;
+        private final Set<String> caseIds = new LinkedHashSet<>();
+        private final Map<Integer, Run> runs = new LinkedHashMap<>();
 
-        private final XmlCase first;
+        Test(long line) {
+            this.line = line;
+        }
+
+        void add(int file, XmlCase found) {
+            caseIds.addAll(found.caseIds());
+            runs.computeIfAbsent(file, _ -> new Run()).add(found);
+        }
+
+        /** The result of the runs as the one part {@code part}. */
+        TestCaseResult result(@Nullable String part) {
+            return runs.values().stream().map(run -> run.result(part)).reduce(TestCaseResult::mergedWith).orElseThrow();
+        }
+    }
+
+    /** The attempts of one test in one file. */
+    private static final class Run {
+
         private int attempts;
         private boolean passed;
         private boolean failed;
-        private TestOutcome worst;
-        private String worstMessage;
-        private String failMessage;
-        private Long durationMs;
-
-        Folded(XmlCase first) {
-            this.first = first;
-        }
+        private @Nullable TestOutcome worst;
+        private @Nullable String worstMessage;
+        private @Nullable String failMessage;
+        private @Nullable Long durationMs;
 
         void add(XmlCase found) {
-            attempts += 1 + found.failedAttempts();
-            if (found.failedAttempts() > 0) {
+            attempts = Math.min(TestCaseResult.MAX_ATTEMPTS, attempts + 1 + found.failedAttempts());
+            TestOutcome outcome = found.outcome();
+            if (found.failedAttempts() > 0 || outcome == TestOutcome.FAIL || outcome == TestOutcome.ERROR) {
                 failed = true;
                 failMessage = failMessage == null ? found.message() : failMessage;
             }
-            TestOutcome outcome = found.outcome();
             if (outcome == TestOutcome.PASS) {
                 passed = true;
-            } else {
-                if (outcome != TestOutcome.SKIP) {
-                    failed = true;
-                    failMessage = failMessage == null ? found.message() : failMessage;
-                }
-                if (worst == null || rank(outcome) > rank(worst)) {
-                    worst = outcome;
-                    worstMessage = found.message();
-                }
+            } else if (worst == null || JUnitXmlReader.rank(outcome) > JUnitXmlReader.rank(worst)) {
+                worst = outcome;
+                worstMessage = found.message();
             }
-            if (found.durationMs() != null) {
-                durationMs = durationMs == null ? found.durationMs() : saturated(durationMs, found.durationMs());
+            Long took = found.durationMs();
+            if (took != null) {
+                long before = durationMs == null ? 0 : durationMs;
+                durationMs = took > Long.MAX_VALUE - before ? Long.MAX_VALUE : before + took;
             }
         }
 
-        ResultLine result() {
-            int tries = Math.min(attempts, MAX_ATTEMPTS);
-            if (passed) {
-                boolean flaky = failed;
-                return new ResultLine(first.key(), null, TestOutcome.PASS, flaky, flaky ? Math.max(2, tries) : tries,
-                        durationMs, flaky ? failMessage : null, first.line());
-            }
-            return new ResultLine(first.key(), null, worst, false, tries, durationMs, worstMessage, first.line());
-        }
-
-        private static long saturated(long a, long b) {
-            long sum = a + b;
-            return sum < 0 ? Long.MAX_VALUE : sum;
-        }
-
-        private static int rank(TestOutcome outcome) {
-            return switch (outcome) {
-                case ERROR -> 3;
-                case FAIL -> 2;
-                case SKIP -> 1;
-                case PASS -> 0;
-            };
+        TestCaseResult result(@Nullable String part) {
+            TestOutcome outcome = passed ? TestOutcome.PASS : Objects.requireNonNull(worst);
+            boolean flaky = passed && failed;
+            String message = passed ? (flaky ? failMessage : null) : worstMessage;
+            return new TestCaseResult(outcome, flaky, flaky ? Math.max(2, attempts) : attempts, durationMs, message, 1,
+                    List.of(new TestResultPart(null, part, outcome, flaky, durationMs,
+                            ResultMessage.of(message, ResultMessage.MAX_PART_CHARS))));
         }
     }
 }

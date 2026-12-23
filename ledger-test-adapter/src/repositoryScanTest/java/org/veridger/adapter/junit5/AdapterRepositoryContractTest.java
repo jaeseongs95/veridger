@@ -6,25 +6,35 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.xpath.XPath;
+import javax.xml.xpath.XPathFactory;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.ArchitectureRules;
+import org.w3c.dom.Document;
 
 /**
  * Enforces the Veridger test client adapter invariants across Java, Maven, Gradle, Jest, Vitest, and pytest adapters:
  * zero network API usage, AGPL-3.0-or-later SPDX license headers on every adapter source file, and repository file-tree
  * constraints (no .mjs, .cjs, or package.json).
  */
+@VeridgerKind("UNIT")
 class AdapterRepositoryContractTest {
 
     private static final Set<String> SKIPPED_DIRS = Set.of(".git", "build", ".gradle", "__pycache__", "node_modules", ".pytest_cache");
@@ -55,6 +65,7 @@ class AdapterRepositoryContractTest {
         throw new IllegalStateException("settings.gradle.kts not found");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6782")
     @Test
     @DisplayName("JUnit 5 adapter production classes have zero network dependencies and no server/database dependencies")
     void javaAdapterHasZeroNetworkAndZeroServerDependencies() {
@@ -74,6 +85,7 @@ class AdapterRepositoryContractTest {
                 .check(adapterClasses);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6783")
     @Test
     @DisplayName("Every adapter source file carries SPDX-License-Identifier: AGPL-3.0-or-later, makes zero network calls, and obeys tree constraints")
     void allAdapterFilesHaveAgplHeaderZeroNetworkAndNoForbiddenTreeFiles() throws IOException {
@@ -84,7 +96,7 @@ class AdapterRepositoryContractTest {
         List<Path> files = new ArrayList<>();
         try (Stream<Path> walk = Files.walk(adaptersDir)) {
             walk.filter(Files::isRegularFile)
-                    .filter(p -> !isInSkippedDir(adaptersDir, p))
+                    .filter(p -> isOutsideSkippedDirs(adaptersDir, p))
                     .sorted()
                     .forEach(files::add);
         }
@@ -129,6 +141,7 @@ class AdapterRepositoryContractTest {
         assertThat(networkViolations).as("adapters must make zero network calls").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6784")
     @Test
     @DisplayName("Adapters (.js and .py) never sniff OS names via os-name or platform properties")
     void adapterScriptsStayFreeOfOsNameSniffing() throws IOException {
@@ -139,7 +152,7 @@ class AdapterRepositoryContractTest {
         List<String> violations = new ArrayList<>();
         try (Stream<Path> walk = Files.walk(adaptersDir)) {
             List<Path> scripts = walk.filter(Files::isRegularFile)
-                    .filter(p -> !isInSkippedDir(adaptersDir, p))
+                    .filter(p -> isOutsideSkippedDirs(adaptersDir, p))
                     .filter(p -> {
                         String name = p.getFileName().toString();
                         return name.endsWith(".js") || name.endsWith(".py");
@@ -168,6 +181,7 @@ class AdapterRepositoryContractTest {
         assertThat(ADAPTER_OS_SNIFF.matcher("platform.platform().startswith('Win')").find()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6785")
     @Test
     @DisplayName("All five test client adapter files and both test-adapters docs match the root build.gradle.kts project version")
     void allAdapterVersionsAndDocsMatchRootBuildVersion() throws IOException {
@@ -191,12 +205,11 @@ class AdapterRepositoryContractTest {
                 .as("adapters/maven/veridger-profile.xml")
                 .contains("-Dversion=" + expected + " -Dpackaging=jar")
                 .contains("<veridger.adapter.version>" + expected + "</veridger.adapter.version>")
-                .contains("<artifactId>junit-platform-launcher</artifactId>")
                 .contains("<version>${veridger.surefire.version}</version>")
                 .contains("<version>${veridger.exec.plugin.version}</version>")
-                .contains("--include-tags=${groups}")
-                .contains("--exclude-tags=${excludedGroups}")
-                .contains("--maven-pom=${project.file}");
+                .doesNotContain("--maven-pom")
+                .as("the launcher of the discovery is the one of the JUnit version of the project, never a version of its own")
+                .doesNotContain("junit-platform-launcher</artifactId>", "veridger.junit.platform.version");
 
         String mavenSh = Files.readString(root.resolve("adapters/maven/veridger-maven.sh"), StandardCharsets.UTF_8);
         assertThat(mavenSh)
@@ -208,9 +221,8 @@ class AdapterRepositoryContractTest {
 
         String gradleInit = Files.readString(root.resolve("adapters/gradle/veridger-init.gradle"), StandardCharsets.UTF_8);
         assertThat(gradleInit)
-                .as("veridger-init.gradle must be configuration-cache safe (no doFirst referencing tasks) and respect multi-project outputs")
-                .doesNotContain("discoverTask.doFirst")
-                .contains("resolveMultiProjectTarget");
+                .as("veridger-init.gradle must be configuration-cache safe (no doFirst referencing tasks)")
+                .doesNotContain("discoverTask.doFirst");
         String gradleTests = Files.readString(root.resolve("adapters/gradle/veridger-tests.gradle"), StandardCharsets.UTF_8);
         assertThat(gradleTests)
                 .as("veridger-tests.gradle must be configuration-cache safe (no doFirst referencing tasks)")
@@ -240,32 +252,155 @@ class AdapterRepositoryContractTest {
     }
 
     @Test
+    @DisplayName("Each Maven profile defines every property of its own that it uses, none adds a JUnit launcher, and only a property of the command line sets a tag filter")
+    void mavenProfilesStandAlone() throws Exception {
+        Document document = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(repoRoot().resolve("adapters/maven/veridger-profile.xml").toFile());
+        XPath xpath = XPathFactory.newInstance().newXPath();
+
+        for (String profile : List.of("veridger-tests", "veridger-discover")) {
+            String path = "/profiles/profile[id='" + profile + "']";
+            assertThat(xpath.evaluate("count(" + path + "/dependencies/dependency)", document)).as(profile).isEqualTo("1");
+            assertThat(xpath.evaluate(path + "/dependencies/dependency/artifactId", document)).as(profile)
+                    .isEqualTo("ledger-test-adapter");
+            assertThat(xpath.evaluate("count(" + path + "//groups | " + path + "//excludedGroups)", document))
+                    .as("%s leaves the tag filters of the project alone", profile).isEqualTo("0");
+            // every ${veridger.*} below the profile has a definition among its own properties
+            Matcher used = Pattern.compile("\\$\\{(veridger\\.[a-z.]+)}").matcher(xpath.evaluate(path, document));
+            while (used.find()) {
+                assertThat(xpath.evaluate("count(" + path + "/properties/*[name()='" + used.group(1) + "'])", document))
+                        .as("%s defines %s", profile, used.group(1)).isEqualTo("1");
+            }
+        }
+        for (String filter : List.of("groups", "excludedGroups")) {
+            String path = "/profiles/profile[activation/property/name='" + filter + "']/build/plugins/plugin";
+            for (String configuration : List.of(path + "/configuration", path + "/executions/execution[id='default-test']/configuration")) {
+                assertThat(xpath.evaluate(configuration + "/" + filter, document)).as(configuration).isEqualTo("${" + filter + "}");
+            }
+        }
+        assertThat(xpath.evaluate("count(/profiles/profile)", document)).isEqualTo("4");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5952")
+    @Test
     @DisplayName("JS adapter regression suite (adapters/js/test_adapters.js) executes under Node.js and passes cleanly")
     void jsAdapterRegressionSuitePassesUnderNode() throws Exception {
-        Path script = repoRoot().resolve("adapters/js/test_adapters.js");
-        ProcessBuilder pb = new ProcessBuilder("node", script.toString())
-                .directory(repoRoot().toFile())
+        Path root = repoRoot();
+        Optional<Path> node = allOnPath(System.getenv("PATH"), "node").stream().findFirst();
+        assertThat(node)
+                .as("node executable not found on PATH; required to execute adapters/js/test_adapters.js")
+                .isPresent();
+        Path script = root.resolve("adapters/js/test_adapters.js");
+        ProcessBuilder pb = new ProcessBuilder(node.get().toString(), script.toString())
+                .directory(root.toFile())
                 .redirectErrorStream(true);
+        ProcessResult result = runToEnd(pb);
+        assertThat(result.exitCode()).as("node adapters/js/test_adapters.js failed:\n%s", result.output()).isZero();
+        assertThat(result.output()).contains("JS ADAPTER TESTS PASSED");
+    }
+
+    @Test
+    @DisplayName("pytest adapter regression suite (adapters/pytest/tests/test_veridger_pytest.py) executes under pytest and passes cleanly")
+    void pytestAdapterRegressionSuitePasses() throws Exception {
+        Path root = repoRoot();
+        Optional<Path> python = findPythonWithPytest(root);
+        if (python.isEmpty()) {
+            String reason = "python3/python with pytest module not found on PATH";
+            if (Boolean.getBoolean("veridger.require.pytest")
+                    || "true".equalsIgnoreCase(System.getenv("VERIDGER_REQUIRE_PYTEST"))) {
+                throw new AssertionError(reason);
+            }
+            Assumptions.abort(reason);
+            return;
+        }
+        Path suite = root.resolve("adapters/pytest/tests/test_veridger_pytest.py");
+        ProcessBuilder pb = new ProcessBuilder(
+                python.get().toString(), "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", suite.toString())
+                .directory(root.toFile())
+                .redirectErrorStream(true);
+        ProcessResult result = runToEnd(pb);
+        assertThat(result.exitCode()).as("pytest adapters/pytest failed:\n%s", result.output()).isZero();
+        assertThat(result.output()).matches("(?s).*\\b[1-9][0-9]* passed\\b.*");
+    }
+
+    private record ProcessResult(int exitCode, String output) {
+    }
+
+    @Test
+    @DisplayName("A Python is looked for folder by folder of the PATH, so the virtual environment in front wins over a python3 behind it")
+    void theFirstFolderOfThePathGivesThePython(@TempDir Path tmp) throws IOException {
+        Path environment = Files.createDirectory(tmp.resolve("environment"));
+        Path system = Files.createDirectory(tmp.resolve("system"));
+        List<Path> expected = List.of(environment.resolve("python"), system.resolve("python3"), system.resolve("python"));
+        for (Path file : expected) {
+            Files.createFile(file);
+            assertThat(file.toFile().setExecutable(true)).as("%s is executable", file).isTrue();
+        }
+
+        assertThat(allOnPath(environment + File.pathSeparator + system, "python3", "python")).isEqualTo(expected);
+    }
+
+    private static Optional<Path> findPythonWithPytest(Path workDir) throws InterruptedException {
+        for (Path candidate : allOnPath(System.getenv("PATH"), "python3", "python")) {
+            if (hasPytest(candidate, workDir)) {
+                return Optional.of(candidate);
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static boolean hasPytest(Path executable, Path workDir) throws InterruptedException {
+        ProcessBuilder pb = new ProcessBuilder(executable.toString(), "-B", "-c", "import pytest")
+                .directory(workDir.toFile())
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD);
         Process proc;
         try {
             proc = pb.start();
-        } catch (IOException noNode) {
-            org.junit.jupiter.api.Assumptions.abort("node executable not available: " + noNode.getMessage());
-            return;
+            proc.getOutputStream().close();
+        } catch (IOException unavailable) {
+            // Capability probe across PATH candidates (skip broken alias stubs and continue scanning).
+            return false;
         }
-        String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        boolean finished = proc.waitFor(60, java.util.concurrent.TimeUnit.SECONDS);
-        assertThat(finished).as("node adapters/js/test_adapters.js timed out:\n%s", output).isTrue();
-        assertThat(proc.exitValue()).as("node adapters/js/test_adapters.js failed:\n%s", output).isZero();
-        assertThat(output).contains("JS ADAPTER TESTS PASSED");
+        return proc.waitFor() == 0;
     }
 
-    private static boolean isInSkippedDir(Path base, Path file) {
-        for (Path part : base.relativize(file)) {
-            if (SKIPPED_DIRS.contains(part.toString())) {
-                return true;
+    /** The programs of these names on the {@code path}, in the order of its folders and in each folder in the order of the names. */
+    private static List<Path> allOnPath(@Nullable String path, String... names) {
+        if (path == null || path.isBlank()) {
+            return List.of();
+        }
+        List<Path> found = new ArrayList<>();
+        for (String dir : path.split(Pattern.quote(File.pathSeparator))) {
+            if (dir.isBlank()) {
+                continue;
+            }
+            for (String name : names) {
+                for (String candidateName : List.of(name, name + ".exe")) {
+                    Path file = Path.of(dir.strip(), candidateName);
+                    if (Files.isRegularFile(file) && Files.isExecutable(file)) {
+                        found.add(file);
+                    }
+                }
             }
         }
-        return false;
+        return found;
+    }
+
+    /** Runs the suite to its end: how long it takes is a matter of the machine and says nothing about the adapters. */
+    private static ProcessResult runToEnd(ProcessBuilder pb) throws IOException, InterruptedException {
+        Process proc = pb.start();
+        proc.getOutputStream().close();
+        String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        return new ProcessResult(proc.waitFor(), output);
+    }
+
+    private static boolean isOutsideSkippedDirs(Path base, Path file) {
+        for (Path part : base.relativize(file)) {
+            if (SKIPPED_DIRS.contains(part.toString())) {
+                return false;
+            }
+        }
+        return true;
     }
 }

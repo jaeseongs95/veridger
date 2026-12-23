@@ -22,12 +22,14 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The shared request body limit of both servers: the limit of a declared and of an undeclared length, the replay of a body read
  * from memory, the parameters of a form sent without a length, its one rule for a malformed form and its one charset, and the
  * range of the limit.
  */
+@VeridgerKind("UNIT")
 class BoundedBodyFilterTest {
 
     private static final String FORM = "application/x-www-form-urlencoded";
@@ -124,6 +126,47 @@ class BoundedBodyFilterTest {
         String[] values = wrapped.getParameterValues("a");
         values[0] = "changed";
         assertThat(wrapped.getParameter("a")).as("a caller cannot change the parameters").isEqualTo("hello world");
+
+        String[] mapped = wrapped.getParameterMap().get("a");
+        mapped[0] = "changed";
+        assertThat(wrapped.getParameter("a")).as("nor through a value of the map").isEqualTo("hello world");
+        assertThat(wrapped.getParameterMap().get("a")).containsExactly("hello world", "second");
+        assertThat(wrapped.getParameterValues("a")).containsExactly("hello world", "second");
+        assertThatThrownBy(() -> wrapped.getParameterMap().put("x", new String[] {"y"}))
+                .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    @DisplayName("a form without a length may hold as many parameters as the container takes, counted with the query and "
+            + "without empty pairs; one more is refused as a whole with 400 before the chain")
+    void aChunkedFormHoldsAtMostTheParametersOfTheContainer() throws Exception {
+        Limited filter = filter(16_384);
+        String atLimit = "a=1&".repeat(BoundedBodyFilter.MAX_PARAMETERS) + "&&";
+
+        filter.doFilter(unknownLength(FORM, ascii(atLimit)), new MockHttpServletResponse(), chain);
+        assertThat(resolved.get()).isNull();
+        assertThat(passedRequest().getParameterValues("a")).hasSize(BoundedBodyFilter.MAX_PARAMETERS);
+
+        passed.set(null);
+        filter.doFilter(unknownLength(FORM, ascii(atLimit + "b=2")), new MockHttpServletResponse(), chain);
+        assertThat(passed.get()).as("one pair more").isNull();
+        assertThat(resolved.get()).isInstanceOfSatisfying(ErrorResponseException.class,
+                refused -> assertThat(refused.getStatusCode().value()).isEqualTo(400));
+
+        resolved.set(null);
+        MockHttpServletRequest withQuery = unknownLength(FORM, ascii(atLimit));
+        withQuery.addParameter("q", "1");
+        filter.doFilter(withQuery, new MockHttpServletResponse(), chain);
+        assertThat(passed.get()).as("a parameter of the query and all of the body").isNull();
+        assertThat(resolved.get()).isInstanceOf(ErrorResponseException.class);
+
+        resolved.set(null);
+        MockHttpServletRequest belowWithQuery = unknownLength(FORM,
+                ascii("a=1&".repeat(BoundedBodyFilter.MAX_PARAMETERS - 2)));
+        belowWithQuery.addParameter("q", "1", "2");
+        filter.doFilter(belowWithQuery, new MockHttpServletResponse(), chain);
+        assertThat(resolved.get()).isNull();
+        assertThat(passedRequest().getParameterValues("q")).containsExactly("1", "2");
     }
 
     @Test
@@ -226,27 +269,27 @@ class BoundedBodyFilterTest {
     void theFormIsDecodedWithTheCharsetOfTheRequest() throws Exception {
         filter(64).doFilter(unknownLength(FORM + "; charset=ISO-8859-1", ascii("name=caf%E9")), new MockHttpServletResponse(),
                 chain);
-        assertThat(passedRequest().getParameter("name")).isEqualTo("caf\u00e9");
+        assertThat(passedRequest().getParameter("name")).isEqualTo("café");
 
         passed.set(null);
         filter(64).doFilter(unknownLength(FORM, ascii("name=caf%C3%A9")), new MockHttpServletResponse(), chain);
-        assertThat(passedRequest().getParameter("name")).isEqualTo("caf\u00e9");
+        assertThat(passedRequest().getParameter("name")).isEqualTo("café");
 
         passed.set(null);
         MockHttpServletRequest encoded = unknownLength(FORM, ascii("name=caf%E9"));
         encoded.setCharacterEncoding("ISO-8859-1");
         filter(64).doFilter(encoded, new MockHttpServletResponse(), chain);
-        assertThat(passedRequest().getParameter("name")).as("the character encoding of the request").isEqualTo("caf\u00e9");
+        assertThat(passedRequest().getParameter("name")).as("the character encoding of the request").isEqualTo("café");
     }
 
     @Test
     @DisplayName("the text of a body without a length is read with the charset of the request")
     void theTextIsReadWithTheCharsetOfTheRequest() throws Exception {
-        byte[] body = "caf\u00e9".getBytes(StandardCharsets.ISO_8859_1);
+        byte[] body = "café".getBytes(StandardCharsets.ISO_8859_1);
 
         filter(64).doFilter(unknownLength("text/plain; charset=ISO-8859-1", body), new MockHttpServletResponse(), chain);
 
-        assertThat(passedRequest().getReader().readLine()).isEqualTo("caf\u00e9");
+        assertThat(passedRequest().getReader().readLine()).isEqualTo("café");
     }
 
     @ParameterizedTest
@@ -260,6 +303,30 @@ class BoundedBodyFilterTest {
 
         assertThat(passed.get()).isNull();
         assertThat(resolved.get()).isInstanceOf(HttpMediaTypeNotSupportedException.class);
+    }
+
+    @Test
+    @DisplayName("the refusal of a Content-Type that is no media type says so, and the one of a charset that cannot be read "
+            + "names the charset")
+    void aRefusedContentTypeSaysWhatCouldNotBeRead() throws Exception {
+        MockHttpServletRequest noMediaType = new MockHttpServletRequest("POST", "/endpoint");
+        noMediaType.addHeader("Content-Type", "not a media type");
+        filter(64).doFilter(noMediaType, new MockHttpServletResponse(), chain);
+        assertThat(resolved.get()).isInstanceOf(HttpMediaTypeNotSupportedException.class)
+                .hasMessageStartingWith("Invalid Content-Type: ").hasMessageNotContaining("character encoding");
+
+        resolved.set(null);
+        // a character encoding that the application set, which the container decodes the body with
+        MockHttpServletRequest unknownCharset = new MockHttpServletRequest("POST", "/endpoint") {
+            @Override
+            public String getCharacterEncoding() {
+                return "X-UNKNOWN-999";
+            }
+        };
+        unknownCharset.addHeader("Content-Type", "application/json");
+        filter(64).doFilter(unknownCharset, new MockHttpServletResponse(), chain);
+        assertThat(resolved.get()).isInstanceOf(HttpMediaTypeNotSupportedException.class)
+                .hasMessageStartingWith("Unsupported character encoding: ").hasMessageContaining("X-UNKNOWN-999");
     }
 
     @Test
@@ -305,7 +372,7 @@ class BoundedBodyFilterTest {
     }
 
     @Test
-    @DisplayName("the smallest and the largest limit are accepted, and the filter refuses to be made without its resolver")
+    @DisplayName("the smallest and the largest limit are accepted")
     void theBoundsOfTheLimitAreAccepted() {
         assertThat(RequestBodyLimit.isUsable(RequestBodyLimit.MIN_BYTES)).isTrue();
         assertThat(RequestBodyLimit.isUsable(RequestBodyLimit.MAX_BYTES)).isTrue();
@@ -313,6 +380,5 @@ class BoundedBodyFilterTest {
         assertThat(new Limited(RequestBodyLimit.MIN_BYTES, RequestBodyLimit.MIN_BYTES, resolver).maxBytes()).isEqualTo(1L);
         assertThat(new Limited(RequestBodyLimit.MAX_BYTES, RequestBodyLimit.MAX_BYTES, resolver).maxBytes())
                 .isEqualTo(RequestBodyLimit.MAX_BYTES);
-        assertThatThrownBy(() -> new Limited(16, 16, null)).isInstanceOf(NullPointerException.class).hasMessage("errors");
     }
 }

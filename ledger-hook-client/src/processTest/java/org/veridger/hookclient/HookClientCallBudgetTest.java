@@ -31,48 +31,23 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.files.ProcessAccount;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The budget of a whole host call: the wait for a start, the wait for the answer and the waits of the retry end together within
  * {@link HookClient#CALL_BUDGET_MILLIS}, below the 10 s that the hosts allow a hook.
  */
+@VeridgerKind("CLI")
 class HookClientCallBudgetTest {
 
-    private static final String SECRET = ResidentAddress.newSecret();
+    private static final String SECRET = ClientSetup.SECRET;
     private static final HookCall CALL = new HookCall(List.of("codex"), "{}".getBytes(StandardCharsets.UTF_8));
-
-    /** The parts of a client over a temporary home whose resident program file is the class given. */
-    private record Parts(Path home, ClientEnvironment environment, StateFolder state, ResidentJar jar, ResidentProcess processes, AddressFile addressFile,
-            ResidentFinder finder, ResidentClient client, ResidentLauncher launcher, OwnerOnlyFiles files) {
-
-        static Parts in(Path dir, Class<?> program) throws IOException {
-            Path home = Files.createDirectories(dir.resolve("home"));
-            Path tmp = Files.createDirectories(dir.resolve("tmp"));
-            Path keyDir = Files.createDirectories(dir.resolve("keys"));
-            Path clientJar = ResidentLauncherLifecycleTest.createStubJar(dir, program);
-            ClientEnvironment environment = new ClientEnvironment(home.toString(), ProcessAccount.name().orElse(""),
-                    keyDir.toString(), Path.of(ProcessHandle.current().info().command().orElseThrow()), tmp, clientJar);
-            StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
-            ResidentJar jar = ResidentJar.besideClient(clientJar);
-            ResidentProcess processes = new ResidentProcess();
-            AddressFile addressFile = new AddressFile(state.addressFile());
-            ResidentFinder finder = new ResidentFinder(addressFile, processes);
-            ResidentClient client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS);
-            ResidentLauncher launcher = new ResidentLauncher(state, environment, jar, finder, client, processes, addressFile);
-            OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
-            files.createDirectories(state.directory());
-            return new Parts(home, environment, state, jar, processes, addressFile, finder, client, launcher, files);
-        }
-
-        HookClient hook(long budgetMillis) {
-            return new HookClient(jar, finder, client, launcher, processes, budgetMillis);
-        }
-    }
 
     /** The input of the host calls: not blank, so the call needs the program (a blank one is answered without it). */
     private static final byte[] CALL_INPUT = "{}".getBytes(StandardCharsets.UTF_8);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1406")
     @Test
     @DisplayName("RHS-18 the budget of a host call counts the start of the JVM of the client: a client whose process started 8.7 s before its first line has 0.3 s left, and a call that finds a program that takes no call ends at 0.3 s on the clock of the test with the message of a call out of time, ending and starting nothing")
     void theStartOfTheProcessIsPartOfTheBudget(@TempDir Path dir) throws Exception {
@@ -95,6 +70,7 @@ class HookClientCallBudgetTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1407")
     @Test
     @DisplayName("RHS-22 the start of the process is read off the wall clock and counted from 0 (a start after now is a step of the clock) to 5 s (so that a step of the clock cannot spend the budget alone); a platform that does not tell it counts from now; this JVM counts the time since its start")
     void theStartOfTheProcessIsBoundedAndKnown() {
@@ -125,17 +101,18 @@ class HookClientCallBudgetTest {
         return pid;
     }
 
-    private static HookClient hook(TimingRig rig, long budgetMillis) {
-        return new HookClient(rig.jar, rig.finder, rig.client, rig.launcher, rig.processes, budgetMillis, rig.ticker);
+    private static HookClient hook(TimingRig rig) {
+        return new HookClient(rig.jar, rig.finder, rig.client, rig.launcher, rig.processes, 1_500, rig.ticker);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1408")
     @Test
     @DisplayName("RHS-10 when the budget is spent while the program that took no call is still alive, the call fails with the message of a call out of time at its budget of 1.5 s on the clock of the test, and the program is neither ended for want of time nor replaced")
     void aProgramIsNotEndedForWantOfTime(@TempDir Path dir) throws Exception {
         try (TimingRig rig = new TimingRig(dir); TimingRig.RefusingProgram refusing = new TimingRig.RefusingProgram()) {
             long pid = aProgramThatTakesNoCall(rig, refusing);
 
-            assertThatThrownBy(() -> hook(rig, 1_500).call(CALL)).isInstanceOf(ResidentException.class)
+            assertThatThrownBy(() -> hook(rig).call(CALL)).isInstanceOf(ResidentException.class)
                     .hasMessage("the hook call ran out of its time (1 s, below the 10 s that the hosts allow a hook); try the call "
                             + "again in a few seconds (the log of the resident hook program is " + rig.state.logFile() + ")");
             assertThat(rig.ticker.elapsedMillis()).as("the wait for its end was cut to the budget").isEqualTo(1_500);
@@ -146,6 +123,7 @@ class HookClientCallBudgetTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1409")
     @Test
     @DisplayName("RES-03 when the wait for a program that took no call is cut by the budget, the call fails as out of time and the program is not ended for want of time, even with half a millisecond of the budget left after the wait (a budget of 300.5 ms on the clock of the test: the wait ends at 300 ms)")
     void aWaitCutByTheBudgetEndsNothing(@TempDir Path dir) throws Exception {
@@ -153,7 +131,7 @@ class HookClientCallBudgetTest {
             aProgramThatTakesNoCall(rig, refusing);
             Deadline halfAMilliOver = Deadline.from(rig.ticker.nanoTime() + 500_000L, 300, rig.ticker::nanoTime);
 
-            assertThatThrownBy(() -> hook(rig, 1_500).call(CALL, halfAMilliOver)).isInstanceOf(ResidentException.class)
+            assertThatThrownBy(() -> hook(rig).call(CALL, halfAMilliOver)).isInstanceOf(ResidentException.class)
                     .hasMessage("the hook call ran out of its time (1 s, below the 10 s that the hosts allow a hook); try the call "
                             + "again in a few seconds (the log of the resident hook program is " + rig.state.logFile() + ")");
             assertThat(rig.ticker.elapsedMillis()).isEqualTo(300);
@@ -164,16 +142,18 @@ class HookClientCallBudgetTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1410")
     @Test
     @DisplayName("RHS-11 a call whose budget is spent before it finds a program starts none and asks nothing: the message of a call out of time")
     void aSpentBudgetStartsNothing(@TempDir Path dir) throws Exception {
-        Parts parts = Parts.in(dir, HookClientStartDeadlineTest.LateResidentStub.class);
+        ClientSetup setup = ClientSetup.in(dir, StubJar.create(dir, HookClientStartDeadlineTest.LateResidentStub.class));
 
-        assertThatThrownBy(() -> parts.hook(HookClient.CALL_BUDGET_MILLIS).call(CALL, Deadline.after(0)))
+        assertThatThrownBy(() -> setup.hook().call(CALL, Deadline.after(0)))
                 .isInstanceOf(ResidentException.class).hasMessageStartingWith("the hook call ran out of its time (9 s, below");
-        assertThat(parts.state().logFile()).as("no program was started").doesNotExist();
+        assertThat(setup.state().logFile()).as("no program was started").doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1411")
     @Test
     @DisplayName("RHS-12 the request to the program waits for its answer only as long as the budget lasts, and a spent budget makes no request at all: with no answer timeout of its own, a client whose budget has 500 ms left gives up with the message of a late answer (only the budget can end that wait; the bound of 60 s only keeps a wait without end from hanging the build)")
     void theAnswerIsWaitedForWithinTheBudget() throws Exception {
@@ -218,6 +198,7 @@ class HookClientCallBudgetTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1412")
     @Test
     @DisplayName("RHS-13 the replacement of a program of another build that does not end stops when the deadline of the start does: a message that names its pid and what to do, also when the deadline is spent before the replacement begins")
     void theReplacementOfAnotherBuildEndsWithTheDeadline(@TempDir Path dir) throws Exception {
@@ -240,10 +221,12 @@ class HookClientCallBudgetTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1413")
     @Test
     @DisplayName("RHS-14 a host call that finds no program starts one and is answered within its budget: the exit code and the streams of the answer are the program's (exit 3 here), whatever the words of the call")
     void aCallThatStartsTheProgramIsAnswered(@TempDir Path dir) throws Exception {
-        Parts parts = Parts.in(dir, ServingStub.class);
+        ClientSetup setup = ClientSetup.in(dir, StubJar.create(dir, ServingStub.class));
+        setup.files();
         Wire wire = new Wire();
         HttpServer program = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         program.createContext("/call", exchange -> {
@@ -257,25 +240,26 @@ class HookClientCallBudgetTest {
         });
         program.start();
         try {
-            Files.writeString(parts.state().directory().resolve("stub-port"), Integer.toString(program.getAddress().getPort()));
+            Files.writeString(setup.state().directory().resolve(ServingStub.PORT), Integer.toString(program.getAddress().getPort()));
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             ByteArrayOutputStream err = new ByteArrayOutputStream();
 
-            int exit = new ClientCommand(parts.hook(HookClient.CALL_BUDGET_MILLIS)).run(new String[] {"claude", "extra"},
+            int exit = new ClientCommand(setup.hook()).run(new String[] {"claude", "extra"},
                     new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)), new PrintStream(out, true, StandardCharsets.UTF_8),
                     new PrintStream(err, true, StandardCharsets.UTF_8));
 
             assertThat(exit).isEqualTo(3);
             assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("words [claude, extra]");
             assertThat(err.toString(StandardCharsets.UTF_8)).isEqualTo("refused\n");
-            assertThat(parts.state().logFile()).as("the call started the program").exists();
+            assertThat(setup.state().logFile()).as("the call started the program").exists();
         } finally {
             program.stop(0);
-            HookClientStartDeadlineTest.endStubs(parts.state());
-            ResidentLauncherLifecycleTest.awaitRuntimeCleanup(parts.home());
+            HookClientStartDeadlineTest.endStubs(setup.state());
+            ResidentLauncherLifecycleTest.awaitRuntimeCleanup(setup.home());
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1414")
     @Test
     @DisplayName("RHS-15 a program that closes the connection without an answer has taken the call: it fails with the name of the failure, and the call is not asked again")
     void aConnectionClosedWithoutAnAnswerFails() throws Exception {
@@ -300,30 +284,17 @@ class HookClientCallBudgetTest {
 
     /**
      * A program that names itself in the state folder and gets ready at once at the port that the test wrote into the file
-     * {@code stub-port} of the state folder (a server of the test answers there), then stays.
+     * {@link #PORT} of the state folder (a server of the test answers there), then stays.
      */
     public static final class ServingStub {
 
-        public static void main(String[] args) throws IOException, InterruptedException {
-            Path stateDir = Path.of(args[1]);
-            long pid = ProcessHandle.current().pid();
-            Files.writeString(stateDir.resolve("stub-" + pid), Long.toString(pid));
-            long start = ProcessHandle.current().info().startInstant().map(Instant::toEpochMilli).orElse(0L);
-            String port = Files.readString(stateDir.resolve("stub-port")).strip();
-            String body = "port=" + port + "\npid=" + pid + "\nprocessStart=" + start + "\nbuild=" + args[2]
-                    + "\nsecret=" + secret() + "\n";
-            Path partial = stateDir.resolve("address.tmp-" + pid);
-            Files.writeString(partial, body);
-            Files.move(partial, stateDir.resolve("address"), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            Thread.sleep(30_000L);
-        }
+        static final String PORT = "port-of-the-test";
 
-        /** A secret of the form of the address file (32 random bytes in base64url): the jar of the stub holds this class only. */
-        private static String secret() {
-            byte[] bytes = new byte[32];
-            new java.security.SecureRandom().nextBytes(bytes);
-            return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        static void main(String[] args) throws IOException, InterruptedException {
+            Path stateDir = Path.of(args[1]);
+            StubJar.Program.name(stateDir, "stub-" + ProcessHandle.current().pid());
+            StubJar.Program.publish(stateDir, Files.readString(stateDir.resolve(PORT)), args[2]);
+            Thread.sleep(30_000L);
         }
     }
 }

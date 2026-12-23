@@ -5,67 +5,102 @@ package org.veridger.cli.tests;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
 import org.veridger.application.tests.ingest.TestRecord;
-import org.veridger.application.tests.ingest.TestRecord.CaseLine;
+import org.veridger.application.tests.ingest.TestRecord.TestLine;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
-import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
 import org.veridger.files.PrivateTemp;
 
 /**
- * Finds the test cases of JS/TS and Python sources with the tools of those languages: the parser of each language reads
+ * Finds the tests of JS/TS and Python sources with the tools of those languages: the parser of each language reads
  * them, not a second parser of this program. The discoverers of the adapters (adapters/js/veridger-js-discover.js and
  * adapters/pytest/veridger_discover.py) are carried in this jar, written to a private temporary folder and run with
- * node and python; they write the same manifest v2 case lines as the runtime adapters, which are read back here.
+ * node and python; they write the same test lines of the manifest v3 as the runtime adapters, which are read back here.
  *
  * <p>A runtime is found by running it (capability detection), never by the name of the operating system: for Python
  * {@code python3} and then {@code python}, for JS {@code node}. A missing runtime refuses the scan of that language only
  * when it has files to scan. No shell is involved, the environment variables that change what node loads are removed,
- * Python runs isolated ({@code -I}), and a run that outlives its time is ended.
+ * Python runs isolated ({@code -I}), and a run that outlives its time is ended with every process it started.
+ *
+ * <p>The files go to the discoverer as a list of paths each ended by a NUL character ({@code --files0-from}), taken as
+ * written, so a file name may hold a line break or edge spaces. Of the output and the errors of a run only the first
+ * {@value #MAX_STREAM_BYTES} bytes are read.
+ *
+ * <p>A discoverer names every problem of what the sources declare at once and ends with the exit code
+ * {@value #REFUSED}. That is not a failure here: the scan puts it together with the problems of the other languages.
+ *
+ * <p>{@code tests-migrate} runs the scripts beside the discoverers in the same way, which read what Veridger 17 wrote in the
+ * sources.
  */
 final class LanguageDiscovery {
 
+    private static final Logger LOG = LoggerFactory.getLogger(LanguageDiscovery.class);
     private static final String RESOURCES = "/org/veridger/cli/tests/discover/";
     private static final Duration PROBE_TIME = Duration.ofSeconds(20);
     private static final int MAX_ERROR_CHARS = 500;
+    /**
+     * The most bytes of the output or the errors of a run that are read. A refusal names every file with a problem in a line of
+     * about a hundred bytes, and a command reads at most {@link TestFileSet#MAX_FILES} files.
+     */
+    static final int MAX_STREAM_BYTES = 1024 * 1024;
+    /** The exit code of a discoverer that refuses what the sources declare. */
+    private static final int REFUSED = 2;
+    /** A discoverer asks for a suite when the tests have several frameworks; its header is not read, so any name will do. */
+    private static final String UNREAD_SUITE = "tests-scan";
+    /** How long the processes of a run that outlived its time are given to end after they are killed. */
+    private static final Duration END_TIME = Duration.ofSeconds(5);
 
     /** The discoverer of one language: its files in the jar, the script to run, and the commands that may run it. */
     enum Tool {
-        JS(SourceScanLanguage.JS, List.of("js/veridger-js-discover.js", "js/veridger-manifest.js", "js/veridger-sdk.js"),
-                "js/veridger-js-discover.js", List.of(List.of("node")), List.of(),
+        JS(SourceScanLanguage.JS, List.of("js/veridger-manifest.js", "js/veridger-sdk.js"),
+                "js/veridger-js-discover.js", "js/veridger-js-migrate.js", List.of(List.of("node")), List.of(),
                 List.of("-e", "process.stdout.write(process.versions.node.split('.')[0])"), 18),
         PYTHON(SourceScanLanguage.PYTHON,
-                List.of("pytest/veridger_discover.py", "pytest/veridger_pytest.py", "pytest/veridger_sdk.py"),
-                "pytest/veridger_discover.py", List.of(List.of("python3"), List.of("python")), List.of("-I", "-B"),
-                List.of("-I", "-c", "import sys; print(sys.version_info[0] * 100 + sys.version_info[1])"), 309);
+                List.of("pytest/veridger_pytest.py", "pytest/veridger_sdk.py"),
+                "pytest/veridger_discover.py", "pytest/veridger_migrate.py",
+                List.of(List.of("python3"), List.of("python")), List.of("-I", "-B"),
+                List.of("-I", "-c", "import sys; print(sys.version_info[0] * 100 + sys.version_info[1])"), 310);
 
         private final SourceScanLanguage language;
-        private final List<String> files;
-        private final String script;
+        private final List<String> libraries;
+        private final String discoverer;
+        private final String migrationReader;
         private final List<List<String>> commands;
         private final List<String> runtimeOptions;
         private final List<String> probe;
         private final int minimumVersion;
 
-        Tool(SourceScanLanguage language, List<String> files, String script, List<List<String>> commands,
-                List<String> runtimeOptions, List<String> probe, int minimumVersion) {
+        Tool(SourceScanLanguage language, List<String> libraries, String discoverer, String migrationReader,
+                List<List<String>> commands, List<String> runtimeOptions, List<String> probe, int minimumVersion) {
             this.language = language;
-            this.files = files;
-            this.script = script;
+            this.libraries = libraries;
+            this.discoverer = discoverer;
+            this.migrationReader = migrationReader;
             this.commands = commands;
             this.runtimeOptions = runtimeOptions;
             this.probe = probe;
@@ -95,9 +130,43 @@ final class LanguageDiscovery {
         this.commands = Map.copyOf(commands);
     }
 
-    /** The cases of {@code files} (absolute paths below or beside {@code root}), with the kind map of {@code root}. */
-    List<CaseLine> discover(SourceScanLanguage language, List<Path> files, Path root, String framework) {
+    /** The tests of the sources of one language, or none and the text of the discoverer that names every problem. */
+    record Discovery(List<TestLine> tests, @Nullable String refusal) {
+    }
+
+    /** Reads the file that a script has written, or tells what the script refused. */
+    private interface Answer<T> {
+
+        T of(@Nullable Path out, @Nullable String refusal) throws IOException;
+    }
+
+    /** The tests of {@code files} (absolute paths below or beside {@code root}). */
+    Discovery discover(SourceScanLanguage language, List<Path> files, Path root, @Nullable String framework) {
         Tool tool = Tool.of(language);
+        List<String> options = new ArrayList<>(List.of("--suite=" + UNREAD_SUITE));
+        if (framework != null) {
+            options.add("--framework=" + framework);
+        }
+        return runScript(tool, tool.discoverer, files, root, options,
+                (out, refusal) -> new Discovery(out == null ? List.of() : read(tool, out), refusal));
+    }
+
+    /**
+     * What {@code files} of Veridger 17 say of their tests, as the JSON of a list of {@link MigrationSource}.
+     *
+     * @param options the options that the script takes besides the files and the root
+     */
+    byte[] readForMigration(SourceScanLanguage language, List<Path> files, Path root, List<String> options) {
+        Tool tool = Tool.of(language);
+        return runScript(tool, tool.migrationReader, files, root, options, (out, refusal) -> {
+            if (out == null) {
+                throw new FailureException(ErrorCode.TESTS_DECLARATIONS_REFUSED, Objects.requireNonNull(refusal));
+            }
+            return Files.readAllBytes(out);
+        });
+    }
+
+    private <T> T runScript(Tool tool, String scriptName, List<Path> files, Path root, List<String> options, Answer<T> answer) {
         Path work;
         try {
             work = PrivateTemp.directory("veridger-discover-");
@@ -106,27 +175,30 @@ final class LanguageDiscovery {
         }
         try {
             List<String> runtime = runtime(tool, work);
-            Path script = extract(tool, work);
+            extract(tool, work);
             Path list = work.resolve("files.txt");
-            Path out = work.resolve("cases.ndjson");
-            Files.write(list, files.stream().map(Path::toString).toList(), StandardCharsets.UTF_8);
+            Path out = work.resolve("out.txt");
+            try (OutputStream listOut = Files.newOutputStream(list, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+                listOut.write(fileList(files));
+            }
             List<String> command = new ArrayList<>(runtime);
             command.addAll(tool.runtimeOptions);
-            command.add(script.toString());
+            command.add(work.resolve(scriptName).toString());
             command.add("--out=" + out);
             command.add("--root=" + root);
-            command.add("--files-from=" + list);
-            if (framework != null) {
-                command.add("--framework=" + framework);
-            }
+            command.add("--files0-from=" + list);
+            command.addAll(options);
             Run run = run(command, work, runTime);
             if (run.timedOut()) {
                 throw failure(tool, null, "it did not finish within " + runTime.toSeconds() + " seconds");
             }
+            if (run.exit() == REFUSED && !run.errorText().isEmpty()) {
+                return answer.of(null, run.errorText());
+            }
             if (run.exit() != 0) {
                 throw failure(tool, null, run.firstErrorLine());
             }
-            return read(tool, out);
+            return answer.of(out, null);
         } catch (IOException failed) {
             throw failure(tool, failed, failed.getClass().getSimpleName());
         } finally {
@@ -134,8 +206,17 @@ final class LanguageDiscovery {
         }
     }
 
+    /** The list of {@code files} for {@code --files0-from}: each path as written, in UTF-8, ended by a NUL character. */
+    static byte[] fileList(List<Path> files) {
+        StringBuilder list = new StringBuilder();
+        for (Path file : files) {
+            list.append(file).append('\0');
+        }
+        return list.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
     /** The first command of {@code tool} that runs and is recent enough, or a refusal that names the ones tried. */
-    private List<String> runtime(Tool tool, Path work) throws IOException {
+    private List<String> runtime(Tool tool, Path work) {
         List<List<String>> candidates = commands.getOrDefault(tool, tool.commands);
         for (List<String> candidate : candidates) {
             List<String> probe = new ArrayList<>(candidate);
@@ -144,6 +225,7 @@ final class LanguageDiscovery {
             try {
                 run = run(probe, work, PROBE_TIME);
             } catch (IOException notThere) {
+                LOG.debug("The runtime command {} could not be run.", candidate, notThere);
                 continue;
             }
             if (!run.timedOut() && run.exit() == 0 && version(run.output()) >= tool.minimumVersion) {
@@ -162,9 +244,12 @@ final class LanguageDiscovery {
         }
     }
 
-    /** Writes the files of the discoverer into {@code work}; a package.json keeps node reading them as CommonJS. */
-    private static Path extract(Tool tool, Path work) throws IOException {
-        for (String name : tool.files) {
+    /** Writes the scripts of the language into {@code work}; a package.json keeps node reading them as CommonJS. */
+    private static void extract(Tool tool, Path work) throws IOException {
+        List<String> names = new ArrayList<>(tool.libraries);
+        names.add(tool.discoverer);
+        names.add(tool.migrationReader);
+        for (String name : names) {
             Path target = work.resolve(name);
             Files.createDirectories(target.getParent());
             try (InputStream in = LanguageDiscovery.class.getResourceAsStream(RESOURCES + name)) {
@@ -178,22 +263,35 @@ final class LanguageDiscovery {
             byte[] commonJs = "{\"type\":\"commonjs\"}\n".getBytes(StandardCharsets.UTF_8);
             Files.copy(new ByteArrayInputStream(commonJs), work.resolve("js/package.json"));
         }
-        return work.resolve(tool.script);
     }
 
-    private record Run(int exit, boolean timedOut, String output, String errors) {
+    /** How one run ended: its exit code, whether it outlived its time, and the heads of its output and its errors. */
+    record Run(int exit, boolean timedOut, String output, String errors) {
+
+        /** The errors without control characters other than line breaks; a text that was cut ends with a mark. */
+        String errorText() {
+            String text = errors.lines().map(Run::visible).collect(Collectors.joining("\n")).strip();
+            return errors.length() < MAX_STREAM_BYTES ? text : text + " [...]";
+        }
 
         String firstErrorLine() {
             String line = errors.lines().map(String::strip).filter(l -> !l.isEmpty()).findFirst()
                     .orElse("it ended with exit code " + exit);
-            String visible = line.codePoints().filter(cp -> !Character.isISOControl(cp))
-                    .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
+            String visible = visible(line);
             return visible.length() > MAX_ERROR_CHARS ? visible.substring(0, MAX_ERROR_CHARS) : visible;
+        }
+
+        private static String visible(String line) {
+            return line.codePoints().filter(cp -> !Character.isISOControl(cp))
+                    .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
         }
     }
 
-    /** Runs {@code command} without a shell in {@code work}, its output in files, ended when it outlives {@code time}. */
-    private static Run run(List<String> command, Path work, Duration time) throws IOException {
+    /**
+     * Runs {@code command} without a shell in {@code work}, its output in files of which the first {@value #MAX_STREAM_BYTES}
+     * bytes are read; a run that outlives {@code time} is ended with the processes it started.
+     */
+    static Run run(List<String> command, Path work, Duration time) throws IOException {
         Path stdout = PrivateTemp.file(work, "out-", ".txt");
         Path stderr = PrivateTemp.file(work, "err-", ".txt");
         ProcessBuilder builder = new ProcessBuilder(command).directory(work.toFile())
@@ -202,21 +300,54 @@ final class LanguageDiscovery {
         Process process = builder.start();
         try {
             process.getOutputStream().close();
-            boolean finished = process.waitFor(time.toMillis(), TimeUnit.MILLISECONDS);
+            boolean finished = process.waitFor(time);
             if (!finished) {
-                process.destroyForcibly();
-                process.waitFor(5, TimeUnit.SECONDS);
+                endTree(process);
                 return new Run(-1, true, "", "");
             }
-            return new Run(process.exitValue(), false, Files.readString(stdout, StandardCharsets.UTF_8),
-                    Files.readString(stderr, StandardCharsets.UTF_8));
+            return new Run(process.exitValue(), false, head(stdout), head(stderr));
         } catch (InterruptedException interrupted) {
+            endTree(process);
             Thread.currentThread().interrupt();
             throw new IOException("interrupted", interrupted);
         } finally {
             if (process.isAlive()) {
-                process.destroyForcibly();
+                endTree(process);
             }
+        }
+    }
+
+    /**
+     * Kills {@code process} and every descendant it started. Descendants and their exit hooks are registered before killing so
+     * callers wait for actual exit completion rather than racing process teardown; then waits up to {@link #END_TIME} on
+     * {@code process.waitFor} first and each descendant exit future after.
+     */
+    private static void endTree(Process process) {
+        List<ProcessHandle> descendants = process.descendants().toList();
+        List<CompletableFuture<ProcessHandle>> exits = descendants.stream().map(ProcessHandle::onExit).toList();
+        process.destroyForcibly();
+        descendants.forEach(ProcessHandle::destroyForcibly);
+        long deadline = System.nanoTime() + END_TIME.toNanos();
+        long left = deadline - System.nanoTime();
+        if (left > 0) {
+            try {
+                process.waitFor(left, TimeUnit.NANOSECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        for (int i = 0; i < descendants.size(); i++) {
+            left = deadline - System.nanoTime();
+            if (left > 0) {
+                exits.get(i).completeOnTimeout(descendants.get(i), left, TimeUnit.NANOSECONDS).join();
+            }
+        }
+    }
+
+    /** The first {@value #MAX_STREAM_BYTES} bytes of {@code file} as UTF-8 text; the rest of the file is never read. */
+    private static String head(Path file) throws IOException {
+        try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+            return StandardCharsets.UTF_8.decode(ByteBuffer.wrap(in.readNBytes(MAX_STREAM_BYTES))).toString();
         }
     }
 
@@ -226,36 +357,43 @@ final class LanguageDiscovery {
         return upper.startsWith("NODE_") || upper.startsWith("PYTHON");
     }
 
-    private static List<CaseLine> read(Tool tool, Path out) throws IOException {
-        List<CaseLine> cases = new ArrayList<>();
-        try (InputStream in = Files.newInputStream(out)) {
+    private static List<TestLine> read(Tool tool, Path out) throws IOException {
+        List<TestLine> tests = new ArrayList<>();
+        try (InputStream in = Files.newInputStream(out, LinkOption.NOFOLLOW_LINKS)) {
             TestNdjsonReader.read(in, found -> {
-                if (found instanceof CaseLine line) {
-                    cases.add(line);
+                if (found instanceof TestLine line) {
+                    tests.add(line);
                 } else if (!(found instanceof TestRecord.Header)) {
                     throw new IngestFormatException(IngestProblem.NOT_MANIFEST, 0);
                 }
             });
         } catch (IngestFormatException refused) {
-            throw failure(tool, refused, "it wrote a line that is not a case (" + refused.problem() + ")");
+            throw failure(tool, refused, "it wrote a line that is not a test (" + refused.problem() + ")");
         }
-        return cases;
+        return tests;
     }
 
-    private static FailureException failure(Tool tool, Exception cause, String reason) {
+    private static FailureException failure(Tool tool, @Nullable Exception cause, String reason) {
         return cause == null
                 ? new FailureException(ErrorCode.TESTS_DISCOVERY_FAILED, tool.language.token(), reason)
                 : new FailureException(ErrorCode.TESTS_DISCOVERY_FAILED, cause, tool.language.token(), reason);
     }
 
-    private static void deleteQuietly(Path work) {
+    /** Deletes the private work folder; what cannot be deleted stays behind alone, and the log says which and why. */
+    static void deleteQuietly(Path work) {
+        List<Path> entries;
         try (Stream<Path> walk = Files.walk(work)) {
-            for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(p);
+            entries = walk.sorted(Comparator.reverseOrder()).toList();
+        } catch (IOException | UncheckedIOException unreadable) {
+            LOG.warn("The private work folder {} of the discoverer could not be listed to delete it.", work, unreadable);
+            return;
+        }
+        for (Path entry : entries) {
+            try {
+                Files.deleteIfExists(entry);
+            } catch (IOException stillHeld) {
+                LOG.warn("The private work file {} of the discoverer could not be deleted.", entry, stillHeld);
             }
-        } catch (IOException stillHeld) {
-            // the folder is private to this user; what a process still holds goes when this program exits
-            work.toFile().deleteOnExit();
         }
     }
 }

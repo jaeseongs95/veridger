@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -84,7 +85,7 @@ public class OAuthSettingCommand implements Command {
         throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
     }
 
-    private static String flagText(Integer flag) {
+    private static String flagText(@Nullable Integer flag) {
         if (flag == null) {
             return "config";
         }

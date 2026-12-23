@@ -2,9 +2,11 @@
 
 package org.veridger.cli.deploy;
 
+import org.jspecify.annotations.Nullable;
+
 /**
- * The settings files, Spring Boot properties in YAML, the same on every platform: {@code application.yaml} (what the two
- * services and the owner commands share: the JDBC URL, the account of the application, the schema), and one file per
+ * The settings of an installation, Spring Boot properties in YAML that are the same on every platform: {@code application.yaml}
+ * (what the two services and the owner commands share: the JDBC URL, the account of the application, the schema), and one file per
  * service ({@code mcp.yaml}, {@code admin.yaml}: its port, its allowed hosts, for the admin web where the driver
  * registration is). The paths of the admin web's driver registration follow {@link DeployLayout}. No file holds a secret:
  * the passwords and tokens arrive from the secret store ({@code optional:configtree:} in {@code spring.config.import}).
@@ -23,10 +25,8 @@ final class ServiceSettings {
         Text.line(yaml, "  jdbc:");
         Text.line(yaml, "    url: " + Text.quoted(p.jdbcUrl()));
         Text.line(yaml, "    username: " + Text.quoted(p.appAccount()));
-        if (p.schema() != null) {
-            Text.line(yaml, "  schema:");
-            Text.line(yaml, "    name: " + Text.quoted(p.schema()));
-        }
+        Text.line(yaml, "  schema:");
+        Text.line(yaml, "    name: " + Text.quoted(p.schema()));
         // The attachments: where the files are and where the keys are (every key of the ten keeps its default). The key that new
         // uploads are written with, ledger.attachments.active-key-id, is not rendered: the installer cannot know it (setup makes
         // the first key and writes the id into local.yaml, which no run of the installer replaces; a rotation changes it there).
@@ -50,7 +50,7 @@ final class ServiceSettings {
      * operator's reverse proxy over https, which is what that name is (the proxy brings the certificate). Nothing is written without a name:
      * the server then gives no address and the client uses its own {@code --url} or the local server.
      */
-    private static void transferUrl(StringBuilder yaml, String mcpHost) {
+    private static void transferUrl(StringBuilder yaml, @Nullable String mcpHost) {
         if (mcpHost == null) {
             return;
         }
@@ -75,12 +75,12 @@ final class ServiceSettings {
     }
 
     /**
-     * The relying party of the owner's passkeys for the host name of the admin web, so that a remote installation needs no hand
+     * The passkey settings for the host name of the admin web, so that a remote installation needs no hand
      * edit: the {@code rp-id} is the name (a passkey belongs to one host name) and the one origin is {@code https://<name>}, the
      * address of the operator's reverse proxy. Nothing is written without a name: the admin web then derives {@code localhost}
      * and {@code http://localhost:<port>}.
      */
-    private static void passkey(StringBuilder yaml, String adminHost) {
+    private static void passkey(StringBuilder yaml, @Nullable String adminHost) {
         if (adminHost == null) {
             return;
         }
@@ -101,7 +101,7 @@ final class ServiceSettings {
     }
 
     /** The loopback names (the health check and a local call), always, and the one host name of the operator's proxy when there is one. */
-    private static void hosts(StringBuilder yaml, String publicHost) {
+    private static void hosts(StringBuilder yaml, @Nullable String publicHost) {
         Text.line(yaml, "    allowed-hosts:");
         Text.line(yaml, "      - '127.0.0.1'");
         Text.line(yaml, "      - 'localhost'");

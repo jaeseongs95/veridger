@@ -10,10 +10,13 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -30,6 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code transferUrl} of the data object that {@code artifact_read} and {@code artifact_begin} gave, when there is no
  * {@code --url}. {@code --url} wins, and an address that {@code --url} would refuse is refused before a byte or a ticket is sent.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class AttachmentsTransferUrlTest {
 
@@ -49,7 +53,7 @@ class AttachmentsTransferUrlTest {
 
     // ------------------------------------------------------------------ the download plan of artifact_read
 
-    private Path plan(String transferUrl) throws Exception {
+    private Path plan(@Nullable String transferUrl) throws Exception {
         Map<String, Object> plan = new java.util.LinkedHashMap<>(Map.of("attachmentId", UUID.randomUUID().toString(), "seq", 0,
                 "fileName", "evidence.txt", "downloadTicket", DOWNLOAD_TICKET, "size", BODY.length, "sha256",
                 Sha256.ofBytes(BODY).hex()));
@@ -59,10 +63,11 @@ class AttachmentsTransferUrlTest {
         return Files.writeString(tmp.resolve("download.json"), mapper.writeValueAsString(plan));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8931")
     @Test
     @DisplayName("attachments-download without --url goes to the transferUrl of the plan, and with --url goes to that and never asks the transferUrl")
     void downloadUsesTheAddressOfThePlan(Cli cli) throws Exception {
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(200, BODY))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(200, BODY))) {
             // the plan names the server of the test (plain http, which a loopback address may use)
             Path target = tmp.resolve("by-plan.txt");
             assertThat(run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan(server.url()), "--out=" + target)
@@ -71,7 +76,7 @@ class AttachmentsTransferUrlTest {
             assertThat(server.requests()).hasSize(1).allSatisfy(request -> assertThat(request.headers())
                     .containsEntry("x-veridger-download", DOWNLOAD_TICKET));
 
-            // --url wins: the plan names an https host that is never asked (it would fail to connect)
+            // --url wins: the plan names a host that is never asked (it would fail to connect)
             Path chosen = tmp.resolve("by-option.txt");
             assertThat(run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan(UNREACHABLE), "--out=" + chosen,
                     "--url=" + server.url()).exitCode()).isZero();
@@ -80,10 +85,11 @@ class AttachmentsTransferUrlTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8932")
     @Test
     @DisplayName("a transferUrl of the plan that --url would refuse (plain http of another host, user information, a query) is ATTACHMENTS_TRANSFER_URL_INVALID; nothing is sent and no file appears; --url still wins")
     void downloadRefusesAForeignPlainAddress(Cli cli) throws Exception {
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(200, BODY))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(200, BODY))) {
             for (String address : List.of("http://example.test", "http://10.0.0.5:8765", "https://user:secret@example.test",
                     "https://example.test?a=b", "ftp://example.test")) {
                 Path target = tmp.resolve("refused.txt");
@@ -102,6 +108,7 @@ class AttachmentsTransferUrlTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8933")
     @Test
     @DisplayName("a plan without transferUrl (or with an empty one) is as before: the local server is the default and --url is taken")
     void downloadWithoutAnAddressIsAsBefore(Cli cli) throws Exception {
@@ -111,7 +118,7 @@ class AttachmentsTransferUrlTest {
         Outcome blank = run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan(""), "--out=" + target);
         assertThat(blank.refusal().orElseThrow().arguments()).anyMatch(argument -> argument.startsWith("http://127.0.0.1:"));
         assertThat(target).doesNotExist();
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(200, BODY))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(200, BODY))) {
             assertThat(run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan(null), "--out=" + target,
                     "--url=" + server.url()).exitCode()).isZero();
         }
@@ -141,7 +148,7 @@ class AttachmentsTransferUrlTest {
         }
     }
 
-    private Path stagingFor(OneFileServer fake, String transferUrl) throws Exception {
+    private Path stagingFor(OneFileServer fake, @Nullable String transferUrl) throws Exception {
         Map<String, Object> staging = new java.util.LinkedHashMap<>();
         staging.put("attachmentId", fake.attachmentId);
         staging.put("files", List.of(Map.of("seq", 0, "uploadId", fake.uploadId, "uploadTicket", UPLOAD_TICKET)));
@@ -157,6 +164,7 @@ class AttachmentsTransferUrlTest {
         return Files.writeString(tmp.resolve("paths.txt"), "evidence.txt\n");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8934")
     @Test
     @DisplayName("attachments-upload send without --url goes to the transferUrl of the staging data, and with --url goes to that and never asks the transferUrl")
     void uploadUsesTheAddressOfTheStagingData(Cli cli) throws Exception {
@@ -182,6 +190,7 @@ class AttachmentsTransferUrlTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8935")
     @Test
     @DisplayName("a transferUrl of the staging data that --url would refuse is ATTACHMENTS_TRANSFER_URL_INVALID and no request is made; --url still wins; without any address the local server is the default")
     void uploadRefusesAForeignPlainAddress(Cli cli) throws Exception {

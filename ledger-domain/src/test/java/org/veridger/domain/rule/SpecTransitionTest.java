@@ -7,18 +7,20 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Evidence;
 
 /** SPEC-20: the transitions of a spec. */
+@VeridgerKind("UNIT")
 class SpecTransitionTest {
 
     private static final Evidence EVIDENCE = Evidence.of("https://ci.example/run/1", null);
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.spec20_specLifecycleEnforcesCompletionEvidenceAndIndependentReview()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2168")
     void spec20_specLifecycleEnforcesCompletionEvidenceAndIndependentReview() {
         AuthorId owner = AuthorId.of("claude:owner");
         AuthorId worker = AuthorId.of("codex:worker");
@@ -27,18 +29,18 @@ class SpecTransitionTest {
                 new SpecTransition(SpecStatus.ACTIVE, SpecStatus.COMPLETED, worker),
                 new SpecTransition(SpecStatus.COMPLETED, SpecStatus.VERIFIED, reviewer),
                 new SpecTransition(SpecStatus.VERIFIED, SpecStatus.COMPLETED, reviewer)));
-        Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED, () -> SpecStatus.ACTIVE.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED, () -> SpecStatus.ACTIVE.requireTransitionTo(
                 SpecStatus.COMPLETED, Evidence.NONE, worker.sessionKey(), List.of(), new SpecReports(List.of())));
-        Expect.failsWith(TransitionCode.TRANSITION_INVALID, () -> SpecStatus.ACTIVE.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.TRANSITION_INVALID, () -> SpecStatus.ACTIVE.requireTransitionTo(
                 SpecStatus.VERIFIED, EVIDENCE, reviewer.sessionKey(), List.of(), reports));
-        Expect.failsWith(TransitionCode.SAME_SESSION, () -> SpecStatus.COMPLETED.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.SAME_SESSION, () -> SpecStatus.COMPLETED.requireTransitionTo(
                 SpecStatus.VERIFIED, EVIDENCE, owner.sessionKey(), List.of(owner.sessionKey()), reports));
-        Expect.failsWith(TransitionCode.SAME_SESSION, () -> SpecStatus.COMPLETED.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.SAME_SESSION, () -> SpecStatus.COMPLETED.requireTransitionTo(
                 SpecStatus.VERIFIED, EVIDENCE, worker.sessionKey(), List.of(owner.sessionKey()), reports));
         assertThatCode(() -> SpecStatus.COMPLETED.requireTransitionTo(
                 SpecStatus.VERIFIED, EVIDENCE, reviewer.sessionKey(), List.of(owner.sessionKey()), reports))
                 .doesNotThrowAnyException();
-        Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED, () -> SpecStatus.VERIFIED.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED, () -> SpecStatus.VERIFIED.requireTransitionTo(
                 SpecStatus.ACTIVE, Evidence.NONE, reviewer.sessionKey(), List.of(), reports));
     }
 }

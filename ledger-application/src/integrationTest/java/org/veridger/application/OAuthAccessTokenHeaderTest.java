@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAccessTokenCodec;
 import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.support.LedgerServiceTest;
@@ -27,6 +29,7 @@ import org.veridger.domain.value.AuthorId;
  * {@code crit} (RFC 7515 section 4.1.11), {@code jku}, {@code jwk}, {@code x5u}, {@code x5c} or any other member is
  * refused even when the server's own key signed it.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthAccessTokenHeaderTest {
 
@@ -45,6 +48,7 @@ class OAuthAccessTokenHeaderTest {
                 .isPresent();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8388")
     @Test
     @DisplayName("OAP-03: the header the server writes, in any member order, is accepted, and so is a minted token")
     void serverHeaderIsAccepted(Scenario s, @TempDir Path keys) {
@@ -59,6 +63,7 @@ class OAuthAccessTokenHeaderTest {
                 now)).isPresent();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8389")
     @ParameterizedTest
     @ValueSource(strings = {
         "\"crit\":[\"exp\"]",
@@ -77,6 +82,7 @@ class OAuthAccessTokenHeaderTest {
                 + "}")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8390")
     @Test
     @DisplayName("OAP-03: a header whose alg, typ or kid is missing, of another value or not a string is refused")
     void algTypKidAreChecked(Scenario s, @TempDir Path keys) {

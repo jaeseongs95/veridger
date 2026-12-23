@@ -5,7 +5,6 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -22,7 +21,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.veridger.database.schema.GrantApplier;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
@@ -36,9 +36,11 @@ import org.veridger.testing.database.TestSchemaServices;
 /**
  * VER-27: the upgrade of a database of the version before the verification records, holding projects, issues, history rows and
  * grants, to the version with them. Every existing project requires verification records from then on (the rule is on by default
- * for existing projects as well), nothing that was there changes, the three CHECK lists that the file restates accept every
- * earlier value and the new one, and the application account gets only SELECT and INSERT on the new tables, after the grant step.
+ * for existing projects as well), and nothing that was there changes. The value lists of the three CHECK constraints that the
+ * file restates accept every earlier value and the new one. The application account gets only SELECT and INSERT on the new
+ * tables, after the grant step.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class VerificationUpgradeTest {
 
@@ -63,8 +65,8 @@ class VerificationUpgradeTest {
         return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
     }
 
-    private static SchemaMigrator migrator(DataSource owner, Path files) {
-        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, null),
+    private static SchemaMigrator migrator(DataSource owner, String schema, Path files) {
+        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, schema),
                 Clock.fixed(T0, ZoneOffset.UTC));
     }
 
@@ -96,9 +98,10 @@ class VerificationUpgradeTest {
         return QueryRows.rights(owner, schema, account);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9495")
     @Test
     @DisplayName("VER-27: an earlier database migrates with every project requiring verification records, its rows unchanged, the restated CHECK lists open to old and new values, and SELECT and INSERT only on the new tables after the grant step")
-    void upgrade() throws IOException {
+    void upgrade() {
         int version = verificationVersion();
         try (UpgradeSchema schema = UpgradeSchema.at(version - 1)) {
             DataSource owner = schema.dataSource();
@@ -109,7 +112,7 @@ class VerificationUpgradeTest {
             List<String> grants = rows(jdbc, "SELECT * FROM session_grant ORDER BY id");
             List<String> projects = rows(jdbc, "SELECT id, code, title, version, next_issue_no FROM project ORDER BY id");
 
-            assertThat(migrator(owner, shippedFilesUpTo(version)).migrate()).containsExactly(version);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(version)).migrate()).containsExactly(version);
 
             assertThat(rows(jdbc, "SELECT * FROM issue ORDER BY id")).isEqualTo(issues);
             assertThat(rows(jdbc, "SELECT * FROM history ORDER BY id")).isEqualTo(history);
@@ -152,7 +155,7 @@ class VerificationUpgradeTest {
                     + "'k299')").param("ts", ts).update()).isInstanceOf(DataIntegrityViolationException.class);
             List<String> operations = jdbc.sql("SELECT pg_get_constraintdef(oid) FROM pg_constraint "
                     + "WHERE conname = 'ck_receipt_operation' AND connamespace = (SELECT oid FROM pg_namespace "
-                    + "WHERE nspname = :schema)").param("schema", schema.name()).query(String.class).list();
+                    + "WHERE nspname = :schema)").param("schema", schema.name()).query((rs, _) -> rs.getString(1)).list();
             assertThat(operations).singleElement().satisfies(text -> {
                 for (String op : List.of("SAVE", "TRANSITION", "RECORD_DELIVERABLE", "RECORD_CASE", "LINK", "CORRECT",
                         "BATCH", "ADR_SAVE", "RECORD_VERIFICATION")) {
@@ -167,10 +170,10 @@ class VerificationUpgradeTest {
             }
             // the grant template is that of the latest schema, which the operator's step runs after every file is applied;
             // step through 15.0.4 (V41) -> 16.1.0 (V55) first as the 17.0.0 upgrade path requires
-            migrator(owner, shippedFilesUpTo(41)).migrate();
-            migrator(owner, shippedFilesUpTo(55)).migrate();
-            migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
-            new GrantApplier(owner).apply(account);
+            migrator(owner, schema.name(), shippedFilesUpTo(41)).migrate();
+            migrator(owner, schema.name(), shippedFilesUpTo(56)).migrate();
+            migrator(owner, schema.name(), shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
+            TestSchemaServices.grants(owner).apply(account);
             Map<String, TreeSet<String>> after = rights(jdbc, schema.name(), account);
             for (String table : TABLES) {
                 assertThat(after.get(table)).as(table).containsExactly("INSERT", "SELECT");

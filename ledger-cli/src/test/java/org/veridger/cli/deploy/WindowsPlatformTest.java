@@ -16,6 +16,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
@@ -32,6 +33,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.secret.SecretFolder;
 import org.veridger.cli.support.RecordingHostAccounts;
 import org.veridger.files.ServicePrincipalAcl;
@@ -43,8 +46,9 @@ import org.veridger.files.WellKnownAccount;
  * access of the service account in the same step, and the secret folders with the installing user and the service account (read).
  * The platform is run on any operating system: what touches the ACLs ({@link WindowsAccess}) and the copy of the jars
  * ({@link HostFiles}) are replaced by recorders, the folders are real ones below a temporary root (a Windows path becomes a path
- * below the root, {@link WindowsPlatform#hostPath}). The real ACLs are {@link WindowsSecretsTest} and the Windows test server.
+ * below the root, {@link WindowsPlatform#hostPath}). The real ACLs are {@code WindowsSecretsTest} and the Windows test server.
  */
+@VeridgerKind("UNIT")
 class WindowsPlatformTest {
 
     private record Principal(String name) implements UserPrincipal {
@@ -78,13 +82,13 @@ class WindowsPlatformTest {
     void setUp() throws IOException {
         RecordingHostAccounts accounts = new RecordingHostAccounts(Map.of(), Map.of(), Map.of(WellKnownAccount.SYSTEM, SYSTEM,
                 WellKnownAccount.ADMINISTRATORS, ADMINISTRATORS, WellKnownAccount.SERVICE, SERVICE));
-        platform = new WindowsPlatform(accounts, fileSystem -> INSTALLER, access, host, new DeployFiles());
+        platform = new WindowsPlatform(accounts, _ -> INSTALLER, access, host, new DeployFiles());
         home = tmp.resolve("C/ProgramData/veridger");
         secrets = home.resolve("etc/secrets");
         folders = SecretFolder.all().stream().map(folder -> secrets.resolve(folder.directory())).toList();
         keys = home.resolve("etc/attachment-keys");
         Files.writeString(tmp.resolve("WinSW.exe"), "winsw");
-        // what a read of a path finds: a record the test can recognise
+        // what a read of a path finds: a record the test can recognize
         when(access.save(any())).thenAnswer(call -> new WindowsAccess.Saved(call.getArgument(0), List.of()));
     }
 
@@ -105,10 +109,10 @@ class WindowsPlatformTest {
         platform.prepare(layout, tmp, tmp.resolve("jars"), tmp.resolve("driver.jar"), List.of(tmp.resolve("WinSW.exe")));
     }
 
-    /** The paths that were put back, in the order they were, after checking that it was this many. */
-    private List<Path> restored(int count) throws IOException {
+    /** The nine paths that were put back, in the order they were. */
+    private List<Path> restored() throws IOException {
         ArgumentCaptor<WindowsAccess.Saved> restored = ArgumentCaptor.forClass(WindowsAccess.Saved.class);
-        verify(access, times(count)).restore(restored.capture());
+        verify(access, times(9)).restore(restored.capture());
         return restored.getAllValues().stream().map(WindowsAccess.Saved::path).toList();
     }
 
@@ -116,6 +120,7 @@ class WindowsPlatformTest {
         return WindowsAccess.closedWith(SYSTEM, ADMINISTRATORS, SERVICE, rights);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6339")
     @Test
     @DisplayName("PCS-034 a first installation: the home is closed to every account but SYSTEM and Administrators, each folder is closed with the entry of the service account (jars: read and run, settings, logs, data and attachments: modify), and the secret directory, its four folders of the uses (SPL-005) and the folder of the attachment keys beside it are made with the installing user (everything) and the service account (read), nothing is read, nothing is changed in owner")
     void pcs034_aFirstInstallation() throws IOException {
@@ -140,7 +145,7 @@ class WindowsPlatformTest {
         verify(access, never()).save(any());
         verify(access, never()).restore(any());
         assertThat(forSecrets).hasSize(2);
-        assertThat(folders).extracting(path -> path.getFileName().toString()).containsExactly("common", "admin", "mcp", "tool");
+        assertThat(folders).extracting(path -> path.getFileName().toString()).containsExactly("common", "admin", "mcp");
         assertThat(secrets).isDirectory();
         assertThat(folders).allSatisfy(folder -> assertThat(folder).isDirectory());
         assertThat(keys).isDirectory();
@@ -149,6 +154,7 @@ class WindowsPlatformTest {
         assertThat(Files.readString(home.resolve("lib/veridger-admin.exe"))).isEqualTo("winsw");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6340")
     @Test
     @DisplayName("PCS-035 a re-run over an installation that has its secrets: the folders get their ACLs again, the secrets folder, the folder of the keys and the secrets are not read, changed or judged, nothing fails (the earlier design handed them to the service account, and a re-run was refused)")
     void pcs035_aRerunLeavesTheSecretsAlone() throws IOException {
@@ -173,6 +179,7 @@ class WindowsPlatformTest {
         assertThat(Files.readString(home.resolve("lib/veridger.exe"))).isEqualTo("winsw");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6341")
     @Test
     @DisplayName("PCS-034 / SPL-005 only the folders that are missing are made when the secrets folder exists without them (an installation made before the folders of the uses and before the attachments)")
     void pcs034_theMissingFoldersAloneAreMade() throws IOException {
@@ -186,10 +193,10 @@ class WindowsPlatformTest {
         verify(access, never()).set(eq(secrets.resolve("admin")), any());
         verify(access).set(secrets.resolve("common"), forSecrets);
         verify(access).set(secrets.resolve("mcp"), forSecrets);
-        verify(access).set(secrets.resolve("tool"), forSecrets);
         verify(access).set(keys, forSecrets);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6342")
     @Test
     @DisplayName("WSEC-10 (changed by PCS) a failure after the folders were closed (the copy of the jars) puts the ACL back of every folder that was read, the last one first; the failure of the run is the one that is reported")
     void wsec10_aLaterFailurePutsEverythingBack() throws IOException {
@@ -199,11 +206,12 @@ class WindowsPlatformTest {
 
         assertThatThrownBy(this::prepare).isSameAs(full);
 
-        assertThat(restored(9)).as("the nine folders that exist, in reverse").containsExactly(home.resolve("data/attachments"),
+        assertThat(restored()).as("the nine folders that exist, in reverse").containsExactly(home.resolve("data/attachments"),
                 home.resolve("data"), home.resolve("logs"), home.resolve("etc/update"), home.resolve("etc/driver-state"),
                 home.resolve("etc/drivers"), home.resolve("etc"), home.resolve("lib"), home);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6343")
     @Test
     @DisplayName("WSEC-11 (changed by PCS) a path that cannot be put back does not stop the others and is attached to the failure")
     void wsec11_aPathThatCannotBePutBackIsAttached() throws IOException {
@@ -211,13 +219,14 @@ class WindowsPlatformTest {
         IOException full = new IOException("disk full");
         doThrow(full).when(host).copyProduct(any(), any(), any(), any());
         IOException stuck = new IOException("cannot restore");
-        doThrow(stuck).when(access).restore(argThat(saved -> saved != null && Objects.equals(saved.path(), home.resolve("etc"))));
+        doThrow(stuck).when(access).restore(argThat(saved -> Objects.equals(saved.path(), home.resolve("etc"))));
 
         assertThatThrownBy(this::prepare).isSameAs(full).hasSuppressedException(stuck);
 
-        assertThat(restored(9)).as("all nine, although one failed").hasSize(9).endsWith(home.resolve("lib"), home);
+        assertThat(restored()).as("all nine, although one failed").hasSize(9).endsWith(home.resolve("lib"), home);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6344")
     @Test
     @DisplayName("SYS-05 pre-existing home owned by an untrusted account is refused before modifying any ACL")
     void sys05_untrustedPreExistingOwnerIsRefusedBeforeModifyingAcls() throws IOException {
@@ -231,10 +240,11 @@ class WindowsPlatformTest {
         verify(access, never()).set(any(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6345")
     @Test
     @DisplayName("PCS-037 WindowsAccess has no operation that changes an owner or takes a privilege: no reassign, no grantTree, no setOwner")
     void pcs037_noChangeOfOwner() {
-        assertThat(Arrays.stream(WindowsAccess.class.getDeclaredMethods()).map(method -> method.getName()).toList())
+        assertThat(Arrays.stream(WindowsAccess.class.getDeclaredMethods()).map(Method::getName).toList())
                 .doesNotContain("reassign", "grantTree", "grant", "setOwner", "enable");
     }
 }

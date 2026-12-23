@@ -15,7 +15,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assumptions;
@@ -24,21 +23,26 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.Waits;
 import java.time.Duration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Edge, argument-quoting, Win32 failure-path, error-cleanup, and handle-isolation tests for {@link WindowsIsolatedProcess}. */
+@VeridgerKind("CLI")
 class WindowsIsolatedProcessEdgeTest {
 
     private static final int ERROR_INSUFFICIENT_BUFFER = 122;
     private static final int WAIT_OBJECT_0 = 0x00000000;
     private static final int WAIT_TIMEOUT = 0x00000102;
     private static final int WAIT_FAILED = 0xFFFFFFFF;
-    private static final int STARTF_USESTDHANDLES = 0x00000100;
+    /** The offset of {@code hStdInput} in {@code STARTUPINFOW}; the other two handles and the attribute list follow it. */
+    private static final long STANDARD_INPUT = Native.POINTER_SIZE == Long.BYTES ? 80 : 56;
 
     private static final long NUL_HANDLE_ID = 0x1001L;
     private static final long LOG_HANDLE_ID = 0x1002L;
     private static final long PROCESS_HANDLE_ID = 0x1003L;
     private static final long THREAD_HANDLE_ID = 0x1004L;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1446")
     @Test
     @DisplayName("SizeT default and value constructors preserve unsigned pointer-width values")
     void sizeTConstructorsPreserveValues() {
@@ -46,31 +50,6 @@ class WindowsIsolatedProcessEdgeTest {
         WindowsIsolatedProcess.SizeT handleListAttribute = new WindowsIsolatedProcess.SizeT(0x00020002L);
         assertThat(zero.longValue()).isZero();
         assertThat(handleListAttribute.longValue()).isEqualTo(0x00020002L);
-    }
-
-    @Test
-    @DisplayName("Command line formatter handles unquoted backslashes, consecutive backslashes before quotes, quote-only args, and whitespace boundaries")
-    void formatsComplexWindowsQuotingEdges() {
-        assertThat(WindowsIsolatedProcess.formatCommandLine(List.of(
-                "C:\\Windows\\System32\\cmd.exe",
-                "a\\\\\"b",
-                "a\\\\ b",
-                "\"",
-                "\"\"",
-                "\\\\ ",
-                " ",
-                "\t")))
-                .isEqualTo("C:\\Windows\\System32\\cmd.exe "
-                        + "\"a\\\\\\\\\\\"b\" "
-                        + "\"a\\\\ b\" "
-                        + "\"\\\"\" "
-                        + "\"\\\"\\\"\" "
-                        + "\"\\\\ \" "
-                        + "\" \" "
-                        + "\"\t\"");
-        assertThatThrownBy(() -> WindowsIsolatedProcess.formatCommandLine(List.of("\0leading")))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("NUL");
     }
 
     @Test
@@ -82,6 +61,7 @@ class WindowsIsolatedProcessEdgeTest {
                 .hasMessageContaining("empty");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1447")
     @Test
     @DisplayName("Spawn reports IOException when kernel32 native boundary is unavailable on this host")
     void spawnReportsIoExceptionWhenKernel32Unavailable(@TempDir Path work) {
@@ -93,6 +73,21 @@ class WindowsIsolatedProcessEdgeTest {
                 .hasMessageContaining("kernel32");
     }
 
+    @Test
+    @DisplayName("Only a missing kernel32 makes the native boundary unsupported; any other failure of the link is thrown")
+    void onlyAMissingLibraryMakesTheBoundaryUnsupported() {
+        assertThat(WindowsIsolatedProcess.linkKernel32(() -> {
+            throw new UnsatisfiedLinkError("Unable to load library 'kernel32'");
+        })).isNull();
+        IllegalStateException fault = new IllegalStateException("a fault of the mapping");
+        assertThatThrownBy(() -> WindowsIsolatedProcess.linkKernel32(() -> {
+            throw fault;
+        })).isSameAs(fault);
+        FakeKernel32 linked = new FakeKernel32();
+        assertThat(WindowsIsolatedProcess.linkKernel32(() -> linked)).isSameAs(linked);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1448")
     @Test
     @DisplayName("Fake kernel CreateFileW failures cover null, zero, and negative-one invalid handle boundaries and release opened NUL handle")
     void fakeKernelCreateFileFailuresAndInvalidHandleBoundaries(@TempDir Path work) {
@@ -120,6 +115,7 @@ class WindowsIsolatedProcessEdgeTest {
         assertThat(logFail.deleteAttrCalls).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1449")
     @Test
     @DisplayName("Fake kernel attribute-list and CreateProcessW failures report Win32 errors and release all acquired resources")
     void fakeKernelAttributeListAndCreateProcessFailuresCleanUpResources(@TempDir Path work) {
@@ -175,6 +171,7 @@ class WindowsIsolatedProcessEdgeTest {
         assertThat(createFail.closedHandles).containsExactly(LOG_HANDLE_ID, NUL_HANDLE_ID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1450")
     @Test
     @DisplayName("Fake kernel post-CreateProcessW and SpawnResources cleanup errors close process handle best-effort and record suppressed failures")
     void fakeKernelPostCreateProcessCleanupAndResourceReleaseErrors(@TempDir Path work) throws IOException {
@@ -242,6 +239,7 @@ class WindowsIsolatedProcessEdgeTest {
         assertThat(nullThreadHandle.closedHandles).containsExactly(LOG_HANDLE_ID, NUL_HANDLE_ID, PROCESS_HANDLE_ID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1451")
     @Test
     @DisplayName("Fake kernel StartedProcess covers liveness, exit codes including 259, WaitForSingleObject and GetExitCodeProcess errors, and idempotent or failing close")
     void fakeKernelStartedProcessLifecycleAndErrorBranches(@TempDir Path work) throws IOException {
@@ -253,12 +251,7 @@ class WindowsIsolatedProcessEdgeTest {
 
         assertThat(kernel.capturedCommandLine).isEqualTo("java -jar \"resident app.jar\"");
         assertThat(kernel.capturedWorkDir).isEqualTo(work.toAbsolutePath().normalize().toString());
-        WindowsIsolatedProcess.StartupInfoExW startupInfo = Objects.requireNonNull(kernel.capturedStartupInfo);
-        assertThat(startupInfo.startupInfo.dwFlags).isEqualTo(STARTF_USESTDHANDLES);
-        assertThat(Pointer.nativeValue(startupInfo.startupInfo.hStdInput)).isEqualTo(NUL_HANDLE_ID);
-        assertThat(Pointer.nativeValue(startupInfo.startupInfo.hStdOutput)).isEqualTo(LOG_HANDLE_ID);
-        assertThat(Pointer.nativeValue(startupInfo.startupInfo.hStdError)).isEqualTo(LOG_HANDLE_ID);
-        assertThat(startupInfo.lpAttributeList).isNotNull();
+        assertThat(kernel.standardHandles).containsExactly(NUL_HANDLE_ID, LOG_HANDLE_ID, LOG_HANDLE_ID);
         assertThat(kernel.closedHandles).containsExactly(THREAD_HANDLE_ID, LOG_HANDLE_ID, NUL_HANDLE_ID);
 
         // Running (WAIT_TIMEOUT)
@@ -317,6 +310,7 @@ class WindowsIsolatedProcessEdgeTest {
                 .hasCauseInstanceOf(IOException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1452")
     @Test
     @DisplayName("Spawn fails with CreateFileW IOException when log file parent directory does not exist and releases opened NUL handle")
     void spawnFailsWhenLogFileCannotBeOpened(@TempDir Path work) {
@@ -329,6 +323,7 @@ class WindowsIsolatedProcessEdgeTest {
                 .hasMessageContaining("error");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1453")
     @Test
     @DisplayName("Spawn fails with CreateProcessW IOException when working directory does not exist")
     void spawnFailsWhenWorkingDirectoryDoesNotExist(@TempDir Path work) {
@@ -343,6 +338,7 @@ class WindowsIsolatedProcessEdgeTest {
                 .hasMessageContaining("error");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1454")
     @Test
     @DisplayName("Spawn appends to an existing log file without truncating prior content and isolates stdin to NUL")
     void spawnAppendsToExistingLogAndIsolatesStdin(@TempDir Path work) throws IOException, InterruptedException {
@@ -377,6 +373,10 @@ class WindowsIsolatedProcessEdgeTest {
         }
     }
 
+    /**
+     * A kernel of the test. It gives the results that a test sets, and it holds every call to the arguments that the start of the
+     * resident program must make it with: only then do they stand for the calls of a real start.
+     */
     private static final class FakeKernel32 implements WindowsIsolatedProcess.Kernel32 {
 
         @Nullable Pointer nulHandle = Pointer.createConstant(NUL_HANDLE_ID);
@@ -393,39 +393,47 @@ class WindowsIsolatedProcessEdgeTest {
         @Nullable RuntimeException deleteAttrException;
         int createProcessResult = 1;
         int createProcessError = 2;
-        Pointer processHandle = Pointer.createConstant(PROCESS_HANDLE_ID);
         @Nullable Pointer threadHandle = Pointer.createConstant(THREAD_HANDLE_ID);
         int waitResult = WAIT_TIMEOUT;
         int waitError = 6;
         int exitCodeResult = 1;
         int exitCodeValue;
         int exitCodeError = 5;
-        int closeError = 6;
 
         final Set<Long> failCloseHandles = new HashSet<>();
         final Set<Long> throwOnCloseHandles = new HashSet<>();
         final List<Long> closedHandles = new ArrayList<>();
         int deleteAttrCalls;
         int waitCalls;
-        int waitMillis;
+        long attributeList;
         @Nullable String capturedCommandLine;
         @Nullable String capturedWorkDir;
-        WindowsIsolatedProcess.@Nullable StartupInfoExW capturedStartupInfo;
+        List<Long> standardHandles = List.of();
 
         @Override
         public @Nullable Pointer CreateFileW(
                 Pointer lpFileName,
                 int dwDesiredAccess,
                 int dwShareMode,
-                WindowsIsolatedProcess.@Nullable SecurityAttributes lpSecurityAttributes,
+                WindowsIsolatedProcess.SecurityAttributes lpSecurityAttributes,
                 int dwCreationDisposition,
                 int dwFlagsAndAttributes,
                 @Nullable Pointer hTemplateFile) {
+            assertThat(dwShareMode).as("shared for read, write and delete").isEqualTo(0x7);
+            assertThat(lpSecurityAttributes.getInt(0)).as("nLength").isEqualTo(3 * Native.POINTER_SIZE);
+            assertThat(lpSecurityAttributes.getPointer(Native.POINTER_SIZE)).as("the default security descriptor").isNull();
+            assertThat(lpSecurityAttributes.getInt(2L * Native.POINTER_SIZE)).as("an inheritable handle").isEqualTo(1);
+            assertThat(dwFlagsAndAttributes).as("a normal file").isEqualTo(0x80);
+            assertThat(hTemplateFile).isNull();
             String path = lpFileName.getWideString(0);
             if ("NUL".equals(path)) {
+                assertThat(dwDesiredAccess).as("NUL is read").isEqualTo(0x80000000);
+                assertThat(dwCreationDisposition).as("NUL is opened as it is").isEqualTo(3);
                 Native.setLastError(nulError);
                 return nulHandle;
             }
+            assertThat(dwDesiredAccess).as("the log is appended to").isEqualTo(0x00100004);
+            assertThat(dwCreationDisposition).as("the log is made when it is missing").isEqualTo(4);
             Native.setLastError(logError);
             return logHandle;
         }
@@ -436,6 +444,8 @@ class WindowsIsolatedProcessEdgeTest {
                 int dwAttributeCount,
                 int dwFlags,
                 Pointer lpSize) {
+            assertThat(dwAttributeCount).as("the list of the handles is the one attribute").isEqualTo(1);
+            assertThat(dwFlags).isZero();
             if (Pointer.nativeValue(lpAttributeList) == 0L) {
                 if (Native.POINTER_SIZE == Long.BYTES) {
                     lpSize.setLong(0, attrListBytes);
@@ -446,6 +456,7 @@ class WindowsIsolatedProcessEdgeTest {
                 return sizeQueryResult;
             }
             Native.setLastError(initAttrListError);
+            attributeList = Pointer.nativeValue(lpAttributeList);
             return initAttrListResult;
         }
 
@@ -458,12 +469,21 @@ class WindowsIsolatedProcessEdgeTest {
                 WindowsIsolatedProcess.SizeT cbSize,
                 @Nullable Pointer lpPreviousValue,
                 @Nullable Pointer lpReturnSize) {
+            assertThat(Pointer.nativeValue(lpAttributeList)).as("the initialized list").isEqualTo(attributeList);
+            assertThat(dwFlags).isZero();
+            assertThat(attribute.longValue()).as("PROC_THREAD_ATTRIBUTE_HANDLE_LIST").isEqualTo(0x00020002L);
+            assertThat(cbSize.longValue()).as("two handles").isEqualTo(2L * Native.POINTER_SIZE);
+            assertThat(Pointer.nativeValue(lpValue.getPointer(0))).as("the first handle inherited").isEqualTo(NUL_HANDLE_ID);
+            assertThat(Pointer.nativeValue(lpValue.getPointer(Native.POINTER_SIZE))).as("the second one").isEqualTo(LOG_HANDLE_ID);
+            assertThat(lpPreviousValue).isNull();
+            assertThat(lpReturnSize).isNull();
             Native.setLastError(updateAttrError);
             return updateAttrResult;
         }
 
         @Override
         public void DeleteProcThreadAttributeList(Pointer lpAttributeList) {
+            assertThat(Pointer.nativeValue(lpAttributeList)).as("the initialized list").isEqualTo(attributeList);
             deleteAttrCalls++;
             RuntimeException failure = deleteAttrException;
             if (failure != null) {
@@ -481,25 +501,38 @@ class WindowsIsolatedProcessEdgeTest {
                 int dwCreationFlags,
                 @Nullable Pointer lpEnvironment,
                 Pointer lpCurrentDirectory,
-                WindowsIsolatedProcess.StartupInfoExW lpStartupInfo,
+                WindowsIsolatedProcess.StartupInfoEx lpStartupInfo,
                 WindowsIsolatedProcess.ProcessInformation lpProcessInformation) {
+            assertThat(lpApplicationName).as("the program is the first word of the command line").isNull();
+            assertThat(lpProcessAttributes).isNull();
+            assertThat(lpThreadAttributes).isNull();
+            assertThat(bInheritHandles).as("the handles of the list are inherited").isEqualTo(1);
+            assertThat(dwCreationFlags).as("EXTENDED_STARTUPINFO_PRESENT and CREATE_NO_WINDOW").isEqualTo(0x08080000);
+            assertThat(lpEnvironment).as("the environment of the caller").isNull();
             capturedCommandLine = lpCommandLine.getWideString(0);
             capturedWorkDir = lpCurrentDirectory.getWideString(0);
-            capturedStartupInfo = lpStartupInfo;
+            standardHandles = List.of(handleAt(lpStartupInfo, 0), handleAt(lpStartupInfo, 1), handleAt(lpStartupInfo, 2));
+            assertThat(handleAt(lpStartupInfo, 3)).as("the initialized list").isEqualTo(attributeList);
             if (createProcessResult == 0) {
                 Native.setLastError(createProcessError);
                 return 0;
             }
-            lpProcessInformation.hProcess = processHandle;
-            lpProcessInformation.hThread = threadHandle;
-            lpProcessInformation.dwProcessId = 4242;
-            lpProcessInformation.dwThreadId = 4243;
+            lpProcessInformation.setPointer(0, Pointer.createConstant(PROCESS_HANDLE_ID));
+            lpProcessInformation.setPointer(Native.POINTER_SIZE, threadHandle);
+            lpProcessInformation.setInt(2L * Native.POINTER_SIZE, 4242);
+            lpProcessInformation.setInt(2L * Native.POINTER_SIZE + Integer.BYTES, 4243);
             return 1;
+        }
+
+        /** The pointer at this place from {@code hStdInput} on. */
+        private static long handleAt(Pointer startupInfo, int place) {
+            return Pointer.nativeValue(startupInfo.getPointer(STANDARD_INPUT + (long) place * Native.POINTER_SIZE));
         }
 
         @Override
         public int WaitForSingleObject(Pointer hHandle, int dwMilliseconds) {
-            waitMillis = dwMilliseconds;
+            assertThat(Pointer.nativeValue(hHandle)).as("the handle of the process").isEqualTo(PROCESS_HANDLE_ID);
+            assertThat(dwMilliseconds).as("a look, not a wait").isZero();
             waitCalls++;
             Native.setLastError(waitError);
             return waitResult;
@@ -507,6 +540,7 @@ class WindowsIsolatedProcessEdgeTest {
 
         @Override
         public int GetExitCodeProcess(Pointer hProcess, IntByReference lpExitCode) {
+            assertThat(Pointer.nativeValue(hProcess)).as("the handle of the process").isEqualTo(PROCESS_HANDLE_ID);
             if (exitCodeResult == 0) {
                 Native.setLastError(exitCodeError);
                 return 0;
@@ -523,7 +557,7 @@ class WindowsIsolatedProcessEdgeTest {
                 throw new IllegalStateException("close boom");
             }
             if (failCloseHandles.contains(id)) {
-                Native.setLastError(closeError);
+                Native.setLastError(6);
                 return 0;
             }
             return 1;

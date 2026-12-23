@@ -11,6 +11,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -26,6 +27,7 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Owner management and live database verification of project-scoped CI upload tokens ({@code vdu_}).
@@ -45,7 +47,7 @@ public class CiTokenService {
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
 
     /** Input to issue a project CI upload token (milestone optional; ttlDays defaults to 30, 1..90). */
-    public record IssueCommand(String projectId, String milestoneId, String label, Integer ttlDays) {
+    public record IssueCommand(String projectId, @Nullable String milestoneId, String label, @Nullable Integer ttlDays) {
     }
 
     /** Issuance result containing the stored metadata and the one-time plaintext {@code vdu_} token. */
@@ -68,7 +70,7 @@ public class CiTokenService {
         this.clock = clock;
     }
 
-    public IssuedToken issue(IssueCommand command, OwnerIdentity actor) {
+    public IssuedToken issue(@Nullable IssueCommand command, OwnerIdentity actor) {
         if (command == null) {
             throw ValidationException.invalid("ci_token", ValidationReason.REQUIRED);
         }
@@ -96,12 +98,12 @@ public class CiTokenService {
         audit.recordFirst(actor, OwnerAction.CI_TOKEN_ISSUE, tokenId + "|" + projectId.value(), () -> {
             tokens.insert(stored);
             return stored;
-        }, created -> "label=" + label + " prefix=" + displayPrefix + " ttl_days=" + ttlDays
+        }, _ -> "label=" + label + " prefix=" + displayPrefix + " ttl_days=" + ttlDays
                 + (milestoneId == null ? "" : " milestone=" + milestoneId));
         return new IssuedToken(stored, rawToken);
     }
 
-    public void revoke(String tokenId, OwnerIdentity actor) {
+    public void revoke(@Nullable String tokenId, OwnerIdentity actor) {
         if (tokenId == null || tokenId.isBlank()) {
             throw ValidationException.invalid("token_id", ValidationReason.REQUIRED);
         }
@@ -130,7 +132,7 @@ public class CiTokenService {
     }
 
     @Transactional(readOnly = true)
-    public Optional<CiToken> findById(String tokenId) {
+    public Optional<CiToken> findById(@Nullable String tokenId) {
         if (tokenId == null || tokenId.isBlank()) {
             return Optional.empty();
         }
@@ -141,7 +143,7 @@ public class CiTokenService {
      * Authenticates a presented {@code vdu_} upload token against the database and updates {@code last_used_at}
      * (without recording any client IP address).
      */
-    public Optional<CiCaller> authenticate(String rawToken) {
+    public Optional<CiCaller> authenticate(@Nullable String rawToken) {
         if (rawToken == null || !rawToken.startsWith(CiToken.PREFIX) || rawToken.length() < 20) {
             return Optional.empty();
         }
@@ -159,7 +161,7 @@ public class CiTokenService {
                 false, null, null, null, false));
     }
 
-    private String normalizeOptionalMilestone(ProjectId projectId, String milestoneId) {
+    private @Nullable String normalizeOptionalMilestone(ProjectId projectId, @Nullable String milestoneId) {
         if (milestoneId == null || milestoneId.isBlank()) {
             return null;
         }
@@ -170,15 +172,11 @@ public class CiTokenService {
     }
 
     private static String validateLabel(String label) {
-        if (label == null || label.isBlank()) {
+        String text = VisibleText.text("label", label, false, true, MAX_LABEL_LENGTH);
+        if (text == null) {
             throw ValidationException.invalid("label", ValidationReason.REQUIRED);
         }
-        String trimmed = label.strip();
-        if (trimmed.length() > MAX_LABEL_LENGTH) {
-            throw ValidationException.invalid("label", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    Integer.toString(MAX_LABEL_LENGTH));
-        }
-        return trimmed;
+        return text;
     }
 
     private String randomTokenId() {

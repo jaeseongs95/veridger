@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
@@ -35,7 +36,8 @@ public class AdrScreens {
     public static final int CHAIN_NEAR = 2;
 
     /** The narrowing and the page of the list; blank values are absent, a blank status is the default (valid). */
-    public record AdrRequest(String project, String status, String query, int limit, String cursor) {
+    public record AdrRequest(@Nullable String project, @Nullable String status, @Nullable String query, int limit,
+            @Nullable String cursor) {
     }
 
     private final ChoiceLists choices;
@@ -78,8 +80,8 @@ public class AdrScreens {
                 form.reason());
     }
 
-    private PageModel withStatusPanel(AdrDetail adr, StatusForm refused) {
-        Map<String, Object> model = new LinkedHashMap<>();
+    private PageModel withStatusPanel(AdrDetail adr, @Nullable StatusForm refused) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("adr", adr);
         List<ChainEntry> near = adr.chain().entries().stream().filter(entry -> Math.abs(entry.depth()) <= CHAIN_NEAR)
                 .toList();

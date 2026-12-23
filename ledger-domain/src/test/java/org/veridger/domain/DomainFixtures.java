@@ -3,6 +3,7 @@
 package org.veridger.domain;
 
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.rule.IssueStatus;
@@ -21,7 +22,7 @@ public final class DomainFixtures {
     private DomainFixtures() {
     }
 
-    public static Issue issue(IssueStatus status, IssueId mergedInto) {
+    public static Issue issue(IssueStatus status, @Nullable IssueId mergedInto) {
         return new Issue(IssueId.of("E2E-I-0001"), ProjectId.of("e2e"), "title", CodeValue.of("PROCESS"),
                 CodeValue.of("P2"), status, mergedInto, "symptom", "cause", AuthorId.of("claude:me"), 0, 1, NOW, NOW,
                 AuthorId.of("claude:me"));

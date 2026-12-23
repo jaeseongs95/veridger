@@ -40,11 +40,14 @@ import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.core.type.TypeReference;
 
 /**
  * ATA-001, ATA-032, and bundle round-trip tests through the real MCP server and tools.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class AttachmentToolsTest {
 
@@ -85,6 +88,7 @@ class AttachmentToolsTest {
         return session.ok("artifact_read", Read.of(attachmentId, author), AttachmentOutputs.Download.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0854")
     @Test
     void ticketDownloadReturnsBase64MatchingItsDeclaredSchemaWithoutHostStamp(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("chunk-download", "issue");
@@ -110,6 +114,7 @@ class AttachmentToolsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0858")
     @Test
     @DisplayName("ATA-001: begin, three chunks, finish, status and read through the server")
     void aBodyOfThreeChunksIsUploadedAndReadBack(McpSession session, Scenario scenario, @Autowired Clock clock,
@@ -201,6 +206,7 @@ class AttachmentToolsTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0856")
     @Test
     @DisplayName("ATA-044: multi-file bundle via MCP tools supports unsigned uploadId-capability chunks/status and reads both files by seq")
     void multiFileBundleAndUploadIdCapabilityRoundTrip(McpSession session, Scenario scenario) {
@@ -247,6 +253,7 @@ class AttachmentToolsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0861")
     @Test
     @DisplayName("ATA-001: a full chunk (262144 bytes, 349528 characters of base64) is inside the default request limit of the server")
     void aFullChunkFitsTheRequestLimit(McpSession session, Scenario scenario, @Autowired LedgerMcpProperties properties) {
@@ -260,6 +267,7 @@ class AttachmentToolsTest {
         assertThat(plan(session, author, attachmentId).size()).isEqualTo(CHUNK);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0857")
     @Test
     @DisplayName("ATA-032: begin without an operationKey, and with an empty one, is VALIDATION_FAILED at the path operationKey")
     void beginNeedsAnOperationKey(McpSession session, Scenario scenario, @Autowired AttachmentProperties properties) {
@@ -280,6 +288,7 @@ class AttachmentToolsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0860")
     @Test
     @DisplayName("ATA-032: chunk and finish enforce owner isolation when attested, and finish requires attachmentId")
     void chunkAndFinishAreBoundToTheUpload(McpSession session, Scenario scenario) {
@@ -298,6 +307,7 @@ class AttachmentToolsTest {
         assertThat(missing.issues()).extracting(ToolError.Issue::path).containsExactly("attachmentId");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0855")
     @Test
     @DisplayName("ATA-020: an argument the tool does not declare is refused; status needs exactly one of uploadId and attachmentId; "
             + "a purpose other than evidence is ARTIFACT_UNSUPPORTED_PURPOSE")
@@ -322,6 +332,7 @@ class AttachmentToolsTest {
         session.ok("artifact_begin", begin.withPurpose("evidence"), AttachmentOutputs.Begun.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0859")
     @Test
     void artifactReadRejectsInlineContentFields(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("read-plan", "issue");

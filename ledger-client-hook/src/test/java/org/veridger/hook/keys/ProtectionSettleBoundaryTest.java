@@ -13,15 +13,19 @@ import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection;
 import org.veridger.hook.keys.HostKeyException.Reason;
 
 /** Boundary tests for {@link Protection#settle(Path)} exposure refusal. */
+@VeridgerKind("UNIT")
 class ProtectionSettleBoundaryTest {
 
     @TempDir
     Path tempDir;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1952")
     @Test
     @DisplayName("Protection.settle throws HostKeyException(TOO_OPEN) when delegate reports remaining exposure")
     void settleRefusesRemainingExposure() throws IOException {

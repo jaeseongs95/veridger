@@ -10,18 +10,20 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.value.AuthorId;
 
 /** The trust policies of the CI identity tokens. */
+@VeridgerKind("UNIT")
 class OidcTrustPolicyTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T10:00:00Z");
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.CiAndOAuthDomainBoundaryTest.oidcTrustPolicyBoundaries()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2088")
     @DisplayName("OidcTrustPolicy validates binary flags, normalizes null rules, and derives ci-oidc authorId")
     void oidcTrustPolicyBoundaries() {
         OidcTrustPolicy inactive = new OidcTrustPolicy("tp_1", "DEMO", "CI", "https://idp.example", "veridger:demo",

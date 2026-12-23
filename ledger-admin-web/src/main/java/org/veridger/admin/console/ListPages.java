@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.console.AdrsController.AdrFilter;
 import org.veridger.admin.console.DeliverablesController.DeliverableFilter;
@@ -23,6 +24,7 @@ import org.veridger.application.read.ListService.CriterionItem;
 import org.veridger.application.read.ListService.IssueItem;
 import org.veridger.application.read.ListService.SpecItem;
 import org.veridger.application.read.ListService.TaskItem;
+import org.veridger.application.read.Page;
 import org.veridger.application.read.VerificationReadService;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.AttentionKind;
@@ -68,7 +70,7 @@ public class ListPages {
     }
 
     PageModel issues(IssueFilter filter, ListDateFilter dates, ListScreen<IssueItem> screen) {
-        Map<String, Object> model = common(screen);
+        Map<String, @Nullable Object> model = common(screen);
         model.put("statuses", IssueStatus.values());
         model.put("attentions", new AttentionKind[] {AttentionKind.OPEN_WITH_DELIVERABLE,
             AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, AttentionKind.OPEN_NO_OWNER, AttentionKind.RESOLVED_TESTS_WAIVED,
@@ -76,21 +78,23 @@ public class ListPages {
         model.put("hasFilters", hasAny(filter.status(), filter.severity(), filter.category(), filter.attention(),
                 filter.owner(), filter.taskId(), filter.milestone()) || dates.hasRange());
         model.put("resetHref", links.projectHref("/issues", screen.choice().selected()));
-        if (screen.page() != null) {
-            rows(model, screen, "/issues", issueFilters(filter, screen.choice().selected()), dates, filter.limit(),
+        Page<IssueItem> page = screen.page();
+        if (page != null) {
+            rows(model, page, "/issues", issueFilters(filter, screen.choice().selected()), dates, filter.limit(),
                     filter.cursor(), filter.back(), ListDateColumn.CREATED);
         }
         return new PageModel(model, screen.sessions());
     }
 
     PageModel specs(SpecFilter filter, ListDateFilter dates, ListScreen<SpecItem> screen) {
-        Map<String, Object> model = common(screen);
+        Map<String, @Nullable Object> model = common(screen);
         model.put("statuses", SpecStatus.values());
         model.put("attentions", new AttentionKind[] {AttentionKind.SPEC_COMPLETED_NOT_VERIFIED});
         model.put("hasFilters", hasAny(filter.status(), filter.priority(), filter.owner(), filter.attention(),
                 filter.milestone()) || dates.hasRange());
         model.put("resetHref", links.projectHref("/specs", screen.choice().selected()));
-        if (screen.page() != null) {
+        Page<SpecItem> page = screen.page();
+        if (page != null) {
             Map<String, @Nullable String> filters = new LinkedHashMap<>();
             filters.put("project", screen.choice().selected());
             filters.put("milestone", filter.milestone());
@@ -98,7 +102,7 @@ public class ListPages {
             filters.put("priority", filter.priority());
             filters.put("owner", filter.owner());
             filters.put("attention", filter.attention());
-            rows(model, screen, "/specs", filters, dates, filter.limit(), filter.cursor(), filter.back(),
+            rows(model, page, "/specs", filters, dates, filter.limit(), filter.cursor(), filter.back(),
                     ListDateColumn.CREATED);
         }
         return new PageModel(model, screen.sessions());
@@ -109,7 +113,7 @@ public class ListPages {
      * value), all records, and each status; the list is ordered by number only, so it has no date filter or sort.
      */
     PageModel adrs(AdrFilter filter, ListScreen<AdrItem> screen) {
-        Map<String, Object> model = common(screen);
+        Map<String, @Nullable Object> model = common(screen);
         String status = StringUtils.hasText(filter.status()) ? filter.status() : AdrReadService.VALID;
         model.put("statuses", AdrStatus.values());
         model.put("statusValid", AdrReadService.VALID);
@@ -117,52 +121,55 @@ public class ListPages {
         model.put("selectedStatus", status);
         model.put("hasFilters", hasAny(filter.q()) || !AdrReadService.VALID.equals(status));
         model.put("resetHref", links.projectHref("/adrs", screen.choice().selected()));
-        if (screen.page() != null) {
+        Page<AdrItem> page = screen.page();
+        if (page != null) {
             Map<String, @Nullable String> filters = new LinkedHashMap<>();
             filters.put("project", screen.choice().selected());
             filters.put("status", filter.status());
             filters.put("q", filter.q());
-            model.put("page", screen.page());
+            model.put("page", page);
             model.put("paging", Paging.of("/adrs", filters, filter.limit(), filter.cursor(), filter.back(),
-                    screen.page().nextCursor()));
+                    page.nextCursor()));
         }
         return new PageModel(model, screen.sessions());
     }
 
     PageModel tasks(TaskFilter filter, ListDateFilter dates, ListScreen<TaskItem> screen) {
-        Map<String, Object> model = common(screen);
+        Map<String, @Nullable Object> model = common(screen);
         model.put("states", TaskState.values());
         model.put("attentions", new AttentionKind[] {AttentionKind.TASK_UNKNOWN, AttentionKind.DONE_NOT_VERIFIED,
                 AttentionKind.DONE_TESTS_WAIVED, AttentionKind.DONE_THEN_FAILED});
         model.put("hasFilters", hasAny(filter.state(), filter.owner(), filter.attention(), filter.milestone())
                 || dates.hasRange());
         model.put("resetHref", links.projectHref("/tasks", screen.choice().selected()));
-        if (screen.page() != null) {
+        Page<TaskItem> page = screen.page();
+        if (page != null) {
             Map<String, @Nullable String> filters = new LinkedHashMap<>();
             filters.put("project", screen.choice().selected());
             filters.put("milestone", filter.milestone());
             filters.put("state", filter.state());
             filters.put("owner", filter.owner());
             filters.put("attention", filter.attention());
-            rows(model, screen, "/tasks", filters, dates, filter.limit(), filter.cursor(), filter.back(),
+            rows(model, page, "/tasks", filters, dates, filter.limit(), filter.cursor(), filter.back(),
                     ListDateColumn.CREATED);
         }
         return new PageModel(model, screen.sessions());
     }
 
     PageModel criteria(CriterionFilter filter, ListDateFilter dates, ListScreen<CriterionItem> screen) {
-        Map<String, Object> model = common(screen);
+        Map<String, @Nullable Object> model = common(screen);
         model.put("states", CriterionState.values());
         model.put("hasFilters", hasAny(filter.state(), filter.milestone()) || dates.hasRange());
         model.put("resetHref", links.statHref(screen.choice().selected(), "/criteria", "archived",
                 filter.showsArchived() ? "true" : null));
-        if (screen.page() != null) {
+        Page<CriterionItem> page = screen.page();
+        if (page != null) {
             Map<String, @Nullable String> filters = new LinkedHashMap<>();
             filters.put("project", screen.choice().selected());
             filters.put("state", filter.state());
             filters.put("milestone", filter.milestone());
             filters.put("archived", filter.showsArchived() ? "true" : null);
-            rows(model, screen, "/criteria", filters, dates, filter.limit(), filter.cursor(), filter.back(), null);
+            rows(model, page, "/criteria", filters, dates, filter.limit(), filter.cursor(), filter.back(), null);
         }
         return new PageModel(model, screen.sessions());
     }
@@ -175,16 +182,17 @@ public class ListPages {
         filters.put("entityId", filter.entityId());
         filters.put("op", filter.op());
         filters.put("authorId", filter.authorId());
-        Map<String, Object> model = common(screen);
+        Page<HistoryView> page = Objects.requireNonNull(screen.page(), "page");
+        Map<String, @Nullable Object> model = common(screen);
         dates.populate(model, "/history", filters, filter.limit(), null);
         model.put("entities", HistoryEntity.values());
         model.put("ops", HistoryOp.values());
-        model.put("page", screen.page());
+        model.put("page", page);
         model.put("hasFilters", hasAny(filter.project(), filter.entity(), filter.entityId(), filter.op(),
                 filter.authorId(), filter.milestone()) || dates.hasRange());
         model.put("resetHref", "/history");
         model.put("paging", Paging.of("/history", filters, filter.limit(), filter.cursor(), filter.back(),
-                screen.page().nextCursor()));
+                page.nextCursor()));
         return new PageModel(model, screen.sessions());
     }
 
@@ -197,12 +205,13 @@ public class ListPages {
         filters.put("check", filter.check());
         filters.put("attachment", filter.attachment());
         filters.put("targetId", filter.targetId());
-        Map<String, Object> model = common(screen);
+        Page<DeliverableItem> page = Objects.requireNonNull(screen.page(), "page");
+        Map<String, @Nullable Object> model = common(screen);
         dates.populate(model, DELIVERABLES, filters, filter.limit(), null);
-        model.put("page", screen.page());
+        model.put("page", page);
         model.put("hasFilters", hasAny(filter.project(), filter.milestone(), filter.target(), filter.kind(), filter.check(),
                 filter.attachment(), filter.targetId()) || dates.hasRange());
-        listLinks(model, DELIVERABLES, filters, filter.limit(), filter.cursor(), filter.back(), screen.page().nextCursor());
+        listLinks(model, DELIVERABLES, filters, filter.limit(), filter.cursor(), filter.back(), page.nextCursor());
         return new PageModel(model, screen.sessions());
     }
 
@@ -211,7 +220,7 @@ public class ListPages {
      * address of the deliverable list (anything else, such as another site or another page, is the first page of the list).
      */
     PageModel deliverable(PageModel page, @Nullable String from) {
-        Map<String, Object> model = new LinkedHashMap<>(page.attributes());
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         model.put("backHref", isDeliverableList(from) ? from : DELIVERABLES);
         return new PageModel(model, page.sessions());
     }
@@ -233,19 +242,20 @@ public class ListPages {
         filters.put("latest", Boolean.TRUE.equals(filter.latest()) ? "true" : null);
         // the next pages keep the start of the default period that this page used, so their cursors keep its filters
         filters.put("since", (String) screen.data().get("since"));
-        Map<String, Object> model = common(screen);
-        model.put("page", screen.page());
+        Page<VerificationReadService.Row> page = Objects.requireNonNull(screen.page(), "page");
+        Map<String, @Nullable Object> model = common(screen);
+        model.put("page", page);
         model.put("hasFilters", hasAny(filter.project(), filter.show(), filter.targetKind(), filter.target(), filter.actor(),
                 filter.period(), filters.get("latest")));
         // a list narrowed by more than its project and period says that nothing matches; otherwise that nothing is recorded yet
         model.put("narrowed", hasAny(filter.show(), filter.targetKind(), filter.target(), filter.actor(), filters.get("latest")));
-        listLinks(model, VERIFICATIONS, filters, filter.limit(), filter.cursor(), filter.back(), screen.page().nextCursor());
+        listLinks(model, VERIFICATIONS, filters, filter.limit(), filter.cursor(), filter.back(), page.nextCursor());
         return new PageModel(model, screen.sessions());
     }
 
     /** The page of one verification record with the way back to the list it was opened from (or the first page of the list). */
     PageModel verification(PageModel page, @Nullable String from) {
-        Map<String, Object> model = new LinkedHashMap<>(page.attributes());
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         model.put("backHref", isListOf(VERIFICATIONS, from) ? from : VERIFICATIONS);
         return new PageModel(model, page.sessions());
     }
@@ -258,24 +268,24 @@ public class ListPages {
     }
 
     /** What every list page has: the data of the screen, the project choice and the page size choices. */
-    private static Map<String, Object> common(ListScreen<?> screen) {
-        Map<String, Object> model = new LinkedHashMap<>(screen.data());
+    private static Map<String, @Nullable Object> common(ListScreen<?> screen) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(screen.data());
         model.put("choice", screen.choice());
         model.put("sizes", Paging.SIZES);
         return model;
     }
 
     /** The rows of the page, its sort links and its paging. */
-    private static void rows(Map<String, Object> model, ListScreen<?> screen, String path, Map<String, @Nullable String> filters,
+    private static void rows(Map<String, @Nullable Object> model, Page<?> page, String path, Map<String, @Nullable String> filters,
             ListDateFilter dates, @Nullable Integer limit, @Nullable String cursor, @Nullable String back,
             @Nullable ListDateColumn defaultSort) {
         dates.populate(model, path, filters, limit, defaultSort);
-        model.put("page", screen.page());
-        model.put("paging", Paging.of(path, filters, limit, cursor, back, screen.page().nextCursor()));
+        model.put("page", page);
+        model.put("paging", Paging.of(path, filters, limit, cursor, back, page.nextCursor()));
     }
 
     /** The links of a list that a record page leads back to: its reset, its paging and its own address. */
-    private static void listLinks(Map<String, Object> model, String path, Map<String, @Nullable String> filters,
+    private static void listLinks(Map<String, @Nullable Object> model, String path, Map<String, @Nullable String> filters,
             @Nullable Integer limit, @Nullable String cursor, @Nullable String back, @Nullable String nextCursor) {
         model.put("resetHref", path);
         Paging.putLinks(model, path, filters, limit, cursor, back, nextCursor);

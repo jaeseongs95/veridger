@@ -12,16 +12,17 @@ import java.security.PublicKey;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The value of {@code _hostAttestation}: the claims and the Ed25519 signature over them (RFC 8032, through the JDK
  * {@code Signature} of algorithm "Ed25519").
  *
  * <p>Text form (version 5): {@code ala5.<client version>.<author>.<tool>.<operation key>.<arguments digest>.<issued at>.<key
- * id>.<signature>}. Client version, author, tool and operation key are the UTF-8 bytes of the value in unpadded base64url
- * (so none of them can hold the separator and an empty value is an empty part), the arguments digest is 64 lower-case hex
- * characters, the issued-at time is decimal epoch seconds without leading zeros, the key id is the fingerprint of the host
- * key that signed (64 lower-case hex characters) and the signature is the 64 signature bytes in unpadded base64url. A text
+ * id>.<signature>}. Client version, author, tool and operation key are the UTF-8 bytes of the value in unpadded base64url,
+ * so none of them can hold the separator and an empty value is an empty part. The arguments digest is 64 lower-case hex
+ * characters. The issued-at time is decimal epoch seconds without leading zeros. The key id is the fingerprint of the host
+ * key that signed (64 lower-case hex characters). The signature is the 64 signature bytes in unpadded base64url. A text
  * is accepted only in exactly that canonical form, so one token has one text; every other text is
  * {@link AttestationException.Reason#MALFORMED}.
  *
@@ -68,7 +69,7 @@ public final class AttestationToken {
      *
      * @throws AttestationException with reason {@code MALFORMED} when the text is not a token of this format
      */
-    public static AttestationToken parse(String text) {
+    public static AttestationToken parse(@Nullable String text) {
         if (text == null || text.length() > MAX_LENGTH) {
             throw new AttestationException(AttestationException.Reason.MALFORMED);
         }
@@ -105,7 +106,7 @@ public final class AttestationToken {
      * there). Empty for a text of this generation, for a text that is no token of any generation, and for a later generation
      * whose second part is no version (that text is malformed). Nothing of the text but the version is read.
      */
-    public static Optional<String> otherGenerationClient(String text) {
+    public static Optional<String> otherGenerationClient(@Nullable String text) {
         if (text == null || text.length() > MAX_LENGTH) {
             return Optional.empty();
         }

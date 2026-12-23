@@ -3,7 +3,6 @@
 package org.veridger.cli.owner;
 
 import java.util.Set;
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.boot.SpringApplication;
@@ -30,7 +29,7 @@ import org.veridger.cli.secret.StdinSecretInput;
  * <p>Why an environment post-processor (principle 2.1): the DataSource is made from {@code ledger.jdbc.*} when the context
  * starts, before any command runs, so the account has to be in the environment by then; Spring Boot's contract for that is
  * {@link EnvironmentPostProcessor}
- * (https://docs.spring.io/spring-boot/how-to/application.html#howto.application.customize-the-environment-or-application-context).
+ * (<a href="https://docs.spring.io/spring-boot/how-to/application.html#howto.application.customize-the-environment-or-application-context">Spring Boot documentation</a>).
  */
 public class OwnerAccountEnvironmentPostProcessor implements EnvironmentPostProcessor {
 
@@ -65,7 +64,7 @@ public class OwnerAccountEnvironmentPostProcessor implements EnvironmentPostProc
     }
 
     @Override
-    public void postProcessEnvironment(@NonNull ConfigurableEnvironment environment, @NonNull SpringApplication application) {
+    public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
         if (!appliesTo(application)) {
             return;
         }

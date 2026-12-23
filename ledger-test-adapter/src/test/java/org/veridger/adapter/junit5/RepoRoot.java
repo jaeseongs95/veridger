@@ -4,7 +4,7 @@ package org.veridger.adapter.junit5;
 
 import java.nio.file.Path;
 
-/** The root of the repository (system property {@code veridger.repo.root} of the test task), which holds the kind map. */
+/** The root of the repository (system property {@code veridger.repo.root} of the test task). */
 final class RepoRoot {
 
     /** The sources of this module's tests, relative to the repository root. */

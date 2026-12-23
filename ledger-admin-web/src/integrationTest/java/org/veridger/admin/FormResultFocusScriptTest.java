@@ -31,6 +31,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -56,6 +58,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>The page loaded without the scripts of the application stands for a browser that runs none: the server sends a saved
  * form back to its result, and a refused one to the page whose wrong input takes the focus.
  */
+@VeridgerKind("INT")
 @AdminTest
 class FormResultFocusScriptTest {
 
@@ -177,10 +180,11 @@ class FormResultFocusScriptTest {
         Files.createDirectories(ALTERNATE);
     }
 
-    /** The answer of the server to a sent form: the page, and whether it came through a redirect. */
+    /** The answer of the server to a submitted form: the page, and whether it came through a redirect. */
     private record Answer(String html, boolean redirected) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7650")
     @ParameterizedTest
     @EnumSource(Screen.class)
     @DisplayName("AFR-01: in the browser, a refused upload limit puts the focus on its input, marked invalid, with the alert of "
@@ -213,6 +217,7 @@ class FormResultFocusScriptTest {
         assertSaved(screen, result.get("saved"), "attachment-limit-message");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7651")
     @ParameterizedTest
     @EnumSource(Screen.class)
     @DisplayName("AFR-02: in the browser, a refused name of a new location puts the focus on the name, marked invalid, with "
@@ -250,6 +255,7 @@ class FormResultFocusScriptTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7652")
     @ParameterizedTest
     @EnumSource(Screen.class)
     @DisplayName("AFR-03: in the browser, a refused choice of a prepared location puts the focus on the choice, marked "
@@ -282,6 +288,7 @@ class FormResultFocusScriptTest {
         assertSaved(screen, result.get("saved"), "attachment-storage-select-message");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7653")
     @ParameterizedTest
     @EnumSource(Screen.class)
     @DisplayName("AFR-04: without the scripts of the application, the page each refused form of /attachments redirects to "
@@ -330,6 +337,7 @@ class FormResultFocusScriptTest {
         assertSaved(screen, savedResult.get("page"), result);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7654")
     @Test
     @DisplayName("AFR-05: in the browser, a refused session lifetime (answered with the page, no redirect) puts the focus on "
             + "its input, marked invalid, on the screen of a phone below the top bar, with its error under it")
@@ -356,6 +364,7 @@ class FormResultFocusScriptTest {
         assertOnScreen(Screen.PHONE, refusedPage, "result");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7655")
     @Test
     @DisplayName("AFR-06: in the browser, a form whose result is the notice at the top of the page (a milestone added, the "
             + "milestone page answered) still puts the focus on the heading of the page and the window at its top")
@@ -477,7 +486,7 @@ class FormResultFocusScriptTest {
     }
 
     /**
-     * The page is shown in a frame of exactly the size of the screen (a window of a headless browser has a smallest width,
+     * The page is shown in a frame of exactly the size of the screen (a window of a headless browser has a minimum width,
      * wider than a phone, and a frame of its own around the page); the frame is the window of the page, so the page lays out,
      * scrolls and measures at that size. The scenario hands its results to the window around the frame, which writes them.
      */

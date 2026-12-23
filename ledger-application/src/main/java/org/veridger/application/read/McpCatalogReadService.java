@@ -2,6 +2,7 @@
 
 package org.veridger.application.read;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ReadGate;
@@ -32,7 +33,8 @@ public class McpCatalogReadService {
     }
 
     public CatalogService.ProjectCatalog projectCatalog(String actor, CatalogService.ProjectsQuery query,
-            Boolean includeMilestones, Boolean includeInactive, Boolean includeAttributeDefs) {
+            @Nullable Boolean includeMilestones, @Nullable Boolean includeInactive,
+            @Nullable Boolean includeAttributeDefs) {
         ReadGate.ReadSession session = readGate.openProjectsRead(actor, query.project());
         return catalog.projectCatalog(query, includeMilestones, includeInactive, includeAttributeDefs,
                 session.allowedProjects());
@@ -68,13 +70,14 @@ public class McpCatalogReadService {
         return tests.read(query);
     }
 
-    public WorkRuleModels.RulesSnapshot rules(String actor, String project, String phase, String role,
-            Boolean includeText, Long sinceRev, String format, String lang) {
+    public WorkRuleModels.RulesSnapshot rules(String actor, String project, @Nullable String phase,
+            @Nullable String role, @Nullable Boolean includeText, @Nullable Long sinceRev, @Nullable String format,
+            @Nullable String lang) {
         readGate.openProjectRead(actor, project);
         return rules.readRules(project, phase, role, includeText, sinceRev, format, lang, null);
     }
 
-    public String renderRulesMarkdown(String actor, String project, String lang) {
+    public String renderRulesMarkdown(@Nullable String actor, String project, @Nullable String lang) {
         readGate.openProjectRead(actor, project);
         return rules.renderMarkdown(project, lang);
     }

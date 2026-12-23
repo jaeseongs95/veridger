@@ -2,14 +2,16 @@
 
 package org.veridger.domain.value;
 
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 
 /**
- * Id of a task: free text ({@link EntityId#PATTERN}, any case); the server issues {@code <CODE>-T-NNNN}. The number of
+ * The id of a task: free text ({@link EntityId#PATTERN}, any case); the server issues {@code <CODE>-T-NNNN}. The number of
  * an issued id has at most 18 digits (as in {@link IssueId}), so it fits a {@code long}; a free id that does not have
  * that form has no number.
  */
@@ -19,12 +21,13 @@ public record TaskId(String value) {
     private static final Pattern ISSUED = Pattern.compile("([A-Z][A-Z0-9_]{0,31})-T-([0-9]{1,"
             + IssueId.MAX_DIGITS + "})");
 
-    public TaskId {
+    public TaskId(@Nullable String value) {
         EntityId.requireValid("task_id", value);
+        this.value = Objects.requireNonNull(value);
     }
 
     /** The id of a text, or none when the text is not an id; nothing is thrown. */
-    public static Optional<TaskId> parse(String value) {
+    public static Optional<TaskId> parse(@Nullable String value) {
         return EntityId.isValid(value) ? Optional.of(new TaskId(value)) : Optional.empty();
     }
 
@@ -33,7 +36,7 @@ public record TaskId(String value) {
         return EntityId.malformed("task_id");
     }
 
-    public static TaskId of(String value) {
+    public static TaskId of(@Nullable String value) {
         return new TaskId(value);
     }
 

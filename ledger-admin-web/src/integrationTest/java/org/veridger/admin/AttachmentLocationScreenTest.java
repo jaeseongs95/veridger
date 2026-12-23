@@ -35,12 +35,15 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.StreamUtils;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the owner makes a place for new uploads on the attachments page by a name alone. The next upload (the real upload flow, in
  * this process, with no restart) is stored in the folder below {@code <attachment directory>/locations}, the earlier files stay where
  * they are and stay readable, and every refusal changes nothing.
  */
+@VeridgerKind("INT")
 @AdminTest
 class AttachmentLocationScreenTest {
 
@@ -121,6 +124,7 @@ class AttachmentLocationScreenTest {
         org.veridger.testing.DirectoryLinks.createDirectoryLink(link, target);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7560")
     @Test
     @DisplayName("a new place made by name on the page is used by the next upload with no restart; the folder is made owner-only by the upload; earlier files stay readable at their place; without login or CSRF token the request is refused")
     void createThenUpload() throws Exception {
@@ -163,6 +167,7 @@ class AttachmentLocationScreenTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7561")
     @Test
     @DisplayName("a place that is chosen and not made yet does not break the page (which reads no attachment file), the page makes no folder for it, and the place can be chosen again from the list")
     void pendingPlaceAndTheList() throws Exception {
@@ -186,6 +191,7 @@ class AttachmentLocationScreenTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7562")
     @Test
     @DisplayName("names that leave the folder or are not plain names (.., separators, a drive, upper case, a device name) are refused with the sentence of the rule, in English and in Korean; nothing is recorded and no folder appears")
     void refusals() throws Exception {
@@ -203,6 +209,7 @@ class AttachmentLocationScreenTest {
         assertThat(DIRECTORY.resolve("escape")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7563")
     @Test
     @DisplayName("a folder of that name that already exists and holds other files is refused (NOT_EMPTY) and left as it is")
     void foreignFolder() throws Exception {
@@ -218,6 +225,7 @@ class AttachmentLocationScreenTest {
         assertThat(file).hasContent("mine");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7564")
     @Test
     @DisplayName("(runs where the file system can make a link or junction): a place that is a link or junction out of the attachment directory is refused and nothing is recorded")
     void linkOutOfTheRoot() throws Exception {
@@ -244,6 +252,7 @@ class AttachmentLocationScreenTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7565")
     @Test
     @DisplayName("ATD-11: a place the server cannot use is refused with the sentence of the form that sent it, in English and in "
             + "Korean: the form of a new place asks for another name and not to check that a folder exists (the server makes that "
@@ -285,6 +294,7 @@ class AttachmentLocationScreenTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7566")
     @Test
     @DisplayName("the path of an allowed directory of local.yaml is still selected as before (compatibility), and the page shows the form of the new name with its rule and the folder, in English and in Korean")
     void allowedDirectoryAndTheForm() throws Exception {
@@ -306,6 +316,7 @@ class AttachmentLocationScreenTest {
         assertThat(page(browser, "ko")).contains("새 저장 위치 이름", "만들고 사용");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7567")
     @Test
     @DisplayName("ATD-06: with another prepared place the storage card offers a select of the allowed places (the place in use first, "
             + "marked and chosen) with a secondary button and no free text; choosing the place in use is a status in the storage "
@@ -357,6 +368,7 @@ class AttachmentLocationScreenTest {
         assertThat(locations.active()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7568")
     @Test
     @DisplayName("ATD-10: with another prepared place, a refused name marks only the name input and ties only it to the alert, "
             + "which is in the block of the new place; a saved place is a status in the block of the form that sent it; the select "

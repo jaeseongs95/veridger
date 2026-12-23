@@ -8,12 +8,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The attribute slots of a code group. */
+@VeridgerKind("UNIT")
 class CodeAttributeSlotTest {
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.DomainModelsAndRulesBoundaryTest.codeAttributeSlotValidatesBoundsAndFormat()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2115")
     @DisplayName("CodeAttributeSlot rejects out-of-range slots and nested CODE format")
     void codeAttributeSlotValidatesBoundsAndFormat() {
         assertThatThrownBy(() -> new CodeAttributeSlot(0, "이름", "Name", AttributeFormat.TEXT, false))
@@ -31,7 +33,7 @@ class CodeAttributeSlotTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.DomainModelsAndRulesBoundaryTest.codeGroupAttributeSlotLookup()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2113")
     @DisplayName("CodeGroup.attributeSlot returns declared slot or empty for undeclared slots")
     void codeGroupAttributeSlotLookup() {
         assertThat(CodeGroup.PROJECT_KIND.attributeSlot(1))

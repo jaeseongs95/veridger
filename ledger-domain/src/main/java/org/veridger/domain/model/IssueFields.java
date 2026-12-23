@@ -2,12 +2,13 @@
 
 package org.veridger.domain.model;
 
-import org.veridger.domain.rule.HistoryEntity;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Editable fields of an issue. The code columns {@code category} and {@code severity} are checked against common
@@ -18,28 +19,23 @@ public record IssueFields(Patch<ProjectId> projectId, Patch<String> title, Patch
         implements EntityFields {
 
     /**
-     * Normalises raw boundary values: required texts are validated, optional ones blank to null; {@code symptom} and
+     * Normalizes raw boundary values: required texts are validated, optional ones blank to null; {@code symptom} and
      * {@code root_cause} must be supplied when present and may be empty (stored as SQL NULL).
      */
     public static IssueFields of(Patch<String> projectId, Patch<String> title, Patch<String> category,
             Patch<String> severity, Patch<String> symptom, Patch<String> rootCause, Patch<String> ownerActorId) {
         return new IssueFields(projectId.map(ProjectId::of), title.map(TextRule.TITLE::required),
-                category.map(IssueFields::code), severity.map(IssueFields::code),
+                category.map(raw -> code("category", raw)), severity.map(raw -> code("severity", raw)),
                 symptom.map(TextRule.SYMPTOM::givenOrEmpty), rootCause.map(TextRule.ROOT_CAUSE::givenOrEmpty),
                 ownerActorId.map(IssueFields::author));
     }
 
-    static CodeValue code(String raw) {
-        return raw == null || raw.isBlank() ? null : CodeValue.of(raw);
+    static @Nullable CodeValue code(String field, @Nullable String raw) {
+        return VisibleText.isBlank(field, raw) ? null : CodeValue.of(raw);
     }
 
-    static AuthorId author(String raw) {
-        return raw == null || raw.isBlank() ? null : AuthorId.of(raw);
-    }
-
-    @Override
-    public HistoryEntity entity() {
-        return HistoryEntity.ISSUE;
+    static @Nullable AuthorId author(@Nullable String raw) {
+        return VisibleText.isBlank("owner_actor_id", raw) ? null : AuthorId.of(raw);
     }
 
     @Override

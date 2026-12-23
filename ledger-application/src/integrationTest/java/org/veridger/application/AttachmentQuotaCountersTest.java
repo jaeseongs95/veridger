@@ -29,12 +29,15 @@ import org.veridger.database.repository.UploadStagingRepository.QuotaCounters;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * (V27): the two counters of the upload quota gate ({@code staging_bytes}, {@code kept_bytes}) follow the rows they count in the
  * transaction that changes the rows, and the attachment check finds and corrects a difference. The context has its own settings, so
  * every row of it comes from these tests and the counters must equal the sums at the end of each test.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 @TestPropertySource(properties = {"ledger.attachments.max-file-bytes=2KB", "ledger.attachments.staging-budget-bytes=40KB",
         "ledger.attachments.attachment-budget-bytes=1MB", "ledger.attachments.max-open-per-owner=64"})
@@ -67,6 +70,7 @@ class AttachmentQuotaCountersTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8031")
     @Test
     @DisplayName("begin reserves the declared bytes of every file of the bundle, finish moves them to the kept bytes once, a second finish changes nothing")
     void beginReservesAndFinishMoves(Scenario s) {
@@ -96,6 +100,7 @@ class AttachmentQuotaCountersTest {
         assertCountersEqualSums(s);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8032")
     @Test
     @DisplayName("a replayed begin does not reserve again, a refused begin (budget) changes no counter")
     void replayAndRefusalChangeNothing(Scenario s) {
@@ -124,6 +129,7 @@ class AttachmentQuotaCountersTest {
         drain(s);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8033")
     @Test
     @DisplayName("the reaper releases the reserved bytes of an expired upload and leaves the kept bytes alone")
     void expiredUploadReleasesItsBytes(Scenario s) {
@@ -150,6 +156,7 @@ class AttachmentQuotaCountersTest {
         assertCountersEqualSums(s);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8034")
     @Test
     @DisplayName("concurrent begins (1, 8 and 32 at a time) never exceed the staging budget and the counter equals the sum afterwards")
     void concurrentBeginsKeepTheBudget(Scenario s) {
@@ -180,6 +187,7 @@ class AttachmentQuotaCountersTest {
         drain(s);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8035")
     @Test
     @DisplayName("finishes and begins at the same time keep both counters equal to the sums")
     void finishesAndBeginsTogether(Scenario s) {
@@ -208,6 +216,7 @@ class AttachmentQuotaCountersTest {
         drain(s);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8036")
     @Test
     @DisplayName("the attachment check reports a counter that differs from its sum and corrects it only when it moves files")
     void theCheckFindsAndCorrectsADrift(Scenario s) {

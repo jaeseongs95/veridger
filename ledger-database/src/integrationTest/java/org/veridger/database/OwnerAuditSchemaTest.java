@@ -24,6 +24,8 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
@@ -34,11 +36,12 @@ import org.veridger.database.support.LedgerTestContext;
  * grant of the application account (SELECT and INSERT, no UPDATE, no DELETE). The parts are asserted in more depth in
  * {@code SchemaCatalogTest} (the checks), {@code DmlAccountTest} (what the account can do) and {@code TimeZoneTest} (UTC).
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class OwnerAuditSchemaTest {
 
     private static final Pattern STATEMENT = Pattern.compile(
-            "GRANT ((?:SELECT|INSERT|UPDATE|DELETE)(?:, (?:SELECT|INSERT|UPDATE|DELETE))*) ON ([a-z_]+) TO \\$\\{dml_account\\}");
+            "GRANT ((?:SELECT|INSERT|UPDATE|DELETE)(?:, (?:SELECT|INSERT|UPDATE|DELETE))*) ON ([a-z_]+) TO \\$\\{dml_account}");
 
     private LedgerTestContext ctx;
     private JdbcClient jdbc;
@@ -75,7 +78,7 @@ class OwnerAuditSchemaTest {
     }
 
     /** The rights the template gives on one table. */
-    private static Set<String> rightsOn(String table) {
+    private static Set<String> rightsOnOwnerAudit() {
         Set<String> rights = new TreeSet<>();
         StringBuilder withoutComments = new StringBuilder();
         for (String line : template().split("\\R")) {
@@ -85,13 +88,14 @@ class OwnerAuditSchemaTest {
         }
         for (String statement : withoutComments.toString().split(";")) {
             Matcher matcher = STATEMENT.matcher(statement.strip());
-            if (matcher.matches() && table.equals(matcher.group(2))) {
+            if (matcher.matches() && "owner_audit".equals(matcher.group(2))) {
                 rights.addAll(List.of(matcher.group(1).split(", ")));
             }
         }
         return rights;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0451")
     @Test
     @DisplayName("SCH-039: the table owner_audit exists with the columns id, occurred_at, actor, operation, subject and detail, and occurred_at is a TIMESTAMP (without a zone: the value is UTC by SCH-018/019)")
     void sch039_theTableAndItsColumns() {
@@ -107,6 +111,7 @@ class OwnerAuditSchemaTest {
                 .isEqualTo(LocalDateTime.parse("2026-11-05T10:00:00"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0453")
     @Test
     @DisplayName("SCH-039: the owner operations (IMPORT among them) are accepted, their list is the enum OwnerAction alone (V58), and the counter row OWNER_AUDIT exists")
     void sch039_theOperationsAreASetAndTheCounterExists() {
@@ -118,9 +123,10 @@ class OwnerAuditSchemaTest {
                 .isEqualTo(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0452")
     @Test
     @DisplayName("SCH-039: the grant template gives the application account SELECT and INSERT on owner_audit and nothing else (no UPDATE, no DELETE)")
     void sch039_theTemplateGrantsSelectAndInsertOnly() {
-        assertThat(rightsOn("owner_audit")).containsExactly("INSERT", "SELECT");
+        assertThat(rightsOnOwnerAudit()).containsExactly("INSERT", "SELECT");
     }
 }

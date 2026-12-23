@@ -4,6 +4,7 @@ package org.veridger.cli.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -36,24 +37,32 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.files.FileProtection;
 import org.veridger.files.WellKnownAccounts;
+import org.veridger.testing.Waits;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Boundary, metadata fallback, expiry, normalization, and error-path tests for {@link OAuthAccessTokenProvider}. */
+@VeridgerKind("INT")
 class OAuthAccessTokenProviderBoundaryTest {
 
     @TempDir
     Path tempDir;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9218")
     @Test
     @DisplayName("default autowired constructor reuses a valid cached token without opening the browser")
     void defaultConstructorReusesCachedToken() throws IOException {
@@ -75,6 +84,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9219")
     @Test
     @DisplayName("root and empty resource paths resolve origin protected resource metadata directly")
     void rootAndEmptyResourcePathsUseOriginMetadata() throws IOException {
@@ -93,6 +103,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9220")
     @Test
     @DisplayName("protected resource metadata falls back on null authorization servers and fails if fallback is also empty")
     void protectedResourceFallbackHandlesNullAndEmptyAuthorizationServers() throws IOException {
@@ -124,6 +135,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9221")
     @Test
     @DisplayName("authorization metadata missing token or registration endpoint falls back to issuer and accepts secondary listed issuer")
     void authorizationMetadataFallbackAndSecondaryIssuer() throws IOException {
@@ -167,6 +179,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9222")
     @Test
     @DisplayName("scopes supported without offline_access omits scope parameter from authorization request")
     void scopesSupportedWithoutOfflineAccessOmitsScope() throws IOException {
@@ -185,6 +198,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9223")
     @Test
     @DisplayName("refresh preserves prior refresh token when response omits it and honors null expiry and skew boundary")
     void refreshPreservesRefreshTokenAndHonorsExpiryBoundaries() throws IOException {
@@ -264,6 +278,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9224")
     @Test
     @DisplayName("blank refresh token falls back to browser login and non invalid_grant oauth error fails without invalidating")
     void blankRefreshTokenAndNonInvalidGrantError() throws IOException {
@@ -307,6 +322,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9225")
     @Test
     @DisplayName("null client id, registration redirect, and blank or missing access token fail sign in")
     void registrationAndTokenResponseValidationFailures() throws IOException {
@@ -329,6 +345,67 @@ class OAuthAccessTokenProviderBoundaryTest {
     }
 
     @Test
+    @DisplayName("an answer that is the JSON text null is no document: the metadata or the registration fails the sign in")
+    void anAnswerThatIsNullFailsTheSignIn() throws IOException {
+        try (StubServer resource = new StubServer(); StubServer authorization = new StubServer();
+                StubServer registration = new StubServer()) {
+            resource.override("/.well-known/oauth-protected-resource/mcp", 200, "null");
+            authorization.override("/.well-known/oauth-authorization-server", 200, "null");
+            registration.override("/register", 201, "null");
+
+            assertMetadataFailure(provider("null-resource", Clock.systemUTC(),
+                    OAuthAccessTokenProviderBoundaryTest::completeCallback), resource.endpoint("/mcp"));
+            assertMetadataFailure(provider("null-authorization", Clock.systemUTC(),
+                    OAuthAccessTokenProviderBoundaryTest::completeCallback), authorization.endpoint("/mcp"));
+            assertOAuthFailure(provider("null-registration", Clock.systemUTC(),
+                    OAuthAccessTokenProviderBoundaryTest::completeCallback), registration.endpoint("/mcp"));
+        }
+    }
+
+    @Test
+    @DisplayName("an answer whose body never ends fails the sign in when the time of a request is over, at every step of it")
+    void anAnswerThatNeverEndsFailsTheSignIn() throws IOException {
+        try (StubServer metadata = new StubServer(); StubServer registration = new StubServer();
+                StubServer token = new StubServer()) {
+            metadata.stall("/.well-known/oauth-protected-resource/mcp", 200);
+            registration.stall("/register", 201);
+            token.stall("/token", 200);
+
+            OAuthAccessTokenProvider first = impatientProvider("slow-metadata");
+            OAuthAccessTokenProvider second = impatientProvider("slow-registration");
+            OAuthAccessTokenProvider third = impatientProvider("slow-token");
+            assertTimeoutPreemptively(Duration.ofSeconds(60), () -> {
+                assertMetadataFailure(first, metadata.endpoint("/mcp"));
+                assertOAuthFailure(second, registration.endpoint("/mcp"));
+                assertOAuthFailure(third, token.endpoint("/mcp"));
+            });
+            assertThat(metadata.registrations()).isEmpty();
+            assertThat(registration.requestedPaths()).endsWith("/register");
+            assertThat(token.requestedPaths()).endsWith("/token");
+        }
+    }
+
+    @Test
+    @DisplayName("the redirects of one document share the time of one request")
+    void redirectsShareTheTimeOfOneRequest() throws IOException {
+        try (StubServer metadata = new StubServer()) {
+            metadata.delayedRedirect("/.well-known/oauth-protected-resource/mcp", "/moved-once");
+            metadata.delayedRedirect("/moved-once", "/moved/oauth-protected-resource");
+
+            assertMetadataFailure(impatientProvider("slow-redirects"), metadata.endpoint("/mcp"));
+            assertThat(metadata.requestedPaths()).doesNotContain("/moved/oauth-protected-resource");
+        }
+    }
+
+    /** A provider that gives every request two seconds. */
+    private OAuthAccessTokenProvider impatientProvider(String name) throws IOException {
+        return new OAuthAccessTokenProvider(JsonMapper.builder().build(), new RecordingOutput(), messages(),
+                plainCache(name), OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC(),
+                Duration.ofSeconds(2));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9226")
+    @Test
     @DisplayName("interrupting the thread while waiting for browser callback preserves interrupt status and fails")
     void interruptedBrowserWaitRestoresInterruptFlag() throws IOException {
         try (StubServer server = new StubServer()) {
@@ -346,6 +423,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9227")
     @Test
     @DisplayName("callback query ignores flag parameters without equals and empty parameter names")
     void callbackQueryIgnoresFlagsAndEmptyKeys() throws IOException {
@@ -364,6 +442,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9228")
     @Test
     @DisplayName("non-redirect 3xx metadata status and scheme mismatch with requested origin are rejected")
     void nonRedirect3xxAndSchemeMismatchOriginAreRejected() throws IOException {
@@ -392,6 +471,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9229")
     @Test
     @DisplayName("security and unsupported operation cache errors degrade with a warning and allow login to finish")
     void cacheSecurityAndUnsupportedOperationErrorsDegradeGracefully() throws IOException {
@@ -435,6 +515,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9230")
     @Test
     @DisplayName("authorization endpoints normalize default ports for http and https and preserve non-default ports and ipv6 brackets")
     void authorizationEndpointsNormalizePortsAndIpv6Host() throws IOException {
@@ -534,7 +615,7 @@ class OAuthAccessTokenProviderBoundaryTest {
     }
 
     /** A token response with an access token valid for an hour and, unless {@code null}, a refresh token. */
-    private static String token(String accessToken, String refreshToken) {
+    private static String token(String accessToken, @Nullable String refreshToken) {
         String refresh = refreshToken == null ? "" : ",\"refresh_token\":\"" + refreshToken + "\"";
         return "{\"access_token\":\"" + accessToken + "\",\"token_type\":\"Bearer\",\"expires_in\":3600"
                 + refresh + "}";
@@ -550,22 +631,26 @@ class OAuthAccessTokenProviderBoundaryTest {
     private static final class StubServer implements AutoCloseable {
 
         private final HttpServer server;
-        private final List<String> scopesSupported;
+        private final @Nullable List<String> scopesSupported;
         private final Map<String, Reply> overrides = new ConcurrentHashMap<>();
         private final ConcurrentLinkedQueue<Reply> tokenResponses = new ConcurrentLinkedQueue<>();
         private final List<String> requestedPaths = new CopyOnWriteArrayList<>();
         private final List<String> registrations = new CopyOnWriteArrayList<>();
         private final List<Map<String, String>> tokenRequests = new CopyOnWriteArrayList<>();
         private final AtomicInteger clientSequence = new AtomicInteger();
+        private final Map<String, Integer> stalled = new ConcurrentHashMap<>();
+        private final Map<String, String> delayedRedirects = new ConcurrentHashMap<>();
+        private final CountDownLatch closed = new CountDownLatch(1);
 
         StubServer() throws IOException {
             this(null);
         }
 
-        StubServer(List<String> scopesSupported) throws IOException {
+        StubServer(@Nullable List<String> scopesSupported) throws IOException {
             this.scopesSupported = scopesSupported;
             this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             this.server.createContext("/", this::handle);
+            this.server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
             this.server.start();
         }
 
@@ -583,6 +668,16 @@ class OAuthAccessTokenProviderBoundaryTest {
 
         void tokenResponse(int status, String body) {
             tokenResponses.add(new Reply(status, body));
+        }
+
+        /** The answer at {@code path} starts with this status and a first byte, and the rest of its body never comes. */
+        void stall(String path, int status) {
+            stalled.put(path, status);
+        }
+
+        /** The redirect at {@code path} takes more than half of the time of a request of an impatient provider. */
+        void delayedRedirect(String path, String location) {
+            delayedRedirects.put(path, location);
         }
 
         List<String> requestedPaths() {
@@ -608,6 +703,32 @@ class OAuthAccessTokenProviderBoundaryTest {
         private void handle(HttpExchange exchange) throws IOException {
             String path = exchange.getRequestURI().getPath();
             requestedPaths.add(path);
+            Integer endless = stalled.get(path);
+            if (endless != null) {
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(endless, 100);
+                exchange.getResponseBody().write('{');
+                exchange.getResponseBody().flush();
+                try {
+                    closed.await();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                exchange.close();
+                return;
+            }
+            String location = delayedRedirects.get(path);
+            if (location != null) {
+                try {
+                    Waits.hang(Duration.ofMillis(1200));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                exchange.getResponseHeaders().set("Location", location);
+                exchange.sendResponseHeaders(302, -1);
+                exchange.close();
+                return;
+            }
             Reply forced = overrides.get(path);
             if (forced != null) {
                 respond(exchange, forced.status(), forced.body());
@@ -656,6 +777,7 @@ class OAuthAccessTokenProviderBoundaryTest {
 
         @Override
         public void close() {
+            closed.countDown();
             server.stop(0);
         }
     }

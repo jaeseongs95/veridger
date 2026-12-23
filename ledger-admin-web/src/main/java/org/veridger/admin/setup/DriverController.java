@@ -5,10 +5,10 @@ package org.veridger.admin.setup;
 import jakarta.servlet.http.HttpServletRequest;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.servlet.ModelAndView;
 
 /**
  * The driver page: what is registered, and the form that registers another (the owner only). A registration is recorded
@@ -28,14 +28,13 @@ public class DriverController {
     }
 
     @GetMapping("/driver")
-    String page(HttpServletRequest request, Model model) {
-        model.addAllAttributes(DriverPage.model(registrations.state(), request));
-        return "driver";
+    ModelAndView page(HttpServletRequest request) {
+        return new ModelAndView("driver", DriverPage.model(registrations.state(), request));
     }
 
     @PostMapping("/driver")
-    String register(@ModelAttribute DriverForm form, OwnerIdentity actor) {
+    ModelAndView register(@ModelAttribute DriverForm form, OwnerIdentity actor) {
         registrations.register(form.jar(), form.className(), actor);
-        return "redirect:/driver?registered";
+        return new ModelAndView("redirect:/driver?registered");
     }
 }

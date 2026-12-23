@@ -2,6 +2,7 @@
 
 package org.veridger.testplatform.database;
 
+import java.util.Objects;
 import javax.sql.DataSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -26,9 +27,10 @@ public class ClonedDataSourceConfiguration {
     @Primary
     DataSource dataSource(ClonedDatabase ledgerTestDatabase, Environment environment) {
         String zone = environment.getProperty(ZONE_PROPERTY, "UTC");
+        String schema = Objects.requireNonNull(ledgerTestDatabase.schema(), "schema");
         if ("UTC".equals(zone)) {
-            return new SchemaDataSource(ledgerTestDatabase.owner(), ledgerTestDatabase.schema());
+            return new SchemaDataSource(ledgerTestDatabase.owner(), schema);
         }
-        return new SchemaDataSource(ledgerTestDatabase.newOwnerPool(zone), ledgerTestDatabase.schema());
+        return new SchemaDataSource(ledgerTestDatabase.newOwnerPool(zone), schema);
     }
 }

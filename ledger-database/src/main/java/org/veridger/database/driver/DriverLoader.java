@@ -34,7 +34,7 @@ import org.springframework.stereotype.Component;
 /**
  * The driver boundary: the only place of the product that loads classes from a path and uses reflection. It checks
  * the registered jar (path, kind, digest, archive), loads the named class in an isolated class loader, and creates the
- * driver. The user supplies the jar; nothing of any DBMS is on the product's class path.
+ * driver. The user supplies the jar; no database driver is on the product's class path.
  *
  * <p>Who may write the jar or its directory, who owns them, and whether the jar is reached through a link are <b>not</b>
  * checked: the personal edition trusts the whole PC, even against another operating system account of it, so a jar in a
@@ -64,10 +64,10 @@ import org.springframework.stereotype.Component;
  * (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/URLClassLoader.html">URLClassLoader</a>).
  *
  * <p>Why this is code of ours and not Spring Boot's (principle 8.2, "a reflection that must be written is confined to
- * one place"): Boot's {@code DataSource} auto-configuration creates the driver by class name from the application class
+ * one place"): Boot's {@code DataSource} autoconfiguration creates the driver by class name from the application class
  * path ({@code spring.datasource.driver-class-name}), and the product ships no driver on that class path. The driver is
  * a jar that the user registers at run time, which has to be opened in a class loader of its own so that nothing of the
- * DBMS is visible to the rest of the product. Loading a class from a path ({@link URLClassLoader}), asking whether it is
+ * driver is visible to the rest of the product. Loading a class from a path ({@link URLClassLoader}), asking whether it is
  * a {@code java.sql.Driver} and creating it ({@code Class.forName}, {@code Constructor.newInstance}) are therefore all
  * done here, and nowhere else. The class is a {@code @Component} so that the registration checks and the data source are
  * made with an injected loader; a {@code Condition}, which runs before any bean exists, makes one with {@code new}.
@@ -106,27 +106,30 @@ public class DriverLoader {
      *         registered cannot be used (missing or changed jar, not an archive, wrong class)
      */
     public RegisteredDriver load(DriverRegistration registration) {
-        boolean hasJar = registration.jar() != null;
-        boolean hasClass = registration.className() != null && !registration.className().isBlank();
+        Path jar = registration.jar();
+        String className = registration.className();
+        String sha256 = registration.sha256();
+        boolean hasJar = jar != null;
+        boolean hasClass = className != null && !className.isBlank();
         if (!hasJar && !hasClass) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED,
                     List.of("no ledger.jdbc.driver.jar and ledger.jdbc.driver.class-name are set; "
                             + "register a driver with the driver-register command"));
         }
-        if (!hasJar || !hasClass) {
+        if (jar == null || className == null || className.isBlank()) {
             throw invalid((hasJar ? "ledger.jdbc.driver.class-name" : "ledger.jdbc.driver.jar") + " is missing");
         }
-        if (registration.sha256() == null) {
+        if (sha256 == null) {
             throw invalid("ledger.jdbc.driver.sha256 is missing");
         }
-        return open(registration.jar(), registration.className(), registration.sha256()).driver();
+        return open(jar, className, sha256).driver();
     }
 
     /**
      * Checks a jar and a class for registration (before anything is stored) and returns the registration with the
      * digest of the jar. It loads the class exactly as {@link #load} does and closes the loader again.
      */
-    public DriverRegistration describe(Path jar, String className, String url, Instant registeredAt) {
+    public DriverRegistration describe(Path jar, String className, @Nullable String url, Instant registeredAt) {
         Opened opened = open(jar, className, null);
         try (RegisteredDriver driver = opened.driver()) {
             driver.requireAccepts(url);
@@ -138,7 +141,7 @@ public class DriverLoader {
      * The one way a jar is opened: path checks, a private copy made first, the jar opened once and read ({@link #readJar}),
      * digest (against {@code expectedDigest} when it is given), load. Whatever fails after the copy was made removes it.
      */
-    private Opened open(Path jar, String className, String expectedDigest) {
+    private Opened open(Path jar, String className, @Nullable String expectedDigest) {
         requireUsablePath(jar);
         Path copy = createPrivateCopy();
         boolean handedOver = false;
@@ -301,7 +304,7 @@ public class DriverLoader {
         }
     }
 
-    private static void closeQuietly(URLClassLoader loader) {
+    private static void closeQuietly(@Nullable URLClassLoader loader) {
         if (loader == null) {
             return;
         }

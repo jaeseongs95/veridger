@@ -5,6 +5,7 @@ package org.veridger.mcp.upload;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -35,13 +36,13 @@ public class TestIngestTickets {
 
     /** Variant binding a CI credential id so chunk transfers re-verify that exact CI credential in the database. */
     public Ticket issue(String author, String ingestId, long size, String sha256, Instant until,
-            String ciCredentialId) {
+            @Nullable String ciCredentialId) {
         long expiry = until.getEpochSecond();
         return new Ticket(signed.seal(new Claims(PURPOSE, author, ingestId, size, sha256, expiry, ciCredentialId)),
                 Instant.ofEpochSecond(expiry));
     }
 
-    public Optional<Claims> verify(String ticket) {
+    public Optional<Claims> verify(@Nullable String ticket) {
         return signed.open(ticket, Claims.class, Claims::expiry).filter(claims -> PURPOSE.equals(claims.purpose()));
     }
 
@@ -54,6 +55,6 @@ public class TestIngestTickets {
     }
 
     public record Claims(String purpose, String author, String ingestId, long size, String sha256, long expiry,
-            String ciCredentialId) {
+            @Nullable String ciCredentialId) {
     }
 }

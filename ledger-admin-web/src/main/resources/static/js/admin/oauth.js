@@ -5,7 +5,6 @@
 
 import { setField, setText } from "./dom.js";
 import { onModalOpen } from "./modal.js";
-import { syncOAuthProjectChosen, syncSensitiveRuleWarnings } from "./scopes.js";
 import { expectName } from "./confirm.js";
 
 onModalOpen("modal-edit-client", (trigger) => {
@@ -51,6 +50,12 @@ onModalOpen("modal-retire-key", (trigger) => {
   expectName("retire-key-confirm", keyId);
 });
 
+// A preset of the permissions chosen for one project of the consent form.
+onModalOpen("modal-consent-preset", (trigger) => {
+  setField("consent-preset-project", trigger.dataset.presetProject);
+  setField("consent-preset-name", "");
+});
+
 /** Connects the consent form, the credentials panel of a new client and the hand-off link of the page. */
 export function connectOAuth(signal) {
   const consentForm = document.getElementById("oauth-consent-form");
@@ -59,11 +64,11 @@ export function connectOAuth(signal) {
       const modeInput = consentForm.querySelector('input[name="handoffMode"]');
       if (modeInput) { modeInput.value = "page"; }
     }, { signal });
-    // the closed group of a project counts its chosen permissions, so a choice is visible without opening the group
-    syncSensitiveRuleWarnings(consentForm);
-    consentForm.addEventListener("change", (event) => {
-      syncSensitiveRuleWarnings(consentForm);
-      syncOAuthProjectChosen(event.target.closest?.(".oauth-project-scopes"));
+    // saving a preset sends what was typed and chosen along, so the page comes back with it
+    document.getElementById("consent-preset-form")?.addEventListener("formdata", (event) => {
+      new FormData(consentForm).forEach((value, name) => {
+        if (!event.formData.has(name) || name === "projectScopes") { event.formData.append(name, value); }
+      });
     }, { signal });
   }
   // The credentials of a new client are shown once; the panel takes the focus, and a secret must be confirmed as stored
@@ -81,6 +86,17 @@ export function connectOAuth(signal) {
       document.getElementById("oauth-clients-heading")?.focus();
     }, { signal });
     if (!document.querySelector("dialog[open]")) { secretPanel.querySelector("h2")?.focus({ preventScroll: true }); }
+  }
+  // Nothing selected, nothing to revoke: the button opens its confirmation only once a connection is selected. The rows may
+  // still move into their grid when the page is connected, so the choice is read again once the grids are ready.
+  const revokeSelected = document.getElementById("oauth-revoke-selected-form");
+  if (revokeSelected) {
+    const syncSelected = () => {
+      revokeSelected.querySelector('button[type="submit"]').disabled = !new FormData(revokeSelected).has("familyIds");
+    };
+    document.addEventListener("change", syncSelected, { signal });
+    document.addEventListener("veridger:grids-ready", syncSelected, { signal });
+    syncSelected();
   }
   const completeLink = document.getElementById("oauth-complete-link");
   if (completeLink && completeLink.href) {

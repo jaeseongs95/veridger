@@ -29,12 +29,15 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * ADM-064 .. ADM-076 (v4.0.0 direct session grants): the grant screen issues, syncs, and revokes scopes directly for
+ * ADM-064 to ADM-076 (v4.0.0 direct session grants): the grant screen issues, syncs, and revokes scopes directly for
  * {@code <vendor>:<session_id>} authors after the owner signs in, enforcing CSRF and recording every operation in
  * {@code owner_audit} without per-session keys or Bearer tokens.
  */
+@VeridgerKind("INT")
 @AdminTest
 class GrantScreenTest {
 
@@ -64,9 +67,10 @@ class GrantScreenTest {
     }
 
     private static MultiValueMap<String, String> issue(String author, Seeded project) {
-        return Form.of("author", author, "alias", "Test session", "project", project.project(), "scopes", "issue", "scopes", "task");
+        return Form.of("author", author, "alias", "Test session", "project", project.project(), "scopes", "issue_create", "scopes", "task_create");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7688")
     @Test
     @DisplayName("ADM-065: granting scopes to a session succeeds in one step without session-key or token registration")
     void adm065_directGrantSucceedsInOneStep() throws Exception {
@@ -77,10 +81,11 @@ class GrantScreenTest {
         browser.perform(browser.form("/grants/author", issue(author, project), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
-        assertThat(grants.live(author)).extracting(g -> g.scope().token()).containsExactlyInAnyOrder("issue", "task");
+        assertThat(grants.live(author)).extracting(g -> g.scope().token()).containsExactlyInAnyOrder("issue_create", "task_create");
         assertThat(grants.live(author)).allMatch(g -> "user:owner".equals(g.grantedBy().value()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7689")
     @Test
     @DisplayName("ADM-069: a refused grant for an unknown project leaves zero grants and zero audit rows; retrying with a real project succeeds")
     void adm069_retryAfterARefusedGrant() throws Exception {
@@ -88,18 +93,19 @@ class GrantScreenTest {
         String author = newAuthor();
         Browser browser = Browser.signedIn(mvc);
 
-        post(browser, "/grants/author", Form.of("alias", "Test session", "author", author, "project", "no-such-project", "scopes", "issue"))
+        post(browser, "/grants/author", Form.of("alias", "Test session", "author", author, "project", "no-such-project", "scopes", "issue_create"))
                 .andExpect(status().isNotFound());
         assertThat(grants.live(author)).isEmpty();
         assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE subject LIKE :author")
                 .param("author", author + "%").query(Integer.class).single()).isZero();
 
         browser.perform(browser.form("/grants/author",
-                Form.of("alias", "Test session", "author", author, "project", project.project(), "scopes", "issue"),
+                Form.of("alias", "Test session", "author", author, "project", project.project(), "scopes", "issue_create"),
                 browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
-        assertThat(grants.live(author)).extracting(g -> g.scope().token()).containsExactly("issue");
+        assertThat(grants.live(author)).extracting(g -> g.scope().token()).containsExactly("issue_create");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7690")
     @Test
     @DisplayName("ADM-067: grant, revoke and a common code change are recorded with the signed-in owner (token:owner), not with the fixed role")
     void adm067_auditActorOfTheToken() throws Exception {
@@ -110,7 +116,7 @@ class GrantScreenTest {
         browser.perform(browser.form("/grants/author", issue(author, project), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
         browser.perform(browser.form("/grants/revoke", Form.of("author", author, "project", project.project(), "scope",
-                "task"), browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
+                "task_create"), browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
         browser.perform(browser.form("/codes", Form.of("group", "ISSUE_CATEGORY", "code", "AUDITED", "nameKo", "감사",
                 "nameEn", "Audited", "state", "ACTIVE"), browser.csrfOf("/codes")))
                 .andExpect(status().is3xxRedirection());
@@ -123,11 +129,12 @@ class GrantScreenTest {
         assertThat(grants.live(author)).allMatch(g -> "user:owner".equals(g.grantedBy().value()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7691")
     @Test
     void sessionAliasIsRequiredAndUpdatesTheDisplayOfExistingRecords() throws Exception {
         Seeded project = seeds.project();
         String author = newAuthor();
-        grants.grant(new GrantCommand(author, project.project(), List.of("issue"), null, null), TestOwners.OWNER);
+        grants.grant(new GrantCommand(author, project.project(), List.of("issue_create"), null, null), TestOwners.OWNER);
         String issueId = seeds.issue(project, author, "Issued before assigning an alias");
         Browser browser = Browser.signedIn(mvc);
         String historyUrl = "/history?project=" + project.project();
@@ -135,7 +142,7 @@ class GrantScreenTest {
                 .andReturn().getResponse().getContentAsString()).contains(">" + author + "</td>");
 
         String newAuthor = newAuthor();
-        var fields = Form.of("author", newAuthor, "project", project.project(), "scopes", "issue", "alias", " ");
+        var fields = Form.of("author", newAuthor, "project", project.project(), "scopes", "issue_create", "alias", " ");
         post(browser, "/grants/author", fields).andExpect(status().is4xxClientError());
         assertThat(grants.live(newAuthor)).isEmpty();
 
@@ -152,6 +159,7 @@ class GrantScreenTest {
                 .andReturn().getResponse().getContentAsString()).contains(">Updated alias</td>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7692")
     @Test
     void fullRevocationKeepsTheSessionAndRegrantUsesANewGeneration() throws Exception {
         Seeded project = seeds.project();
@@ -159,9 +167,9 @@ class GrantScreenTest {
         Browser browser = Browser.signedIn(mvc);
         String historyUrl = "/history?project=" + project.project();
         post(browser, "/grants/author", Form.of("author", author, "alias", "Review team one", "project",
-                project.project(), "scopes", "issue", "scopes", "task")).andExpect(status().is3xxRedirection());
+                project.project(), "scopes", "issue_create", "scopes", "task_create")).andExpect(status().is3xxRedirection());
         String oldIssue = seeds.issue(project, author, "Issue recorded by the first session generation");
-        post(browser, "/grants/revoke", Form.of("author", author, "project", project.project(), "scope", "task"))
+        post(browser, "/grants/revoke", Form.of("author", author, "project", project.project(), "scope", "task_create"))
                 .andExpect(status().is3xxRedirection());
         assertThat(sessionRows(author)).singleElement().satisfies(row -> assertThat(row).containsEntry("use_yn", "Y"));
         post(browser, "/grants/revoke", Form.of("author", author)).andExpect(status().is3xxRedirection());
@@ -178,7 +186,7 @@ class GrantScreenTest {
 
         seeds.tick();
         post(browser, "/grants/author", Form.of("author", author, "alias", "Review team two", "project",
-                project.project(), "scopes", "issue")).andExpect(status().is3xxRedirection());
+                project.project(), "scopes", "issue_create")).andExpect(status().is3xxRedirection());
         seeds.issue(project, author, "Issue recorded after regrant");
         post(browser, "/grants/session/delete", Form.of("author", author, "sessionNo", "1", "confirmName", "Review team two"))
                 .andExpect(status().isConflict());
@@ -194,6 +202,7 @@ class GrantScreenTest {
                 .getResponse().getContentAsString()).contains(">Review team one<").doesNotContain(">Review team two<");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7693")
     @Test
     void scopedAliasReadReturnsOnlyTheRequestedAuthorsAcrossBatches() {
         Seeded project = seeds.project();
@@ -201,7 +210,7 @@ class GrantScreenTest {
         String last = newAuthor();
         String unrelated = newAuthor();
         for (String author : List.of(first, last, unrelated)) {
-            aliases.grant(new GrantCommand(author, project.project(), List.of("issue"), null, null), author,
+            aliases.grant(new GrantCommand(author, project.project(), List.of("issue_create"), null, null), author,
                     TestOwners.OWNER);
         }
         List<String> authors = new ArrayList<>();
@@ -223,6 +232,7 @@ class GrantScreenTest {
                 .getContentAsString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7694")
     @Test
     @DisplayName("ADM-076: adding a project is recorded in the owner audit trail with the signed-in owner")
     void adm076_aNewProjectIsAudited() throws Exception {
@@ -238,6 +248,7 @@ class GrantScreenTest {
                 .containsExactly("PROJECT_ADDED token:owner code=AUDITP" + number);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7695")
     @Test
     @DisplayName("ADM-077: mutating /grants endpoints enforce CSRF (403 without token) and retired key/token/preview routes are gone")
     void adm077_csrfEnforcedAndRetiredRoutesGone() throws Exception {

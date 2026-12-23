@@ -4,16 +4,21 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AttentionQueryRepository;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.CriterionQueryRepository;
@@ -25,6 +30,7 @@ import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueQueryRepository;
 import org.veridger.database.repository.IssueRepository;
+import org.veridger.database.repository.IssueSummary;
 import org.veridger.database.repository.KeysetPage;
 import org.veridger.database.repository.KeywordMatch;
 import org.veridger.database.repository.LinkRepository;
@@ -35,6 +41,7 @@ import org.veridger.database.repository.TaskQueryRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
+import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
@@ -61,6 +68,7 @@ import org.veridger.domain.value.OperationKey;
 /**
  * The query repositories behind the read tools: lookups, filters, keyset pages, search, history, counts, and attention.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class ReadQueryRepositoryTest {
 
@@ -75,40 +83,52 @@ class ReadQueryRepositoryTest {
 
     private static final Instant T0 = LedgerTestContext.START;
 
-    private HistoryEntry history(HistoryEntity entity, String entityId, HistoryOp op, String author, Instant at) {
-        return history(entity, entityId, null, op, author, at);
-    }
-
-    /** A history row that stores {@code ownerKey} as its owner (null: none), as the write of a case, link or deliverable does. */
-    private HistoryEntry history(HistoryEntity entity, String entityId, String ownerKey, HistoryOp op, String author,
-            Instant at) {
+    /** A history row that stores {@code ownerKey} as its owner and {@code project} as its project (null: none). */
+    private HistoryEntry history(HistoryEntity entity, String entityId, @Nullable String ownerKey, HistoryOp op,
+            String author, Instant at, @Nullable Project project) {
         IdAllocator ids = ctx.bean(IdAllocator.class);
         return ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(ids.next(Counter.HISTORY), at,
                 org.veridger.domain.value.AuthorId.of(author), "ledger_author", ActorAssurance.DECLARED, entity,
                 entityId, op, null, null, JsonDocument.EMPTY_OBJECT, null, "a reason of enough length", null, null,
-                null, new OperationKey(UUID.randomUUID().toString()), null, null, ownerKey)));
+                null, new OperationKey(UUID.randomUUID().toString()), null, null, ownerKey,
+                project == null ? null : project.id().value())));
     }
 
+    /** One issue, spec, task and criterion of a new project. */
+    private record OneOfEach(Project project, Issue issue, Spec spec, Task task, Criterion criterion) {
+    }
+
+    private OneOfEach oneOfEach() {
+        Project project = seed.project();
+        return new OneOfEach(project, seed.issue(project, 1, "i", T0), seed.spec(project, 1, "s", T0),
+                seed.task(project, 1, "t"), seed.criterion(project, project.code().value() + "-C-1", "r", "c"));
+    }
+
+    /** Links {@code criterion} to an issue, a spec and a task, each link in a transaction of its own. */
+    private void linkCriterion(LinkRepository links, Criterion criterion, Issue issue, Spec spec, Task task) {
+        ctx.tx(() -> links.add(CriterionLink.toIssue(criterion.id(), issue.id(), Seed.ALICE)));
+        ctx.tx(() -> links.add(CriterionLink.toSpec(criterion.id(), spec.id(), Seed.ALICE)));
+        ctx.tx(() -> links.add(CriterionLink.toTask(criterion.id(), task.id(), Seed.ALICE)));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0329")
     @Test
     void lookupFindsTheIdsOfEachKindAndIgnoresTheRest() {
-        Project project = seed.project();
-        Issue issue = seed.issue(project, 1, "i", T0);
-        Spec spec = seed.spec(project, 1, "s", T0);
-        Task task = seed.task(project, 1, "t");
-        var criterion = seed.criterion(project, project.code().value() + "-C-1", "r", "c");
+        OneOfEach one = oneOfEach();
+        Issue issue = one.issue();
         EntityLookupRepository lookup = ctx.bean(EntityLookupRepository.class);
-        List<String> ids = List.of(issue.id().value(), spec.id().value(), task.id().value(), criterion.id().value(),
-                "NOPE-I-0001", issue.id().value().toLowerCase());
+        List<String> ids = List.of(issue.id().value(), one.spec().id().value(), one.task().id().value(),
+                one.criterion().id().value(), "NOPE-I-0001", issue.id().value().toLowerCase());
         assertThat(lookup.issues(ids)).extracting(EntityLookupRepository.Found::id)
                 .containsExactly(issue.id().value());
         assertThat(lookup.specs(ids)).extracting(EntityLookupRepository.Found::state).containsExactly("PLANNED");
         assertThat(lookup.tasks(ids)).extracting(EntityLookupRepository.Found::state).containsExactly("PLANNED");
         assertThat(lookup.criteria(ids)).extracting(EntityLookupRepository.Found::version).containsExactly(1L);
-        assertThat(lookup.issues(ids).getFirst().projectId()).isEqualTo(project.id().value());
+        assertThat(lookup.issues(ids).getFirst().projectId()).isEqualTo(one.project().id().value());
     }
 
     @Test
-    void issueListFiltersByOwnerWithDeliverableRecorderAsFallbackAndByAttentionKind() {
+    void issueListShowsAndFiltersByTheAssignedOwnerOnlyAndByAttentionKind() {
         Project project = seed.project();
         Issue owned = seed.issue(project, 1, "owned", T0);
         Issue withDeliv = seed.issue(project, 2, "with deliverable", T0.plusSeconds(1));
@@ -124,10 +144,16 @@ class ReadQueryRepositoryTest {
         assertThat(queries.page(project.id(), new IssueQueryRepository.Filter(null, null, null, null, null,
                 Seed.BOB.value(), null), all, IssueQueryRepository.Order.NEWEST_FIRST, null).rows())
                 .extracting(s -> s.id().value()).containsExactly(owned.id().value());
-        var byRecorder = queries.page(project.id(), new IssueQueryRepository.Filter(null, null, null, null, null,
-                Seed.ALICE.value(), null), all, IssueQueryRepository.Order.NEWEST_FIRST, null).rows();
-        assertThat(byRecorder).extracting(s -> s.id().value()).containsExactly(withDeliv.id().value());
-        assertThat(byRecorder.getFirst().owner()).isEqualTo(Seed.ALICE.value());
+        // ALICE recorded the deliverable of an issue without an owner, which does not make ALICE its owner
+        assertThat(queries.page(project.id(), new IssueQueryRepository.Filter(null, null, null, null, null,
+                Seed.ALICE.value(), null), all, IssueQueryRepository.Order.NEWEST_FIRST, null).rows()).isEmpty();
+        assertThat(queries.page(project.id(), IssueQueryRepository.Filter.NONE, all,
+                IssueQueryRepository.Order.NEWEST_FIRST, null).rows())
+                .extracting(s -> s.id().value(), IssueSummary::owner)
+                .containsExactly(tuple(bare.id().value(), null), tuple(withDeliv.id().value(), null),
+                        tuple(owned.id().value(), Seed.BOB.value()));
+        assertThat(queries.search(project.id(), List.of("with deliverable"), KeywordMatch.ANY, all).rows())
+                .singleElement().extracting(IssueSummary::owner).isNull();
         assertThat(queries.page(project.id(), new IssueQueryRepository.Filter(null, null, null, null, null, null,
                 AttentionKind.OPEN_WITH_DELIVERABLE), all, IssueQueryRepository.Order.NEWEST_FIRST, null).rows())
                 .extracting(s -> s.id().value()).containsExactly(withDeliv.id().value());
@@ -139,6 +165,7 @@ class ReadQueryRepositoryTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0333")
     @Test
     void specListPagesNewestFirstAndFiltersByStatusPriorityAndParent() {
         Project project = seed.project();
@@ -154,6 +181,7 @@ class ReadQueryRepositoryTest {
                 MaxRows.DEFAULT, null).rows()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0332")
     @Test
     void taskListPagesNewestFirstThroughEqualTimesAndFilters() {
         Project project = seed.project();
@@ -180,6 +208,7 @@ class ReadQueryRepositoryTest {
                 MaxRows.DEFAULT, null).rows()).hasSize(7);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0341")
     @Test
     void criterionListPagesByIdDescendingWithFilters() {
         Project project = seed.project();
@@ -207,6 +236,7 @@ class ReadQueryRepositoryTest {
 
     private static final Set<SearchQueryRepository.Kind> EVERY_KIND = Set.of(SearchQueryRepository.Kind.values());
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0339")
     @Test
     void searchFindsKeywordsInEveryKindIgnoringCaseAndTreatingWildcardsAsText() {
         Project project = seed.project();
@@ -233,6 +263,7 @@ class ReadQueryRepositoryTest {
                 EVERY_KIND), MaxRows.DEFAULT, null).rows()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0335")
     @Test
     void searchAnyAllExcludeKindsAndTimeRange() {
         Project project = seed.project();
@@ -254,6 +285,7 @@ class ReadQueryRepositoryTest {
                 .extracting(SearchQueryRepository.Hit::title).containsExactlyInAnyOrder("alpha", "beta");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0337")
     @Test
     void searchPagesWithoutDuplicatesThroughEqualTimes() {
         Project project = seed.project();
@@ -272,11 +304,13 @@ class ReadQueryRepositoryTest {
                     new MaxRows(3), after);
             page.rows().forEach(h -> seen.add(h.kind() + h.id()));
             var last = page.rows().getLast();
-            after = new SearchQueryRepository.Position(last.createdAt(), last.kind(), last.id());
+            after = new SearchQueryRepository.Position(Objects.requireNonNull(last.createdAt(), "last.createdAt"),
+                    last.kind(), last.id());
         } while (page.truncated());
         assertThat(seen).hasSize(8).doesNotHaveDuplicates();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0340")
     @Test
     void historyFiltersAreCombinedAndPagedAscending() {
         Project project = seed.project();
@@ -290,30 +324,32 @@ class ReadQueryRepositoryTest {
                 "deliv", null, null, null, null, Seed.ALICE, T0)));
         ctx.tx(() -> ctx.bean(LinkRepository.class).add(CriterionLink.toIssue(criterion.id(), issue.id(),
                 Seed.ALICE)));
-        HistoryEntry h1 = history(HistoryEntity.ISSUE, issue.id().value(), HistoryOp.CREATE, "claude:alice", T0);
-        HistoryEntry h2 = history(HistoryEntity.DELIVERABLE, issue.id().value() + "@" + "b".repeat(40),
-                HistoryOp.CREATE, "claude:alice", T0.plusSeconds(10));
+        HistoryEntry h1 = history(HistoryEntity.ISSUE, issue.id().value(), null, HistoryOp.CREATE, "claude:alice", T0, project);
+        HistoryEntry h2 = history(HistoryEntity.DELIVERABLE, issue.id().value() + "@" + "b".repeat(40), null,
+                HistoryOp.CREATE, "claude:alice", T0.plusSeconds(10), project);
         HistoryEntry h3 = history(HistoryEntity.CRITERION_LINK, criterion.id().value() + "|" + issue.id().value(),
-                criterion.id().value(), HistoryOp.LINK, "codex:bob", T0.plusSeconds(20));
-        HistoryEntry h4 = history(HistoryEntity.ISSUE, elsewhere.id().value(), HistoryOp.CREATE, "claude:alice",
-                T0.plusSeconds(30));
-        HistoryEntry h5 = history(HistoryEntity.ISSUE, issue.id().value(), HistoryOp.EDIT, "codex:bob",
-                T0.plusSeconds(40));
+                criterion.id().value(), HistoryOp.LINK, "codex:bob", T0.plusSeconds(20), project);
+        HistoryEntry h4 = history(HistoryEntity.ISSUE, elsewhere.id().value(), null, HistoryOp.CREATE, "claude:alice",
+                T0.plusSeconds(30), other);
+        HistoryEntry h5 = history(HistoryEntity.ISSUE, issue.id().value(), null, HistoryOp.EDIT, "codex:bob",
+                T0.plusSeconds(40), project);
         HistoryQueryRepository queries = ctx.bean(HistoryQueryRepository.class);
         HistoryQueryRepository.Filter none = HistoryQueryRepository.Filter.NONE;
         assertThat(queries.page(withProject(none, project), 0, MaxRows.DEFAULT).rows())
                 .containsExactly(h1.id(), h2.id(), h3.id(), h5.id());
         assertThat(queries.page(withProject(none, other), 0, MaxRows.DEFAULT).rows()).containsExactly(h4.id());
-        var byIds = new HistoryQueryRepository.Filter(List.of(h5.id(), h1.id()), null, null, null, null, null, null,
-                null, null, null);
+        var byIds = new HistoryQueryRepository.Filter(
+                List.of(Objects.requireNonNull(h5.id(), "h5.id"), Objects.requireNonNull(h1.id(), "h1.id")), null,
+                null, null, null, null, null, null, null, null);
         assertThat(queries.page(byIds, 0, MaxRows.DEFAULT).rows()).containsExactly(h1.id(), h5.id());
         var range = new HistoryQueryRepository.Filter(List.of(), h2.id(), h4.id(), null, null, null, null, null, null,
                 null);
         assertThat(queries.page(range, 0, MaxRows.DEFAULT).rows()).containsExactly(h2.id(), h3.id(), h4.id());
-        var edits = new HistoryQueryRepository.Filter(List.of(), null, null, null, null, null, HistoryOp.EDIT,
+        // from the first row of this test on: other test classes write rows of the same author and time into the shared database
+        var edits = new HistoryQueryRepository.Filter(List.of(), h1.id(), null, null, null, null, HistoryOp.EDIT,
                 "codex:bob", null, null);
         assertThat(queries.page(edits, 0, MaxRows.DEFAULT).rows()).containsExactly(h5.id());
-        var timed = new HistoryQueryRepository.Filter(List.of(), null, null, null, null, null, null, null,
+        var timed = new HistoryQueryRepository.Filter(List.of(), h1.id(), null, null, null, null, null, null,
                 T0.plusSeconds(10), T0.plusSeconds(30));
         assertThat(queries.page(timed, 0, MaxRows.DEFAULT).rows()).containsExactly(h2.id(), h3.id(), h4.id());
         var entity = new HistoryQueryRepository.Filter(List.of(), null, null, HistoryEntity.ISSUE,
@@ -331,6 +367,7 @@ class ReadQueryRepositoryTest {
                 base.entityId(), project.id(), base.op(), base.author(), base.atFrom(), base.atTo());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0334")
     @Test
     void countsPerStateAndPerUtcDayForOneProjectAndForAll() {
         Project project = seed.project();
@@ -353,6 +390,7 @@ class ReadQueryRepositoryTest {
         assertThat(stats.issueBreakdown(null).byStatus().get("OPEN")).isGreaterThanOrEqualTo(3L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0331")
     @Test
     void attentionPagesByKindAndIdWithFilters() {
         Project project = seed.project();
@@ -372,20 +410,19 @@ class ReadQueryRepositoryTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0336")
     @Test
     void linkListsFindTheOtherSide() {
-        Project project = seed.project();
-        Issue issue = seed.issue(project, 1, "i", T0);
-        Spec spec = seed.spec(project, 1, "s", T0);
-        Task task = seed.task(project, 1, "t");
-        var criterion = seed.criterion(project, project.code().value() + "-C-1", "r", "c");
+        OneOfEach one = oneOfEach();
+        Issue issue = one.issue();
+        Spec spec = one.spec();
+        Task task = one.task();
+        Criterion criterion = one.criterion();
         LinkRepository links = ctx.bean(LinkRepository.class);
         ctx.tx(() -> links.add(new IssueTaskLink(issue.id(), task.id(), Seed.ALICE)));
         ctx.tx(() -> links.add(new IssueSpecLink(issue.id(), spec.id(), Seed.ALICE)));
         ctx.tx(() -> links.add(new SpecTaskLink(spec.id(), task.id(), Seed.ALICE)));
-        ctx.tx(() -> links.add(CriterionLink.toIssue(criterion.id(), issue.id(), Seed.ALICE)));
-        ctx.tx(() -> links.add(CriterionLink.toSpec(criterion.id(), spec.id(), Seed.ALICE)));
-        ctx.tx(() -> links.add(CriterionLink.toTask(criterion.id(), task.id(), Seed.ALICE)));
+        linkCriterion(links, criterion, issue, spec, task);
         assertThat(links.issuesOfTask(task.id())).containsExactly(issue.id().value());
         assertThat(links.specsOfIssue(issue.id())).containsExactly(spec.id().value());
         assertThat(links.tasksOfSpec(spec.id())).containsExactly(task.id().value());
@@ -394,6 +431,7 @@ class ReadQueryRepositoryTest {
         assertThat(links.criteriaOfTask(task.id())).containsExactly(criterion.id().value());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0338")
     @Test
     void issueTaskIdFilterCriterionRollupsLinkCountsAndAttentionDetails() {
         Project project = seed.project();
@@ -414,9 +452,7 @@ class ReadQueryRepositoryTest {
         ctx.tx(() -> links.add(new IssueTaskLink(i1.id(), t1.id(), Seed.ALICE)));
         ctx.tx(() -> links.add(new IssueTaskLink(i2.id(), t1.id(), Seed.ALICE)));
         ctx.tx(() -> links.add(new IssueTaskLink(i3.id(), t2.id(), Seed.ALICE)));
-        ctx.tx(() -> links.add(CriterionLink.toIssue(c1.id(), i1.id(), Seed.ALICE)));
-        ctx.tx(() -> links.add(CriterionLink.toSpec(c1.id(), spec.id(), Seed.ALICE)));
-        ctx.tx(() -> links.add(CriterionLink.toTask(c1.id(), t1.id(), Seed.ALICE)));
+        linkCriterion(links, c1, i1, spec, t1);
 
         IssueQueryRepository issueQueries = ctx.bean(IssueQueryRepository.class);
         var byTask1 = issueQueries.page(project.id(),

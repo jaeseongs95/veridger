@@ -7,19 +7,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.InvalidPathException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -30,6 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
  * CMP-11: the answers of a transfer that no server of the tests gives: an interrupted send and an error body that cannot be
  * read. Both end as a failure of the transfer or a refusal without a code, never as a missing answer.
  */
+@VeridgerKind("UNIT")
 class TransferHttpTest {
 
     private static final URI BASE = URI.create("http://127.0.0.1:1");
@@ -42,27 +50,32 @@ class TransferHttpTest {
         return response;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6258")
     @Test
     @DisplayName("CMP-11 an interrupted send is a failed transfer named interrupted, and the thread keeps its interrupt")
     void anInterruptedSendFails() throws Exception {
-        HttpClient client = mock(HttpClient.class);
-        when(client.send(any(HttpRequest.class), any())).thenThrow(new InterruptedException("stop"));
-        HttpRequest request = TransferHttp.request(TransferHttp.at(BASE, TransferHttp.DOWNLOAD_PATH)).build();
-        try {
-            FailureException failed = catchThrowableOfType(FailureException.class,
-                    () -> TRANSFER.send(client, request, BASE));
+        try (HttpClient client = mock(HttpClient.class)) {
+            when(client.send(any(HttpRequest.class), any())).thenThrow(new InterruptedException("stop"));
+            HttpRequest request = TransferHttp.request(TransferHttp.at(BASE, TransferHttp.DOWNLOAD_PATH)).build();
+            boolean interrupted;
+            try {
+                FailureException failed = catchThrowableOfType(FailureException.class,
+                        () -> TRANSFER.send(client, request, BASE));
 
-            assertThat(failed.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
-            assertThat(failed.arguments()).containsExactly(BASE.toString(), "interrupted");
-            assertThat(failed.getCause()).isInstanceOf(InterruptedException.class);
-            assertThat(Thread.currentThread().isInterrupted()).isTrue();
-        } finally {
-            Thread.interrupted();
+                assertThat(failed.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+                assertThat(failed.arguments()).containsExactly(BASE.toString(), "interrupted");
+                assertThat(failed.getCause()).isInstanceOf(InterruptedException.class);
+            } finally {
+                // read and cleared here, so that the interrupt of this test never reaches another one
+                interrupted = Thread.interrupted();
+            }
+            assertThat(interrupted).isTrue();
+            assertThat(request.headers().firstValue(TransferHeader.CLIENT_VERSION.wireName()))
+                    .contains(ProductVersion.current().text());
         }
-        assertThat(request.headers().firstValue(TransferHttp.CLIENT_VERSION_HEADER))
-                .contains(ProductVersion.current().text());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6259")
     @Test
     @DisplayName("CMP-11 a refusal whose body cannot be read is a refusal without a code, not a version refusal")
     void anUnreadableErrorBodyIsARefusalWithoutCode() throws Exception {
@@ -73,32 +86,36 @@ class TransferHttpTest {
             }
         };
         HttpResponse<InputStream> response = answer(400, unreadable);
-        HttpClient client = mock(HttpClient.class);
-        when(client.send(any(HttpRequest.class), any())).thenAnswer(invocation -> response);
-        HttpRequest request = TransferHttp.request(TransferHttp.at(BASE, TransferHttp.DOWNLOAD_PATH)).build();
+        try (HttpClient client = mock(HttpClient.class)) {
+            when(client.send(any(HttpRequest.class), any())).thenAnswer(_ -> response);
+            HttpRequest request = TransferHttp.request(TransferHttp.at(BASE, TransferHttp.DOWNLOAD_PATH)).build();
 
-        FailureException refused = catchThrowableOfType(FailureException.class, () -> TRANSFER.send(client, request, BASE));
+            FailureException refused = catchThrowableOfType(FailureException.class, () -> TRANSFER.send(client, request, BASE));
 
-        assertThat(refused.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
-        assertThat(refused.arguments()).containsExactly(BASE.toString(), "400", "-");
+            assertThat(refused.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
+            assertThat(refused.arguments()).containsExactly(BASE.toString(), "400", "-");
+        }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6260")
     @Test
     @DisplayName("transport IOException is wrapped as ATTACHMENTS_TRANSFER_FAILED preserving the original IOException cause")
     void anIoFailurePreservesCause() throws Exception {
-        HttpClient client = mock(HttpClient.class);
-        IOException root = new IOException("connection reset");
-        when(client.send(any(HttpRequest.class), any())).thenThrow(root);
-        HttpRequest request = TransferHttp.request(TransferHttp.at(BASE, TransferHttp.DOWNLOAD_PATH)).build();
+        try (HttpClient client = mock(HttpClient.class)) {
+            IOException root = new IOException("connection reset");
+            when(client.send(any(HttpRequest.class), any())).thenThrow(root);
+            HttpRequest request = TransferHttp.request(TransferHttp.at(BASE, TransferHttp.DOWNLOAD_PATH)).build();
 
-        FailureException failed = catchThrowableOfType(FailureException.class,
-                () -> TRANSFER.send(client, request, BASE));
+            FailureException failed = catchThrowableOfType(FailureException.class,
+                    () -> TRANSFER.send(client, request, BASE));
 
-        assertThat(failed.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
-        assertThat(failed.arguments()).containsExactly(BASE.toString(), "IOException");
-        assertThat(failed.getCause()).isSameAs(root);
+            assertThat(failed.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+            assertThat(failed.arguments()).containsExactly(BASE.toString(), "IOException");
+            assertThat(failed.getCause()).isSameAs(root);
+        }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6261")
     @Test
     @DisplayName("AttachmentsPrepareCommand.parsePath preserves InvalidPathException cause on UsageException")
     void parsePathPreservesInvalidPathCause() {
@@ -111,10 +128,11 @@ class TransferHttpTest {
 
     private static FailureException refusalOf(int status, String body) throws Exception {
         HttpResponse<InputStream> response = answer(status, new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)));
-        HttpClient client = mock(HttpClient.class);
-        when(client.send(any(HttpRequest.class), any())).thenAnswer(invocation -> response);
-        HttpRequest request = TransferHttp.request(TransferHttp.at(BASE, TransferHttp.UPLOAD_PATH)).build();
-        return catchThrowableOfType(FailureException.class, () -> TRANSFER.send(client, request, BASE));
+        try (HttpClient client = mock(HttpClient.class)) {
+            when(client.send(any(HttpRequest.class), any())).thenAnswer(_ -> response);
+            HttpRequest request = TransferHttp.request(TransferHttp.at(BASE, TransferHttp.UPLOAD_PATH)).build();
+            return catchThrowableOfType(FailureException.class, () -> TRANSFER.send(client, request, BASE));
+        }
     }
 
     @Test
@@ -166,5 +184,90 @@ class TransferHttpTest {
         Object theBytesAlone = chunk.data();
         assertThat(chunk).isNotEqualTo(theBytesAlone);
         assertThat(chunk).hasToString("Chunk[uploadId=u1, sequence=3, bytes=6]");
+    }
+
+    @Test
+    @DisplayName("an answer that is not UTF-8 is a failed transfer with the decoding failure as its cause, never text with replacement characters")
+    void anAnswerThatIsNotUtf8Fails() {
+        InputStream broken = new ByteArrayInputStream(new byte[] { '{', (byte) 0xC3, '(', '}' });
+
+        FailureException failed = catchThrowableOfType(FailureException.class, () -> TRANSFER.text(BASE, broken));
+
+        assertThat(failed.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+        assertThat(failed.arguments()).containsExactly(BASE.toString(), "AnswerNotUtf8");
+        assertThat(failed.getCause()).isInstanceOf(CharacterCodingException.class);
+    }
+
+    @Test
+    @DisplayName("a field of the multipart body of a chunk takes only a plain name and a value without quote or line break")
+    void aFieldOfAChunkIsWrittenOnlyWhenItCannotEndItsPart() {
+        ByteArrayOutputStream form = new ByteArrayOutputStream();
+        TransferHttp.field(form, "b", "sequence", "12");
+        assertThat(form.toString(StandardCharsets.UTF_8))
+                .isEqualTo("--b\r\nContent-Disposition: form-data; name=\"sequence\"\r\n\r\n12\r\n");
+
+        for (String[] field : new String[][] { { "name\"x", "1" }, { "seq\r\nX-Injected: 1", "1" }, { "sequence", "1\r\n--b" },
+                { "sequence", "" } }) {
+            assertThatThrownBy(() -> TransferHttp.field(new ByteArrayOutputStream(), "b", field[0], field[1]))
+                    .as(field[0]).isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("a chunk whose staged file id could end a part of the body is refused before anything is sent")
+    void aChunkWithAnUnsendableIdIsNeverSent() throws Exception {
+        try (HttpClient client = mock(HttpClient.class)) {
+            TransferHttp.Chunk chunk = new TransferHttp.Chunk("ingestId", "id\r\n--x", 0, new byte[] { 1 });
+
+            FailureException failed = catchThrowableOfType(FailureException.class,
+                    () -> TRANSFER.sendChunk(client, BASE, TransferHttp.TEST_INGEST_PATH, "t.s", chunk, Object.class));
+
+            assertThat(failed.arguments()).containsExactly(BASE.toString(), "InvalidStagedFileId");
+            verify(client, never()).send(any(HttpRequest.class), any());
+        }
+    }
+
+    @Test
+    @DisplayName("a chunk is sent again after a server failure and after a busy refusal, from the status and code of the answer; any other refusal ends at once")
+    void aChunkIsSentAgainByTheKindOfTheAnswer() throws Exception {
+        TransferHttp patient = new TransferHttp(JsonMapper.builder().build(), _ -> { });
+        TransferHttp.Chunk chunk = new TransferHttp.Chunk("uploadId", "u1", 0, new byte[] { 1 });
+        try (HttpClient client = mock(HttpClient.class);
+                HttpClient refusing = mock(HttpClient.class);
+                HttpClient failing = mock(HttpClient.class)) {
+            when(client.send(any(HttpRequest.class), any())).thenAnswer(_ -> answer(503, empty()))
+                    .thenAnswer(_ -> answer(409, body("{\"code\":\"ARTIFACT_BUSY\"}")))
+                    .thenAnswer(_ -> answer(200, body("{\"sequence\":0}")));
+
+            assertThat(patient.sendChunk(client, BASE, TransferHttp.UPLOAD_PATH, "t.s", chunk, Acknowledgement.class).sequence())
+                    .isZero();
+            verify(client, times(3)).send(any(HttpRequest.class), any());
+
+            when(refusing.send(any(HttpRequest.class), any())).thenAnswer(_ -> answer(409, body("{\"code\":\"OTHER\"}")));
+            FailureException refused = catchThrowableOfType(FailureException.class,
+                    () -> patient.sendChunk(refusing, BASE, TransferHttp.UPLOAD_PATH, "t.s", chunk, Acknowledgement.class));
+            assertThat(refused.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
+            assertThat(refused.arguments()).containsExactly(BASE.toString(), "409", "OTHER");
+            verify(refusing, times(1)).send(any(HttpRequest.class), any());
+
+            when(failing.send(any(HttpRequest.class), any())).thenAnswer(_ -> answer(502, empty()));
+            FailureException failed = catchThrowableOfType(FailureException.class,
+                    () -> patient.sendChunk(failing, BASE, TransferHttp.UPLOAD_PATH, "t.s", chunk, Acknowledgement.class));
+            assertThat(failed.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+            assertThat(failed.arguments()).containsExactly(BASE.toString(), "HTTP 502");
+            verify(failing, times(TransferHttp.BUSY_WAITS.size() + 1)).send(any(HttpRequest.class), any());
+        }
+    }
+
+    /** The acknowledgement of a chunk, as the tests read it. */
+    record Acknowledgement(Long sequence) {
+    }
+
+    private static InputStream body(String text) {
+        return new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static InputStream empty() {
+        return new ByteArrayInputStream(new byte[0]);
     }
 }

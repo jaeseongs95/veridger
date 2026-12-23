@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The shape ARC-021 asks of an adapter at the edge of the application (a tool of the MCP server, a handler of the console),
@@ -106,11 +107,11 @@ public final class HandlerShape {
         private final String typeName;
         private final Predicate<String> service;
         private final Options options;
-        private final Map<String, ClassModel> models = new HashMap<>();
-        private List<String> calls;
-        private List<String> branches;
-        private List<String> reaches;
-        private Set<String> followed;
+        private final Map<String, @Nullable ClassModel> models = new HashMap<>();
+        private List<String> calls = List.of();
+        private List<String> branches = List.of();
+        private List<String> reaches = List.of();
+        private Set<String> followed = Set.of();
 
         Walk(Class<?> type, Predicate<String> service, Options options) {
             this.type = type;
@@ -197,14 +198,14 @@ public final class HandlerShape {
             }
         }
 
-        private ClassModel model(String binaryName) {
+        private @Nullable ClassModel model(String binaryName) {
             return models.computeIfAbsent(binaryName, name -> {
                 byte[] bytes = bytesOf(name);
                 return bytes == null ? null : ClassFile.of().parse(bytes);
             });
         }
 
-        private static MethodModel find(ClassModel model, String name, String descriptor) {
+        private static @Nullable MethodModel find(@Nullable ClassModel model, String name, String descriptor) {
             if (model == null) {
                 return null;
             }
@@ -217,7 +218,7 @@ public final class HandlerShape {
             return null;
         }
 
-        private byte[] bytesOf(String binaryName) {
+        private byte @Nullable [] bytesOf(String binaryName) {
             String resource = binaryName.replace('.', '/') + ".class";
             ClassLoader loader = type.getClassLoader();
             try (InputStream in = loader == null ? ClassLoader.getSystemResourceAsStream(resource)

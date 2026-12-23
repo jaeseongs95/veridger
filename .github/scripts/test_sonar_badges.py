@@ -382,7 +382,7 @@ class ValidationTest(unittest.TestCase):
 class FakeResponse(io.BytesIO):
     """The part of an HTTP response that ``request`` reads: a status, headers and a body."""
 
-    def __init__(self, content_type: str, content: bytes) -> None:
+    def __init__(self, content_type: str, content: bytes):
         super().__init__(content)
         self.status = 200
         self.headers = Message()
@@ -430,10 +430,14 @@ class HttpRequestTest(unittest.TestCase):
                 self.assertEqual(str(error.exception), message)
 
     def test_redirects_are_not_followed(self):
-        handler = badges.NoRedirect()
         request = urllib.request.Request(f"{self.BASE}/api/task")
-        redirect = handler.redirect_request(request, io.BytesIO(), 302, "Found", http.client.HTTPMessage(), "https://other.invalid")
-        self.assertIsNone(redirect)
+        headers = http.client.HTTPMessage()
+        headers["Location"] = "https://other.invalid"
+        for status in (301, 302, 303, 307, 308):
+            with self.subTest(status=status), self.assertRaises(urllib.error.HTTPError) as refused:
+                badges.HTTP.error("https", request, io.BytesIO(), status, "Found", headers)
+            self.assertEqual(refused.exception.code, status)
+            refused.exception.close()
 
 
 class CliTest(unittest.TestCase):

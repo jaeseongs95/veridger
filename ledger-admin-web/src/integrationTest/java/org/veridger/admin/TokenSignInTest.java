@@ -33,11 +33,14 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * PSK-TOK-01 .. PSK-TOK-04: {@code ledger.admin.sign-in=token}, the personal edition: the fixed admin token signs a browser in
- * through the application's own login page, and a write of that session still needs the approval of a passkey.
+ * PSK-TOK-01 to PSK-TOK-04: {@code ledger.admin.sign-in=token}, the personal edition: the fixed admin token signs a browser in
+ * through the application's own login page, and every change in that session still needs the approval of a passkey.
  */
+@VeridgerKind("INT")
 @AdminTest
 class TokenSignInTest {
 
@@ -58,6 +61,7 @@ class TokenSignInTest {
     private static final String UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7892")
     @Test
     @DisplayName("PSK-TOK-01: with sign-in=token the login page has the token form, no passkey button and no provider link")
     void tok01_pageHasTheTokenForm() throws Exception {
@@ -70,6 +74,7 @@ class TokenSignInTest {
                 .doesNotContain("/oauth2/authorization/");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7893")
     @Test
     @DisplayName("PSK-TOK-02: the right token signs in (the session of the owner; the new session id after a sign-in is ADM-009 of RealServerTest, since MockMvc does not show it); a wrong token and the agent token do not")
     void tok02_theTokenSignsIn() throws Exception {
@@ -90,6 +95,7 @@ class TokenSignInTest {
                 .andExpect(jsonPath("$.authenticated").value(true)).andExpect(jsonPath("$.signIn").value("TOKEN"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7894")
     @Test
     @DisplayName("PSK-TOK-03 (changed by PSEC, LGN-001): five wrong tokens lock nobody: the right token signs in afterwards, from the same address")
     void tok03_noLock() throws Exception {
@@ -107,6 +113,7 @@ class TokenSignInTest {
                 .andExpect(jsonPath("$.authenticated").value(true)).andExpect(jsonPath("$.signIn").value("TOKEN"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7895")
     @Test
     @DisplayName("PSK-TOK-04: a token session writes directly with valid CSRF without passkey re-approval, and is refused 403 without CSRF")
     void tok04_aTokenSessionWritesWithCsrf() throws Exception {
@@ -124,6 +131,7 @@ class TokenSignInTest {
         assertThat(count(id)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7896")
     @Test
     @DisplayName("PSK-ENR-05: a session opened with the token cannot register a passkey without the one-time code: the registration endpoints are 403 for it")
     void enr05_aTokenSessionCannotRegister() throws Exception {
@@ -136,6 +144,7 @@ class TokenSignInTest {
         owner.perform(owner.json("/webauthn/register", csrf, "{}")).andExpect(status().isForbidden());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7897")
     @Test
     @DisplayName("PSK-SIN-03: with sign-in=token the passkey is for approvals only: the options of a passkey sign-in and the sign-in itself are refused before the framework's filters answer, and no session follows")
     void sin03_noPasskeySignIn() throws Exception {
@@ -146,6 +155,7 @@ class TokenSignInTest {
         return jdbc.sql("SELECT COUNT(*) FROM project WHERE id = :id").param("id", id).query(Integer.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7898")
     @Test
     @DisplayName("with sign-in=token the cookie of a token sign-in restores a session in a new browser and its family holds the slow digest of the token under the salt of the installation kept in the database, while a token family bound to an earlier admin token, a token family without a binding and a passkey or OpenID Connect family restore nothing (sent to /login) and are revoked as SIGN_IN_CHANGED")
     void aTokenFamilyRestoresOnlyUnderTheCurrentToken() throws Exception {

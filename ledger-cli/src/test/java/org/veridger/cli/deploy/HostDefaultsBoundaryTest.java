@@ -29,15 +29,20 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Boundary tests for {@link HostDefaults} layout detection across ProgramData env property and filesystem directory
  * combinations without OS-name sniffing.
  */
+@VeridgerKind("UNIT")
 class HostDefaultsBoundaryTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6302")
     @Test
     @DisplayName("HostDefaults picks Windows placeholders when ProgramData property is non-blank")
     void picksWindowsWhenProgramDataEnvPresent() {
@@ -48,6 +53,7 @@ class HostDefaultsBoundaryTest {
                 .containsEntry(HostDefaults.SETTINGS_SUFFIX, "/etc");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6303")
     @Test
     @DisplayName("HostDefaults inspects filesystem layout when ProgramData is null or blank")
     void inspectsFilesystemWhenProgramDataAbsentOrBlank() {
@@ -123,19 +129,16 @@ class HostDefaultsBoundaryTest {
         public Path getPath(String first, String... more) {
             String full = more.length == 0 ? first : first + "/" + String.join("/", more);
             return (Path) Proxy.newProxyInstance(Path.class.getClassLoader(), new Class<?>[] {Path.class},
-                    (proxy, method, args) -> {
+                    (_, method, args) -> {
                         String name = method.getName();
-                        if ("getFileSystem".equals(name)) {
-                            return this;
-                        }
-                        if ("toString".equals(name)) {
-                            return full;
-                        }
-                        if ("equals".equals(name)) {
-                            return args[0] != null && full.equals(args[0].toString());
-                        }
-                        if ("hashCode".equals(name)) {
-                            return full.hashCode();
+                        Map<String, java.util.function.Supplier<Object>> handlers = Map.of(
+                                "getFileSystem", () -> this,
+                                "toString", () -> full,
+                                "equals", () -> args[0] != null && full.equals(args[0].toString()),
+                                "hashCode", full::hashCode);
+                        java.util.function.Supplier<Object> handler = handlers.get(name);
+                        if (handler != null) {
+                            return handler.get();
                         }
                         throw new UnsupportedOperationException(name);
                     });
@@ -232,7 +235,7 @@ class HostDefaultsBoundaryTest {
             }
 
             @Override
-            public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type,
+            public <V extends FileAttributeView> @Nullable V getFileAttributeView(Path path, Class<V> type,
                     LinkOption... options) {
                 return null;
             }

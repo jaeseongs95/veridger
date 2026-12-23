@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.KeysetPage;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -26,7 +27,7 @@ public class Cursors {
     private static final Pattern NUMBER = Pattern.compile("[0-9]{1,18}");
 
     /** A position read from a cursor. */
-    public record Position(String sortKey, String id) {
+    public record Position(@Nullable String sortKey, String id) {
 
         /**
          * The id as a number (the position in a list that is ordered by a number id, such as the history). A cursor is
@@ -44,16 +45,16 @@ public class Cursors {
     }
 
     /** The row limit of a call; absent means the default of 50. */
-    public MaxRows maxRows(Number raw) {
+    public MaxRows maxRows(@Nullable Number raw) {
         return MaxRows.of(raw);
     }
 
-    public String encode(PageCursor.Kind kind, Object filter, String sortKey, String id) {
+    public String encode(PageCursor.Kind kind, Object filter, @Nullable String sortKey, String id) {
         return new PageCursor(kind, digest(filter) + ":" + (sortKey == null ? "" : sortKey), id).encode();
     }
 
     /** The position of {@code cursor}, or none for the first page (no cursor). */
-    public Optional<Position> decode(String cursor, PageCursor.Kind kind, Object filter) {
+    public Optional<Position> decode(@Nullable String cursor, PageCursor.Kind kind, Object filter) {
         if (cursor == null || cursor.isBlank()) {
             return Optional.empty();
         }
@@ -69,7 +70,7 @@ public class Cursors {
 
     /** Builds the page from a keyset page: the next cursor is made from the last row when more rows follow. */
     <T, R> Page<R> page(KeysetPage<T> page, PageCursor.Kind kind, Object filter, Function<T, R> view,
-            Function<T, String> sortKey, Function<T, String> id) {
+            Function<T, @Nullable String> sortKey, Function<T, String> id) {
         List<R> items = page.rows().stream().map(view).toList();
         String next = null;
         if (page.truncated() && !page.rows().isEmpty()) {

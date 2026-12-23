@@ -15,11 +15,14 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Cross-module Gradle build script rules (ARC-BLD): no hardcoded BOM-managed dependency versions and no forbidden
  * libraries declared in any module script.
  */
+@VeridgerKind("UNIT")
 class BuildScriptRulesTest {
 
     private static final Pattern HARDCODED_BOM_COORD = Pattern.compile(
@@ -52,6 +55,7 @@ class BuildScriptRulesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1702")
     @Test
     @DisplayName("No module build.gradle.kts pins a version on a BOM-managed coordinate")
     void noManualVersionsOnBomManagedDependencies() throws IOException {
@@ -66,6 +70,7 @@ class BuildScriptRulesTest {
         assertThat(problems).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1703")
     @Test
     @DisplayName("No module build.gradle.kts declares a banned ORM, migration, Lombok, or CLI dependency")
     void noBannedDependenciesInBuildScripts() throws IOException {

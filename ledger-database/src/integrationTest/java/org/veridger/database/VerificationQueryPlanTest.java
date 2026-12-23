@@ -11,6 +11,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -44,12 +46,14 @@ import org.veridger.domain.value.OperationKey;
  * Verifies query correctness, single-pass count aggregation, and PostgreSQL EXPLAIN (ANALYZE, BUFFERS) index plans
  * on 1,000+ verification records (no quadratic sequential scan of {@code verification_target}).
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class VerificationQueryPlanTest {
 
     private static final Logger LOG = LoggerFactory.getLogger(VerificationQueryPlanTest.class);
     private static final Instant T0 = Instant.parse("2026-12-08T00:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0168")
     @Test
     @DisplayName("latestOnly verification page and counts avoid Seq Scan on verification_target and aggregate counts in one record scan on 1,000+ records")
     void latestOnlyUsesTargetIndexesAndSinglePassCountsOnThousandRecords(LedgerTestContext ctx) {
@@ -135,13 +139,7 @@ class VerificationQueryPlanTest {
         // 1. Global latestOnly page on 1,001 records: no quadratic (loops > 1) Seq Scan on verification_target.
         ctx.spy().clear();
         queries.page(latestGlobalFilter, MaxRows.DEFAULT, null);
-        String globalPageSql = ctx.spy().statements().stream()
-                .filter(s -> s.startsWith("SELECT v.id, v.project_id"))
-                .findFirst().orElseThrow();
-
-        List<String> pagePlan = jdbc.sql("EXPLAIN (ANALYZE, BUFFERS) " + globalPageSql)
-                .param(1, MaxRows.DEFAULT.value() + 1)
-                .query(String.class).list();
+        List<String> pagePlan = explain(ctx, pageStatement(ctx));
         String pagePlanText = String.join("\n", pagePlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) global latestOnly page:\n{}", pagePlanText);
 
@@ -157,8 +155,7 @@ class VerificationQueryPlanTest {
                 .filter(s -> s.contains("FROM verification v LEFT JOIN verification_retraction vr"))
                 .findFirst().orElseThrow();
 
-        List<String> countPlan = jdbc.sql("EXPLAIN (ANALYZE, BUFFERS) " + globalCountSql)
-                .query(String.class).list();
+        List<String> countPlan = explain(ctx, globalCountSql);
         String countPlanText = String.join("\n", countPlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) global latestOnly counts:\n{}", countPlanText);
 
@@ -173,15 +170,7 @@ class VerificationQueryPlanTest {
         ctx.spy().clear();
         KeysetPage<Row> singlePage = queries.page(singleTargetFilter, MaxRows.DEFAULT, null);
         assertThat(singlePage.rows()).hasSize(1);
-        String singleTargetSql = ctx.spy().statements().stream()
-                .filter(s -> s.startsWith("SELECT v.id, v.project_id"))
-                .findFirst().orElseThrow();
-        List<String> singlePlan = jdbc.sql("EXPLAIN (ANALYZE, BUFFERS) " + singleTargetSql)
-                .param(1, firstTaskId)
-                .param(2, firstTaskId)
-                .param(3, firstTaskId)
-                .param(4, MaxRows.DEFAULT.value() + 1)
-                .query(String.class).list();
+        List<String> singlePlan = explain(ctx, pageStatement(ctx));
         String singlePlanText = String.join("\n", singlePlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) single-target latestOnly page:\n{}", singlePlanText);
         assertThat(singlePlanText).contains("ix_vt_task");
@@ -190,17 +179,13 @@ class VerificationQueryPlanTest {
         // 4. Global unfiltered page uses V40 global ordering index ix_verification_rec.
         ctx.spy().clear();
         queries.page(Filter.NONE, MaxRows.DEFAULT, null);
-        String unfilteredGlobalSql = ctx.spy().statements().stream()
-                .filter(s -> s.startsWith("SELECT v.id, v.project_id"))
-                .findFirst().orElseThrow();
-        List<String> unfilteredPlan = jdbc.sql("EXPLAIN (ANALYZE, BUFFERS) " + unfilteredGlobalSql)
-                .param(1, MaxRows.DEFAULT.value() + 1)
-                .query(String.class).list();
+        List<String> unfilteredPlan = explain(ctx, pageStatement(ctx));
         String unfilteredPlanText = String.join("\n", unfilteredPlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) global unfiltered page:\n{}", unfilteredPlanText);
         assertThat(unfilteredPlanText).contains("ix_verification_rec");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0167")
     @Test
     @DisplayName("latestOnly fallback for historyless records breaks equal recorded_at ties by ver_no DESC before id DESC")
     void historylessFallbackTieBreaksByVerNoBeforeId(LedgerTestContext ctx) {
@@ -214,7 +199,7 @@ class VerificationQueryPlanTest {
         String higherVerLowerId = "AAA-VER-0002";
         List<Target> theTask = List.of(new Target(DeliverableTarget.TASK, task.id().value()));
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             verifications.insert(
                     new Stored(lowerVerHigherId, project.id().value(), 1L, VerificationVerdict.FAIL, "older ver_no",
                             "pg", T0, T0, "claude:tie"),
@@ -227,7 +212,6 @@ class VerificationQueryPlanTest {
                     theTask,
                     List.of(new Item(1, "check", "run", "ok", "ok", CheckOutcome.PASS)),
                     List.of());
-            return null;
         });
 
         Filter singleTargetLatest = new Filter(null, task.id().value(), DeliverableTarget.TASK, null, null, null, null,
@@ -241,6 +225,23 @@ class VerificationQueryPlanTest {
         assertThat(page.rows()).extracting(Row::id).containsExactly(higherVerLowerId);
         assertThat(counts.passed()).isEqualTo(1L);
         assertThat(counts.failed()).isZero();
+    }
+
+    /** The statement of a page of records that the repository ran since the spy was last cleared. */
+    private static String pageStatement(LedgerTestContext ctx) {
+        return ctx.spy().statements().stream()
+                .filter(s -> s.startsWith("SELECT v.id, v.project_id"))
+                .findFirst().orElseThrow();
+    }
+
+    /** The plan of a statement that the repository ran last with these values. */
+    private static List<String> explain(LedgerTestContext ctx, String sql) {
+        org.springframework.jdbc.core.simple.JdbcClient.StatementSpec spec = ctx.bean(
+                org.springframework.jdbc.core.simple.JdbcClient.class).sql("EXPLAIN (ANALYZE, BUFFERS) " + sql);
+        for (var value : ctx.spy().valuesOf(sql).entrySet()) {
+            spec = spec.param(value.getKey(), value.getValue());
+        }
+        return spec.query((rs, _) -> rs.getString(1)).list();
     }
 
     private static void assertNoRepeatedTargetSeqScan(List<String> planLines, String label) {

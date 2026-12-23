@@ -11,6 +11,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.SessionFilter;
 import org.veridger.database.repository.SessionSort;
@@ -18,10 +20,12 @@ import org.veridger.database.repository.SessionStatus;
 import org.veridger.domain.model.LedgerSession;
 
 /** The grants list types of the application and the session repository types the service turns them into. */
+@VeridgerKind("UNIT")
 class SessionListingTest {
 
     private static final Instant AT = Instant.parse("2026-12-01T10:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1238")
     @ParameterizedTest
     @EnumSource(SessionListStatus.class)
     @DisplayName("FUP-24: a narrowing reaches the repository with the same text, host, projects, scopes and status, for any "
@@ -34,6 +38,7 @@ class SessionListingTest {
                 List.of("ISSUE"), SessionStatus.valueOf(status.name()), null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1235")
     @Test
     @DisplayName("FUP-24: no narrowing is the repository's no narrowing, and the enums name the same values")
     void fup24_allIsAll() {
@@ -48,6 +53,7 @@ class SessionListingTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1236")
     @Test
     @DisplayName("FUP-24: a place in the list goes to the repository and back unchanged; no place (the first page) stays none")
     void fup24_keyRoundTrip() {
@@ -59,6 +65,7 @@ class SessionListingTest {
         assertThat(SessionListing.key((SessionListKey) null)).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1237")
     @Test
     @DisplayName("FUP-24: a listed session row comes back with the same session, last use, earliest end and alias key")
     void fup24_rowIsTheSameSession() {

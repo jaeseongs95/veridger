@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.bind.validation.BindValidatio
 
 /**
  * What a failed start says: the message of every cause, and for a failed validation of bound properties the message of
- * each violated constraint (the exception of the binder carries them in its errors, not in its own message).
+ * each violated constraint (the binder's exception carries them in its errors, not in its own message).
  */
 public final class FailureText {
 

@@ -6,9 +6,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -34,6 +38,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.TaskState;
@@ -41,13 +46,14 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CriterionId;
 
 /**
- * VRF-002 .. VRF-050, VRF-052, F6: verified items (issue, spec, task, criterion) refuse edits, deliverables,
+ * VRF-002 to VRF-050, VRF-052, F6: verified items (issue, spec, task, criterion) refuse edits, deliverables,
  * cases, and merges until reopened by a reviewer, and independent verification blocks every contributor/amender/owner.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class VerifyRulesTest {
 
-    private record State(long version, String status, String owner, long deliverables, long history,
+    private record State(long version, String status, @Nullable String owner, long deliverables, long history,
             long historyCounter) {
     }
 
@@ -55,19 +61,19 @@ class VerifyRulesTest {
         var issue = s.issue(issueId);
         return new State(issue.version(), issue.status().name(),
                 issue.ownerActorId() == null ? null : issue.ownerActorId().value(),
-                s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ?", issueId),
-                s.count("SELECT COUNT(*) FROM history WHERE entity_id LIKE ?", issueId + "%"),
-                s.count("SELECT issued_no FROM id_counter WHERE name = 'HISTORY'"));
+                s.issueDeliverableCount(issueId),
+                s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id LIKE ?").param(issueId + "%").query(Long.class).single(),
+                s.historyIssuedNo());
     }
 
     private static RecordDeliverableCommand deliverable(String targetEntity, String targetId, String ref,
-            String checkRef, String checkResult, Boolean mark) {
+            @Nullable String checkRef, @Nullable String checkResult, @Nullable Boolean mark) {
         return new RecordDeliverableCommand(Scenario.uuid(), targetEntity, targetId, "code_change", ref,
                 Scenario.REASON, "repo/e2e", "summary", checkRef, checkResult, null, mark);
     }
 
-    private static RecordDeliverableCommand deliverable(String issue, String ref, String checkRef, String checkResult,
-            Boolean mark) {
+    private static RecordDeliverableCommand deliverable(String issue, String ref, @Nullable String checkRef,
+            @Nullable String checkResult, @Nullable Boolean mark) {
         return deliverable("issue", issue, ref, checkRef, checkResult, mark);
     }
 
@@ -75,6 +81,7 @@ class VerifyRulesTest {
         return s.bean(ReviewService.class).review(actor, s.withEvidence(actor, s.move(entity, id, version, to, Scenario.EVIDENCE)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8822")
     @Test
     @DisplayName("VRF-002: record_deliverable of a VERIFIED issue (a new deliverable, check update, no mark) is VERIFIED_ENTITY and writes nothing")
     void vrf002_recordDeliverableIsRefused(Scenario s) {
@@ -94,6 +101,7 @@ class VerifyRulesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8823")
     @Test
     @DisplayName("VRF-003: save of a VERIFIED issue (title, owner, unchanged values) is VERIFIED_ENTITY before NOTHING_CHANGES, a stale version is VERSION_CONFLICT first")
     void vrf003_saveIsRefused(Scenario s) {
@@ -112,6 +120,7 @@ class VerifyRulesTest {
         assertThat(state(s, i.id())).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8824")
     @Test
     @DisplayName("F6: save and record_deliverable of a VERIFIED spec or task, and save of a MET/NOT_MET criterion, are refused with VERIFIED_ENTITY until reopened")
     void f6_verifiedSpecTaskAndCriterionRefuseEditsUntilReopened(Scenario s) {
@@ -159,13 +168,14 @@ class VerifyRulesTest {
                 .isEqualTo(4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8825")
     @Test
     @DisplayName("VRF-004: a VERIFIED issue that a reviewer reopened takes record_deliverable and save again")
     void vrf004_reopenedIssueIsChangeableAgain(Scenario s) {
         SaveResult i = s.verifiedIssue("i");
         assertThat(review(s, Scenario.REVIEWER, "issue", i.id(), 3, "OPEN").to()).isEqualTo("OPEN");
         RecordDeliverableResult delivered = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, deliverable(i.id(), Scenario.ref('b'), null, null, null)));
+                s.withEvidence(Scenario.AUTHOR, deliverable(i.id(), Scenario.ref('b'), null, null, true)));
         assertThat(delivered.targetState()).isEqualTo("RESOLVED");
         SaveResult edited = s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("issue", i.id(), delivered.version(), Map.of("title", "after the reopening")));
@@ -173,6 +183,7 @@ class VerifyRulesTest {
         assertThat(s.issue(i.id()).title()).isEqualTo("after the reopening");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8826")
     @Test
     @DisplayName("VRF-005: every status but VERIFIED takes record_deliverable and save as before, MERGED included")
     void vrf005_otherStatusesAreUnchanged(Scenario s) {
@@ -192,7 +203,7 @@ class VerifyRulesTest {
         for (Map.Entry<SaveResult, IssueStatus> entry : expected.entrySet()) {
             String id = entry.getKey().id();
             s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                    s.withEvidence(Scenario.AUTHOR, deliverable(id, Scenario.ref('b'), null, null, null)));
+                    s.withEvidence(Scenario.AUTHOR, deliverable(id, Scenario.ref('b'), null, null, true)));
             s.bean(SaveService.class).save(Scenario.AUTHOR,
                     s.edit("issue", id, s.issue(id).version(), Map.of("title", "edited " + id)));
             assertThat(s.issue(id).title()).isEqualTo("edited " + id);
@@ -200,12 +211,13 @@ class VerifyRulesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8827")
     @Test
     @DisplayName("VRF-006: a batch with a record_deliverable of a VERIFIED issue fails as a whole and names the operation")
     void vrf006_batch(Scenario s) {
         SaveResult i = s.verifiedIssue("i");
         State before = state(s, i.id());
-        long issues = s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        long issues = s.issueCountInProject();
         LedgerException e = Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(new BatchOpInput.Save("issue", Fields.of(s.issueFields("new")), Scenario.REASON, null, null),
                         new BatchOpInput.RecordDeliverable("issue", i.id(), "code_change", Scenario.ref('b'),
@@ -213,15 +225,16 @@ class VerifyRulesTest {
                 TransitionCode.VERIFIED_ENTITY);
         assertThat(e.details()).containsEntry("op_index", List.of("2"))
                 .containsEntry("op", List.of("record_deliverable"));
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(issues);
+        assertThat(s.issueCountInProject()).isEqualTo(issues);
         assertThat(state(s, i.id())).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8828")
     @Test
     @DisplayName("VRF-009: the replay of a deliverable that was recorded before the issue was verified returns the stored answer")
     void vrf009_replayComesBeforeTheStateCheck(Scenario s) {
         SaveResult i = s.newIssue("i");
-        RecordDeliverableCommand command = deliverable(i.id(), Scenario.ref('a'), null, null, null);
+        RecordDeliverableCommand command = deliverable(i.id(), Scenario.ref('a'), null, null, true);
         RecordDeliverableResult first = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, command));
         review(s, Scenario.REVIEWER, "issue", i.id(), 2, "VERIFIED");
@@ -230,11 +243,12 @@ class VerifyRulesTest {
         assertThat(state(s, i.id())).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8829")
     @Test
     @DisplayName("VRF-012: an issue registrant can verify work done by others, while contributors cannot")
     void vrf012_issueRegistrantCanVerifyOthersWork(Scenario s) {
         String owner = s.actorWith("issue", "verify");
-        String recorder = s.actorWith("deliverable", "verify");
+        String recorder = s.actorWith("deliverable", "issue_update", "verify");
         String amender = s.actorWith("deliverable", "verify");
         String observer = s.actorWith("issue", "verify");
 
@@ -258,11 +272,12 @@ class VerifyRulesTest {
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.VERIFIED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8830")
     @Test
     @DisplayName("VRF-052: spec and task deliverable amenders and owners cannot self-verify")
     void specAndTaskDeliverableAmendersCannotVerify(Scenario s) {
         String owner = s.actorWith("spec", "task", "verify");
-        String recorder = s.actorWith("deliverable", "verify");
+        String recorder = s.actorWith("deliverable", "spec_update", "task_update", "verify");
         String amender = s.actorWith("deliverable", "verify");
         String independent = s.actorWith("verify");
 
@@ -270,7 +285,7 @@ class VerifyRulesTest {
         specFields.put("owner_actor_id", owner);
         SaveResult sp = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, specFields));
         s.bean(RecordDeliverableService.class).recordDeliverable(recorder,
-                s.withEvidence(recorder, deliverable("spec", sp.id(), Scenario.ref('s'), null, null, null)));
+                s.withEvidence(recorder, deliverable("spec", sp.id(), Scenario.ref('s'), null, null, true)));
         s.bean(RecordDeliverableService.class).recordDeliverable(amender,
                 s.withEvidence(amender, deliverable("spec", sp.id(), Scenario.ref('s'), "chk-1", "passed", null)));
         long specVer = s.spec(sp.id()).version();
@@ -282,7 +297,7 @@ class VerifyRulesTest {
 
         SaveResult t = s.newTask("t");
         s.bean(RecordDeliverableService.class).recordDeliverable(recorder,
-                s.withEvidence(recorder, deliverable("task", t.id(), Scenario.ref('t'), null, null, null)));
+                s.withEvidence(recorder, deliverable("task", t.id(), Scenario.ref('t'), null, null, true)));
         s.bean(RecordDeliverableService.class).recordDeliverable(amender,
                 s.withEvidence(amender, deliverable("task", t.id(), Scenario.ref('t'), "chk-2", "passed", null)));
         long taskVer = s.task(t.id()).version();
@@ -293,6 +308,7 @@ class VerifyRulesTest {
         assertThat(review(s, independent, "task", t.id(), taskVer, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8831")
     @Test
     @DisplayName("VRF-015: a task is verified by none of the sessions that registered it, own it or completed it at any time")
     void vrf015_taskParticipantsAreRefused(Scenario s) {
@@ -314,6 +330,7 @@ class VerifyRulesTest {
         assertThat(review(s, independent, "task", t.id(), 4, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8832")
     @Test
     @DisplayName("VRF-016: a milestone criterion is judged (MET, NOT_MET) by none of the registrant or completion reporter; leaving MET needs no such check")
     void vrf016_criteriaFollowTheSamePrinciple(Scenario s) {
@@ -334,13 +351,14 @@ class VerifyRulesTest {
                 s.withEvidence(Scenario.AUTHOR, s.move("criterion", c.id(), 3, "UNKNOWN", Scenario.EVIDENCE))).to()).isEqualTo("UNKNOWN");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8833")
     @Test
     @DisplayName("VRF-018: contributors to merged issues cannot verify the result, while a registrant alone can")
     void vrf018_mergedIssueContributorsCannotVerify(Scenario s) {
         String registrarOfB = s.actorWith("issue", "verify");
         String observerOfB = s.actorWith("issue", "verify");
-        String recorderOfA = s.actorWith("deliverable", "verify");
-        String recorderOfB = s.actorWith("deliverable", "verify");
+        String recorderOfA = s.actorWith("deliverable", "issue_update", "verify");
+        String recorderOfB = s.actorWith("deliverable", "issue_update", "verify");
         SaveResult a = s.newIssue("a");
         var fieldsOfB = s.issueFields("b");
         SaveResult b = s.bean(SaveService.class).save(registrarOfB, s.create("issue", null, fieldsOfB));
@@ -357,6 +375,7 @@ class VerifyRulesTest {
         assertThat(review(s, registrarOfB, "issue", a.id(), version, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8834")
     @Test
     @DisplayName("VRF-019: every record_deliverable saves the target row with its version")
     void vrf019_recordDeliverableAlwaysWritesTheIssue(Scenario s) {
@@ -377,6 +396,7 @@ class VerifyRulesTest {
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.RESOLVED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8835")
     @Test
     @DisplayName("VRF-049: record_deliverable runs no severity code check: an issue with retired severity UNRATED takes deliverables")
     void vrf049_unratedIssueTakesDeliverables(Scenario s) {
@@ -386,19 +406,20 @@ class VerifyRulesTest {
             s.ctx().jdbc().sql("UPDATE issue SET severity = 'UNRATED' WHERE id = ?").param(i.id()).update();
         }
         assertThat(s.deliver(Scenario.AUTHOR, open.id(), Scenario.ref('a')).targetState()).isEqualTo("RESOLVED");
-        String other = s.actorWith("deliverable");
-        assertThat(s.deliver(other, resolved.id(), Scenario.ref('b')).ownerActorId()).isEqualTo(other);
+        String other = s.actorWith("deliverable", "issue_update");
+        assertThat(s.deliver(other, resolved.id(), Scenario.ref('b')).ownerActorId()).isEqualTo(Scenario.AUTHOR);
         assertThat(s.deliver(other, resolved.id(), Scenario.ref('c')).transitionHistoryId()).isNull();
         s.bean(RecordDeliverableService.class).recordDeliverable(other,
                 s.withEvidence(other, deliverable(resolved.id(), Scenario.ref('c'), "ci-1", "passed", null)));
         for (SaveResult i : List.of(open, resolved)) {
-            assertThat(s.issue(i.id()).severity().value()).isEqualTo("UNRATED");
+            assertThat(Objects.requireNonNull(s.issue(i.id()).severity()).value()).isEqualTo("UNRATED");
         }
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("issue", open.id(), s.issue(open.id()).version(), Map.of("title", "changed"))),
                 ValidationCode.CODE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8836")
     @Test
     @DisplayName("VRF-050: a state change runs no severity code check: an issue with retired severity UNRATED is moved, verified and merged")
     void vrf050_unratedIssueChangesState(Scenario s) {
@@ -428,7 +449,7 @@ class VerifyRulesTest {
         assertThat(review(s, independent, "issue", toVerified.id(), s.issue(toVerified.id()).version(), "VERIFIED").to())
                 .isEqualTo("VERIFIED");
         for (SaveResult i : List.of(toResolved, toVerified, notAnIssue, disputed, merged)) {
-            assertThat(s.issue(i.id()).severity().value()).as(i.id()).isEqualTo("UNRATED");
+            assertThat(Objects.requireNonNull(s.issue(i.id()).severity()).value()).as(i.id()).isEqualTo("UNRATED");
         }
         assertThat(s.issue(merged.id()).status()).isEqualTo(IssueStatus.MERGED);
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
@@ -436,6 +457,7 @@ class VerifyRulesTest {
                 ValidationCode.CODE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8837")
     @RepeatedTest(20)
     @DisplayName("VRF-028: a record_deliverable of the owner and a verification of the same issue at the same time never both succeed")
     void vrf028_deliverableAgainstVerification(Scenario s) {
@@ -454,11 +476,11 @@ class VerifyRulesTest {
             }
         }
         if (outcomes.get(1).succeeded()) {
-            assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ?",
-                    i.id())).isEqualTo(1);
+            assertThat(s.issueDeliverableCount(i.id())).isEqualTo(1);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8838")
     @Test
     @DisplayName("REM-004: a VERIFIED issue refuses incoming MERGED targets and record_case until a reviewer reopens it")
     void rem004_verifiedIssueRefusesMergeTargetAndRecordCase(Scenario s) {
@@ -474,7 +496,7 @@ class VerifyRulesTest {
                 new RecordCaseCommand(Scenario.uuid(), target.id(), "reopened case after verify",
                         Scenario.REASON, null, null, null)),
                 TransitionCode.VERIFIED_ENTITY);
-        assertThat(s.count("SELECT COUNT(*) FROM issue_case WHERE issue_id = ?", target.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_case WHERE issue_id = ?").param(target.id()).query(Long.class).single()).isZero();
 
         assertThat(review(s, reviewer, "issue", target.id(), 3, "OPEN").to()).isEqualTo("OPEN");
         assertThat(MergeFixture.merge(s, source.id(), 1, target.id()).to()).isEqualTo("MERGED");
@@ -484,33 +506,44 @@ class VerifyRulesTest {
                 .isPositive();
     }
 
+    /**
+     * The sessions of a test that follows an issue, a spec and a task to their review: one that has a hand in each item and may
+     * also verify, the one that records the work, and an independent reviewer.
+     */
+    private record Parties(String ofIssue, String ofSpec, String ofTask, String recorder, String independent) {
+
+        static Parties create(Scenario s) {
+            return new Parties(s.actorWith("issue", "verify"), s.actorWith("spec", "verify"), s.actorWith("task", "verify"),
+                    s.actorWith("deliverable", "issue", "spec", "task"), s.actorWith("verify"));
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8839")
     @Test
     @DisplayName("AUDIT-F1: literal \"owner_actor_id\" in title/summary/purpose does not bypass prior-owner SAME_SESSION blocking")
     void auditF1_literalOwnerActorIdInTextDoesNotBypassPriorOwnerBlocking(Scenario s) {
-        String priorIssueOwner = s.actorWith("issue", "verify");
-        String priorSpecOwner = s.actorWith("spec", "verify");
-        String priorTaskOwner = s.actorWith("task", "verify");
-        String recorder = s.actorWith("deliverable", "issue", "spec", "task");
-        String independent = s.actorWith("verify");
+        Parties parties = Parties.create(s);
+        String recorder = parties.recorder();
+        String independent = parties.independent();
 
         var issueFields = s.issueFields("literal \"owner_actor_id\": \"fake\" in title");
-        issueFields.put("owner_actor_id", priorIssueOwner);
+        issueFields.put("owner_actor_id", parties.ofIssue());
         SaveResult issue = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, issueFields));
         s.deliver(recorder, issue.id(), Scenario.ref('a'));
 
         long issueVersion = s.issue(issue.id()).version();
-        Expect.fails(() -> review(s, priorIssueOwner, "issue", issue.id(), issueVersion, "VERIFIED"),
+        Expect.fails(() -> review(s, parties.ofIssue(), "issue", issue.id(), issueVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "issue", issue.id(), issueVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
 
         SaveResult spec = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null,
                 Map.of("project_id", s.projectId(), "title", "spec title",
                         "summary", "text with \"owner_actor_id\": \"fake\"",
-                        "owner_actor_id", priorSpecOwner)));
+                        "owner_actor_id", parties.ofSpec())));
         s.bean(RecordDeliverableService.class).recordDeliverable(recorder,
                 s.withEvidence(recorder, deliverable("spec", spec.id(), Scenario.ref('b'), null, null, true)));
         long specVersion = s.spec(spec.id()).version();
-        Expect.fails(() -> review(s, priorSpecOwner, "spec", spec.id(), specVersion, "VERIFIED"),
+        Expect.fails(() -> review(s, parties.ofSpec(), "spec", spec.id(), specVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "spec", spec.id(), specVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
 
@@ -518,17 +551,18 @@ class VerifyRulesTest {
                 Map.of("project_id", s.projectId(), "title", "task title",
                         "purpose", "text with \"owner_actor_id\": \"fake\"",
                         "success_condition", "done",
-                        "owner_actor_id", priorTaskOwner)));
+                        "owner_actor_id", parties.ofTask())));
         s.bean(RecordDeliverableService.class).recordDeliverable(recorder,
                 s.withEvidence(recorder, deliverable("task", task.id(), Scenario.ref('c'), null, null, false)));
         s.bean(TransitionService.class).transition(recorder,
                 s.withEvidence(recorder, s.move("task", task.id(), s.task(task.id()).version(), "COMPLETED", Scenario.EVIDENCE)));
         long taskVersion = s.task(task.id()).version();
-        Expect.fails(() -> review(s, priorTaskOwner, "task", task.id(), taskVersion, "VERIFIED"),
+        Expect.fails(() -> review(s, parties.ofTask(), "task", task.id(), taskVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "task", task.id(), taskVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8840")
     @Test
     @DisplayName("AUDIT-F2: a session that edited a milestone criterion (HistoryOp.EDIT) cannot verify it to MET or NOT_MET")
     void auditF2_criterionEditAuthorCannotSelfVerify(Scenario s) {
@@ -550,47 +584,48 @@ class VerifyRulesTest {
         assertThat(s.criterion(criterion.id()).state()).isEqualTo(CriterionState.MET);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8841")
     @Test
     @DisplayName("HistoryOp.EDIT authors on issue/spec/task and OPEN->RESOLVED transition authors on issue cannot self-verify")
     void r2Blocking1_editAuthorsAndIssueResolveReporterCannotSelfVerify(Scenario s) {
-        String issueEditor = s.actorWith("issue", "verify");
+        Parties parties = Parties.create(s);
         String issueResolver = s.actorWith("issue", "verify");
-        String specEditor = s.actorWith("spec", "verify");
-        String taskEditor = s.actorWith("task", "verify");
-        String recorder = s.actorWith("deliverable", "issue", "spec", "task");
-        String independent = s.actorWith("verify");
+        String recorder = parties.recorder();
+        String independent = parties.independent();
 
         SaveResult issue = s.newIssue("verify-issue");
-        s.bean(SaveService.class).save(issueEditor, s.edit("issue", issue.id(), 1, Map.of("title", "edited issue")));
+        s.bean(SaveService.class).save(parties.ofIssue(),
+                s.edit("issue", issue.id(), 1, Map.of("title", "edited issue")));
         s.bean(RecordDeliverableService.class).recordDeliverable(recorder,
                 s.withEvidence(recorder, deliverable("issue", issue.id(), Scenario.ref('a'), null, null, false)));
         long openVersion = s.issue(issue.id()).version();
         s.bean(TransitionService.class).transition(issueResolver,
                 s.move("issue", issue.id(), openVersion, "RESOLVED", null));
         long resolvedVersion = s.issue(issue.id()).version();
-        Expect.fails(() -> review(s, issueEditor, "issue", issue.id(), resolvedVersion, "VERIFIED"),
+        Expect.fails(() -> review(s, parties.ofIssue(), "issue", issue.id(), resolvedVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
         Expect.fails(() -> review(s, issueResolver, "issue", issue.id(), resolvedVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "issue", issue.id(), resolvedVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
 
         SaveResult spec = s.newSpec("verify-spec");
-        s.bean(SaveService.class).save(specEditor,
+        s.bean(SaveService.class).save(parties.ofSpec(),
                 s.edit("spec", spec.id(), 1, Map.of("acceptance_criteria", "tampered criteria")));
         s.bean(TransitionService.class).transition(recorder,
                 s.withEvidence(recorder, s.move("spec", spec.id(), 2, "COMPLETED", Scenario.EVIDENCE)));
-        Expect.fails(() -> review(s, specEditor, "spec", spec.id(), 3, "VERIFIED"), TransitionCode.SAME_SESSION);
+        Expect.fails(() -> review(s, parties.ofSpec(), "spec", spec.id(), 3, "VERIFIED"), TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "spec", spec.id(), 3, "VERIFIED").to()).isEqualTo("VERIFIED");
 
         SaveResult task = s.newTask("verify-task");
-        s.bean(SaveService.class).save(taskEditor,
+        s.bean(SaveService.class).save(parties.ofTask(),
                 s.edit("task", task.id(), 1, Map.of("success_condition", "tampered condition")));
         s.bean(TransitionService.class).transition(recorder,
                 s.withEvidence(recorder, s.move("task", task.id(), 2, "COMPLETED", Scenario.EVIDENCE)));
-        Expect.fails(() -> review(s, taskEditor, "task", task.id(), 3, "VERIFIED"), TransitionCode.SAME_SESSION);
+        Expect.fails(() -> review(s, parties.ofTask(), "task", task.id(), 3, "VERIFIED"), TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "task", task.id(), 3, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8842")
     @Test
     @DisplayName("merging an issue into a target in another project requires issue grant on the target project")
     void mergeAuthorizesTargetProjectUnderLock(Scenario s) {
@@ -598,6 +633,7 @@ class VerifyRulesTest {
         String p2Author = s.actorWith("issue");
         s.grant(p2Author, p2, "issue");
         String p1Only = s.actorWith("issue");
+        s.grant(p1Only, p2, "read");
 
         SaveResult source = s.newIssue("merge-src");
         var p2Fields = s.issueFields("merge-target");
@@ -615,6 +651,7 @@ class VerifyRulesTest {
                         "MERGED", Scenario.REASON, null, null, target.id()))).to()).isEqualTo("MERGED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8843")
     @Test
     @DisplayName("spec parent must stay in the same project, be acyclic, and block orphaning project moves")
     void specParentSameProjectAcyclicAndProjectMoveGuard(Scenario s) {
@@ -634,23 +671,23 @@ class VerifyRulesTest {
                 "FREE-P2-" + Scenario.uuid().substring(0, 8), Map.of("project_id", p2, "title", "P2")));
 
         // Cross-project parent refused on create and edit
-        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.create("spec", null,
-                Map.of("project_id", s.projectId(), "title", "bad", "parent_id", otherProjectSpec.id()))),
-                ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
-                Map.of("parent_id", otherProjectSpec.id()))), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(SaveService.class).save(actor, s.create("spec", null,
+                Map.of("project_id", s.projectId(), "title", "bad", "parent_id", otherProjectSpec.id()))), "parent_id",
+                ValidationReason.MUST_MATCH, s.projectId());
+        Expect.refused(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
+                Map.of("parent_id", otherProjectSpec.id()))), "parent_id", ValidationReason.MUST_MATCH, s.projectId());
 
         // 2-node and 3-node cycles refused
-        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
-                Map.of("parent_id", specB.id()))), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
-                Map.of("parent_id", specC.id()))), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
+                Map.of("parent_id", specB.id()))), "parent_id", ValidationReason.MUST_DIFFER_FROM, "id");
+        Expect.refused(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
+                Map.of("parent_id", specC.id()))), "parent_id", ValidationReason.MUST_DIFFER_FROM, "id");
 
         // Moving parent spec with children is forbidden; moving child with old parent_id is refused
         Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
                 Map.of("project_id", p2))), TransitionCode.PROJECT_MOVE_FORBIDDEN);
-        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specC.id(), 1,
-                Map.of("project_id", p2))), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specC.id(), 1,
+                Map.of("project_id", p2))), "parent_id", ValidationReason.MUST_MATCH, p2);
 
         // Clearing parent_id while moving succeeds
         SaveResult moved = s.bean(SaveService.class).save(actor, s.edit("spec", specC.id(), 1,

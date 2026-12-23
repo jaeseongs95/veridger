@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
@@ -11,21 +12,25 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthConsentService;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
 import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 
 /**
  * OAP-02: a redirect URI of a loopback IP literal ({@code http://127.0.0.1}, {@code http://[::1]}) matches its
  * registration with any port (RFC 8252 section 7.3); everything else, {@code localhost} included, matches exactly.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthLoopbackRedirectTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8440")
     @ParameterizedTest
     @CsvSource({
         "http://127.0.0.1:43210/oauth/callback, http://127.0.0.1:50001/oauth/callback",
@@ -43,27 +48,28 @@ class OAuthLoopbackRedirectTest {
 
     @ParameterizedTest
     @CsvSource({
-        "http://127.0.0.1:43210/oauth/callback, http://127.0.0.1:50001/oauth/other",
-        "http://127.0.0.1:43210/oauth/callback, http://127.0.0.1:50001/oauth/callback/",
-        "http://127.0.0.1:43210/cb?app=1, http://127.0.0.1:50001/cb?app=2",
-        "http://127.0.0.1:43210/cb?app=1, http://127.0.0.1:50001/cb",
-        "http://127.0.0.1:43210/cb, http://[::1]:43210/cb",
-        "http://127.0.0.1:43210/cb, http://127.0.0.2:43210/cb",
-        "http://127.0.0.1:43210/cb, https://127.0.0.1:43210/cb",
-        "http://127.0.0.1:43210/cb, http://127.0.0.1:50001/cb#frag",
-        "http://127.0.0.1:43210/cb, http://user@127.0.0.1:50001/cb",
-        "http://localhost:43210/cb, http://localhost:50001/cb",
-        "http://localhost:43210/cb, http://127.0.0.1:43210/cb",
-        "https://client.example.test:8443/cb, https://client.example.test:9443/cb",
-        "https://client.example.test/cb, https://client.example.test:443/cb"
+        "http://127.0.0.1:43210/oauth/callback, http://127.0.0.1:50001/oauth/other, OAUTH_REDIRECT_URI_NOT_REGISTERED",
+        "http://127.0.0.1:43210/oauth/callback, http://127.0.0.1:50001/oauth/callback/, OAUTH_REDIRECT_URI_NOT_REGISTERED",
+        "http://127.0.0.1:43210/cb?app=1, http://127.0.0.1:50001/cb?app=2, OAUTH_REDIRECT_URI_NOT_REGISTERED",
+        "http://127.0.0.1:43210/cb?app=1, http://127.0.0.1:50001/cb, OAUTH_REDIRECT_URI_NOT_REGISTERED",
+        "http://127.0.0.1:43210/cb, http://[::1]:43210/cb, OAUTH_REDIRECT_URI_NOT_REGISTERED",
+        "http://127.0.0.1:43210/cb, http://127.0.0.2:43210/cb, OAUTH_REDIRECT_URI_INVALID",
+        "http://127.0.0.1:43210/cb, https://127.0.0.1:43210/cb, OAUTH_REDIRECT_URI_NOT_REGISTERED",
+        "http://127.0.0.1:43210/cb, http://127.0.0.1:50001/cb#frag, OAUTH_REDIRECT_URI_INVALID",
+        "http://127.0.0.1:43210/cb, http://user@127.0.0.1:50001/cb, OAUTH_REDIRECT_URI_INVALID",
+        "http://localhost:43210/cb, http://localhost:50001/cb, OAUTH_REDIRECT_URI_NOT_REGISTERED",
+        "http://localhost:43210/cb, http://127.0.0.1:43210/cb, OAUTH_REDIRECT_URI_NOT_REGISTERED",
+        "https://client.example.test:8443/cb, https://client.example.test:9443/cb, OAUTH_REDIRECT_URI_NOT_REGISTERED",
+        "https://client.example.test/cb, https://client.example.test:443/cb, OAUTH_REDIRECT_URI_NOT_REGISTERED"
     })
     @DisplayName("OAP-02: any other difference from the registration is refused")
-    void otherDifferencesAreRefused(String registered, String requested, Scenario s) {
+    void otherDifferencesAreRefused(String registered, String requested, ValidationReason reason, Scenario s) {
         String clientId = OAuthFlows.publicClient(s, registered);
         assertThatThrownBy(() -> s.bean(OAuthConsentService.class).deny(OAuthFlows.query(clientId, requested, null)))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("redirect_uri", reason));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8441")
     @Test
     @DisplayName("OAP-02: an authorization request on another loopback port is accepted, its code is bound to the URI of the request, and a denial goes to that URI")
     void authorizationOnAnotherLoopbackPortCompletes(Scenario s, @TempDir Path keys) {
@@ -86,11 +92,12 @@ class OAuthLoopbackRedirectTest {
                 .startsWith(requested + "?error=access_denied")
                 .endsWith("&state=state-1");
         assertThatThrownBy(() -> consent.deny(OAuthFlows.query(clientId, "http://127.0.0.1:50001/elsewhere", null)))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("redirect_uri", ValidationReason.OAUTH_REDIRECT_URI_NOT_REGISTERED));
         assertThatThrownBy(() -> consent.deny(OAuthFlows.query(clientId, "http://localhost:50001/oauth/callback",
-                null))).isInstanceOf(ValidationException.class);
+                null))).satisfies(refusal("redirect_uri", ValidationReason.OAUTH_REDIRECT_URI_NOT_REGISTERED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8442")
     @Test
     @DisplayName("OAP-02: a localhost registration keeps the exact match")
     void localhostKeepsTheExactMatch(Scenario s) {
@@ -99,6 +106,6 @@ class OAuthLoopbackRedirectTest {
         assertThat(consent.deny(OAuthFlows.query(clientId, "http://localhost:43210/cb", null)).locationUri())
                 .startsWith("http://localhost:43210/cb?error=access_denied");
         assertThatThrownBy(() -> consent.deny(OAuthFlows.query(clientId, "http://localhost:50001/cb", null)))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("redirect_uri", ValidationReason.OAUTH_REDIRECT_URI_NOT_REGISTERED));
     }
 }

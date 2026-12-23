@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.application.read.CatalogService.CodesQuery;
@@ -41,11 +42,11 @@ public class ChoiceLists {
     }
 
     /** The projects, and the one the page works on: the one asked for, else the first (absent when there is none). */
-    public record ProjectChoice(List<ProjectView> projects, String selected, ProjectView selectedProject,
-            boolean hasInactiveProjects) {
+    public record ProjectChoice(List<ProjectView> projects, @Nullable String selected,
+            @Nullable ProjectView selectedProject, boolean hasInactiveProjects) {
 
         /** Backward-compatible view over an already-filtered project list. */
-        public ProjectChoice(List<ProjectView> projects, String selected) {
+        public ProjectChoice(List<ProjectView> projects, @Nullable String selected) {
             this(projects, selected, findById(projects, selected), false);
         }
 
@@ -57,7 +58,7 @@ public class ChoiceLists {
             return selectedProject != null && !selectedProject.active();
         }
 
-        public String selectedLabel() {
+        public @Nullable String selectedLabel() {
             return selectedProject != null ? selectedProject.displayName() : selected;
         }
     }
@@ -72,7 +73,7 @@ public class ChoiceLists {
     }
 
     /** Active projects only, with the requested project (even if inactive for direct links) or the first active selected. */
-    public ProjectChoice project(String requested) {
+    public ProjectChoice project(@Nullable String requested) {
         return activeOf(projects(), requested);
     }
 
@@ -91,7 +92,7 @@ public class ChoiceLists {
     }
 
     /** Returns the active default project id, or {@code null} when no default project is configured. */
-    public String defaultProjectId() {
+    public @Nullable String defaultProjectId() {
         for (ProjectView project : projects()) {
             if (project.active() && project.defaultProject()) {
                 return project.id();
@@ -105,7 +106,7 @@ public class ChoiceLists {
      * first, keeping {@code requested} when non-blank, otherwise selecting the active default project if configured,
      * else the first active project.
      */
-    public static ProjectChoice activeOf(List<ProjectView> projects, String requested) {
+    public static ProjectChoice activeOf(List<ProjectView> projects, @Nullable String requested) {
         List<ProjectView> orderedActive = new ArrayList<>();
         projects.stream().filter(project -> project.active() && project.defaultProject()).forEach(orderedActive::add);
         projects.stream().filter(project -> project.active() && !project.defaultProject()).forEach(orderedActive::add);
@@ -117,7 +118,7 @@ public class ChoiceLists {
         return new ProjectChoice(active, selected, selectedProject, hasInactive);
     }
 
-    private static ProjectView findById(List<ProjectView> projects, String id) {
+    private static @Nullable ProjectView findById(List<ProjectView> projects, @Nullable String id) {
         if (id == null) {
             return null;
         }
@@ -135,7 +136,7 @@ public class ChoiceLists {
     }
 
     /** The milestones of the project as a filter; {@code selected} is the milestone asked for, if any. */
-    public MilestoneFilter milestoneFilter(String project, String selected) {
+    public MilestoneFilter milestoneFilter(@Nullable String project, @Nullable String selected) {
         List<String> names = project != null && !project.isBlank() ? milestoneNames(project) : List.of();
         return new MilestoneFilter(names, selected == null || selected.isBlank() || names.contains(selected));
     }
@@ -180,7 +181,7 @@ public class ChoiceLists {
     }
 
     /** The items of every page of a list, from the first to the page that has no next cursor. */
-    private static <T> List<T> all(Function<String, Page<T>> pages) {
+    private static <T> List<T> all(Function<@Nullable String, Page<T>> pages) {
         List<T> items = new ArrayList<>();
         String cursor = null;
         do {

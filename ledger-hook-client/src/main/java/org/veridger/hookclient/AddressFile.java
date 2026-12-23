@@ -20,7 +20,7 @@ import java.util.Optional;
  * missing, cut or not in this form is no address at all: the reader treats it as a stale file and never fails on it. A file that
  * Windows refuses to open for a moment, while the resident program moves a new file over it, is read again after a short wait.
  *
- * <p>The write is atomic: the content goes to a file of its own in the same folder (created owner-only, before any byte of the
+ * <p>Writing is atomic: the content goes to a file of its own in the same folder (created owner-only, before any byte of the
  * secret is written) and is moved over the address file in one step, so a reader sees the old file or the new one and never half
  * of a file.
  */
@@ -40,8 +40,8 @@ public final class AddressFile {
      * How long a replacement waits in all for the readers of the old file to let go. Windows refuses to replace a file that
      * another handle holds open ({@link AccessDeniedException}), and the clients that poll the file hold it for a read that is
      * short, but a busy or slow machine (a virus scan, a loaded CI runner) can stretch that to a few hundred milliseconds. The
-     * limit is far above that and far below the time that matters: a hook is allowed 10 seconds by its host, the client gives
-     * up waiting for the program to start after {@link HookClient#START_DEADLINE_MILLIS} (8 s), and the program writes its
+     * limit is far above that and far below the time that matters. A hook is allowed 10 seconds by its host, and the client
+     * gives up waiting for the program to start after {@link HookClient#START_DEADLINE_MILLIS} (8 s). The program writes its
      * address at the end of its own start. 2 seconds are a quarter of that wait, so a refusal that really lasts (a file that
      * is held, or a folder that is not ours) still becomes an error well before the host kills the call.
      */

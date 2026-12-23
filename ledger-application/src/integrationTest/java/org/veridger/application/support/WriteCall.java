@@ -4,6 +4,7 @@ package org.veridger.application.support;
 
 import java.util.List;
 import java.util.function.BiConsumer;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.CorrectCommand;
@@ -20,8 +21,8 @@ import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WhoamiService;
 import org.veridger.domain.rule.Channel;
 
-/** Every write service (and whoami) invoked with a given actor against a scenario's targets. */
-public record WriteCall(String name, BiConsumer<Scenario, String> invoke) {
+/** Every write service (and whoami) invoked with a given actor, null for a call without one, against a scenario's targets. */
+public record WriteCall(String name, BiConsumer<Scenario, @Nullable String> invoke) {
 
     @Override
     public String toString() {

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.SpecTaskLink;
@@ -19,6 +20,7 @@ import org.veridger.domain.value.TaskId;
  * for a row without one, to the record its key names in exactly one way; a key that can be read more ways gets no link. The
  * keys are built by {@link HistoryKey}, as the writes build them.
  */
+@VeridgerKind("UNIT")
 class HistoryItemHrefTest {
 
     private final Links links = new Links();

@@ -6,8 +6,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.veridger.domain.model.Spec;
-import org.veridger.domain.rule.SpecStatus;
-import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.springframework.data.repository.Repository;
 
@@ -23,11 +21,7 @@ public interface SpecRepository extends Repository<Spec, SpecId>, SpecPin {
 
     Optional<Spec> findById(SpecId id);
 
-    boolean existsById(SpecId id);
-
     Optional<Spec> findByIdKey(String key);
-
-    List<Spec> findByProjectIdAndStatus(ProjectId projectId, SpecStatus status);
 
     List<Spec> findByParentId(SpecId parentId);
 

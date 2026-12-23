@@ -2,9 +2,9 @@
 
 package org.veridger.database.support;
 
-import com.zaxxer.hikari.HikariDataSource;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import javax.sql.DataSource;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testplatform.database.ClonedDatabase;
@@ -28,7 +28,6 @@ public final class Databases implements AutoCloseable {
     private final List<TestSchema> schemas = new ArrayList<>();
     private final List<String> reserved = new ArrayList<>();
     private final List<ClonedDatabase> copies = new ArrayList<>();
-    private final List<UpgradeSchema> upgrades = new ArrayList<>();
 
     /** A migrated database of its own, copied from the template; dropped by {@link #close()}. */
     public ClonedDatabase newDatabase() {
@@ -44,16 +43,9 @@ public final class Databases implements AutoCloseable {
         return copy;
     }
 
-    /** The tables that the shipped files up to the version {@code last} made, for a test of an upgrade; dropped by {@link #close()}. */
-    public UpgradeSchema schemaAt(int last) {
-        UpgradeSchema schema = UpgradeSchema.at(last);
-        upgrades.add(schema);
-        return schema;
-    }
-
     /** The owner account's connections to the tables of {@code copy} (the schema of the template). */
     public static DataSource tablesOf(ClonedDatabase copy) {
-        return new SchemaDataSource(copy.owner(), copy.schema());
+        return new SchemaDataSource(copy.owner(), Objects.requireNonNull(copy.schema(), "copy schema"));
     }
 
     /** The test database of this JVM. */
@@ -88,21 +80,12 @@ public final class Databases implements AutoCloseable {
         return schema.dataSource();
     }
 
-    /** A pool whose sessions run in {@code zone}; the caller closes it. */
-    public HikariDataSource newPool(String zone) {
-        return database().newPool(zone);
-    }
-
     @Override
     public void close() {
         for (ClonedDatabase copy : copies) {
             copy.close();
         }
         copies.clear();
-        for (UpgradeSchema upgrade : upgrades) {
-            upgrade.close();
-        }
-        upgrades.clear();
         for (TestSchema schema : schemas) {
             schema.close();
         }

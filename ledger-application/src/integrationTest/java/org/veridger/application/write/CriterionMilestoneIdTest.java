@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -24,6 +26,7 @@ import org.veridger.domain.error.ValidationReason;
  * name or by both: the id reaches the same milestone after it was renamed, the old name no longer does, and an id with a
  * name that is not its current name is refused.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CriterionMilestoneIdTest {
 
@@ -38,6 +41,7 @@ class CriterionMilestoneIdTest {
         return fields;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8902")
     @Test
     @DisplayName("MSO-07: a criterion is created by the milestone id alone, keeps that id and reads the current name of the milestone; its history names the milestone by name and by id")
     void aCriterionIsCreatedByTheMilestoneId(Scenario s) {
@@ -54,6 +58,7 @@ class CriterionMilestoneIdTest {
         assertThat(changes.get("milestone_id").after()).isEqualTo(id);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8903")
     @Test
     @DisplayName("MSO-08: after another caller renamed the milestone, a create and a move by its id still reach it, the old name is NOT_FOUND, and an id with a name that is not its current name is VALIDATION_FAILED on milestone_id naming the current name; without either the milestone is REQUIRED; the milestone_id of the call must match the fields (MUST_MATCH) and is EXISTS_ONLY_FOR create")
     void theIdOutlivesARenameAndAStaleNameIsRefused(Scenario s) {

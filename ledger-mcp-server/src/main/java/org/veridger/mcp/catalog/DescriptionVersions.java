@@ -43,14 +43,14 @@ public class DescriptionVersions {
 
     @Autowired
     public DescriptionVersions(McpServerProperties server, MessageSourceAccessor modelMessages) {
-        this(Objects.requireNonNull(server, "server").getVersion(), Deprecations.PRODUCT, modelMessages);
+        this(server.getVersion(), Deprecations.PRODUCT, modelMessages);
     }
 
     /** The seam of the tests that name deprecations of their own; the product names those of {@link Deprecations#PRODUCT}. */
     DescriptionVersions(String serverVersion, Deprecations deprecations, MessageSourceAccessor messages) {
         this.serverVersion = Objects.requireNonNull(serverVersion, "serverVersion");
-        this.deprecations = Objects.requireNonNull(deprecations, "deprecations");
-        this.messages = Objects.requireNonNull(messages, "messages");
+        this.deprecations = deprecations;
+        this.messages = messages;
     }
 
     /** The version of the server (the version of the build). */

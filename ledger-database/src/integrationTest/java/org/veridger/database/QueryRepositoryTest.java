@@ -11,6 +11,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,10 +53,13 @@ import org.veridger.domain.value.MaxRows;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * REPO-025 .. REPO-028, REPO-034, REPO-036: row limits, keyset pages, search, day ranges, counts, merge chains.
+ * REPO-025 to REPO-028, REPO-034, REPO-036: row limits, keyset pages, search, day ranges, counts, merge chains.
  */
+@VeridgerKind("INT")
 @LedgerDataJdbcTest
 class QueryRepositoryTest {
 
@@ -117,6 +121,7 @@ class QueryRepositoryTest {
                 new PageSize(30, 30, false), new PageSize(1000, 30, false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1109")
     @DisplayName("REPO-025: one row more than the limit tells the list continues with the row limit of the product")
     @ParameterizedTest
     @MethodSource("pageSizes")
@@ -130,7 +135,7 @@ class QueryRepositoryTest {
         assertThat(spy.statements()).hasSize(1).allMatch(s -> s.endsWith(" FETCH FIRST ? ROWS ONLY"));
     }
 
-    private List<IssueId> walk(Project project, Order order, Position after) {
+    private List<IssueId> walk(Project project, Order order, @Nullable Position after) {
         KeysetPage<IssueSummary> page = queries.page(project.id(), Filter.NONE, new MaxRows(2), order, after);
         Stream<IssueId> here = page.rows().stream().map(IssueSummary::id);
         IssueSummary last = page.rows().getLast();
@@ -140,6 +145,7 @@ class QueryRepositoryTest {
                 : here.toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1110")
     @DisplayName("REPO-026: seven rows with the same time are walked exactly once in every order")
     @ParameterizedTest
     @EnumSource(Order.class)
@@ -175,6 +181,7 @@ class QueryRepositoryTest {
                 new Search(List.of("'; DROP TABLE project; --"), KeywordMatch.ANY, List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1111")
     @DisplayName("REPO-027: search is case insensitive and escapes like characters")
     @ParameterizedTest
     @MethodSource("searches")
@@ -188,13 +195,14 @@ class QueryRepositoryTest {
                 .as("injection text is data: the table survives").isPositive();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0175")
     @Test
     void repo027_aSearchWithoutKeywordsIsRefused() {
         assertThatThrownBy(() -> queries.search(seed.project().id(), List.of(), KeywordMatch.ANY, MaxRows.DEFAULT))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    private record Range(String name, Instant from, Instant to, List<String> titles) {
+    private record Range(String name, Instant from, @Nullable Instant to, List<String> titles) {
         @Override
         public String toString() {
             return name;
@@ -216,6 +224,7 @@ class QueryRepositoryTest {
                 new Range("open end", Instant.parse("2026-11-05T15:00:00Z"), null, List.of("t3")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1112")
     @DisplayName("REPO-028: day ranges are inclusive at both ends")
     @ParameterizedTest
     @MethodSource("ranges")
@@ -227,21 +236,15 @@ class QueryRepositoryTest {
                 .containsExactlyElementsOf(range.titles());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0174")
     @DisplayName("REPO-034: counts and the six attention kinds")
     @Test
     void repo034_countsAndTheSixAttentionKinds() {
         Project project = seed.project();
-        Issue openWithDeliv = seed.issue(project, 1, "open with deliverable", LedgerTestContext.START);
-        Issue openNoOwner = seed.issue(project, 2, "open no owner", LedgerTestContext.START);
-        Issue resolvedNoDeliv = LedgerTestContext.as(Seed.ALICE, () -> issues.save(
-                seed.issue(project, 3, "resolved", LedgerTestContext.START)
-                        .transitioned(IssueStatus.RESOLVED, null, LedgerTestContext.START)));
+        Seed.AttentionIssues seeded = seed.attentionIssues(project);
         Issue verifiedWithDeliv = LedgerTestContext.as(Seed.ALICE, () -> issues.save(
                 seed.issue(project, 4, "verified", LedgerTestContext.START)
                         .transitioned(IssueStatus.VERIFIED, null, LedgerTestContext.START)));
-        deliverables.insert(Deliverable.record(ids.next(Counter.DELIVERABLE), DeliverableTarget.ISSUE,
-                openWithDeliv.id().value(), CodeValue.of("CODE_PATCH"), "d".repeat(40), null, "first deliverable",
-                null, null, null, null, Seed.ALICE, LedgerTestContext.START));
         deliverables.insert(Deliverable.record(ids.next(Counter.DELIVERABLE), DeliverableTarget.ISSUE,
                 verifiedWithDeliv.id().value(), CodeValue.of("CODE_PATCH"), "e".repeat(40), null, "second deliverable",
                 null, null, null, null, Seed.ALICE, LedgerTestContext.START));
@@ -262,10 +265,11 @@ class QueryRepositoryTest {
         List<AttentionQueryRepository.Item> attention = attentionQueries
                 .page(project.id(), null, MaxRows.DEFAULT, null).rows();
         assertThat(attention).extracting(AttentionQueryRepository.Item::kind, AttentionQueryRepository.Item::id)
-                .contains(tuple(AttentionKind.OPEN_WITH_DELIVERABLE, openWithDeliv.id().value()),
-                        tuple(AttentionKind.OPEN_NO_OWNER, openNoOwner.id().value()),
-                        tuple(AttentionKind.OPEN_NO_OWNER, openWithDeliv.id().value()),
-                        tuple(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, resolvedNoDeliv.id().value()),
+                .contains(tuple(AttentionKind.OPEN_WITH_DELIVERABLE, seeded.openWithDeliverable().id().value()),
+                        tuple(AttentionKind.OPEN_NO_OWNER, seeded.openWithoutDeliverable().id().value()),
+                        tuple(AttentionKind.OPEN_NO_OWNER, seeded.openWithDeliverable().id().value()),
+                        tuple(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE,
+                                seeded.resolvedWithoutDeliverable().id().value()),
                         tuple(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED, completedSpec.id().value()),
                         tuple(AttentionKind.TASK_UNKNOWN, unknownTask.id().value()),
                         tuple(AttentionKind.DONE_NOT_VERIFIED, doneTask.id().value()));
@@ -274,12 +278,13 @@ class QueryRepositoryTest {
         assertThat(attention).hasSize(7);
         assertThat(queries.page(project.id(), new Filter(null, null, null, null, null,
                 null, AttentionKind.RESOLVED_WITHOUT_DELIVERABLE), MaxRows.DEFAULT, Order.OLDEST_FIRST, null).rows())
-                .extracting(IssueSummary::id).containsExactly(resolvedNoDeliv.id());
+                .extracting(IssueSummary::id).containsExactly(seeded.resolvedWithoutDeliverable().id());
         assertThatThrownBy(() -> queries.page(project.id(), new Filter(null, null, null,
                 null, null, null, AttentionKind.TASK_UNKNOWN), MaxRows.DEFAULT, Order.OLDEST_FIRST, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("issue attention kind");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0172")
     @DisplayName("REPO-036: a merge chain of depth50 is walked without recursive sql")
     @Test
     void repo036_aMergeChainOfDepth50IsWalkedWithoutRecursiveSql() {

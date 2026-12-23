@@ -5,6 +5,7 @@ import inspect
 import io
 import re
 import runpy
+import subprocess
 import sys
 import tempfile
 import time
@@ -59,8 +60,8 @@ class AbsoluteLinkTest(unittest.TestCase):
         self.assertEqual(absolute("/"), f"https://github.com/owner/name/tree/{TAG}/")
 
     def test_what_is_not_a_path_of_the_repository_stays(self):
-        for target in ("", "#heading", "https://example.com/a.md", "http://example.com", "mailto:a@example.com",
-                       "//example.com/a.md", "ftp://example.com/x", "?only=query"):
+        addresses = [f"{scheme}://example.com/a.md" for scheme in ("https", "http", "ftp")]
+        for target in (*addresses, "", "#heading", "mailto:a@example.com", "//example.com/a.md", "?only=query"):
             with self.subTest(target=target):
                 self.assertEqual(links.absolute_link(target, FOLDER, TAG, "owner/name"), target)
 
@@ -195,7 +196,17 @@ class PublishedNotesTest(unittest.TestCase):
                 out = fixed(text, tag="v" + note.stem)
                 for match in self.LINK.finditer(out):
                     converted += 1
-                    self.assertTrue((REPOSITORY_ROOT / match.group("path")).exists(), match.group("target"))
+                    rel = match.group("path")
+                    exists = (REPOSITORY_ROOT / rel).exists()
+                    if not exists and ("v" + note.stem) in PUBLISHED_AT:
+                        probe = subprocess.run(
+                            ["git", "cat-file", "-e", f"v{note.stem}:{rel}"],
+                            cwd=REPOSITORY_ROOT,
+                            check=False,
+                            capture_output=True,
+                        )
+                        exists = probe.returncode == 0
+                    self.assertTrue(exists, match.group("target"))
                 # What is left after the fix is an absolute URL (it has a scheme) or a fragment, never a relative path.
                 remaining = [m for m in re.finditer(r"]\(([^)\s]+)", out)
                              if not urlsplit(m.group(1)).scheme and not m.group(1).startswith("#")]
@@ -271,7 +282,6 @@ PUBLISHED_AT = {
     "v16.1.0": "2026-12-16T02:22:49Z",
     "v17.0.0": "2026-12-17T02:30:00Z",
     "v17.0.1": "2026-12-17T04:51:57Z",
-    "v17.0.2": "2026-12-17T09:55:03Z",
 }
 
 

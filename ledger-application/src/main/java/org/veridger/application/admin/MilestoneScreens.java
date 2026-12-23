@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
@@ -36,7 +36,7 @@ public class MilestoneScreens {
     private static final int UNMET_PREVIEW_LIMIT = 10;
 
     /** One unmet test case shown in the milestone workspace test summary card. */
-    public record UnmetCaseView(String caseId, String kindCode, String title, String testRef, String standing) {
+    public record UnmetCaseView(String caseId, String kindCode, String title, String standing) {
     }
 
     /** Test summary for a milestone workspace, bounded to O(1) summary row plus up to 10 unmet preview rows. */
@@ -52,12 +52,6 @@ public class MilestoneScreens {
     private final WorkRuleReadService workRules;
 
     public MilestoneScreens(ChoiceLists choices, MilestoneService milestones, ProjectAttributeService attributes,
-            TestStandings testStandings) {
-        this(choices, milestones, attributes, testStandings, null);
-    }
-
-    @Autowired
-    public MilestoneScreens(ChoiceLists choices, MilestoneService milestones, ProjectAttributeService attributes,
             TestStandings testStandings, WorkRuleReadService workRules) {
         this.choices = choices;
         this.milestones = milestones;
@@ -72,24 +66,25 @@ public class MilestoneScreens {
     }
 
     @Transactional(readOnly = true)
-    public PageModel page(String requested, String statusTab) {
+    public PageModel page(@Nullable String requested, @Nullable String statusTab) {
         return PageModel.of(pageModel(requested, MilestoneTab.parse(statusTab)));
     }
 
-    public void add(String project, String name, String description, Object input, FailurePage<PageModel> failure) {
+    public void add(@Nullable String project, @Nullable String name, @Nullable String description, Object input,
+            FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(pageModel(project, MilestoneStatus.ACTIVE.name(), "addForm", input)));
         milestones.add(project, name, description);
     }
 
     /** Renames the milestone of {@code milestoneId} or changes its description (the form names it by its id). */
-    public void update(String project, String milestoneId, String name, String description, Object input,
+    public void update(@Nullable String project, @Nullable String milestoneId, @Nullable String name, @Nullable String description, Object input,
             FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(pageModel(project, MilestoneTab.ALL, "editForm", input)));
         milestones.update(project, milestoneId, name, description);
     }
 
     public MilestoneService.BulkStatusResult changeStatus(String project, String milestoneId, String status,
-            boolean force, String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
+            boolean force, @Nullable String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
         String safeTab = MilestoneTab.orActive(currentTab);
         failure.show(() -> PageModel.of(pageModel(project, safeTab)));
         MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
@@ -114,14 +109,14 @@ public class MilestoneScreens {
     }
 
     @Transactional(readOnly = true)
-    public PageModel workspace(String project, String milestoneId, HistoryEntity kind, String after) {
+    public PageModel workspace(String project, String milestoneId, HistoryEntity kind, @Nullable String after) {
         return PageModel.of(workspaceModel(project, milestoneId, kind, after));
     }
 
     public void createItem(OwnerIdentity owner, String project, String milestoneId, HistoryEntity kind, ItemForm form,
             FailurePage<PageModel> failure) {
         failure.show(() -> {
-            Map<String, Object> model = workspaceModel(project, milestoneId, kind, null);
+            Map<String, @Nullable Object> model = workspaceModel(project, milestoneId, kind, null);
             model.put("form", form);
             model.put("operationKey", FormOperationKey.forForm(form.operationKey()));
             model.put("creating", true);
@@ -134,16 +129,16 @@ public class MilestoneScreens {
     public void changeItemLink(String project, String milestoneId, HistoryEntity kind, String itemId, boolean remove,
             FailurePage<PageModel> failure) {
         failure.show(() -> {
-            Map<String, Object> model = workspaceModel(project, milestoneId, kind, null);
+            Map<String, @Nullable Object> model = workspaceModel(project, milestoneId, kind, null);
             model.put("itemId", itemId);
             return PageModel.of(model);
         });
         milestones.changeItemLink(project, milestoneId, kind, itemId, !remove);
     }
 
-    private Map<String, Object> pageModel(String requested, String statusTab) {
+    private Map<String, @Nullable Object> pageModel(@Nullable String requested, String statusTab) {
         ProjectChoice choice = choices.project(requested);
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("choice", choice);
         model.put("statusTab", statusTab);
         if (choice.selected() != null) {
@@ -163,22 +158,24 @@ public class MilestoneScreens {
         return model;
     }
 
-    private Map<String, Object> pageModel(String requested, String statusTab, String formKey, Object form) {
-        Map<String, Object> model = pageModel(requested, statusTab);
+    private Map<String, @Nullable Object> pageModel(@Nullable String requested, String statusTab, String formKey,
+            Object form) {
+        Map<String, @Nullable Object> model = pageModel(requested, statusTab);
         model.put(formKey, form);
         return model;
     }
 
-    private Map<String, Object> workspaceModel(String project, String milestoneId, HistoryEntity kind, String after) {
+    private Map<String, @Nullable Object> workspaceModel(String project, String milestoneId, HistoryEntity kind,
+            @Nullable String after) {
         var result = milestones.items(project, milestoneId, kind, after, PAGE_SIZE);
         Readiness summary = findReadiness(milestones.readiness(project, true), milestoneId);
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("project", project);
         model.put("projectName", choices.projectName(project));
         model.put("workspace", result);
         model.put("readiness", summary);
         model.put("milestoneTests", milestoneTests(project, milestoneId));
-        model.put("beforeReleaseRules", workRules == null ? List.of() : workRules.beforeReleaseChecklist(project));
+        model.put("beforeReleaseRules", workRules.beforeReleaseChecklist(project));
         model.put("kind", kind.token());
         model.put("kinds", KINDS);
         model.put("after", after);
@@ -192,7 +189,7 @@ public class MilestoneScreens {
 
     private MilestoneTestsView milestoneTests(String project, String milestoneId) {
         ProjectAttributes attrs = attributes.of(project);
-        if (attrs == null || !attrs.testsEnabled()) {
+        if (!attrs.testsEnabled()) {
             return new MilestoneTestsView(false, false, false, 0, 0, 0, 0, 0, 0, List.of(), false);
         }
         TestStandings.MilestoneCoverage cov = testStandings.milestoneCoverage(project, milestoneId, UNMET_PREVIEW_LIMIT);
@@ -200,13 +197,13 @@ public class MilestoneScreens {
             return new MilestoneTestsView(true, attrs.testGate(), false, 0, 0, 0, 0, 0, 0, List.of(), false);
         }
         List<UnmetCaseView> preview = cov.preview().stream()
-                .map(c -> new UnmetCaseView(c.caseId(), c.kindCode(), c.title(), c.testRef(), c.standing().name()))
+                .map(c -> new UnmetCaseView(c.caseId(), c.kindCode(), c.title(), c.standing().name()))
                 .toList();
         return new MilestoneTestsView(true, attrs.testGate(), true, cov.members(), cov.met(), cov.failed(),
                 cov.notRun(), cov.waived(), cov.unmet(), preview, cov.hasMore());
     }
 
-    private static Readiness findReadiness(List<Readiness> entries, String milestoneId) {
+    private static @Nullable Readiness findReadiness(List<Readiness> entries, String milestoneId) {
         for (Readiness entry : entries) {
             if (Objects.equals(entry.id(), milestoneId)) {
                 return entry;

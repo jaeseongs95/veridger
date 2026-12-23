@@ -2,6 +2,11 @@
 
 package org.veridger.application.support;
 
+import static org.awaitility.Awaitility.await;
+
+import java.time.Duration;
+import java.util.Optional;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -10,19 +15,23 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.domain.error.ErrorCode;
 import org.veridger.testing.database.LockWaits;
 
 /**
  * A transaction on its own thread and its own connection that does its work and then stays open: the rows it changed stay locked until
  * {@link #release()}, which lets it commit, or {@link #rollBack()}, which rolls it back. The test starts a second statement on another
- * connection, waits until the database shows it waiting for this connection ({@link LockWaits}), and then releases. This is the two-connection race of the tests, made deterministic by
- * the database's own lock and not by the clock.
+ * connection, waits until the database shows it waiting for this connection ({@link LockWaits}), and then releases
+ * ({@link #commitBefore} does all of it). This is the two-connection race of the tests, made deterministic by the database's own lock
+ * and not by the clock.
  */
 public final class HeldTransaction<T> {
 
     private static final long SECONDS = 60;
 
+    private final LedgerAppContext ctx;
     private final CountDownLatch held = new CountDownLatch(1);
     private final CountDownLatch release = new CountDownLatch(1);
     private final AtomicInteger backend = new AtomicInteger();
@@ -30,6 +39,7 @@ public final class HeldTransaction<T> {
     private final Future<T> result;
 
     private HeldTransaction(LedgerAppContext ctx, Supplier<T> work) {
+        this.ctx = ctx;
         this.result = Parallel.start(() -> ctx.bean(TransactionTemplate.class).execute(status -> {
             try {
                 T value = work.get();
@@ -84,9 +94,62 @@ public final class HeldTransaction<T> {
         return result.get(SECONDS, TimeUnit.SECONDS);
     }
 
-    /** Lets the transaction end with a rollback, so nothing of its work stays, and returns what the work answered. */
-    public T rollBack() throws InterruptedException, ExecutionException, TimeoutException {
+    /**
+     * Starts {@code second} on its own connection once the work is done, requires the database to show it waiting for this
+     * transaction (a call that ends without waiting was not serialized and fails the test), and lets this transaction commit.
+     *
+     * @return what {@code second} answered
+     */
+    public <R> R commitBefore(Callable<R> second) throws InterruptedException, ExecutionException, TimeoutException {
+        int holder = awaitHeld();
+        Future<R> waiting = Parallel.start(second);
+        LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
+        release();
+        return waiting.get(SECONDS, TimeUnit.SECONDS);
+    }
+
+    /**
+     * Starts {@code second} on its own connection once the work is done, waits until the database shows it waiting for this
+     * transaction or until it has ended without waiting, and lets this transaction commit. For a race whose assertions refuse the
+     * outcome of a call that did not wait.
+     *
+     * @return what {@code second} ended with: no value for a success, the error code of a business failure
+     */
+    public Optional<ErrorCode> commitAgainst(ThrowingCallable second)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        int holder = awaitHeld();
+        Future<Optional<ErrorCode>> contender = Parallel.start(() -> Expect.outcome(second));
+        await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(10))
+                .until(() -> contender.isDone() || LockWaits.waitingFor(ctx.jdbc(), holder) > 0);
+        release();
+        return contender.get(SECONDS, TimeUnit.SECONDS);
+    }
+
+    /** Lets the transaction end with a rollback, so nothing of its work stays, and waits for that end. */
+    public void rollBack() throws InterruptedException, ExecutionException, TimeoutException {
         rollBack.set(true);
-        return release();
+        release();
+    }
+
+    /** What two operations ended with that waited in this order. */
+    public record Met<A, B>(A first, B second) {
+    }
+
+    /**
+     * Queues two operations behind this transaction, each on its own connection: starts {@code first} once the work is done and
+     * requires the database to show it waiting for this transaction, starts {@code second} and requires it to wait for the first
+     * one, and lets this transaction commit.
+     */
+    public <A, B> Met<A, B> commitBeforeBoth(Callable<A> first, Callable<B> second)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        int holder = awaitHeld();
+        Future<A> one = Parallel.start(first);
+        LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
+        int waiter = ctx.jdbc().sql("SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                + "AND :holder = ANY (pg_blocking_pids(pid))").param("holder", holder).query(Integer.class).single();
+        Future<B> two = Parallel.start(second);
+        LockWaits.awaitWaitingFor(ctx.jdbc(), waiter);
+        release();
+        return new Met<>(one.get(SECONDS, TimeUnit.SECONDS), two.get(SECONDS, TimeUnit.SECONDS));
     }
 }

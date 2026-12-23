@@ -6,9 +6,9 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
-import org.springframework.core.convert.ConversionService;
 import org.springframework.util.unit.DataSize;
 import org.veridger.mcp.config.LedgerMcpProperties;
 
@@ -39,7 +39,7 @@ public final class TestMcpProperties {
         // a converter of this Binder alone (an editor initializer makes one): the shared one of Boot fills its editors
         // lazily without a lock, test classes run concurrently, and a lost race leaves "no converter" (for example
         // String -> Path) cached for the whole JVM
-        return new Binder(List.of(new MapConfigurationPropertySource(prefixed)), null, (ConversionService) null, editors -> { })
+        return new Binder(List.of(new MapConfigurationPropertySource(prefixed)), null, null, ignored -> { })
                 .bindOrCreate("ledger.mcp", LedgerMcpProperties.class);
     }
 
@@ -51,14 +51,14 @@ public final class TestMcpProperties {
     }
 
     /** The settings with the default session settings and OAuth off. */
-    public static LedgerMcpProperties of(String token, List<String> allowedHosts, List<String> allowedOrigins,
+    public static LedgerMcpProperties of(@Nullable String token, List<String> allowedHosts, List<String> allowedOrigins,
             DataSize maxRequestSize, Duration codePollInterval) {
         return of(token, allowedHosts, allowedOrigins, maxRequestSize, codePollInterval, SESSION_IDLE_TIMEOUT,
                 MAX_SESSIONS, KEEP_ALIVE_INTERVAL);
     }
 
     /** The settings with OAuth off. */
-    public static LedgerMcpProperties of(String token, List<String> allowedHosts, List<String> allowedOrigins,
+    public static LedgerMcpProperties of(@Nullable String token, List<String> allowedHosts, List<String> allowedOrigins,
             DataSize maxRequestSize, Duration codePollInterval, Duration sessionIdleTimeout, long maxSessions,
             Duration keepAliveInterval) {
         return new LedgerMcpProperties(token, allowedHosts, allowedOrigins, maxRequestSize, codePollInterval,

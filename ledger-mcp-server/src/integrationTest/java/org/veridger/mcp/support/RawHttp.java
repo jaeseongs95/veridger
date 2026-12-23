@@ -210,11 +210,6 @@ public final class RawHttp {
         return wire.convertValue(response(reply).result(), McpSchema.CallToolResult.class);
     }
 
-    /** A value of the SDK (a structured content) as the record. */
-    public <T> T convert(Object value, Class<T> type) {
-        return mapper.convertValue(value, type);
-    }
-
     private CallToolRequest callRequest(String tool, Object arguments) {
         return CallToolRequest.builder(tool)
                 .arguments(wire, mapper.writeValueAsString(attester.stamp(tool, arguments))).build();

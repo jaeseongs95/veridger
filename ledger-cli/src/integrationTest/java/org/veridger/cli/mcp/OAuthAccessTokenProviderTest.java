@@ -46,6 +46,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -63,12 +64,16 @@ import org.veridger.files.WellKnownAccounts;
 import tools.jackson.databind.json.JsonMapper;
 import org.veridger.testing.Waits;
 import java.time.Duration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("INT")
 class OAuthAccessTokenProviderTest {
 
     @TempDir
     Path temporaryDirectory;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9231")
     @Test
     void persistsAndReusesAValidTokenAcrossProviderInstancesWithPrivateFiles() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -94,6 +99,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9232")
     @Test
     void refreshesExpiredAccessAndPersistsRotatedRefreshTokensForLaterProcesses() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -120,6 +126,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9233")
     @Test
     void invalidGrantStartsOneFreshBrowserLoginAndUsesTheNewRegistration() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -143,6 +150,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9234")
     @Test
     void transientRefreshFailurePreservesTheRefreshTokenAndDoesNotOpenTheBrowser() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -167,6 +175,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9235")
     @Test
     void simultaneousProviderInstancesSerializeRefreshAndReuseTheRotatedResult() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -200,6 +209,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9236")
     @Test
     void isolatesDifferentRequestPathsEvenWhenTheyShareAResourceMetadataOrigin() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -215,6 +225,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9237")
     @Test
     void rejectsAnotherOriginForgingMetadataForAResourceWithAnExistingCache() throws Exception {
         try (StubOAuthServer trusted = new StubOAuthServer();
@@ -234,6 +245,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9238")
     @Test
     void corruptCacheEntryFallsBackToAProtectedBrowserLogin() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -259,6 +271,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9239")
     @Test
     void requestsOfflineAccessOnlyWhenAuthorizationMetadataAdvertisesIt() throws Exception {
         Path supportedHome = profile("offline-supported");
@@ -287,6 +300,7 @@ class OAuthAccessTokenProviderTest {
     // a Windows home is usually not owned by the account and its folders inherit entries for the system and the
     // administrators. The tests below choose by what the file system can say (its attribute views), never by the name of the OS.
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9240")
     @Test
     void keepsTheCacheWhenTheParentFolderIsNotPrivateAndAnotherAccountMayOnlyRead() throws Exception {
         assumeAclFileSystem();
@@ -313,6 +327,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9241")
     @Test
     void signsInWithoutCacheAndWritesNothingWhenAnotherAccountMayChangeTheParentFolder() throws Exception {
         assumeAclFileSystem();
@@ -343,6 +358,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9242")
     @Test
     void signsInWithoutCacheWhenAnotherAccountMayChangeTheHome() throws Exception {
         assumeAclFileSystem();
@@ -360,6 +376,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9243")
     @Test
     void doesNotUseOrWriteIntoAnExistingCacheFolderThatAnotherAccountMayRead() throws Exception {
         assumeAclFileSystem();
@@ -383,6 +400,7 @@ class OAuthAccessTokenProviderTest {
      * refuses a folder or file that its account does not own. A test cannot run elevated, so it watches how the protection is
      * used: every path the cache creates must be settled with the owner taken over, never judged with the owner left as it is.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9244")
     @Test
     void takesOverTheOwnerOfEveryFolderAndFileItCreatesBeforeJudgingThem() throws Exception {
         Path home = profile("takes-owner");
@@ -413,10 +431,11 @@ class OAuthAccessTokenProviderTest {
         assertThat(settledAsItIs).isEmpty();
         assertThat(settledWithOwner).contains(".veridger", "oauth")
                 .anyMatch(name -> name.startsWith("lock-") && name.endsWith(".lck"))
-                .filteredOn(name -> name.startsWith(".oauth-") && name.endsWith(".tmp")).hasSize(2);
+                .filteredOn(name -> name.startsWith("..pinned-") && name.endsWith(".tmp")).hasSize(2);
         assertPrivateCache(home);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9245")
     @Test
     void refusesALinkInPlaceOfTheCacheFolderOrItsParent() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -453,6 +472,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9246")
     @Test
     void callbackServerExplicitlyBindsIpv4LoopbackMatchingRedirectUri() throws IOException {
         java.net.InetSocketAddress address = OAuthAccessTokenProvider.callbackBindAddress();
@@ -468,6 +488,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9247")
     @Test
     void aParentFolderOpenToOthersStaysRefusedWhereTheFileSystemHasPosixPermissions() throws Exception {
         assumeTrue(FileKind.of(temporaryDirectory) == FileKind.POSIX,
@@ -487,6 +508,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9248")
     @Test
     void unusableServerMetadataIsToldApartFromAFailedBrowserSignIn() throws Exception {
         Path home = profile("failure-kinds");
@@ -518,6 +540,7 @@ class OAuthAccessTokenProviderTest {
         return ((FailureException) failure).code();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9249")
     @Test
     void resourceMetadataThatIsMissingOrNamesNoResourceIsUnusable() throws Exception {
         try (StubOAuthServer missing = new StubOAuthServer(); StubOAuthServer noResource = new StubOAuthServer()) {
@@ -534,6 +557,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9250")
     @Test
     void theMetadataOfTheOriginIsUsedWhenTheOneOfThePathNamesNoAuthorizationServer() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -549,6 +573,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9251")
     @Test
     void theAuthorizationMetadataOfTheIssuerIsUsedWhenTheOneOfTheResourceIsIncomplete() throws Exception {
         try (StubOAuthServer resource = new StubOAuthServer(); StubOAuthServer issuer = new StubOAuthServer()) {
@@ -565,6 +590,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9252")
     @Test
     void authorizationMetadataWithoutAnIssuerTakesTheAuthorizationServerOfTheResource() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -579,6 +605,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9253")
     @Test
     void authorizationMetadataThatStaysIncompleteOrNamesAnIssuerNobodyListedIsUnusable() throws Exception {
         try (StubOAuthServer incomplete = new StubOAuthServer(); StubOAuthServer foreign = new StubOAuthServer();
@@ -599,6 +626,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9254")
     @Test
     void aResourceThatIsNotAnHttpAddressWithoutUserInformationOrFragmentIsUnusable() throws Exception {
         int number = 0;
@@ -615,6 +643,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9255")
     @Test
     void aRegistrationThatIsRefusedOrGivesNoClientEndsTheSignIn() throws Exception {
         try (StubOAuthServer refused = new StubOAuthServer(); StubOAuthServer noClient = new StubOAuthServer()) {
@@ -632,6 +661,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9256")
     @Test
     @DisplayName("a redirect with the right state that carries an error, no code, or an error and a code ends the sign-in and nothing is stored")
     void aCallbackWithAnErrorOrWithoutACodeEndsTheSignInAndNothingIsStored() throws Exception {
@@ -684,6 +714,7 @@ class OAuthAccessTokenProviderTest {
                 cacheDirectory(profile(name))), new CopyOnWriteArrayList<String>()::add, browser, Clock.systemUTC());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9257")
     @Test
     @DisplayName("an authorization endpoint that is a file, a share, a script, ftp or plain http of a remote host is unusable metadata, the browser is not opened and nothing is registered")
     void anAuthorizationEndpointThatBreaksTheAddressRuleIsUnusableMetadata() throws Exception {
@@ -706,6 +737,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9258")
     @Test
     @DisplayName("a registration endpoint, a token endpoint or an issuer that is plain http of a remote host is unusable metadata, and nothing is registered or asked for a token")
     void aRegistrationTokenOrIssuerAddressOfARemoteHostInPlainHttpIsUnusableMetadata() throws Exception {
@@ -734,6 +766,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9259")
     @Test
     @DisplayName("a metadata document behind up to three redirects (of any of the five statuses, relative or loopback addresses) is read, a fourth redirect is not followed")
     void metadataRedirectsAreFollowedUpToThreeTimes() throws Exception {
@@ -775,6 +808,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9260")
     @Test
     @DisplayName("a metadata redirect to an address that breaks the rule (user information, ftp, a file, plain http of a remote host) or without a target is not followed")
     void aMetadataRedirectThatBreaksTheAddressRuleIsNotFollowed() throws Exception {
@@ -799,6 +833,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9261")
     @Test
     @DisplayName("a metadata document of exactly 256 KiB is read, one byte more is unusable metadata")
     void aMetadataDocumentLongerThanTheLimitIsUnusable() throws Exception {
@@ -833,6 +868,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9262")
     @Test
     @DisplayName("the answer to a client registration of exactly 256 KiB is read, one byte more ends the sign-in before the browser is opened")
     void aRegistrationAnswerLongerThanTheLimitEndsTheSignIn() throws Exception {
@@ -855,6 +891,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9263")
     @Test
     @DisplayName("a redirect to the loopback address with a wrong state, or none, is answered 400 and ignored, and the sign-in finishes with the redirect that carries the right state")
     void aRequestWithAWrongOrMissingStateDoesNotEndTheSignIn() throws Exception {
@@ -878,6 +915,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9264")
     @Test
     @DisplayName("a request of another method than GET, also with the right state, is answered 405 with Allow: GET and ignored")
     void aRequestOfAnotherMethodIsRefusedAndIgnored() throws Exception {
@@ -905,6 +943,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9265")
     @Test
     @DisplayName("once the sign-in is decided, a later request with the right state is answered with that result and changes nothing")
     void aLaterRequestDoesNotChangeTheDecidedResult() throws Exception {
@@ -940,6 +979,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9266")
     @Test
     @DisplayName("a state that is shorter, longer, empty, differs in its first or last character, or carries an encoded NUL is refused, and the right one is accepted")
     void everyStateThatIsNotTheRightOneIsRefused() throws Exception {
@@ -968,6 +1008,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9267")
     @Test
     @DisplayName("the endpoints of the metadata are used in their normal form: an authorization endpoint in upper case with a query is opened in lower case with the query kept")
     void anAuthorizationEndpointWithAQueryIsOpenedInItsNormalForm() throws Exception {
@@ -1001,13 +1042,14 @@ class OAuthAccessTokenProviderTest {
         return cache;
     }
 
-    private static OAuthTokenCache.Entry cached(StubOAuthServer server, String tokenEndpoint, String refreshToken,
+    private static OAuthTokenCache.Entry cached(StubOAuthServer server, String tokenEndpoint, @Nullable String refreshToken,
             long expiresAt) {
         String resource = server.origin();
         return new OAuthTokenCache.Entry(server.origin() + "/mcp", resource, resource, "client-cached",
                 "http://127.0.0.1:9/oauth/callback", tokenEndpoint, "access-cached", refreshToken, expiresAt);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9268")
     @Test
     void aCacheThatCannotBeReadOrReleasedIsToldAndTheSignInGoesOnWithoutIt() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -1026,6 +1068,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9269")
     @Test
     void aCacheThatCannotBeWrittenIsToldWithTheKindOfTheFailureWhenItHasNoMessage() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -1044,6 +1087,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9270")
     @Test
     void aCacheThatCannotBeReleasedAfterASuccessfulSignInIsToldOnce() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -1062,6 +1106,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9271")
     @Test
     void aCacheThatCannotDropARejectedCredentialIsToldAndAFreshSignInFollows() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -1083,6 +1128,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9272")
     @Test
     void aCredentialThatCannotBeJudgedExpiredIsRefreshed() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -1103,17 +1149,17 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9273")
     @Test
     void aCredentialOfAnotherTokenEndpointOrWithoutARefreshTokenStartsAFreshSignIn() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < 3; i++) {
                 server.tokenResponse(200, token("access-" + i, "refresh-" + i, 3600));
             }
             long later = System.currentTimeMillis() + 3_600_000L;
             List<OAuthTokenCache.Entry> unusable = List.of(
                     cached(server, server.origin() + "/elsewhere", "refresh-old", later),
                     cached(server, "not a valid endpoint", "refresh-old", later),
-                    cached(server, null, "refresh-old", later),
                     cached(server, server.origin() + "/token", null, 1L));
             AtomicInteger browserCalls = new AtomicInteger();
 
@@ -1127,11 +1173,12 @@ class OAuthAccessTokenProviderTest {
 
                 assertThat(access).isEqualTo("access-" + i);
             }
-            assertThat(browserCalls).hasValue(4);
+            assertThat(browserCalls).hasValue(unusable.size());
             assertThat(server.refreshRequests()).isEmpty();
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9274")
     @Test
     @DisplayName("metadata validation rejects plain http loopback targets when https is required and a malformed callback query returns 400")
     void metadataRejectsLoopbackHttpWhenHttpsRequiredAndMalformedCallbackReturns400() throws Exception {
@@ -1359,7 +1406,7 @@ class OAuthAccessTokenProviderTest {
         assertThat(authorization.get("code_challenge")).isEqualTo(expected);
     }
 
-    private static String token(String accessToken, String refreshToken, long expiresInSeconds) {
+    private static String token(String accessToken, @Nullable String refreshToken, long expiresInSeconds) {
         String refresh = refreshToken == null ? "" : ",\"refresh_token\":\"" + refreshToken + "\"";
         return "{\"access_token\":\"" + accessToken + "\",\"token_type\":\"Bearer\",\"expires_in\":"
                 + expiresInSeconds + refresh + "}";
@@ -1369,7 +1416,7 @@ class OAuthAccessTokenProviderTest {
         return QueryParameters.parse(query);
     }
 
-    private record Redirect(int status, String location) {
+    private record Redirect(int status, @Nullable String location) {
     }
 
     private record TokenResponse(int status, String body) {
@@ -1381,8 +1428,8 @@ class OAuthAccessTokenProviderTest {
         private final List<String> registrationRequests = new CopyOnWriteArrayList<>();
         private final List<Map<String, String>> tokenRequests = new CopyOnWriteArrayList<>();
         private final ConcurrentLinkedQueue<TokenResponse> tokenResponses = new ConcurrentLinkedQueue<>();
-        private final List<String> scopesSupported;
-        private volatile String resourceOverride;
+        private final @Nullable List<String> scopesSupported;
+        private volatile @Nullable String resourceOverride;
         private volatile long tokenDelayMillis;
         private final AtomicInteger clientSequence = new AtomicInteger();
         private final Map<String, TokenResponse> overrides = new java.util.concurrent.ConcurrentHashMap<>();
@@ -1393,7 +1440,7 @@ class OAuthAccessTokenProviderTest {
             this(null);
         }
 
-        private StubOAuthServer(List<String> scopesSupported) throws IOException {
+        private StubOAuthServer(@Nullable List<String> scopesSupported) throws IOException {
             this.scopesSupported = scopesSupported;
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/", this::handle);
@@ -1418,7 +1465,7 @@ class OAuthAccessTokenProviderTest {
         }
 
         /** Answers {@code path} with a redirect of this status to {@code location} (no {@code Location} header when null). */
-        void redirect(String path, int status, String location) {
+        void redirect(String path, int status, @Nullable String location) {
             redirects.put(path, new Redirect(status, location));
         }
 

@@ -12,6 +12,8 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.AttestationVerifier;
 import org.veridger.application.gate.CompositeMcpCallerResolver;
 import org.veridger.application.gate.McpCallerResolver.Proof;
@@ -25,10 +27,12 @@ import org.veridger.domain.value.AuthorId;
  * Verifies that an OAuth 2.1 transport-bound caller in {@link CallerScope} can never be overridden by a
  * {@code _hostAttestation} argument, even when that attestation would otherwise verify as another author.
  */
+@VeridgerKind("UNIT")
 class CompositeMcpCallerResolverTest {
 
     private static final ToolCall CALL = new ToolCall.Named("ledger_issue_save");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6003")
     @Test
     @DisplayName("OAuth CallerScope unconditionally refuses non-blank _hostAttestation without consulting AttestationVerifier")
     void oauthCallerScopeRejectsHostAttestation() throws Exception {

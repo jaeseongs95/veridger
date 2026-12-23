@@ -8,9 +8,11 @@ import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.value.AuthorId;
 
 /** The CI tokens and their exchange tokens. */
+@VeridgerKind("UNIT")
 class CiTokenTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T10:00:00Z");
@@ -18,7 +20,7 @@ class CiTokenTest {
     private static final Instant T_EXP = T0.plusSeconds(3600);
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.CiAndOAuthDomainBoundaryTest.ciTokenBoundaries()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2089")
     @DisplayName("CiToken enforces expiry and revocation boundaries for isRevoked, isExpired, and isLive")
     void ciTokenBoundaries() {
         CiToken live = new CiToken("ct_1", "DEMO", "ms_1", "nightly", "vdu_12345678", "hash", CiToken.UPLOAD_SCOPE,
@@ -38,7 +40,7 @@ class CiTokenTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.CiAndOAuthDomainBoundaryTest.ciExchangeTokenBoundaries()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2087")
     @DisplayName("CiExchangeToken enforces expiry, revocation, and upload-vs-sync scope boundaries")
     void ciExchangeTokenBoundaries() {
         CiExchangeToken liveSync = new CiExchangeToken("cx_1", "tp_1", "DEMO", "h1", CiExchangeToken.UPLOAD_AND_SYNC,

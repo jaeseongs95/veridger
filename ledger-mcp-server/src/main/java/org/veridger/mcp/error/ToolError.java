@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The structured content of a failed tool call: the error token of the contract, the message in English and the
@@ -17,9 +18,12 @@ public record ToolError(@JsonProperty("code") String code, @JsonProperty("messag
         @JsonProperty("details") @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> details,
         @JsonProperty("issues") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Issue> issues) {
 
-    public ToolError {
-        details = details == null ? Map.of() : Map.copyOf(details);
-        issues = issues == null ? List.of() : List.copyOf(issues);
+    public ToolError(String code, String message, @Nullable Map<String, List<String>> details,
+            @Nullable List<Issue> issues) {
+        this.code = code;
+        this.message = message;
+        this.details = details == null ? Map.of() : Map.copyOf(details);
+        this.issues = issues == null ? List.of() : List.copyOf(issues);
     }
 
     /** One thing wrong with an argument: where, why (in English) and the allowed values when the set is closed. */
@@ -27,8 +31,10 @@ public record ToolError(@JsonProperty("code") String code, @JsonProperty("messag
     public record Issue(@JsonProperty("path") String path, @JsonProperty("reason") String reason,
             @JsonProperty("allowed") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> allowed) {
 
-        public Issue {
-            allowed = allowed == null ? List.of() : List.copyOf(allowed);
+        public Issue(String path, String reason, @Nullable List<String> allowed) {
+            this.path = path;
+            this.reason = reason;
+            this.allowed = allowed == null ? List.of() : List.copyOf(allowed);
         }
     }
 }

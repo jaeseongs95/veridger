@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.VerificationReadService;
 
 /**
@@ -20,15 +21,16 @@ public final class VerificationOutputs {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Target(@JsonProperty("entity") String entity, @JsonProperty("id") String id,
-            @JsonProperty("title") String title, @JsonProperty("state") String state,
+            @JsonProperty("title") @Nullable String title, @JsonProperty("state") @Nullable String state,
             @JsonProperty("found") boolean found) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Item(@JsonProperty("no") int no, @JsonProperty("what") String what, @JsonProperty("how") String how,
-            @JsonProperty("expected") String expected, @JsonProperty("actual") String actual,
-            @JsonProperty("outcome") String outcome, @JsonProperty("rule_id") String ruleId,
-            @JsonProperty("rule_ver_no") Long ruleVerNo) {
+    public record Item(@JsonProperty("no") int no, @JsonProperty("what") String what,
+            @JsonProperty("how") @Nullable String how,
+            @JsonProperty("expected") @Nullable String expected, @JsonProperty("actual") @Nullable String actual,
+            @JsonProperty("outcome") String outcome, @JsonProperty("rule_id") @Nullable String ruleId,
+            @JsonProperty("rule_ver_no") @Nullable Long ruleVerNo) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -40,11 +42,13 @@ public final class VerificationOutputs {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Verification(@JsonProperty("id") String id, @JsonProperty("project_id") String projectId,
             @JsonProperty("result") String result, @JsonProperty("retracted") boolean retracted,
-            @JsonProperty("method_summary") String methodSummary, @JsonProperty("environment") String environment,
+            @JsonProperty("method_summary") String methodSummary,
+            @JsonProperty("environment") @Nullable String environment,
             @JsonProperty("performed_at") Instant performedAt, @JsonProperty("recorded_at") Instant recordedAt,
             @JsonProperty("performed_by") String performedBy, @JsonProperty("targets") List<Target> targets,
             @JsonProperty("items") List<Item> items, @JsonProperty("attachment_ids") List<String> attachmentIds,
-            @JsonProperty("retraction") Retraction retraction, @JsonProperty("history_id") Long historyId,
+            @JsonProperty("retraction") @Nullable Retraction retraction,
+            @JsonProperty("history_id") @Nullable Long historyId,
             @JsonProperty("rule_checks") @JsonInclude(JsonInclude.Include.NON_EMPTY)
             List<WorkRuleOutputs.RuleCheck> ruleChecks) {
     }
@@ -69,7 +73,7 @@ public final class VerificationOutputs {
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record State(@JsonProperty("required") boolean required, @JsonProperty("enforced") boolean enforced,
-            @JsonProperty("status") String status, @JsonProperty("latest") Summary latest,
+            @JsonProperty("status") String status, @JsonProperty("latest") @Nullable Summary latest,
             @JsonProperty("recent") List<Summary> recent, @JsonProperty("total") long total,
             @JsonProperty("waivers") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Waiver> waivers,
             @JsonProperty("rule_checks") @JsonInclude(JsonInclude.Include.NON_EMPTY)
@@ -78,19 +82,20 @@ public final class VerificationOutputs {
 
     /** One row of the list: a record ({@code kind} verification) or a waived completion ({@code kind} waiver). */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Row(@JsonProperty("kind") String kind, @JsonProperty("at") Instant at, @JsonProperty("id") String id,
-            @JsonProperty("history_id") Long historyId, @JsonProperty("project_id") String projectId,
-            @JsonProperty("result") String result, @JsonProperty("retracted") Boolean retracted,
-            @JsonProperty("actor") String actor, @JsonProperty("items") Integer items,
-            @JsonProperty("failed_items") Integer failed, @JsonProperty("evidence") Integer evidence,
-            @JsonProperty("targets") List<Target> targets, @JsonProperty("to_state") String toState,
-            @JsonProperty("reason") String reason) {
+    public record Row(@JsonProperty("kind") String kind, @JsonProperty("at") Instant at,
+            @JsonProperty("id") @Nullable String id,
+            @JsonProperty("history_id") @Nullable Long historyId, @JsonProperty("project_id") String projectId,
+            @JsonProperty("result") @Nullable String result, @JsonProperty("retracted") @Nullable Boolean retracted,
+            @JsonProperty("actor") String actor, @JsonProperty("items") @Nullable Integer items,
+            @JsonProperty("failed_items") @Nullable Integer failed, @JsonProperty("evidence") @Nullable Integer evidence,
+            @JsonProperty("targets") List<Target> targets, @JsonProperty("to_state") @Nullable String toState,
+            @JsonProperty("reason") @Nullable String reason) {
     }
 
     /** A page of the list with the counts of each kind for the same filters. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Page(@JsonProperty("items") List<Row> items, @JsonProperty("truncated") boolean truncated,
-            @JsonProperty("next_cursor") String nextCursor, @JsonProperty("passed") long passed,
+            @JsonProperty("next_cursor") @Nullable String nextCursor, @JsonProperty("passed") long passed,
             @JsonProperty("failed") long failed, @JsonProperty("retracted") long retracted,
             @JsonProperty("waived") long waived) {
     }
@@ -110,12 +115,13 @@ public final class VerificationOutputs {
     }
 
     private static Summary summary(VerificationReadService.Summary s) {
-        return s == null ? null : new Summary(s.id(), s.result(), s.retracted(), s.performedAt(), s.recordedAt(),
+        return new Summary(s.id(), s.result(), s.retracted(), s.performedAt(), s.recordedAt(),
                 s.performedBy(), s.items(), s.failed());
     }
 
     public static State state(VerificationReadService.ForTarget f) {
-        return new State(f.required(), f.enforced(), f.status(), summary(f.latest()),
+        VerificationReadService.Summary latest = f.latest();
+        return new State(f.required(), f.enforced(), f.status(), latest == null ? null : summary(latest),
                 f.recent().stream().map(VerificationOutputs::summary).toList(), f.total(),
                 f.waivers().stream().map(w -> new Waiver(w.historyId(), w.toState(), w.reason(), w.waivedBy(), w.waivedAt()))
                         .toList(), WorkRuleOutputs.ruleChecks(f.ruleChecks()));

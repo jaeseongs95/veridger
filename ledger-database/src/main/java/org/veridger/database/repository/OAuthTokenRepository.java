@@ -9,7 +9,9 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -28,8 +30,8 @@ public class OAuthTokenRepository {
     }
 
     /** Server-side filters for the OAuth connections tab (any null field is ignored). */
-    public record FamilyFilter(boolean liveOnly, String clientId, String authorId, String projectId,
-            Instant refreshedAfter) {
+    public record FamilyFilter(boolean liveOnly, @Nullable String clientId, @Nullable String authorId,
+            @Nullable String projectId, @Nullable Instant refreshedAfter) {
     }
 
     /**
@@ -84,7 +86,7 @@ public class OAuthTokenRepository {
     public Optional<OAuthTokenFamily> findFamily(String familyId) {
         return jdbc.sql("SELECT " + FAMILY_COLUMNS + " FROM oauth_token_family WHERE family_id = :id")
                 .param("id", familyId)
-                .query((rs, n) -> readFamily(rs))
+                .query((rs, _) -> readFamily(rs))
                 .optional();
     }
 
@@ -92,14 +94,14 @@ public class OAuthTokenRepository {
         return jdbc.sql("SELECT token_hash, family_id, issued_at, rotated_at FROM oauth_refresh_token "
                 + "WHERE token_hash = :hash")
                 .param("hash", tokenHash)
-                .query((rs, n) -> readToken(rs))
+                .query((rs, _) -> readToken(rs))
                 .optional();
     }
 
     public List<OAuthTokenFamily> findAllFamiliesOrdered() {
         return jdbc.sql("SELECT " + FAMILY_COLUMNS + " FROM oauth_token_family "
-                + "ORDER BY created_at DESC, family_id ASC")
-                .query((rs, n) -> readFamily(rs))
+                + "ORDER BY created_at DESC, family_id")
+                .query((rs, _) -> readFamily(rs))
                 .list();
     }
 
@@ -112,14 +114,15 @@ public class OAuthTokenRepository {
      * {@code liveOnly} keeps the families that can still be used at {@code now} (not revoked, not expired, their client not
      * revoked).
      */
-    public List<OAuthTokenFamily> familyPage(boolean liveOnly, Instant now, CreatedKey after, int limit) {
+    public List<OAuthTokenFamily> familyPage(boolean liveOnly, Instant now, @Nullable CreatedKey after, int limit) {
         return familyPageFiltered(new FamilyFilter(liveOnly, null, null, null, null), now, after, limit);
     }
 
     /**
      * Keyset-paged token families matching optional client, author, active project-grant, and last-refreshed filters.
      */
-    public List<OAuthTokenFamily> familyPageFiltered(FamilyFilter filter, Instant now, CreatedKey after, int limit) {
+    public List<OAuthTokenFamily> familyPageFiltered(FamilyFilter filter, Instant now, @Nullable CreatedKey after,
+            int limit) {
         StringBuilder statement = new StringBuilder("SELECT " + prefixedFamilyColumns()
                 + " FROM oauth_token_family f WHERE 1 = 1");
         if (filter.liveOnly()) {
@@ -163,7 +166,7 @@ public class OAuthTokenRepository {
         if (after != null) {
             spec = spec.param("afterAt", UtcTime.toDb(after.createdAt())).param("afterId", after.id());
         }
-        return spec.query((rs, n) -> readFamily(rs)).list();
+        return spec.query((rs, _) -> readFamily(rs)).list();
     }
 
     /** How many families there are, and how many of them can still be used at {@code now}. */
@@ -171,11 +174,11 @@ public class OAuthTokenRepository {
         return jdbc.sql("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN " + LIVE_FAMILY + " THEN 1 ELSE 0 END), 0) AS live "
                 + "FROM oauth_token_family f")
                 .param("now", UtcTime.toDb(now))
-                .query((rs, n) -> new OAuthClientRepository.Totals(rs.getLong("total"), rs.getLong("live"))).single();
+                .query((rs, _) -> new OAuthClientRepository.Totals(rs.getLong("total"), rs.getLong("live"))).single();
     }
 
     /** For each of the clients, how many of its families are not revoked and not expired at {@code now} (none: absent). */
-    public Map<String, Long> countLiveFamiliesByClient(List<String> clientIds, Instant now) {
+    public Map<String, Long> countLiveFamiliesByClient(@Nullable List<String> clientIds, Instant now) {
         Map<String, Long> counts = new HashMap<>();
         if (clientIds == null || clientIds.isEmpty()) {
             return counts;
@@ -186,7 +189,7 @@ public class OAuthTokenRepository {
                     + "AND revoked_at IS NULL AND expires_at > :now GROUP BY client_id")
                     .param("ids", chunk)
                     .param("now", nowParam)
-                    .query((rs, n) -> Map.entry(rs.getString("client_id"), rs.getLong("live")))
+                    .query((rs, _) -> Map.entry(rs.getString("client_id"), rs.getLong("live")))
                     .list().forEach(row -> counts.put(row.getKey(), row.getValue()));
         }
         return counts;
@@ -202,9 +205,9 @@ public class OAuthTokenRepository {
 
     public List<OAuthTokenFamily> findLiveFamilies(Instant now) {
         return jdbc.sql("SELECT " + FAMILY_COLUMNS + " FROM oauth_token_family "
-                + "WHERE revoked_at IS NULL AND expires_at > :now ORDER BY refreshed_at DESC, family_id ASC")
+                + "WHERE revoked_at IS NULL AND expires_at > :now ORDER BY refreshed_at DESC, family_id")
                 .param("now", UtcTime.toDb(now))
-                .query((rs, n) -> readFamily(rs))
+                .query((rs, _) -> readFamily(rs))
                 .list();
     }
 
@@ -228,7 +231,7 @@ public class OAuthTokenRepository {
         return jdbc.sql(select)
                 .param("now", UtcTime.toDb(now))
                 .param("row_count", limit)
-                .query((rs, n) -> readFamily(rs))
+                .query((rs, _) -> readFamily(rs))
                 .list();
     }
 
@@ -275,7 +278,9 @@ public class OAuthTokenRepository {
     }
 
     public boolean revokeFamily(String familyId, Instant revokedAt, String revokedBy, OAuthRevocationReason reason) {
-        return jdbc.sql("UPDATE oauth_token_family SET revoked_at = :at, revoked_by = :by, "
+        // the end is never before the beginning: the clock may have been set back in between
+        return jdbc.sql("UPDATE oauth_token_family SET revoked_at = CASE WHEN created_at > :at THEN created_at ELSE :at END, "
+                + "revoked_by = :by, "
                 + "revocation_reason = :reason WHERE family_id = :id AND revoked_at IS NULL")
                 .param("at", UtcTime.toDb(revokedAt))
                 .param("by", revokedBy)
@@ -293,7 +298,7 @@ public class OAuthTokenRepository {
         List<String> familyIds = jdbc.sql("SELECT family_id FROM oauth_token_family "
                 + "WHERE client_id = :clientId AND revoked_at IS NULL")
                 .param("clientId", clientId)
-                .query(String.class)
+                .query((rs, _) -> rs.getString(1))
                 .list();
         int revoked = 0;
         for (String familyId : familyIds.stream().sorted(FAMILY_LOCK_ORDER).toList()) {
@@ -311,7 +316,7 @@ public class OAuthTokenRepository {
         List<String> familyIds = jdbc.sql("SELECT family_id FROM oauth_token_family "
                 + "WHERE revoked_at IS NULL AND expires_at > :now")
                 .param("now", UtcTime.toDb(now))
-                .query(String.class)
+                .query((rs, _) -> rs.getString(1))
                 .list();
         int revoked = 0;
         for (String familyId : familyIds.stream().sorted(FAMILY_LOCK_ORDER).toList()) {
@@ -339,7 +344,7 @@ public class OAuthTokenRepository {
         List<String> familyIds = jdbc.sql(selectSql)
                 .param("cutoff", UtcTime.toDb(cutoff))
                 .param("row_count", batchSize)
-                .query(String.class)
+                .query((rs, _) -> rs.getString(1))
                 .list();
         if (familyIds.isEmpty()) {
             return new PruneResult(0, 0);
@@ -379,9 +384,9 @@ public class OAuthTokenRepository {
                 rs.getString("resource_uri"),
                 rs.getString("granted_scopes"),
                 rs.getString("approved_by"),
-                UtcTime.read(rs, "created_at"),
-                UtcTime.read(rs, "refreshed_at"),
-                UtcTime.read(rs, "expires_at"),
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "refreshed_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "expires_at")),
                 UtcTime.read(rs, "revoked_at"),
                 rs.getString("revoked_by"),
                 reason == null ? null : OAuthRevocationReason.valueOf(reason));
@@ -391,7 +396,7 @@ public class OAuthTokenRepository {
         return new OAuthRefreshToken(
                 rs.getString("token_hash"),
                 rs.getString("family_id"),
-                UtcTime.read(rs, "issued_at"),
+                Objects.requireNonNull(UtcTime.read(rs, "issued_at")),
                 UtcTime.read(rs, "rotated_at"));
     }
 }

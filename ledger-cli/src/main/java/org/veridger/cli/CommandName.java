@@ -2,6 +2,8 @@
 
 package org.veridger.cli;
 
+import java.util.List;
+
 /**
  * The name of a command of a program that is built on the command line machinery of this module (the runner, the refusals and
  * the usage report). {@link CliCommand} is the set of the commands of {@code ledger-cli}; another program (the migration tool) has
@@ -15,11 +17,6 @@ public interface CommandName extends java.io.Serializable {
     /** Message key of the command line of this command in the usage text. */
     String usageKey();
 
-    /** Whether the command works on the ledger database. */
-    boolean usesDatabase();
-
-    /** Message key of the first line of the usage text of the program this command belongs to (it names the program). */
-    default String usageHeaderKey() {
-        return "usage.header";
-    }
+    /** Whether the command works on the ledger database when these are the operands after its name. */
+    boolean usesDatabase(List<String> operands);
 }

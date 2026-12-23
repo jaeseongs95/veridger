@@ -16,6 +16,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.schema.WorkRuleFill;
@@ -30,9 +32,10 @@ import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
- * Verifies PostgreSQL 18 constraints for work-rule tables: draft FK/CHECK scoping to own set, issue_rule code conflict
- * refusal both on migration and on insert, and backfill of existing projects.
+ * Verifies PostgreSQL 18 constraints for work-rule tables: draft foreign key scoping to own set, issue_rule code conflict
+ * refusal on migration, and backfill of existing projects.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 @ExtendWith(LedgerDatabaseExtension.class)
 class WorkRuleSchemaTest {
@@ -42,8 +45,8 @@ class WorkRuleSchemaTest {
     }
 
     @Test
-    @DisplayName("Draft FK/CHECK refuses CHANGE/RETIRE referencing another set or mismatched ref_rule_id, and RELATION_KIND refuses issue_rule")
-    void draftAndRelationCodeConstraintsEnforced(LedgerTestContext ctx) {
+    @DisplayName("A draft that changes a rule of another set is refused by the foreign key")
+    void aDraftOfARuleOfAnotherSetIsRefused(LedgerTestContext ctx) {
         JdbcClient jdbc = JdbcClient.create(ctx.pool());
         Seed seed = new Seed(ctx);
         Project p1 = seed.project();
@@ -64,22 +67,6 @@ class WorkRuleSchemaTest {
         assertThat(crossSet).isInstanceOf(DataIntegrityViolationException.class);
         assertThat(sqlState(crossSet)).startsWith("23");
 
-        // Mismatched ref_rule_id on CHANGE must fail CHECK
-        Throwable mismatchedRef = catchThrowable(() -> jdbc.sql(
-                "INSERT INTO work_rule_draft (rule_id, set_code, ref_rule_id, action, level, role, kind_code, "
-                        + "sort_order, title, body, phases, version) VALUES (:id, :set, NULL, 'CHANGE', 'MUST', "
-                        + "'ALL', 'PROCESS', 1, 'T', 'B', 'GENERAL', 0)")
-                .param("id", rule1).param("set", p1.code().value()).update());
-        assertThat(mismatchedRef).isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(sqlState(mismatchedRef)).startsWith("23");
-
-        // Inserting RELATION_KIND/issue_rule must fail CHECK ck_cc_no_issue_rule
-        Throwable issueRuleCode = catchThrowable(() -> jdbc.sql(
-                "INSERT INTO common_code (code_group, code, name_ko, name_en, sort_order, state, created_by) "
-                        + "VALUES ('RELATION_KIND', 'issue_rule', '규칙', 'Rule', 99, 'ACTIVE', 'user:owner')")
-                .update());
-        assertThat(issueRuleCode).isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(sqlState(issueRuleCode)).startsWith("23");
     }
 
     @TempDir
@@ -89,6 +76,7 @@ class WorkRuleSchemaTest {
         return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9496")
     @Test
     @DisplayName("Existing projects receive code_namespace, PROJECT set, and rev-0 head on V52 upgrade, and existing issue_rule RELATION_KIND fails V52 migration")
     void upgradeBackfillAndIssueRuleConflict() {

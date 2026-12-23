@@ -3,6 +3,7 @@
 package org.veridger.application.attachment;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.UploadCommands.Received;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -31,7 +32,8 @@ public class AttachmentChunkTransfer {
      *
      * @throws ConflictException {@code ARTIFACT_MCP_CHUNK_DISABLED} when the owner has not allowed the tool
      */
-    public Received chunk(String actor, String uploadId, Long sequence, String data, String chunkSha256) {
+    public Received chunk(@Nullable String actor, @Nullable String uploadId, @Nullable Long sequence,
+            @Nullable String data, @Nullable String chunkSha256) {
         if (!settings.mcpChunks()) {
             throw new ConflictException(ConflictCode.ARTIFACT_MCP_CHUNK_DISABLED, List.of());
         }

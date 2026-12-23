@@ -89,8 +89,16 @@ final class BufferedBodyRequest extends HttpServletRequestWrapper {
         return new BufferedReader(new InputStreamReader(getInputStream(), charset));
     }
 
+    /** A copy of the parameters: a caller that changes the map or a value of it changes nothing that another caller reads. */
     @Override
     public Map<String, String[]> getParameterMap() {
+        Map<String, String[]> copy = new LinkedHashMap<>();
+        parameters().forEach((name, values) -> copy.put(name, values.clone()));
+        return Collections.unmodifiableMap(copy);
+    }
+
+    /** The parameters, decoded once; never handed out, since its arrays are not copies. */
+    private Map<String, String[]> parameters() {
         Map<String, List<String>> decoded = form;
         if (decoded == null) {
             return super.getParameterMap();
@@ -110,18 +118,18 @@ final class BufferedBodyRequest extends HttpServletRequestWrapper {
 
     @Override
     public @Nullable String getParameter(String name) {
-        String[] values = getParameterMap().get(name);
+        String[] values = parameters().get(name);
         return values == null || values.length == 0 ? null : values[0];
     }
 
     @Override
     public String @Nullable [] getParameterValues(String name) {
-        String[] values = getParameterMap().get(name);
+        String[] values = parameters().get(name);
         return values == null ? null : values.clone();
     }
 
     @Override
     public Enumeration<String> getParameterNames() {
-        return Collections.enumeration(getParameterMap().keySet());
+        return Collections.enumeration(parameters().keySet());
     }
 }

@@ -41,6 +41,8 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.context.ContextConfiguration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * PCS-011, PCS-012: the admin web listens on loopback ({@code 127.0.0.1}) only, whatever {@code server.address} says. The application
@@ -48,6 +50,7 @@ import org.springframework.test.context.ContextConfiguration;
  * connection to an address of this host that is not loopback; the customizer is last in order, so a setting that is applied at the
  * order of the Spring Boot customizers cannot win.
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.INSECURE_COOKIE,
@@ -77,6 +80,7 @@ class LoopbackBindTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7741")
     @Test
     @DisplayName("PCS-011: whatever address a setting gives (every interface, an address of the network, IPv6), the customizer sets 127.0.0.1 last")
     void pcs011_theCustomizerIsLastAndLoopback() throws Exception {
@@ -100,6 +104,7 @@ class LoopbackBindTest {
         assertThat(LoopbackOnly.address().getAddress()).containsExactly((byte) 127, 0, 0, 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7742")
     @Test
     @DisplayName("PCS-014: no management.server.port, one equal to server.port, or -1 (the endpoints are off) is accepted; a management port other than the server port stops the start with MANAGEMENT_PORT_SEPARATE naming both ports; the messages exist in English and Korean")
     void pcs014_aSeparateManagementPortIsRefused() {
@@ -124,6 +129,7 @@ class LoopbackBindTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7743")
     @Test
     @DisplayName("PCS-012: application.yml has no server.address (one place decides, in code, and no default that a setting overrides)")
     void pcs012_noAddressInTheSettings() throws IOException {
@@ -131,6 +137,7 @@ class LoopbackBindTest {
                 .doesNotContainPattern("(?m)^\\s*address:");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7744")
     @Test
     @DisplayName("PCS-012: with server.address=0.0.0.0 the admin web accepts a connection on 127.0.0.1 and refuses one on every other address of this host (skipped, an assumption, when the host has no other IPv4 address)")
     void pcs012_onlyLoopbackAccepts() throws IOException {

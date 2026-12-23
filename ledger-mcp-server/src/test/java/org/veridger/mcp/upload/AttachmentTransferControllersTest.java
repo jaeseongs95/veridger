@@ -15,11 +15,14 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.application.attachment.UploadCommands.Received;
@@ -36,10 +39,11 @@ import org.veridger.domain.value.AuthorId;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The controllers of the file transfers check the signed ticket themselves (the security chain does it first, before the
- * body is read) and let a refusal of the application through to the advice of the server, which answers it with the one
- * status of its failure (LedgerFailureStatusTest).
+ * The controllers of the file transfers check the signed ticket themselves, although the security chain does it first,
+ * before the body is read. They let a refusal of the application through to the advice of the server, which answers it
+ * with the one status of its failure (LedgerFailureStatusTest).
  */
+@VeridgerKind("UNIT")
 class AttachmentTransferControllersTest {
 
     /** The version header of a client of this release: these cases are about the ticket, not the version. */
@@ -55,6 +59,7 @@ class AttachmentTransferControllersTest {
     private final JsonMapper json = JsonMapper.builder().build();
     private final AttachmentFlow flow = mock(AttachmentFlow.class);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6774")
     @Test
     void anUploadWithoutTheTicketOfThatUploadIsForbiddenBeforeAnythingIsRead() throws Exception {
         AttachmentUploadTickets tickets = new AttachmentUploadTickets(clock, json);
@@ -62,7 +67,7 @@ class AttachmentTransferControllersTest {
         MultipartFile file = mock(MultipartFile.class);
         String ticket = tickets.issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, clock.instant().plusSeconds(60)).value();
 
-        for (String refused : new String[] {null, "garbage", ticket + "x"}) {
+        for (String refused : new @Nullable String[] {null, "garbage", ticket + "x"}) {
             assertThatThrownBy(() -> controller.upload(refused, VERSION, UPLOAD, 0, SHA, file))
                     .isInstanceOfSatisfying(ResponseStatusException.class,
                             failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
@@ -77,6 +82,7 @@ class AttachmentTransferControllersTest {
         verify(file, never()).getBytes();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6775")
     @Test
     void aValidTicketReachesTheApplicationAsItsAuthor() throws Exception {
         AttachmentUploadTickets tickets = new AttachmentUploadTickets(clock, json);
@@ -105,7 +111,7 @@ class AttachmentTransferControllersTest {
         String foreign = new AttachmentUploadTickets(clock, json)
                 .issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, clock.instant().plusSeconds(60)).value();
 
-        for (String refused : new String[] {null, "garbage", foreign}) {
+        for (String refused : new @Nullable String[] {null, "garbage", foreign}) {
             assertThatThrownBy(() -> controller.download(refused, VERSION, new MockHttpServletResponse()))
                     .isInstanceOfSatisfying(ResponseStatusException.class,
                             failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));

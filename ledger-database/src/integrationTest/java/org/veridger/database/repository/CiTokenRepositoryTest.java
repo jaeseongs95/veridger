@@ -9,10 +9,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
@@ -21,6 +24,7 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.value.Sha256;
 
 /** The CI upload tokens of a project, as the server stores, finds, lists and ends them. */
+@VeridgerKind("INT")
 @DatabaseTest
 class CiTokenRepositoryTest {
 
@@ -37,32 +41,29 @@ class CiTokenRepositoryTest {
         project = new Seed(ctx).project();
     }
 
-    private static CiToken token(String projectId, String milestoneId, String label, Instant createdAt) {
+    private static CiToken token(String projectId, @Nullable String milestoneId, String label, Instant createdAt) {
         String id = "ct_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         return new CiToken(id, projectId, milestoneId, label, "vdu_" + id.substring(3, 11), Sha256.ofText("vdu-" + id).hex(),
                 CiToken.UPLOAD_SCOPE, "token:owner", createdAt, createdAt.plus(Duration.ofDays(30)), null, null, null);
     }
 
     private void insert(CiToken token) {
-        ctx.tx(() -> {
-            tokens.insert(token);
-            return null;
-        });
+        ctx.txVoid(() -> tokens.insert(token));
     }
 
-    private String milestone(String name, long sortOrder) {
-        String id = project.id().value() + "|" + name;
-        ctx.bean(JdbcClient.class).sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, :name, "
-                + ":sort, 'ACTIVE')").param("id", id).param("project", project.id().value()).param("name", name).param("sort", sortOrder)
-                .update();
+    private String milestone() {
+        String id = project.id().value() + "|1.0";
+        ctx.bean(JdbcClient.class).sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, '1.0', "
+                + "1, 'ACTIVE')").param("id", id).param("project", project.id().value()).update();
         return id;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7424")
     @Test
     @DisplayName("a token reads back whole by its id and by its hash, with its milestone and every time in UTC; another id or hash finds "
             + "nothing")
     void aTokenReadsBackWhole() {
-        CiToken stored = token(project.id().value(), milestone("1.0", 1), "nightly", T0.plusNanos(123_000));
+        CiToken stored = token(project.id().value(), milestone(), "nightly", T0.plusNanos(123_000));
         insert(stored);
 
         assertThat(tokens.findById(stored.id())).contains(stored);
@@ -71,6 +72,7 @@ class CiTokenRepositoryTest {
         assertThat(tokens.findByTokenHash("0".repeat(64))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7425")
     @Test
     @DisplayName("a used and ended token reads back with its last use, its end and who ended it")
     void anEndedTokenReadsBackWithItsEnd() {
@@ -89,6 +91,18 @@ class CiTokenRepositoryTest {
     }
 
     @Test
+    @DisplayName("a token that is revoked after the clock was set back is revoked, at the time it was made")
+    void aTokenIsRevokedAlthoughTheClockWentBack() {
+        CiToken stored = token(project.id().value(), null, "set back", T0);
+        insert(stored);
+
+        assertThat(ctx.tx(() -> tokens.revoke(stored.id(), T0.minusSeconds(1), "token:owner"))).isTrue();
+
+        assertThat(tokens.findById(stored.id()).orElseThrow().revokedAt()).isEqualTo(T0);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7426")
+    @Test
     @DisplayName("the tokens of a project are listed newest first, a tie by id; the tokens of another project are not among them")
     void theTokensOfAProjectAreListedNewestFirst() {
         Project other = new Seed(ctx).project();
@@ -106,6 +120,7 @@ class CiTokenRepositoryTest {
         assertThat(tokens.listByProject(other.id().value())).extracting(CiToken::id).containsExactly(foreign.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7427")
     @Test
     @DisplayName("the list of every token holds at most the rows asked for, newest first")
     void theListOfEveryTokenIsLimited() {

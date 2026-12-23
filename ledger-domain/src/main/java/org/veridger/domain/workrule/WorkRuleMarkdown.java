@@ -10,14 +10,19 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Deterministic Markdown renderer for a project's effective published work rules, shared by both MCP
  * {@code ledger_rules(format=markdown)} and {@code ledger-cli rules-export} so both produce byte-for-byte identical
  * UTF-8 (no BOM, LF, single trailing newline) output with no generation timestamp.
+ *
+ * <p>The headings of the document are the renderer's own. What an author wrote (the body and the source quote of a rule) is a
+ * block quote, every line of it, so nothing in it reaches the structure around it: a heading stays inside the quote, and a code
+ * fence or an HTML comment that is never closed ends with it. The text itself is not changed.
  */
 public final class WorkRuleMarkdown {
 
@@ -28,8 +33,8 @@ public final class WorkRuleMarkdown {
 
     /** One rule rendered in effective set order then {@code (sort_order, rule_id)} order. */
     public record RuleRow(String ruleId, String setCode, long verNo, WorkRuleLevel level, List<WorkRulePhase> phases,
-            WorkRuleRole role, String kindCode, int sortOrder, String title, String body, String adrRef,
-            String sourceQuote, String overridesRuleId) {
+            WorkRuleRole role, String kindCode, int sortOrder, String title, String body, @Nullable String adrRef,
+            @Nullable String sourceQuote, @Nullable String overridesRuleId) {
 
         public RuleRow {
             phases = List.copyOf(phases);
@@ -37,7 +42,7 @@ public final class WorkRuleMarkdown {
     }
 
     /** Complete snapshot of a project's effective published rules for deterministic export. */
-    public record Snapshot(String projectId, long rulesRev, String rulesSha256,
+    public record Snapshot(String projectId, long rulesRev, @Nullable String rulesSha256,
             List<WorkRuleCanonical.SetEntry> composition, List<RuleRow> rules) {
 
         public Snapshot {
@@ -50,35 +55,31 @@ public final class WorkRuleMarkdown {
     }
 
     /** Validates and normalizes the export language ({@code en} default, or {@code ko}). */
-    public static String parseLang(String raw) {
-        if (raw == null || raw.isBlank()) {
+    public static String parseLang(@Nullable String raw) {
+        String trimmed = VisibleText.text("lang", raw, false, true);
+        if (trimmed == null) {
             return LANG_EN;
         }
-        String trimmed = raw.strip();
         if (LANG_EN.equals(trimmed) || LANG_KO.equals(trimmed)) {
             return trimmed;
         }
-        throw ValidationException.invalid("lang", ValidationReason.UNKNOWN_VALUE, trimmed);
+        throw ValidationException.invalid("lang", ValidationReason.UNKNOWN_VALUE, List.of(LANG_EN, LANG_KO), trimmed);
     }
-
-    /** A heading of the levels that give this document its structure (the document, a set, a rule): one to three {@code #}. */
-    private static final Pattern STRUCTURE_HEADING = Pattern.compile("(?m)^( {0,3})(#{1,3})(?=[ \\t]|$)");
 
     /** A title on one line: a title stored before titles had to be one line keeps its line breaks out of the heading. */
     private static String oneLine(String title) {
-        return WorkRuleText.normalize(title).replace('\n', ' ');
+        return VisibleText.normalize(title, true).replace('\n', ' ');
     }
 
-    /**
-     * The body with its headings of the structure levels escaped ({@code \\#}), so that a body cannot start a rule, a set or a
-     * document of its own in the rendered text; deeper headings stay headings.
-     */
-    static String withoutStructureHeadings(String body) {
-        return STRUCTURE_HEADING.matcher(body).replaceAll("$1\\\\$2");
+    /** Appends the text of an author as a block quote, each of its lines unchanged behind {@code "> "}. */
+    private static void appendQuoted(StringBuilder out, String text) {
+        for (String line : VisibleText.normalize(text, true).split("\n", -1)) {
+            out.append("> ").append(line).append('\n');
+        }
     }
 
     /** Renders the effective rules snapshot to deterministic Markdown text (LF, single trailing newline). */
-    public static String render(Snapshot snapshot, String lang) {
+    public static String render(Snapshot snapshot, @Nullable String lang) {
         String resolvedLang = parseLang(lang);
         boolean ko = LANG_KO.equals(resolvedLang);
         String sha = snapshot.rulesSha256() == null ? "-" : snapshot.rulesSha256();
@@ -128,31 +129,29 @@ public final class WorkRuleMarkdown {
                         .append(rule.overridesRuleId()).append("`\n");
             }
             out.append('\n');
-            out.append(withoutStructureHeadings(WorkRuleText.normalize(rule.body()))).append('\n');
+            appendQuoted(out, rule.body());
             if (rule.sourceQuote() != null) {
                 out.append('\n');
                 out.append(ko ? "#### 출처 인용\n\n" : "#### Source Quote\n\n");
-                for (String line : WorkRuleText.normalize(rule.sourceQuote()).split("\n", -1)) {
-                    out.append("> ").append(line).append('\n');
-                }
+                appendQuoted(out, rule.sourceQuote());
             }
         }
         return out.toString();
     }
 
     /** Renders the deterministic UTF-8 byte sequence (no BOM). */
-    public static byte[] renderBytes(Snapshot snapshot, String lang) {
+    public static byte[] renderBytes(Snapshot snapshot, @Nullable String lang) {
         return render(snapshot, lang).getBytes(StandardCharsets.UTF_8);
     }
 
     /** Whether the bytes begin with a Veridger work-rules export header comment. */
-    public static boolean hasHeader(byte[] bytes) {
+    public static boolean hasHeader(byte @Nullable [] bytes) {
         return firstLine(bytes).map(line -> line.startsWith(HEADER_PREFIX) && line.endsWith(HEADER_SUFFIX))
                 .orElse(false);
     }
 
     /** Extracts the {@code lang} token from an exported file's header comment, if present and valid. */
-    public static Optional<String> headerLang(byte[] bytes) {
+    public static Optional<String> headerLang(byte @Nullable [] bytes) {
         Optional<String> line = firstLine(bytes);
         if (line.isEmpty()) {
             return Optional.empty();
@@ -191,7 +190,7 @@ public final class WorkRuleMarkdown {
         return line;
     }
 
-    private static Optional<String> firstLine(byte[] bytes) {
+    private static Optional<String> firstLine(byte @Nullable [] bytes) {
         if (bytes == null || bytes.length == 0) {
             return Optional.empty();
         }

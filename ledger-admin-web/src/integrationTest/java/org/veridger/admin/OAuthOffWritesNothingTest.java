@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -24,6 +26,7 @@ import org.veridger.admin.support.Browser.Form;
  * beforehand, and that is the one thing written. The shared context of {@link AdminTest} is
  * that installation; the context with the switch on is another one, with a schema of its own.
  */
+@VeridgerKind("INT")
 @AdminTest
 class OAuthOffWritesNothingTest {
 
@@ -55,6 +58,7 @@ class OAuthOffWritesNothingTest {
         return state;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7796")
     @Test
     @DisplayName("OCV-09: with ledger.admin.oauth.enabled unset, no OAuth page or form of the admin web, signed in or anonymous, writes anything of the authorization surface (no key, no code, no connection, no OAuth counter, no audit row); the one write is the owner's registration of a client beforehand on the console, one client and one audit row")
     void oauthOffWritesNothing() throws Exception {

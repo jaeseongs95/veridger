@@ -2,19 +2,125 @@
 
 package org.veridger.domain.value;
 
+import java.text.Normalizer;
+import java.util.Locale;
+import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
+
 /**
  * Shared Unicode visibility and whitespace rules for every human-entered ledger text field (the fields of
- * {@link TextRule}, test case prose and references, work rules, and grant preset names).
+ * {@link TextRule}, test case prose and references, work rules, reasons, and grant preset names).
  *
  * <p>Treats all Unicode whitespace, Unicode space separators ({@code Zs}, including NBSP {@code U+00A0},
  * figure space {@code U+2007}, and narrow NBSP {@code U+202F}), Hangul filler characters ({@code U+115F},
  * {@code U+1160}, {@code U+3164}, {@code U+FFA0}), Braille Pattern Blank ({@code U+2800}), and Combining
- * Grapheme Joiner ({@code U+034F}) as invisible edge characters, and requires at least one visible base
- * glyph (excluding standalone combining marks {@code Mn}/{@code Me} and variation selectors).
+ * Grapheme Joiner ({@code U+034F}) as invisible edge characters. Requires at least one visible base glyph
+ * (excluding standalone combining marks {@code Mn}/{@code Me} and variation selectors).
+ *
+ * <p>{@link #text} is the one order of the checks: a character the field may not hold is refused before anything is stripped,
+ * so a control character at an edge of a value is refused, never trimmed away.
  */
 public final class VisibleText {
 
     private VisibleText() {
+    }
+
+    /**
+     * The value of a human-entered text field, normalized and checked the one way every such field is: CR LF and CR become LF in
+     * a field of many lines, the text is put in Unicode NFC, a character the field may not hold ({@link #firstDisallowed}) is
+     * refused, a value without a visible glyph is {@code null}, and a trimmed field loses its invisible edge characters.
+     *
+     * @throws ValidationException CONTAINS_CONTROL_CHAR naming the first character the field may not hold
+     */
+    public static @Nullable String text(String field, @Nullable String raw, boolean multiLine, boolean trimmed) {
+        if (raw == null) {
+            return null;
+        }
+        String value = normalize(raw, multiLine);
+        int bad = firstDisallowed(value, multiLine);
+        if (bad >= 0) {
+            throw ValidationException.invalid(field, ValidationReason.CONTAINS_CONTROL_CHAR, codePointName(bad));
+        }
+        if (!hasVisibleGlyph(value)) {
+            return null;
+        }
+        return trimmed ? stripEdges(value) : value;
+    }
+
+    /**
+     * As {@link #text(String, String, boolean, boolean)}, refusing a value of more than {@code max} characters (code points).
+     *
+     * @throws ValidationException MUST_BE_AT_MOST_CHARS when the value is too long
+     */
+    public static @Nullable String text(String field, @Nullable String raw, boolean multiLine, boolean trimmed,
+            int max) {
+        String value = text(field, raw, multiLine, trimmed);
+        if (value != null && value.codePointCount(0, value.length()) > max) {
+            throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(max));
+        }
+        return value;
+    }
+
+    /**
+     * Whether a caller left the one-line value {@code field} out: it is missing or has no visible glyph. It is {@link #text} that
+     * decides, so a control or format character is refused and never taken for a blank.
+     *
+     * @throws ValidationException CONTAINS_CONTROL_CHAR naming the first character the value may not hold
+     */
+    public static boolean isBlank(String field, @Nullable String raw) {
+        return text(field, raw, false, true) == null;
+    }
+
+    /**
+     * The text made to fit a field instead of refused, for a text the ledger did not get from its author's hand (a row of an
+     * older version, a scanned source): a field of one line turns CR, LF and TAB into spaces, the characters the field may not
+     * hold are dropped, the rest is put in Unicode NFC and loses its invisible edges, and only then is it cut to {@code max}
+     * code points (and trimmed again, as the cut may leave an edge). {@code null} when no visible glyph is left.
+     */
+    public static @Nullable String clipped(@Nullable String raw, boolean multiLine, int max) {
+        if (raw == null) {
+            return null;
+        }
+        String lines = multiLine ? normalize(raw, true) : raw.replace('\r', ' ').replace('\n', ' ').replace('\t', ' ');
+        StringBuilder kept = new StringBuilder(lines.length());
+        lines.codePoints().filter(cp -> !(multiLine ? isDisallowedMultiLine(cp) : isDisallowedSingleLine(cp)))
+                .forEach(kept::appendCodePoint);
+        String text = stripEdges(normalize(kept.toString(), multiLine));
+        if (text.codePointCount(0, text.length()) > max) {
+            text = stripEdges(text.substring(0, text.offsetByCodePoints(0, max)));
+        }
+        return hasVisibleGlyph(text) ? text : null;
+    }
+
+    /**
+     * How many characters of {@code text} a reader sees, for a field with a least length: a run of invisible characters
+     * ({@link #isInvisibleEdge}) between two glyphs counts once, as the gap it shows, and a combining mark or variation selector
+     * not at all, so a short text cannot be filled up with characters nobody sees.
+     */
+    public static int visibleLength(String text) {
+        String collapsed = collapseInvisibleRuns(text);
+        return (int) collapsed.codePoints().filter(VisibleText::showsByItself).count();
+    }
+
+    /** The text with CR LF and CR as LF when it holds many lines, in Unicode NFC; a CR of a one-line text stays to be refused. */
+    public static String normalize(String raw, boolean multiLine) {
+        String lines = multiLine ? raw.replace("\r\n", "\n").replace('\r', '\n') : raw;
+        return Normalizer.normalize(lines, Normalizer.Form.NFC);
+    }
+
+    /**
+     * The text to look a token of a closed set up by: without its invisible edges, empty when it has no visible glyph. A text that
+     * holds a character no one-line field may hold is returned as it is, so that it names no token instead of being cleaned.
+     */
+    public static String token(@Nullable String raw) {
+        if (raw == null) {
+            return "";
+        }
+        if (firstDisallowed(raw, false) >= 0) {
+            return raw;
+        }
+        return hasVisibleGlyph(raw) ? stripEdges(raw) : "";
     }
 
     /** Whether {@code cp} is an invisible whitespace or blank-filler character trimmed at text boundaries. */
@@ -29,8 +135,11 @@ public final class VisibleText {
                 || cp == 0x034F; // COMBINING GRAPHEME JOINER
     }
 
-    /** Trims leading and trailing invisible edge characters (code-point safe). */
-    public static String stripEdges(String text) {
+    /**
+     * Trims leading and trailing invisible edge characters (code-point safe). The edge characters include the white space control
+     * characters (TAB, LF, CR, VT, FF and U+001C–U+001F): a validator checks the characters first ({@link #text}).
+     */
+    public static String stripEdges(@Nullable String text) {
         if (text == null || text.isEmpty()) {
             return "";
         }
@@ -59,19 +168,24 @@ public final class VisibleText {
      * composed solely of whitespace, blank fillers, standalone combining marks ({@code Mn}/{@code Me}),
      * or variation selectors ({@code U+FE00..U+FE0F}, {@code U+E0100..U+E01EF}).
      */
-    public static boolean hasVisibleGlyph(String text) {
+    public static boolean hasVisibleGlyph(@Nullable String text) {
         if (text == null || text.isEmpty()) {
             return false;
         }
         for (int i = 0; i < text.length(); ) {
             int cp = text.codePointAt(i);
-            int type = Character.getType(cp);
-            if (!isInvisibleEdge(cp) && type != Character.NON_SPACING_MARK && type != Character.ENCLOSING_MARK) {
+            if (!isInvisibleEdge(cp) && showsByItself(cp)) {
                 return true;
             }
             i += Character.charCount(cp);
         }
         return false;
+    }
+
+    /** Whether {@code cp} takes a place of its own: a combining mark or a variation selector shows on the glyph before it, if at all. */
+    private static boolean showsByItself(int cp) {
+        int type = Character.getType(cp);
+        return type != Character.NON_SPACING_MARK && type != Character.ENCLOSING_MARK;
     }
 
     /** Collapses contiguous runs of invisible edge characters to a single ASCII space and trims both ends. */
@@ -123,7 +237,7 @@ public final class VisibleText {
 
     /** The code point as {@code U+XXXX}, the argument of the reasons that name a character a field may not hold. */
     public static String codePointName(int cp) {
-        return String.format(java.util.Locale.ROOT, "U+%04X", cp);
+        return String.format(Locale.ROOT, "U+%04X", cp);
     }
 
     /** Same as {@link #isDisallowedSingleLine(int)} except LF ({@code \n}) and TAB ({@code \t}) are permitted. */

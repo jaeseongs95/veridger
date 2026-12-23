@@ -12,21 +12,27 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.workrule.RulesRevision;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleLevel;
 import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleProposalState;
+import org.veridger.domain.workrule.WorkRuleProposalTarget;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
 
 /** The reads of the work rules: their sets and the links of projects to them, the rules, their versions and the published revisions, the revision of a project, drafts, proposals and acknowledgements. */
+@VeridgerKind("INT")
 @DatabaseTest
 class WorkRuleReadRepositoryTest {
 
@@ -53,51 +59,50 @@ class WorkRuleReadRepositoryTest {
         shared = "S" + project.code().value() + "A";
         everywhere = "S" + project.code().value() + "B";
         own = "O" + project.code().value();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             write.insertNamespace(shared, WorkRuleSetKind.SHARED);
-            write.insertSet(shared, WorkRuleSetKind.SHARED, null, "Shared rules", false);
+            write.insertSharedSet(shared, "Shared rules");
             write.insertNamespace(everywhere, WorkRuleSetKind.SHARED);
-            write.insertSet(everywhere, WorkRuleSetKind.SHARED, null, "Rules of every project", true);
+            write.insertSharedSet(everywhere, "Rules of every project");
+            write.updateSetAllProjects(everywhere, true);
             write.insertNamespace(own, WorkRuleSetKind.PROJECT);
-            write.insertSet(own, WorkRuleSetKind.PROJECT, pid, "Rules of the project", false);
-            return null;
+            write.insertProjectSet(own, pid, "Rules of the project");
         });
     }
 
     private void rule(String ruleId, String setCode, long verNo, int sortOrder, List<WorkRulePhase> phases) {
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             if (verNo == 1) {
                 write.insertRule(ruleId, setCode, 1, WorkRuleSetState.ACTIVE);
             } else {
                 write.updateRulePointer(ruleId, verNo, WorkRuleSetState.ACTIVE);
             }
-            write.insertRuleVer(ruleId, verNo, WorkRuleLevel.MUST, WorkRuleRole.AUTHOR, "PROCESS", null, null, null, sortOrder, phases,
-                    ruleId + " v" + verNo, "the body of " + ruleId, OWNER, T0.plusSeconds(verNo));
-            return null;
+            write.insertRuleVer(new RuleVerRow(ruleId, setCode, verNo, WorkRuleLevel.MUST, WorkRuleRole.AUTHOR, "PROCESS",
+                    null, null, null, sortOrder, phases, ruleId + " v" + verNo, "the body of " + ruleId, OWNER,
+                    T0.plusSeconds(verNo)));
         });
     }
 
     private void revision(String setCode, long revNo, Map<String, Long> items) {
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             write.insertSetRev(setCode, revNo, Sha256.ofText(setCode + revNo).hex(), OWNER, T0.plusSeconds(10 * revNo), "rev " + revNo,
                     revNo == 2);
             items.forEach((rule, ver) -> write.insertSetRevItem(setCode, revNo, rule, ver));
-            return null;
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7495")
     @Test
     @DisplayName("the sets are found by code, the set of a project by its project, the shared ones and those of every active project "
             + "apart; a project links to sets in its order")
     void setsAndTheirLinks() {
         String second = shared + "2";
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             write.insertNamespace(second, WorkRuleSetKind.SHARED);
-            write.insertSet(second, WorkRuleSetKind.SHARED, null, "Second shared", false);
+            write.insertSharedSet(second, "Second shared");
             write.insertSetLink(pid, second, 1);
             write.insertSetLink(pid, shared, 2);
             write.insertSetLink(seed.project().id().value(), shared, 1);
-            return null;
         });
 
         assertThat(rules.findSet(own)).get().extracting(WorkRuleReadRepository.SetRow::kind, WorkRuleReadRepository.SetRow::projectId,
@@ -117,6 +122,7 @@ class WorkRuleReadRepositoryTest {
         assertThat(rules.allProjectIds()).contains(pid);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7496")
     @Test
     @DisplayName("a rule points to its latest version; its versions read back with their phases in canonical order; the rules of a "
             + "set are by id")
@@ -140,6 +146,7 @@ class WorkRuleReadRepositoryTest {
         assertThat(rules.findLatestRuleVer("none")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7497")
     @Test
     @DisplayName("the revisions of a set are the newest first; one is found by number; the rules of a revision are in their sort order, "
             + "and of no revision there are none")
@@ -163,6 +170,7 @@ class WorkRuleReadRepositoryTest {
         assertThat(rules.rulesOfSetRev(own, 0)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7498")
     @Test
     @DisplayName("the head of a project names its revision; the revision holds its sets in their position and their rules; a "
             + "project without a revision has none")
@@ -174,12 +182,11 @@ class WorkRuleReadRepositoryTest {
         revision(own, 1, Map.of(first, 1L));
         revision(shared, 1, Map.of(other, 1L));
         String sha = Sha256.ofText("project rev 1").hex();
-        ctx.tx(() -> {
-            write.insertHead(pid, 1, sha);
+        ctx.txVoid(() -> {
+            write.insertHead(pid, new RulesRevision(1, sha));
             write.insertProjectRev(pid, 1, sha, T0);
             write.insertProjectRevSet(pid, 1, 0, shared, 1, Sha256.ofText(shared + 1).hex());
             write.insertProjectRevSet(pid, 1, 1, own, 1, Sha256.ofText(own + 1).hex());
-            return null;
         });
 
         assertThat(rules.findHead(pid)).contains(new WorkRuleReadRepository.HeadRow(pid, 1, sha, 0));
@@ -195,22 +202,24 @@ class WorkRuleReadRepositoryTest {
         assertThat(rules.sentinelValue()).isNotNegative();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7499")
     @Test
     @DisplayName("the proposals of a set and of a project are the newest first, all or in one state; a draft of a set is listed in its "
             + "order and found by its rule")
     void proposalsAndDrafts() {
         String target = own + "-WR-0001";
         rule(target, own, 1, 1, List.of(WorkRulePhase.GENERAL));
-        ctx.tx(() -> {
-            write.insertProposal(own + "-RP-0001", pid, own, WorkRuleDraftAction.ADD, null, null, WorkRuleLevel.SHOULD, WorkRuleRole.ALL,
-                    "PROCESS", null, null, null, "add a rule", "its body", List.of(WorkRulePhase.GENERAL), "we need it", "claude:alice", T0);
-            write.insertProposal(own + "-RP-0002", pid, own, WorkRuleDraftAction.RETIRE, target, 1L, null, null, null, null, null, null,
-                    null, null, null, "obsolete", "codex:bob", T0.plusSeconds(5));
-            write.insertDraft(own + "-WR-0002", own, null, WorkRuleDraftAction.ADD, WorkRuleLevel.MAY, WorkRuleRole.REVIEWER, "PROCESS",
-                    null, null, null, 2, "a draft", "draft body", List.of(WorkRulePhase.BEFORE_REVIEW), "claude:alice", own + "-RP-0001");
-            write.insertDraft(target, own, target, WorkRuleDraftAction.CHANGE, WorkRuleLevel.MUST, WorkRuleRole.AUTHOR, "PROCESS", null,
-                    null, null, 1, "changed", "changed body", List.of(WorkRulePhase.GENERAL), "claude:alice", null);
-            return null;
+        ctx.txVoid(() -> {
+            write.insertProposal(own + "-RP-0001", pid, own, new WorkRuleProposalTarget(WorkRuleDraftAction.ADD, null,
+                    null), WorkRuleLevel.SHOULD, WorkRuleRole.ALL, "PROCESS", null, null, null, "add a rule", "its body",
+                    List.of(WorkRulePhase.GENERAL), "we need it", "claude:alice", T0);
+            write.insertProposal(own + "-RP-0002", pid, own, new WorkRuleProposalTarget(WorkRuleDraftAction.RETIRE, target,
+                    1L), null, null, null, null, null, null, null, null, null, "obsolete", "codex:bob", T0.plusSeconds(5));
+            write.insertDraft(own + "-WR-0002", own, WorkRuleDraftAction.ADD, WorkRuleLevel.MAY, WorkRuleRole.REVIEWER,
+                    "PROCESS", null, null, null, 2, "a draft", "draft body", List.of(WorkRulePhase.BEFORE_REVIEW),
+                    "claude:alice", own + "-RP-0001");
+            write.insertDraft(target, own, WorkRuleDraftAction.CHANGE, WorkRuleLevel.MUST, WorkRuleRole.AUTHOR, "PROCESS",
+                    null, null, null, 1, "changed", "changed body", List.of(WorkRulePhase.GENERAL), "claude:alice", null);
         });
         WorkRuleReadRepository.ProposalRow retire = rules.findProposal(own + "-RP-0002").orElseThrow();
         assertThat(ctx.tx(() -> write.decideProposal(retire.proposalId(), WorkRuleProposalState.REJECTED, OWNER, T0.plusSeconds(60),
@@ -237,15 +246,15 @@ class WorkRuleReadRepositoryTest {
                 WorkRuleReadRepository.DraftRow::phases).containsExactly(own + "-RP-0001", List.of(WorkRulePhase.BEFORE_REVIEW));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7500")
     @Test
     @DisplayName("an acknowledgement is found for its project, author and revision; the latest one per author is the highest revision")
     void acknowledgements() {
         WorkRuleAckRepository acks = ctx.bean(WorkRuleAckRepository.class);
-        ctx.tx(() -> {
-            acks.insertAckIfAbsent(pid, "claude:alice", 1, Sha256.ofText("r1").hex(), T0);
-            acks.insertAckIfAbsent(pid, "claude:alice", 2, Sha256.ofText("r2").hex(), T0.plusSeconds(5));
-            acks.insertAckIfAbsent(pid, "codex:bob", 1, Sha256.ofText("r1").hex(), T0.plusSeconds(1));
-            return null;
+        ctx.txVoid(() -> {
+            acks.insertAckIfAbsent(pid, "claude:alice", new RulesRevision(1, Sha256.ofText("r1").hex()), T0);
+            acks.insertAckIfAbsent(pid, "claude:alice", new RulesRevision(2, Sha256.ofText("r2").hex()), T0.plusSeconds(5));
+            acks.insertAckIfAbsent(pid, "codex:bob", new RulesRevision(1, Sha256.ofText("r1").hex()), T0.plusSeconds(1));
         });
 
         assertThat(rules.hasAck(pid, "claude:alice", 2)).isTrue();

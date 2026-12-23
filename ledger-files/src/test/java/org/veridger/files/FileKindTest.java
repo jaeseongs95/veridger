@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -15,9 +16,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.files.FaultFileSystem;
+import org.veridger.testing.files.FaultFileSystem.Operation;
 import org.veridger.testing.files.InMemoryFileSystem;
 
-/** ARC-033: the kind of a file system is decided by its attribute views, per file system, per volume and per path. */
+/** ARC-033: the attribute views of a file system decide its kind, per file system, per volume and per path. */
+@VeridgerKind("UNIT")
 class FileKindTest {
 
     private static Path existing(InMemoryFileSystem files, String name) {
@@ -27,7 +32,7 @@ class FileKindTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileKindTest.ofFileStoreSelectsVolumeCapability()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2352")
     @DisplayName("a volume is POSIX when its store supports posix (also with acl), else ACL when it supports acl, else other")
     void theKindOfAVolume() throws IOException {
         record Volume(Set<String> views, FileKind kind) {
@@ -41,7 +46,7 @@ class FileKindTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileKindTest.ofPathProbesExistingAndFuturePaths(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2351")
     @DisplayName("the kind of a path of the host is the kind of its volume, and a path that does not exist yet takes the kind of its "
             + "nearest existing folder")
     void theKindOfAPathOfTheHost(@TempDir Path temp) throws IOException {
@@ -53,7 +58,7 @@ class FileKindTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileKindVolumeTest.perVolumeFileStoreOverridesProviderViews()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2286")
     @DisplayName("a volume with fewer views than its file system (a FAT32 stick on Windows) is judged by the volume: no protection is "
             + "chosen and no private folder is made on it")
     void aVolumeOverridesItsFileSystem() throws IOException {
@@ -74,23 +79,27 @@ class FileKindTest {
     @DisplayName("a store that cannot be read, or a path of which no part exists, is an error: the kind and the DOS view are never "
             + "taken from the file system as a whole, whatever views it has")
     void aVolumeThatCannotBeKnownIsAnError() {
-        Path unreadable = existing(new InMemoryFileSystem(InMemoryFileSystem.POSIX).withStoreViews(Set.of("acl"))
-                .withUnreadableStore(), "/var/data");
-        // a path without a root of which no part exists: there is no folder whose volume could be asked
-        Path missing = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(Set.of("basic")).withRelativePathsAsTheyAre()
-                .path("ghost/file");
+        try (InMemoryFileSystem unreadableFs = new InMemoryFileSystem(InMemoryFileSystem.POSIX)
+                .withStoreViews(Set.of("acl")).withUnreadableStore();
+                InMemoryFileSystem missingFs = new InMemoryFileSystem(InMemoryFileSystem.ACL)
+                        .withStoreViews(Set.of("basic")).withRelativePathsAsTheyAre()) {
+            Path unreadable = existing(unreadableFs, "/var/data");
+            // a path without a root of which no part exists: there is no folder whose volume could be asked
+            Path missing = missingFs.path("ghost/file");
 
-        for (Path path : List.of(unreadable, missing)) {
-            assertThatThrownBy(() -> FileKind.of(path)).as("%s", path).isInstanceOf(IOException.class);
-            assertThatThrownBy(() -> FileKind.hasDosView(path)).as("%s", path).isInstanceOf(IOException.class);
-            assertThatThrownBy(() -> FileProtection.select(path, ignored -> new FileProtection.Acl(FilesFixtures.OWNER)))
-                    .as("%s", path).isInstanceOf(IOException.class);
-            assertThatThrownBy(() -> FileModes.creation(path, FileModes.PRIVATE)).as("%s", path).isInstanceOf(IOException.class);
+            for (Path path : List.of(unreadable, missing)) {
+                assertThatThrownBy(() -> FileKind.of(path)).as("%s", path).isInstanceOf(IOException.class);
+                assertThatThrownBy(() -> FileKind.hasDosView(path)).as("%s", path).isInstanceOf(IOException.class);
+                assertThatThrownBy(() -> FileProtection.select(path, ignored -> new FileProtection.Acl(FilesFixtures.OWNER)))
+                        .as("%s", path).isInstanceOf(IOException.class);
+                assertThatThrownBy(() -> FileModes.creation(path, FileModes.PRIVATE)).as("%s", path).isInstanceOf(IOException.class);
+            }
+            assertThatThrownBy(() -> FileKind.of(missing)).isInstanceOf(NoSuchFileException.class)
+                    .hasMessageContaining("no part of the path exists");
         }
-        assertThatThrownBy(() -> FileKind.of(missing)).isInstanceOf(NoSuchFileException.class)
-                .hasMessageContaining("no part of the path exists");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5918")
     @Test
     @DisplayName("the DOS view of an existing path is the one of its volume, not of its file system, either way round")
     void theDosViewOfAVolume() throws IOException {
@@ -100,5 +109,22 @@ class FileKindTest {
         assertThat(FileKind.hasDosView(existing(noDosVolume, "/v"))).isFalse();
         assertThat(FileKind.hasDosView(existing(dosVolume, "/v"))).isTrue();
         assertThat(FileKind.hasDosView(existing(dosVolume, "/v").resolve("not-yet"))).isTrue();
+    }
+
+    @Test
+    @DisplayName("a part of the path that cannot be read is an error, not a missing part: the volume of a folder above it is never "
+            + "taken in its place")
+    void aPartThatCannotBeReadIsAnError(@TempDir Path temp) throws IOException {
+        Path real = Files.createDirectory(temp.resolve("closed"));
+        FaultFileSystem files = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.READ_ATTRIBUTES, real::equals);
+        Path closed = files.wrap(real);
+
+        for (Path path : List.of(closed, closed.resolve("missing.txt"))) {
+            assertThatThrownBy(() -> FileKind.of(path)).as("%s", path).isInstanceOf(IOException.class)
+                    .isNotInstanceOf(NoSuchFileException.class).hasMessageContaining("simulated");
+            assertThatThrownBy(() -> FileKind.hasDosView(path)).as("%s", path).isInstanceOf(IOException.class)
+                    .hasMessageContaining("simulated");
+        }
+        assertThat(FileKind.of(files.wrap(temp))).as("a readable part is still known").isEqualTo(FileKind.of(temp));
     }
 }

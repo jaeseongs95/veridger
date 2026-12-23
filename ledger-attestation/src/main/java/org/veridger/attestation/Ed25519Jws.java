@@ -15,6 +15,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Pure JDK Ed25519 JSON Web Signature (RFC 8032 / RFC 8037 {@code EdDSA}) compact serialization primitive.
@@ -49,7 +50,7 @@ public final class Ed25519Jws {
     public interface KeyLookup {
 
         /** Returns the public key to verify against, or {@code null} when unknown, retired or the header is refused. */
-        PublicKey resolve(byte[] headerBytes);
+        @Nullable PublicKey resolve(byte[] headerBytes);
     }
 
     /** Verified compact JWS header and payload bytes after Ed25519 signature verification succeeded. */
@@ -98,7 +99,7 @@ public final class Ed25519Jws {
     }
 
     /** Quick structural check whether a bearer token string has compact three-part JWS form ({@code a.b.c}). */
-    public static boolean looksLikeCompactJws(String token) {
+    public static boolean looksLikeCompactJws(@Nullable String token) {
         if (token == null || token.isEmpty() || token.length() > MAX_COMPACT_LENGTH) {
             return false;
         }
@@ -125,9 +126,11 @@ public final class Ed25519Jws {
 
     /**
      * Parses and verifies a compact JWS string. Rejects padded or non-canonical base64url segments, wrong signature
-     * lengths, unknown keys, and invalid Ed25519 signatures.
+     * lengths, unknown keys, keys that are not Ed25519 public keys, and invalid Ed25519 signatures.
      *
-     * @throws AttestationException with {@code MALFORMED} or {@code SIGNATURE_INVALID}
+     * @throws AttestationException {@code MALFORMED} when the text is no canonical compact JWS, {@code SIGNATURE_INVALID} when
+     *     the lookup knows no key for the header or the signature does not match, {@code KEY_INVALID} when the key the lookup
+     *     gives is no Ed25519 public key
      */
     public static Verified verify(String compact, KeyLookup keys) {
         Objects.requireNonNull(keys, "keys");
@@ -170,14 +173,20 @@ public final class Ed25519Jws {
         }
     }
 
-    /** Decodes a canonical PKCS#8 Ed25519 private key from standard base64. */
-    public static PrivateKey decodePrivateKey(String base64) {
+    /**
+     * Decodes a canonical PKCS#8 Ed25519 private key from exactly the text that {@link #encodePrivateKey} writes: white space
+     * around it is refused as well (the 48 bytes of such a key fill their base64 text, so one key has one text). A caller that
+     * reads the key from a line of a file takes the text out of the line itself.
+     *
+     * @throws AttestationException {@code KEY_INVALID} otherwise
+     */
+    public static PrivateKey decodePrivateKey(@Nullable String base64) {
         if (base64 == null) {
             throw new AttestationException(AttestationException.Reason.KEY_INVALID);
         }
         byte[] der = null;
         try {
-            der = Base64.getDecoder().decode(base64.strip());
+            der = Base64.getDecoder().decode(base64);
             PrivateKey key = KeyFactory.getInstance(ALGORITHM).generatePrivate(new PKCS8EncodedKeySpec(der));
             byte[] reencoded = key.getEncoded();
             try {
@@ -199,6 +208,16 @@ public final class Ed25519Jws {
                 Arrays.fill(der, (byte) 0);
             }
         }
+    }
+
+    /**
+     * Checks that {@code privateKey} and {@code publicKey} are one Ed25519 pair (a fixed message signed with the first verifies
+     * with the second), for a key file that holds both and is read back.
+     *
+     * @throws AttestationException {@code KEY_INVALID} when either is no Ed25519 key or the two do not belong together
+     */
+    public static void requirePair(PrivateKey privateKey, PublicKey publicKey) {
+        Ed25519.requirePair(Objects.requireNonNull(privateKey, "privateKey"), Objects.requireNonNull(publicKey, "publicKey"));
     }
 
     /**

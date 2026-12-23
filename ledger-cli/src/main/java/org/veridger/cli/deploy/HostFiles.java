@@ -14,6 +14,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.files.FileKind;
@@ -35,7 +36,7 @@ final class HostFiles {
     }
 
     /** Creates the directory when it is not there and gives it the owner and the mode, as {@code install -d -m -o -g} did. */
-    void directory(Path path, String mode, UserPrincipal owner, GroupPrincipal group) throws IOException {
+    void directory(Path path, String mode, @Nullable UserPrincipal owner, @Nullable GroupPrincipal group) throws IOException {
         Files.createDirectories(path);
         PosixAccess.give(path, mode, owner, group);
     }

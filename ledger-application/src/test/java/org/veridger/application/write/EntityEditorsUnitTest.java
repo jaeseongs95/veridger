@@ -4,16 +4,20 @@ package org.veridger.application.write;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Fields;
 import org.veridger.domain.context.ActorScope;
 import org.veridger.domain.error.ValidationCode;
@@ -38,6 +42,7 @@ import org.veridger.domain.value.TaskId;
 /**
  * Pure unit tests for {@link EntityEditors} key sets, field parsing, mentioned patch extraction, and row projections.
  */
+@VeridgerKind("UNIT")
 class EntityEditorsUnitTest {
 
     private static final Instant NOW = Instant.parse("2026-11-05T10:00:00Z");
@@ -51,6 +56,7 @@ class EntityEditorsUnitTest {
                 HistoryEntity.ISSUE_CASE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0863")
     @Test
     @DisplayName("Saveable entities return their exact editable keys and immutable key sets")
     void saveableKeysAndKeySets() {
@@ -70,6 +76,7 @@ class EntityEditorsUnitTest {
                 .isEqualTo(Set.copyOf(editors.keys(HistoryEntity.CRITERION)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0861")
     @ParameterizedTest
     @MethodSource("nonSaveableEntities")
     @DisplayName("Non-saveable entities are rejected by keys, keySet, and parse with CANNOT_BE_SAVED")
@@ -80,13 +87,13 @@ class EntityEditorsUnitTest {
             assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CANNOT_BE_SAVED);
             assertThat(e.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "criterion");
         });
-        assertThatThrownBy(() -> editors.keySet(entity)).isInstanceOfSatisfying(ValidationException.class,
-                e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CANNOT_BE_SAVED));
+        assertThatThrownBy(() -> editors.keySet(entity)).satisfies(
+                refusal("entity", ValidationReason.CANNOT_BE_SAVED, entity.token()));
         assertThatThrownBy(() -> editors.parse(entity, Fields.of(Map.of())))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CANNOT_BE_SAVED));
+                .satisfies(refusal("entity", ValidationReason.CANNOT_BE_SAVED, entity.token()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0860")
     @Test
     @DisplayName("Null fields input and foreign field keys fail parse with structured validation issues")
     void parseRejectsNullInputAndForeignKeys() {
@@ -116,6 +123,7 @@ class EntityEditorsUnitTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0862")
     @Test
     @DisplayName("Mentioned projects set and cleared patches for issue, spec, task, and criterion while omitting absent fields")
     void mentionedExtractsSetAndClearedFields() {
@@ -128,7 +136,7 @@ class EntityEditorsUnitTest {
         issueRaw.put("root_cause", "Cause");
         issueRaw.put("owner_actor_id", "");
         IssueFields issueFields = (IssueFields) editors.parse(HistoryEntity.ISSUE, Fields.of(issueRaw));
-        Map<String, String> issueMentioned = editors.mentioned(issueFields);
+        Map<String, @Nullable String> issueMentioned = editors.mentioned(issueFields);
         assertThat(issueMentioned).containsEntry("project_id", "p1")
                 .containsEntry("title", "Issue title")
                 .containsEntry("category", "ARC")
@@ -148,7 +156,7 @@ class EntityEditorsUnitTest {
         specRaw.put("origin_ref", "ref-1");
         specRaw.put("origin_quote", "");
         SpecFields specFields = (SpecFields) editors.parse(HistoryEntity.SPEC, Fields.of(specRaw));
-        Map<String, String> specMentioned = editors.mentioned(specFields);
+        Map<String, @Nullable String> specMentioned = editors.mentioned(specFields);
         assertThat(specMentioned).containsEntry("project_id", "p1")
                 .containsEntry("parent_id", null)
                 .containsEntry("title", "Spec title")
@@ -163,7 +171,7 @@ class EntityEditorsUnitTest {
         taskRaw.put("title", "Task title");
         taskRaw.put("owner_actor_id", "");
         TaskFields taskFields = (TaskFields) editors.parse(HistoryEntity.TASK, Fields.of(taskRaw));
-        Map<String, String> taskMentioned = editors.mentioned(taskFields);
+        Map<String, @Nullable String> taskMentioned = editors.mentioned(taskFields);
         assertThat(taskMentioned).containsOnlyKeys("title", "owner_actor_id")
                 .containsEntry("title", "Task title")
                 .containsEntry("owner_actor_id", null);
@@ -175,7 +183,7 @@ class EntityEditorsUnitTest {
         critRaw.put("code", "C1");
         critRaw.put("criterion_text", "Must pass");
         CriterionFields critFields = (CriterionFields) editors.parse(HistoryEntity.CRITERION, Fields.of(critRaw));
-        Map<String, String> critMentioned = editors.mentioned(critFields);
+        Map<String, @Nullable String> critMentioned = editors.mentioned(critFields);
         assertThat(critMentioned).containsEntry("project_id", "p1")
                 .containsEntry("milestone", "M1")
                 .containsEntry("goal_label", null)
@@ -183,6 +191,7 @@ class EntityEditorsUnitTest {
                 .containsEntry("criterion_text", "Must pass");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0864")
     @Test
     @DisplayName("Column projections map both present and null optional fields across all four entity types")
     void columnProjectionsHandlePresentAndNullOptionals() {

@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.RecordingOutput;
@@ -24,6 +26,7 @@ import org.veridger.cli.support.TestLedgerDatabase;
  * families keeps every OAuth table empty, the OAuth counters at 0 and no OAuth owner audit row; only an OAuth command
  * that changes something ({@link OAuthCommandsTest}) writes there.
  */
+@VeridgerKind("INT")
 @ExtendWith(CliExtension.class)
 class OAuthOffWritesNothingTest {
 
@@ -47,6 +50,7 @@ class OAuthOffWritesNothingTest {
         return state;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9032")
     @Test
     @DisplayName("OCV-10: project-add, grant, revoke, grants, oauth-client-list and oauth-grant-list on a fresh ledger succeed and leave every OAuth table empty, the OAuth counters at 0 and no OAuth owner audit row")
     void ownerCommandsWriteNothingOfOAuth(Cli cli) {
@@ -62,7 +66,7 @@ class OAuthOffWritesNothingTest {
 
             List<String[]> commands = List.of(
                     new String[] {"project-add", "off", "OFF", "OAuth off"},
-                    new String[] {"grant", "claude:off-author", "off", "issue"},
+                    new String[] {"grant", "claude:off-author", "off", "issue_create"},
                     new String[] {"grants"},
                     new String[] {"revoke", "claude:off-author", "off"},
                     new String[] {"oauth-client-list"},

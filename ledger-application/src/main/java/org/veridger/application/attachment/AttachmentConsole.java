@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
 import org.veridger.application.attachment.AttachmentLocations.Change;
@@ -68,7 +69,7 @@ public class AttachmentConsole {
             model.put("storagePaths", Stream.concat(Stream.of(active), Stream.concat(storage.availablePaths().stream(),
                     storage.createdPaths().stream()).map(Path::toString)).distinct().toList());
             Path folder = storage.locationsFolder();
-            model.put("locationsPrefix", folder.toString() + folder.getFileSystem().getSeparator());
+            model.put("locationsPrefix", folder + folder.getFileSystem().getSeparator());
         }
         if (policy != null) {
             model.put("manifestLimit", policy.manifestLimitKiB());
@@ -85,13 +86,13 @@ public class AttachmentConsole {
     }
 
     /** Makes a place for new files by its name as the owner; {@code UNAVAILABLE} when the attachments are not configured. */
-    public Change createStorage(String name, OwnerIdentity owner) {
+    public Change createStorage(@Nullable String name, OwnerIdentity owner) {
         AttachmentLocations storage = locations.getIfAvailable();
         return storage == null ? Change.UNAVAILABLE : storage.create(name, owner);
     }
 
     /** Sets the size limit of the manifest as the owner; true when it was set (or already was). */
-    public boolean setUploadLimit(Integer manifestLimit, OwnerIdentity owner) {
+    public boolean setUploadLimit(@Nullable Integer manifestLimit, OwnerIdentity owner) {
         AttachmentUploadPolicy policy = uploadPolicy.getIfAvailable();
         return policy != null && policy.setManifestLimitKiB(manifestLimit, owner);
     }
@@ -116,7 +117,7 @@ public class AttachmentConsole {
      *     or the attachments are not configured
      * @throws IOException when the stream cannot be written or the decrypted size does not match the recorded size
      */
-    public void download(String id, Integer seq, Delivery delivery) throws IOException {
+    public void download(String id, @Nullable Integer seq, Delivery delivery) throws IOException {
         AttachmentPanels.Download download = panels.download(id, seq == null ? 0 : seq);
         panels.copy(download, delivery.open(download.fileName(), download.sizeBytes()));
     }

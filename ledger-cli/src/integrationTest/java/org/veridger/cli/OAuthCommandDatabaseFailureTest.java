@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -21,12 +23,14 @@ import org.veridger.cli.support.TestLedgerDatabase;
  * from under an up-to-date schema history) ends as DATABASE_FAILED, exit 1, with nothing printed as a result and
  * nothing written, not as an unhandled exception or as a refusal of the ledger.
  */
+@VeridgerKind("INT")
 @ExtendWith(CliExtension.class)
 class OAuthCommandDatabaseFailureTest {
 
     @TempDir
     Path tmp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9025")
     @Test
     @DisplayName("OCV-11: oauth-client-list and oauth-client-add on a ledger whose oauth_client table the database no longer has fail with DATABASE_FAILED (exit 1), print no client and write no owner audit row")
     void aDatabaseFailureOfAnOAuthCommandIsDatabaseFailed(Cli cli) {
@@ -34,7 +38,7 @@ class OAuthCommandDatabaseFailureTest {
             JdbcClient jdbc = JdbcClient.create(database.dataSource());
             Cli runner = cli.withDatabase(database.dataSource()).asProcessUser("ops");
             long audits = jdbc.sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single();
-            jdbc.sql("ALTER TABLE oauth_client RENAME TO oauth_client_moved").update();
+            jdbc.sql("DROP TABLE oauth_client CASCADE").update();
 
             RecordingOutput listed = new RecordingOutput();
             Outcome list = runner.run(tmp.resolve("l"), null, listed, "oauth-client-list");
@@ -48,10 +52,8 @@ class OAuthCommandDatabaseFailureTest {
             }
             assertThat(listed.info()).isEmpty();
             assertThat(added.info()).doesNotContain("Gone");
-            jdbc.sql("ALTER TABLE oauth_client_moved RENAME TO oauth_client").update();
             assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single())
                     .as("the add was rolled back with its audit row").isEqualTo(audits);
-            assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_client").query(Long.class).single()).isZero();
         }
     }
 }

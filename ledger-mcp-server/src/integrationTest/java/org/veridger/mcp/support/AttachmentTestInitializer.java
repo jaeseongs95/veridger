@@ -12,6 +12,7 @@ import java.nio.file.attribute.DosFileAttributeView;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.PrivateFiles;
@@ -83,7 +84,7 @@ public final class AttachmentTestInitializer implements ApplicationContextInitia
                 }
 
                 @Override
-                public FileVisitResult postVisitDirectory(Path folder, IOException failure) throws IOException {
+                public FileVisitResult postVisitDirectory(Path folder, @Nullable IOException failure) throws IOException {
                     if (failure != null) {
                         throw failure;
                     }

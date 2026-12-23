@@ -3,6 +3,7 @@
 package org.veridger.application.gate;
 
 import java.time.Duration;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
@@ -20,14 +21,15 @@ import org.springframework.validation.annotation.Validated;
  */
 @Validated
 @ConfigurationProperties(prefix = "ledger.attestation")
-public record AttestationProperties(@DefaultValue(AttestationProperties.DEFAULT_WINDOW) Duration window) {
+public record AttestationProperties(Duration window) {
 
     /** ISO-8601, which {@link Duration#parse} and the Boot binder both read. */
     public static final String DEFAULT_WINDOW = "PT5M";
 
-    public AttestationProperties {
+    public AttestationProperties(@DefaultValue(AttestationProperties.DEFAULT_WINDOW) @Nullable Duration window) {
         if (window == null || window.isZero() || window.isNegative() || window.toSeconds() < 1) {
             throw new IllegalArgumentException("ledger.attestation.window must be at least one second");
         }
+        this.window = window;
     }
 }

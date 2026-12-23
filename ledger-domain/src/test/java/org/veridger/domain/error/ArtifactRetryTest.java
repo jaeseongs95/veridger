@@ -9,8 +9,10 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Which failure of an upload a client may retry. */
+@VeridgerKind("UNIT")
 class ArtifactRetryTest {
 
     private static Map<String, List<String>> limit(String kind) {
@@ -18,7 +20,7 @@ class ArtifactRetryTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArtifactRetryTest.busyIsRetryableIncompleteIsNot()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2238")
     @DisplayName("ATA-040: the busy append is retryable; the incomplete upload is not (the caller sends the missing chunk first)")
     void busyIsRetryableIncompleteIsNot() {
         assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_BUSY, Map.of())).contains(true);
@@ -26,7 +28,7 @@ class ArtifactRetryTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArtifactRetryTest.everyUploadCodeHasAnAnswer()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2236")
     @DisplayName("ATA-040: the storage and key failures are not retryable, and every code of the upload tools has an answer (edition 9 supplement)")
     void everyUploadCodeHasAnAnswer() {
         assertThat(List.of(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR, InfrastructureCode.ARTIFACT_STORAGE_UNSAFE,
@@ -43,7 +45,7 @@ class ArtifactRetryTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArtifactRetryTest.theLimitDecidesByItsKind()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2235")
     @DisplayName("ATA-040: ARTIFACT_LIMIT is retryable for the staging budget and the open uploads, not for the file size, manifest size, chunk count and attachment budget, and not when no limit or an unknown limit is named")
     void theLimitDecidesByItsKind() {
         assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, limit(ArtifactLimitKind.STAGING_BUDGET.wireValue())))
@@ -68,7 +70,7 @@ class ArtifactRetryTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArtifactRetryTest.theOtherUploadCodesAreNotRetryable()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2233")
     @DisplayName("ATA-040: the full disk, the expired, hash, conflict, not found, corrupted and purpose errors are not retryable")
     void theOtherUploadCodesAreNotRetryable() {
         assertThat(List.of(ConflictCode.ARTIFACT_STORAGE_FULL, ConflictCode.ARTIFACT_EXPIRED, ConflictCode.ARTIFACT_HASH_MISMATCH,
@@ -81,7 +83,7 @@ class ArtifactRetryTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArtifactRetryTest.theStorageCodesAreThoseOfTheCommonTable()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2237")
     @DisplayName("ATA-041: the storage codes are those of design 3.2 (IO_ERROR, UNSAFE, KEY_MISSING); the settings failure of the key directory is no code of a tool")
     void theStorageCodesAreThoseOfTheCommonTable() {
         List<String> infrastructure = java.util.Arrays.stream(InfrastructureCode.values()).map(Enum::name).toList();
@@ -91,7 +93,7 @@ class ArtifactRetryTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArtifactRetryTest.aCodeOfNoUploadToolHasNoAnswer()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2234")
     @DisplayName("ATA-040: a code of no upload tool has no answer")
     void aCodeOfNoUploadToolHasNoAnswer() {
         assertThat(ArtifactRetry.retryable(TrustCode.HOST_ATTESTATION_REQUIRED, Map.of())).isEmpty();

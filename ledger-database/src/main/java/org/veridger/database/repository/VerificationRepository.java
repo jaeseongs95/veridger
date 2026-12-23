@@ -2,12 +2,15 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -16,16 +19,24 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.CheckOutcome;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.MaxRows;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 
 /**
  * The verification records of the issues, specifications and tasks: written once and never changed (the application account has
@@ -36,26 +47,36 @@ import org.springframework.stereotype.Repository;
  * {@code spec_id}, {@code TASK} is {@code task_id}; the column name is chosen from that fixed set, never from the input.
  */
 @Repository
+@Validated
 public class VerificationRepository {
 
     /** One record as it is stored. */
-    public record Stored(String id, String projectId, long verNo, VerificationVerdict verdict, String methodSummary,
-            String environment, Instant performedAt, Instant recordedAt, String createdBy) {
+    public record Stored(String id, String projectId, @Positive long verNo, VerificationVerdict verdict, String methodSummary,
+            @Nullable String environment, Instant performedAt, Instant recordedAt, String createdBy) implements SelfConsistent {
+
+        @Override
+        public List<ValidationIssue> inconsistencies() {
+            return new Inconsistencies()
+                    .when(performedAt.isAfter(recordedAt), "performed_at", ValidationReason.MUST_NOT_BE_IN_FUTURE).list();
+        }
     }
 
     /** One target of a record: {@code ISSUE}, {@code SPEC} or {@code TASK} and its id. */
     public record Target(DeliverableTarget entity, String id) {
-
-        public Target {
-            column(entity);
-        }
     }
 
     /** One check item of a record, numbered from 1 in the order it was given, with optional work rule reference. */
-    public record Item(int no, String what, String how, String expected, String actual, CheckOutcome outcome,
-            String ruleId, Long ruleVerNo) {
+    public record Item(@Positive int no, String what, @Nullable String how, @Nullable String expected, @Nullable String actual,
+            CheckOutcome outcome, @Nullable String ruleId, @Positive @Nullable Long ruleVerNo) implements SelfConsistent {
 
-        public Item(int no, String what, String how, String expected, String actual, CheckOutcome outcome) {
+        @Override
+        public List<ValidationIssue> inconsistencies() {
+            return new Inconsistencies()
+                    .when((ruleId == null) != (ruleVerNo == null), "rule_ver_no", ValidationReason.REQUIRED_WHEN_SET, "rule_id").list();
+        }
+
+        public Item(int no, String what, @Nullable String how, @Nullable String expected, @Nullable String actual,
+                CheckOutcome outcome) {
             this(no, what, how, expected, actual, outcome, null, null);
         }
     }
@@ -78,13 +99,19 @@ public class VerificationRepository {
             String createdBy, boolean retracted, int items, int passed, int failed, int notApplicable) {
     }
 
+    /** The counts of the items of the record {@code v} by their outcome: {@code passed}, {@code failed} and {@code na}. */
+    static final String ITEM_COUNTS = itemCount(CheckOutcome.PASS) + " AS passed, " + itemCount(CheckOutcome.FAIL)
+            + " AS failed, " + itemCount(CheckOutcome.NA) + " AS na";
+
+    private static String itemCount(CheckOutcome outcome) {
+        return "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = "
+                + StateParameters.of(outcome) + ")";
+    }
+
     private static final String SUMMARY_SELECT = "SELECT v.id, v.verdict, v.performed_at, v.recorded_at, v.created_by, v.ver_no, "
             + "(SELECT COUNT(*) FROM verification_retraction r WHERE r.verification_id = v.id) AS retracted, "
             + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id) AS items, "
-            + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'PASS') AS passed, "
-            + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'FAIL') AS failed, "
-            + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'NA') AS na "
-            + "FROM verification v";
+            + ITEM_COUNTS + " FROM verification v";
 
     private static final String SUMMARY_COLUMNS = SUMMARY_SELECT
             + " JOIN verification_target t ON t.verification_id = v.id WHERE ";
@@ -94,9 +121,14 @@ public class VerificationRepository {
      * free-text task or specification moves to another project whose {@code ver_no} counter is lower; an unflushed row in
      * the current batch has no creation history row yet and sorts newest.
      */
-    private static final String GLOBAL_ORDER = "COALESCE((SELECT MIN(h.id) FROM history h "
-            + "WHERE h.entity = 'VERIFICATION' AND h.entity_id = v.id AND h.op = 'CREATE'), 9223372036854775807) DESC, "
-            + "v.recorded_at DESC, v.ver_no DESC, v.id DESC";
+    private static final String GLOBAL_ORDER = globalOrder("(SELECT MIN(h.id) FROM history h "
+            + "WHERE h.entity = " + StateParameters.of(HistoryEntity.VERIFICATION) + " AND h.entity_id = v.id AND h.op = "
+            + StateParameters.of(HistoryOp.CREATE) + ")");
+
+    /** The global recording order of the records {@code v}, whose creation history row {@code creationId} reads. */
+    static String globalOrder(String creationId) {
+        return "COALESCE(" + creationId + ", 9223372036854775807) DESC, v.recorded_at DESC, v.ver_no DESC, v.id DESC";
+    }
 
     /** The fixed statement that adds the target row of each target kind. */
     private static final Map<DeliverableTarget, String> TARGET_INSERTS = Map.of(
@@ -114,15 +146,12 @@ public class VerificationRepository {
     private final SqlBuilder sqlBuilder;
 
     public VerificationRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
         this.sqlBuilder = sqlBuilder;
     }
 
-    /** The column of a target kind; null is a programming error. */
+    /** The column of a target kind. */
     static String column(DeliverableTarget entity) {
-        if (entity == null) {
-            throw new IllegalArgumentException("not a verification target kind: null");
-        }
         return switch (entity) {
             case ISSUE -> "issue_id";
             case SPEC -> "spec_id";
@@ -130,14 +159,13 @@ public class VerificationRepository {
         };
     }
 
-    /** The fixed statement of a target kind; null is refused as by {@link #column(DeliverableTarget)}. */
+    /** The fixed statement of a target kind. */
     private static String ofKind(Map<DeliverableTarget, String> statements, DeliverableTarget entity) {
-        column(entity);
-        return statements.get(entity);
+        return Objects.requireNonNull(statements.get(entity));
     }
 
     /** Writes a record with its targets, items and evidence attachments. */
-    public void insert(Stored record, List<Target> targets, List<Item> items, Collection<String> attachmentIds) {
+    public void insert(@Valid Stored record, List<Target> targets, List<@Valid Item> items, Collection<String> attachmentIds) {
         jdbc.sql("INSERT INTO verification (id, project_id, ver_no, verdict, method_summary, environment, performed_at, "
                 + "recorded_at, created_by) VALUES (:id, :project, :no, :verdict, :method, :environment, :performed, :recorded, "
                 + ":by)")
@@ -188,18 +216,18 @@ public class VerificationRepository {
 
     public Optional<Stored> find(String id) {
         return jdbc.sql("SELECT id, project_id, ver_no, verdict, method_summary, environment, performed_at, recorded_at, "
-                + "created_by FROM verification WHERE id = :id").param("id", id).query((rs, n) -> stored(rs)).optional();
+                + "created_by FROM verification WHERE id = :id").param("id", id).query((rs, _) -> stored(rs)).optional();
     }
 
     public List<Target> targets(String id) {
         return jdbc.sql("SELECT issue_id, spec_id, task_id FROM verification_target WHERE verification_id = :id "
-                + "ORDER BY link_key").param("id", id).query((rs, n) -> target(rs)).list();
+                + "ORDER BY link_key").param("id", id).query((rs, _) -> target(rs)).list();
     }
 
     public List<Item> items(String id) {
         return jdbc.sql("SELECT item_no, what_text, how_text, expected_text, actual_text, outcome, rule_id, rule_ver_no "
                 + "FROM verification_item WHERE verification_id = :id ORDER BY item_no").param("id", id)
-                .query((rs, n) -> new Item(rs.getInt("item_no"), rs.getString("what_text"), rs.getString("how_text"),
+                .query((rs, _) -> new Item(rs.getInt("item_no"), rs.getString("what_text"), rs.getString("how_text"),
                         rs.getString("expected_text"), rs.getString("actual_text"),
                         CheckOutcome.valueOf(rs.getString("outcome")), rs.getString("rule_id"),
                         rs.getObject("rule_ver_no") == null ? null : rs.getLong("rule_ver_no")))
@@ -208,14 +236,15 @@ public class VerificationRepository {
 
     public List<String> evidence(String id) {
         return jdbc.sql("SELECT attachment_id FROM verification_evidence WHERE verification_id = :id ORDER BY attachment_id")
-                .param("id", id).query(String.class).list();
+                .param("id", id).query((rs, _) -> rs.getString(1)).list();
     }
 
     public Optional<Retraction> retraction(String id) {
         return jdbc.sql("SELECT verification_id, history_id, reason, retracted_by, retracted_at FROM verification_retraction "
                 + "WHERE verification_id = :id").param("id", id)
-                .query((rs, n) -> new Retraction(rs.getString("verification_id"), rs.getLong("history_id"),
-                        rs.getString("reason"), rs.getString("retracted_by"), UtcTime.read(rs, "retracted_at")))
+                .query((rs, _) -> new Retraction(rs.getString("verification_id"), rs.getLong("history_id"),
+                        rs.getString("reason"), rs.getString("retracted_by"),
+                        Objects.requireNonNull(UtcTime.read(rs, "retracted_at"))))
                 .optional();
     }
 
@@ -228,7 +257,8 @@ public class VerificationRepository {
      * The latest record of a target that is neither persisted as retracted nor in {@code excludedIds} (records retracted
      * earlier in the same {@code ledger_batch} whose retraction row is flushed at the end of the batch).
      */
-    public Optional<Latest> latestStanding(DeliverableTarget entity, String targetId, Collection<String> excludedIds) {
+    public Optional<Latest> latestStanding(DeliverableTarget entity, String targetId,
+            @Nullable Collection<String> excludedIds) {
         List<String> excluded = excludedIds == null ? List.of() : List.copyOf(excludedIds);
         StringBuilder sql = new StringBuilder(
                 "SELECT v.id, v.verdict, v.ver_no FROM verification v JOIN verification_target t ON t.verification_id = v.id "
@@ -243,15 +273,19 @@ public class VerificationRepository {
         if (!excluded.isEmpty()) {
             spec = spec.param("excluded", excluded);
         }
-        return spec.query((rs, n) -> new Latest(rs.getString("id"), VerificationVerdict.valueOf(rs.getString("verdict")),
+        return spec.query((rs, _) -> new Latest(rs.getString("id"), VerificationVerdict.valueOf(rs.getString("verdict")),
                 rs.getLong("ver_no"))).optional();
+    }
+
+    private static String byId() {
+        return SUMMARY_SELECT + " WHERE v.id = :id";
     }
 
     /** Direct primary-key summary lookup of one record without scanning the target's history. */
     public Optional<Summary> summaryById(String id) {
-        return jdbc.sql(SUMMARY_SELECT + " WHERE v.id = :id")
+        return jdbc.sql(byId())
                 .param("id", id)
-                .query((rs, n) -> summary(rs))
+                .query((rs, _) -> summary(rs))
                 .optional();
     }
 
@@ -259,31 +293,20 @@ public class VerificationRepository {
     public List<Summary> recent(DeliverableTarget entity, String targetId, MaxRows maxRows) {
         String sql = SUMMARY_COLUMNS + "t." + column(entity) + " = :target ORDER BY " + GLOBAL_ORDER;
         return jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("target", targetId)
-                .param("row_count", maxRows.value()).query((rs, n) -> summary(rs)).list();
+                .param("row_count", maxRows.value()).query((rs, _) -> summary(rs)).list();
     }
 
     /**
      * Newest records sharing at least one of {@code targets}, newest first by {@code recorded_at} then {@code id},
      * using at most one chunked query per target kind instead of per-target loops.
      */
-    public List<Summary> recentForTargets(Collection<Target> targets, MaxRows maxRows) {
-        if (targets == null || targets.isEmpty()) {
-            return List.of();
-        }
-        Set<String> issueIds = new LinkedHashSet<>();
-        Set<String> specIds = new LinkedHashSet<>();
-        Set<String> taskIds = new LinkedHashSet<>();
-        for (Target target : targets) {
-            switch (target.entity()) {
-                case ISSUE -> issueIds.add(target.id());
-                case SPEC -> specIds.add(target.id());
-                case TASK -> taskIds.add(target.id());
-            }
+    public List<Summary> recentForTargets(@Nullable Collection<Target> targets, MaxRows maxRows) {
+        Map<DeliverableTarget, Set<String>> idsByKind = new EnumMap<>(DeliverableTarget.class);
+        for (Target target : Objects.requireNonNullElse(targets, List.<Target>of())) {
+            idsByKind.computeIfAbsent(target.entity(), _ -> new LinkedHashSet<>()).add(target.id());
         }
         Map<String, Summary> byId = new LinkedHashMap<>();
-        collectRecentByColumn(column(DeliverableTarget.ISSUE), issueIds, maxRows.value(), byId);
-        collectRecentByColumn(column(DeliverableTarget.SPEC), specIds, maxRows.value(), byId);
-        collectRecentByColumn(column(DeliverableTarget.TASK), taskIds, maxRows.value(), byId);
+        idsByKind.forEach((kind, ids) -> collectRecentByColumn(column(kind), ids, maxRows.value(), byId));
         return byId.values().stream()
                 .sorted(Comparator.comparing(Summary::recordedAt, Comparator.reverseOrder())
                         .thenComparing(Summary::id, Comparator.reverseOrder()))
@@ -292,9 +315,6 @@ public class VerificationRepository {
     }
 
     private void collectRecentByColumn(String columnName, Set<String> targetIds, int limit, Map<String, Summary> out) {
-        if (targetIds.isEmpty()) {
-            return;
-        }
         String limited = sqlBuilder.applyLimit(SUMMARY_SELECT
                 + " WHERE EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t."
                 + columnName + " IN (:ids)) ORDER BY v.recorded_at DESC, v.id DESC", ":row_count");
@@ -302,7 +322,7 @@ public class VerificationRepository {
             jdbc.sql(limited)
                     .param("ids", chunk)
                     .param("row_count", limit)
-                    .query((rs, n) -> summary(rs))
+                    .query((rs, _) -> summary(rs))
                     .list()
                     .forEach(s -> out.putIfAbsent(s.id(), s));
         }
@@ -319,14 +339,14 @@ public class VerificationRepository {
         Objects.requireNonNull(entity, "entity");
         return jdbc.sql("SELECT history_id, project_id, target_entity, target_id, to_state, reason, waived_by, waived_at "
                 + "FROM verification_waiver WHERE target_entity = :entity AND target_id = :target ORDER BY history_id DESC")
-                .param("entity", entity.name()).param("target", targetId).query((rs, n) -> waiver(rs)).list();
+                .param("entity", entity.name()).param("target", targetId).query((rs, _) -> waiver(rs)).list();
     }
 
     /** The waiver of one completion, by its transition history row. */
     public Optional<Waiver> waiver(long historyId) {
         return jdbc.sql("SELECT history_id, project_id, target_entity, target_id, to_state, reason, waived_by, waived_at "
                 + "FROM verification_waiver WHERE history_id = :history").param("history", historyId)
-                .query((rs, n) -> waiver(rs)).optional();
+                .query((rs, _) -> waiver(rs)).optional();
     }
 
     /**
@@ -337,17 +357,19 @@ public class VerificationRepository {
         Objects.requireNonNull(entity, "entity");
         String from = entity == DeliverableTarget.ISSUE ? IssueStatus.RESOLVED.name() : TaskState.COMPLETED.name();
         String to = entity == DeliverableTarget.ISSUE ? IssueStatus.OPEN.name() : TaskState.ACTIVE.name();
-        Optional<Long> id = jdbc.sql("SELECT MAX(id) FROM history WHERE entity = :entity AND entity_id = :target AND op = 'TRANSITION' "
+        Optional<Long> id = jdbc.sql("SELECT MAX(id) FROM history WHERE entity = :entity AND entity_id = :target AND op = :operation "
                 + "AND from_state = :from AND to_state = :to AND login = :login AND source_ref IS NULL")
-                .param("entity", entity.name()).param("target", targetId).param("from", from).param("to", to)
+                .param("entity", entity.name()).param("target", targetId).param("operation", HistoryOp.TRANSITION.name())
+                .param("from", from).param("to", to)
                 .param("login", Channel.REVIEWER.login()).query(Long.class).optional();
         return id.map(OptionalLong::of).orElseGet(OptionalLong::empty);
     }
 
     /** The history row that created a record, or empty while it is not written yet (a batch writes its history last). */
     public OptionalLong creation(String verificationId) {
-        Optional<Long> id = jdbc.sql("SELECT MIN(id) FROM history WHERE entity = 'VERIFICATION' AND entity_id = :id "
-                + "AND op = 'CREATE'").param("id", verificationId).query(Long.class).optional();
+        Optional<Long> id = jdbc.sql("SELECT MIN(id) FROM history WHERE entity = :entity AND entity_id = :id "
+                + "AND op = :operation").param("entity", HistoryEntity.VERIFICATION.name()).param("id", verificationId)
+                .param("operation", HistoryOp.CREATE.name()).query(Long.class).optional();
         return id.map(OptionalLong::of).orElseGet(OptionalLong::empty);
     }
 
@@ -359,7 +381,8 @@ public class VerificationRepository {
 
     /** The ids of the projects whose rule is off. */
     public java.util.Set<String> projectsWithoutVerification() {
-        return new java.util.TreeSet<>(jdbc.sql("SELECT id FROM project WHERE verify_required = 0").query(String.class).list());
+        return new java.util.TreeSet<>(jdbc.sql("SELECT id FROM project WHERE verify_required = 0")
+                .query((rs, _) -> rs.getString(1)).list());
     }
 
     /** Turns the rule of a project on or off; true when the project exists. */
@@ -371,8 +394,9 @@ public class VerificationRepository {
     private static Stored stored(ResultSet rs) throws SQLException {
         return new Stored(rs.getString("id"), rs.getString("project_id"), rs.getLong("ver_no"),
                 VerificationVerdict.valueOf(rs.getString("verdict")),
-                rs.getString("method_summary"), rs.getString("environment"), UtcTime.read(rs, "performed_at"),
-                UtcTime.read(rs, "recorded_at"), rs.getString("created_by"));
+                rs.getString("method_summary"), rs.getString("environment"),
+                Objects.requireNonNull(UtcTime.read(rs, "performed_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "recorded_at")), rs.getString("created_by"));
     }
 
     static Target target(ResultSet rs) throws SQLException {
@@ -387,8 +411,9 @@ public class VerificationRepository {
 
     static Summary summary(ResultSet rs) throws SQLException {
         return new Summary(rs.getString("id"), VerificationVerdict.valueOf(rs.getString("verdict")),
-                UtcTime.read(rs, "performed_at"),
-                UtcTime.read(rs, "recorded_at"), rs.getString("created_by"), rs.getLong("retracted") > 0,
+                Objects.requireNonNull(UtcTime.read(rs, "performed_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "recorded_at")), rs.getString("created_by"),
+                rs.getLong("retracted") > 0,
                 rs.getInt("items"), rs.getInt("passed"), rs.getInt("failed"), rs.getInt("na"));
     }
 
@@ -396,7 +421,7 @@ public class VerificationRepository {
         return new Waiver(rs.getLong("history_id"), rs.getString("project_id"),
                 DeliverableTarget.valueOf(rs.getString("target_entity")),
                 rs.getString("target_id"), rs.getString("to_state"), rs.getString("reason"), rs.getString("waived_by"),
-                UtcTime.read(rs, "waived_at"));
+                Objects.requireNonNull(UtcTime.read(rs, "waived_at")));
     }
 
     /** The targets of several records at once, keyed by record id, in the order of their link keys. */
@@ -405,8 +430,8 @@ public class VerificationRepository {
         for (List<String> chunk : InLists.chunks(ids)) {
             jdbc.sql("SELECT verification_id, issue_id, spec_id, task_id FROM verification_target WHERE verification_id IN (:ids) "
                     + "ORDER BY link_key").param("ids", chunk)
-                    .query((rs, n) -> Map.entry(rs.getString("verification_id"), target(rs))).list()
-                    .forEach(row -> out.computeIfAbsent(row.getKey(), k -> new ArrayList<>()).add(row.getValue()));
+                    .query((rs, _) -> Map.entry(rs.getString("verification_id"), target(rs))).list()
+                    .forEach(row -> out.computeIfAbsent(row.getKey(), _ -> new ArrayList<>()).add(row.getValue()));
         }
         return out;
     }

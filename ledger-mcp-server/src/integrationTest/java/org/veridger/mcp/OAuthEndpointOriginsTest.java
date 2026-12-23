@@ -14,6 +14,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.mcp.support.BrowserHttp;
 import org.veridger.mcp.support.McpServerTest;
@@ -27,6 +29,7 @@ import org.veridger.mcp.support.RawHttp.Reply;
  * of {@code /mcp}): only that origin is granted CORS and may send a request with an Origin header, a request without an
  * Origin (a client that is not a browser) passes whatever cookie it carries, and no answer makes a session.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = {
     "ledger.test.context=mcp-oauth-origins",
@@ -57,6 +60,7 @@ class OAuthEndpointOriginsTest {
     @Autowired
     private OAuthAdminService admin;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0896")
     @Test
     @DisplayName("OAS-03: with an allowed origin configured, a preflight and a request from it are granted CORS for that origin only, and one from another origin is refused with 403 before registering anything")
     void onlyTheConfiguredOriginIsGrantedCors() {
@@ -89,6 +93,7 @@ class OAuthEndpointOriginsTest {
         assertThat(admin.listClients()).hasSize(clientsBefore + 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0897")
     @Test
     @DisplayName("/mcp accepts CORS preflight from allowed origins with MCP headers, exposes Mcp-Session-Id on POST /mcp, and rejects disallowed origins")
     void mcpEndpointAppliesConfiguredCorsAndExposesSessionId(RawHttp rawHttp) {
@@ -125,6 +130,7 @@ class OAuthEndpointOriginsTest {
         assertThat(disallowedPost.header("Access-Control-Allow-Origin")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0898")
     @Test
     @DisplayName("OAS-04: a token, revocation or registration request without an Origin reaches the endpoint with or without a cookie, and no answer of the OAuth endpoints sets a cookie")
     void requestsWithoutAnOriginReachTheEndpointsStatelessly() {

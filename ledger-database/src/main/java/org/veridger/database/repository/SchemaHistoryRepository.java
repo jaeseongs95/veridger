@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.DatabaseMetaDataCallback;
@@ -68,7 +69,7 @@ public class SchemaHistoryRepository {
         this.dataSource = dataSource;
     }
 
-    /** The name as the DBMS stores an unquoted identifier (JDBC metadata tells the folding). */
+    /** The name as the database stores an unquoted identifier (JDBC metadata tells the folding). */
     public static String fold(DatabaseMetaData metaData, String name) throws SQLException {
         if (metaData.storesUpperCaseIdentifiers()) {
             return name.toUpperCase(Locale.ROOT);
@@ -82,7 +83,7 @@ public class SchemaHistoryRepository {
      * {@code schemaXhistory} too. The escape character is the one the driver reports
      * ({@code getSearchStringEscape}); a driver that reports none gets the name unchanged. A null stays null (no restriction).
      */
-    public static String exactPattern(DatabaseMetaData metaData, String name) throws SQLException {
+    public static @Nullable String exactPattern(DatabaseMetaData metaData, @Nullable String name) throws SQLException {
         String escape = metaData.getSearchStringEscape();
         if (name == null || escape == null || escape.isEmpty()) {
             return name;
@@ -100,9 +101,8 @@ public class SchemaHistoryRepository {
     /**
      * Reads the database metadata through Spring's {@link JdbcUtils}, which gets and releases the connection. This and
      * {@link #fold} are the contact points with raw JDBC metadata, kept to the few questions that no Spring Data or
-     * {@code JdbcClient} call answers: whether a table or a schema exists, how the DBMS folds an unquoted identifier,
-     * and the nullability and length of a column. ANSI has no portable statement for these, and the JDBC metadata is the
-     * portable way (the schema files and the DBMS stay the one source of truth).
+     * {@code JdbcClient} call answers: whether a table or a schema exists, how the database folds an unquoted identifier,
+     * and the nullability and length of a column (the schema files and the database stay the one source of truth).
      */
     public static <T> T inspect(DataSource dataSource, DatabaseMetaDataCallback<T> callback) {
         try {
@@ -113,27 +113,7 @@ public class SchemaHistoryRepository {
         }
     }
 
-    /**
-     * Creates the schema when it is missing (the schema name is an identifier, so it cannot be a bind value). It runs on the
-     * data source whose connections already name this schema, before the schema exists: selecting a schema that is not there
-     * yet is no error on PostgreSQL ({@code Connection.setSchema} is {@code SET SESSION search_path}, and a name in the search
-     * path that matches no schema is skipped), and the schema is found by the connection as soon as it is created.
-     */
-    public void createSchemaIfMissing(String schema) {
-        if (!schemaExists(schema)) {
-            jdbc.sql(createSchemaSql(schema)).update();
-        }
-    }
-
-    private static String createSchemaSql(String schema) {
-        if (!SIMPLE_NAME.matcher(schema).matches()) {
-            throw new IllegalArgumentException("schema name must be lower case letters, digits and _ (max 30): "
-                    + schema);
-        }
-        return "CREATE SCHEMA " + schema;
-    }
-
-    /** Whether the schema is there (the JDBC metadata folds the name like the DBMS does). */
+    /** Whether the schema is there (the JDBC metadata folds the name like the database does). */
     public boolean schemaExists(String schema) {
         if (!SIMPLE_NAME.matcher(schema).matches()) {
             throw new IllegalArgumentException("schema name must be lower case letters, digits and _ (max 30): "
@@ -162,7 +142,19 @@ public class SchemaHistoryRepository {
      * @throws org.springframework.dao.DataAccessException when the database refuses the read
      */
     public void probeRead(String table) {
-        jdbc.sql(TableReadProbes.of(table)).query(Long.class).single();
+        TableReadProbes.execute(jdbc, table);
+    }
+
+    /**
+     * Reads no row of any of {@code tables}, as {@link #probeRead} does for one, in a single statement. A refusal does not say
+     * for which table it is.
+     *
+     * @param tables at least one table
+     * @throws IllegalArgumentException when no statement is kept for one of the tables
+     * @throws org.springframework.dao.DataAccessException when the database refuses the read of a table
+     */
+    public void probeReads(List<String> tables) {
+        TableReadProbes.executeTogether(jdbc, tables);
     }
 
     /**
@@ -174,7 +166,7 @@ public class SchemaHistoryRepository {
      * @param account the account name, as the database reports it
      * @param schema  the schema of the connection, or {@code null}
      */
-    public record Session(String account, String schema) {
+    public record Session(String account, @Nullable String schema) {
     }
 
     /** The account and the schema of a connection of this data source. */
@@ -205,28 +197,32 @@ public class SchemaHistoryRepository {
      * @throws org.springframework.dao.DataAccessException when the database refuses the read
      */
     public boolean holdsProject() {
-        return jdbc.sql(FIRST_PROJECT).query(String.class).list().stream().anyMatch(Objects::nonNull);
-    }
-
-    public boolean tableExists() {
-        return tableExists(HISTORY_TABLE);
-    }
-
-    /** Whether the schema of the connection holds the table {@code table} (a plain name the caller fixes). */
-    private boolean tableExists(String table) {
-        return inspect(dataSource, metaData -> {
-            Connection connection = metaData.getConnection();
-            try (ResultSet rs = metaData.getTables(connection.getCatalog(),
-                    exactPattern(metaData, connection.getSchema()), exactPattern(metaData, fold(metaData, table)), new String[] {"TABLE"})) {
-                return rs.next();
-            }
-        });
+        return jdbc.sql(FIRST_PROJECT).query((rs, _) -> rs.getString(1)).list().stream().anyMatch(Objects::nonNull);
     }
 
     /**
-     * Creates the history table: the columns, the key (version, attempt) and the check of {@code outcome}. Unlike the value lists
-     * of the ledger tables (V58), this check stays: the runners coordinate on this table, so a migration that altered it would
-     * deadlock two runners that migrate at the same time, and its two values are fixed by the protocol of an attempt.
+     * The test cases of a database at V56 that the {@code migrate} of the last release of the previous major version did not give
+     * their number yet. V56 keeps the id of an earlier release both as {@code id} and as {@code prior_id}, and the same
+     * {@code migrate} then gives each such case its number as {@code id}, one project after the other; no other statement writes
+     * {@code prior_id}. So a case with both the same is one of an upgrade that stopped part way, whatever its texts are.
+     */
+    public long unnumberedTestCases() {
+        return jdbc.sql("SELECT COUNT(*) FROM test_case WHERE prior_id = id").query(Long.class).single();
+    }
+
+    /**
+     * Whether the schema of the connection holds the history table. The database itself is asked for the schema: a pooled
+     * connection goes on answering {@code getSchema} with what it was before the transaction made the schema. A connection
+     * without a schema has no history table, whatever other schemas hold.
+     */
+    public boolean tableExists() {
+        return jdbc.sql("SELECT COUNT(*) FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'schema_history'")
+                .query(Long.class).single() > 0;
+    }
+
+    /**
+     * Creates the history table: the columns and the key (version, attempt). The values of {@code outcome} are those of
+     * {@link Outcome}, the one type that is written.
      */
     public void createTable() {
         jdbc.sql("CREATE TABLE schema_history ("
@@ -236,21 +232,60 @@ public class SchemaHistoryRepository {
                 + "digest CHAR(64) NOT NULL, "
                 + "applied_at TIMESTAMP NOT NULL, "
                 + "outcome VARCHAR(10) NOT NULL, "
-                + "CONSTRAINT pk_schema_history PRIMARY KEY (version, attempt), "
-                + "CONSTRAINT ck_schema_history_outcome CHECK (outcome IN ('SUCCEEDED', 'FAILED')))").update();
+                + "CONSTRAINT pk_schema_history PRIMARY KEY (version, attempt))").update();
     }
 
-    /** How many attempts have a script name equal to {@code text} as the database compares text (the collation of the column). */
-    public long countScripts(String text) {
-        return jdbc.sql("SELECT COUNT(*) FROM schema_history WHERE script = :text").param("text", text).query(Long.class).single();
+    /** Whether the table still has the check of {@code outcome} that the releases before 18 created it with. */
+    public boolean hasOutcomeCheck() {
+        return jdbc.sql("SELECT COUNT(*) FROM information_schema.table_constraints WHERE table_schema = current_schema() "
+                + "AND table_name = 'schema_history' AND constraint_name = 'ck_schema_history_outcome'")
+                .query(Long.class).single() > 0;
+    }
+
+    /**
+     * Drops the check of {@code outcome}, as a statement of its own and never inside an attempt: an attempt has inserted its row,
+     * and two attempts that both hold a row lock of this table and then alter it wait for each other.
+     *
+     * @throws org.springframework.dao.DataAccessException also when another runner has dropped it in the meantime
+     */
+    public void dropOutcomeCheck() {
+        jdbc.sql("ALTER TABLE schema_history DROP CONSTRAINT ck_schema_history_outcome").update();
+    }
+
+    /**
+     * The columns ({@code table.column}) of the tables of the schema of the connection whose collation is nondeterministic, which
+     * may find two texts equal that differ in case or accents; in order. None when the schema does not exist yet.
+     * <a href="https://www.postgresql.org/docs/current/collation.html#COLLATION-NONDETERMINISTIC">https://www.postgresql.org/docs/current/collation.html#COLLATION-NONDETERMINISTIC</a>
+     */
+    public List<String> nondeterministicColumns() {
+        return jdbc.sql("""
+                SELECT c.relname || '.' || a.attname FROM pg_attribute a
+                JOIN pg_class c ON c.oid = a.attrelid
+                JOIN pg_collation co ON co.oid = a.attcollation
+                WHERE c.relnamespace = (SELECT n.oid FROM pg_namespace n WHERE n.nspname = current_schema())
+                  AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped AND NOT co.collisdeterministic
+                ORDER BY 1
+                """).query((rs, _) -> rs.getString(1)).list();
+    }
+
+    /**
+     * Whether the default collation of the database (the one of a text that names none, which a new column gets) finds a name
+     * equal to the same name in upper case or with an accent. It reads no table of the ledger (only the row of the database in
+     * the catalog), so it is asked before the first file.
+     */
+    public boolean defaultCollationIsInexact() {
+        return jdbc.sql("SELECT COUNT(*) FROM pg_database WHERE datname = current_database() "
+                + "AND (:name = :upperCase OR :name = :accented)")
+                .param("name", "ledger").param("upperCase", "LEDGER").param("accented", "lédger")
+                .query(Long.class).single() > 0;
     }
 
     /** All attempts, by version and attempt. */
     public List<Row> rows() {
         List<Row> rows = new ArrayList<>(jdbc.sql(
                 "SELECT version, attempt, script, digest, applied_at, outcome FROM schema_history ORDER BY version, attempt")
-                .query((rs, n) -> new Row(rs.getInt("version"), rs.getInt("attempt"), rs.getString("script"),
-                        new Sha256(rs.getString("digest")), UtcTime.read(rs, "applied_at"),
+                .query((rs, _) -> new Row(rs.getInt("version"), rs.getInt("attempt"), rs.getString("script"),
+                        new Sha256(rs.getString("digest")), Objects.requireNonNull(UtcTime.read(rs, "applied_at")),
                         Outcome.valueOf(rs.getString("outcome"))))
                 .list());
         return List.copyOf(rows);
@@ -281,8 +316,9 @@ public class SchemaHistoryRepository {
      * @throws org.springframework.dao.IncorrectResultSizeDataAccessException when that row is not there (the attempt failed)
      */
     public void succeed(int version, int attempt) {
-        int changed = jdbc.sql("UPDATE schema_history SET outcome = 'SUCCEEDED' WHERE version = :version AND attempt = :attempt "
-                + "AND outcome = 'FAILED'").param("version", version).param("attempt", attempt).update();
+        int changed = jdbc.sql("UPDATE schema_history SET outcome = :succeeded WHERE version = :version AND attempt = :attempt "
+                + "AND outcome = :failed").param("succeeded", Outcome.SUCCEEDED.name()).param("failed", Outcome.FAILED.name())
+                .param("version", version).param("attempt", attempt).update();
         if (changed != 1) {
             throw new IncorrectResultSizeDataAccessException(1, changed);
         }

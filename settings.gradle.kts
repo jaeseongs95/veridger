@@ -20,9 +20,8 @@ dependencyResolutionManagement {
 // ledger-seed holds the seed bundle (the initial data of a new installation, read from two text files on the classpath) and is used by ledger-cli only.
 // ledger-web holds the request body limit filter that ledger-mcp-server and ledger-admin-web share (servlet code, which
 // ledger-application may not hold).
+// ledger-release holds release signature/checksum verification, SemVer, and the bounded downloader (it needs ledger-files only, no Spring).
 // ledger-test-platform contains only test code: the support that the tests of every module share (the test database first).
-// ledger-migrate-1x is the tool that moves a 1.x installation to 2.0: it uses the
-// domain, database and application modules, and no other module uses it.
-include("ledger-domain", "ledger-attestation", "ledger-files", "ledger-web", "ledger-database", "ledger-application",
-    "ledger-mcp-server", "ledger-admin-web", "ledger-cli", "ledger-seed", "ledger-hook-client", "ledger-client-hook", "ledger-migrate-1x",
+include("ledger-domain", "ledger-attestation", "ledger-files", "ledger-release", "ledger-web", "ledger-database", "ledger-application",
+    "ledger-mcp-server", "ledger-admin-web", "ledger-cli", "ledger-seed", "ledger-hook-client", "ledger-client-hook",
     "ledger-test-adapter", "ledger-system-test", "ledger-arch-checks", "ledger-test-platform")

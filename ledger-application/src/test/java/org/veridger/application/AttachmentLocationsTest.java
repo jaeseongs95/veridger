@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -26,7 +27,10 @@ import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class AttachmentLocationsTest {
 
     private static final OwnerIdentity OWNER = mock(OwnerIdentity.class);
@@ -38,6 +42,7 @@ class AttachmentLocationsTest {
     private final UploadStagingRepository uploads = mock(UploadStagingRepository.class);
     private final OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1240")
     @Test
     void refusesUnsafeOrUnavailableDirectoriesBeforeChangingTheSelection() throws Exception {
         Path directory = root.resolve("attachments");
@@ -48,7 +53,7 @@ class AttachmentLocationsTest {
         Path regularFile = Files.createFile(root.resolve("regular-file"));
         var service = locations(directory, keyDirectory, List.of(insideStorage, insideKeys, missing, regularFile));
 
-        for (String invalid : new String[] {null, "", "x".repeat(1001), "bad\u0000path", "relative",
+        for (@Nullable String invalid : new @Nullable String[] {null, "", "x".repeat(1001), "bad\u0000path", "relative",
                 root.resolve("not-allowed").toString()}) {
             assertThat(service.select(invalid, OWNER)).isEqualTo(Change.NOT_ALLOWED);
         }
@@ -59,6 +64,7 @@ class AttachmentLocationsTest {
         verifyNoInteractions(repository, uploads, audit);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1239")
     @Test
     void preservesEarlierLocationsAndSkipsAnUnchangedSelection() throws Exception {
         Path directory = root.resolve("attachments");

@@ -9,6 +9,7 @@
 <!--/*@thymesVar id="filterHosts" type="java.util.List<java.lang.String>"*/-->
 <!--/*@thymesVar id="filterProjects" type="java.util.List<org.veridger.application.read.CatalogService.ProjectView>"*/-->
 <!--/*@thymesVar id="focusTarget" type="java.lang.String"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
 <!--/*@thymesVar id="grantedCount" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="grantedHref" type="java.lang.String"*/-->
@@ -21,6 +22,7 @@
 <!--/*@thymesVar id="presetForm" type="org.veridger.admin.console.GrantsController.PresetForm"*/-->
 <!--/*@thymesVar id="presetLimit" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="presets" type="java.util.List<org.veridger.domain.model.GrantPreset>"*/-->
+<!--/*@thymesVar id="providedPresets" type="java.util.List<org.veridger.domain.rule.ProvidedPreset>"*/-->
 <!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="returnTo" type="java.lang.String"*/-->
@@ -107,7 +109,7 @@
               <label th:each="scope : ${scopes}" class="scope-filter-option">
                 <input type="checkbox" name="scope" th:value="${scope.token()}"
                        th:checked="${#lists.contains(filter.scopeTokens(), scope.token())}">
-                <span th:text="#{${'grants.scope.' + scope.token()}}">Issue</span>
+                <span th:text="${@labels.scope(scope.token())}">Issue</span>
               </label>
             </div>
           </details>
@@ -116,14 +118,14 @@
           <label for="grant-status-filter" th:text="#{grants.filter.status}">Status</label>
           <select id="grant-status-filter" name="status">
             <option th:each="st : ${statuses}" th:value="${st.name() == 'ANY' ? '' : #strings.toLowerCase(st.name())}"
-                    th:text="#{${'grants.status.' + st.name()}}" th:selected="${st == filter.statusValue()}">Any</option>
+                    th:text="${@labels.grantStatus(st.name())}" th:selected="${st == filter.statusValue()}">Any</option>
           </select>
         </div>
         <div class="filter-field">
           <label for="grant-sort" th:text="#{grants.sort.label}">Sort by</label>
           <select id="grant-sort" name="sort">
             <option th:each="so : ${sorts}" th:value="${so.name() == 'ALIAS' ? '' : #strings.toLowerCase(so.name())}"
-                    th:text="#{${'grants.sort.' + so.name()}}" th:selected="${so == filter.sortValue()}">Alias</option>
+                    th:text="${@labels.grantSort(so.name())}" th:selected="${so == filter.sortValue()}">Alias</option>
           </select>
         </div>
         <div class="filter-field filter-field-sm">
@@ -271,7 +273,7 @@
               <tr>
                 <th scope="col" th:text="#{common.project}">Project</th>
                 <th scope="col" th:text="#{grants.col.read}">Read</th>
-                <th scope="col" th:each="group : ${scopeGroups}" th:text="#{${'grants.matrix.col.' + group}}">Issues</th>
+                <th scope="col" th:each="group : ${scopeGroups}" th:text="${@labels.grantMatrixCol(group)}">Issues</th>
                 <th scope="col" th:text="#{grants.col.verify}">Verify</th>
                 <th scope="col" th:text="#{grants.expiresAt}">Expires</th>
                 <th scope="col"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
@@ -283,7 +285,8 @@
                   th:attr="data-project=${p.project()}">
                 <th scope="row">
                   <span class="project-pill" th:attr="title=${p.project()}" th:text="${projectName}">UIM4</span>
-                  <span th:if="${p.note() != null}" class="matrix-note muted" th:title="${p.note()}" th:text="${p.note()}">note</span>
+                  <span class="matrix-preset" th:text="${p.preset().isPresent()} ? ${@labels.providedPreset(p.preset().orElseThrow())} : #{grants.preset.custom(${p.scopeCount()})}">Author</span>
+                  <span th:if="${p.note() != null}" class="matrix-note muted" th:text="${p.note()}">note</span>
                 </th>
                 <td class="matrix-cell" th:classappend="${p.read()} ? 'is-all' : 'is-none'">
                   <span class="sr-only" th:text="|#{grants.col.read}: |">Read: </span>
@@ -291,7 +294,7 @@
                   <span th:unless="${p.read()}"><span aria-hidden="true">–</span><span class="sr-only" th:text="#{grants.matrix.noneText}">none</span></span>
                 </td>
                 <td th:each="cell : ${p.cells()}" class="matrix-cell" th:classappend="${cell.none()} ? 'is-none' : (${cell.all()} ? 'is-all' : 'is-some')">
-                  <span class="sr-only" th:text="|#{${'grants.matrix.col.' + cell.group()}}: |">Issues: </span>
+                  <span class="sr-only" th:text="|${@labels.grantMatrixCol(cell.group())}: |">Issues: </span>
                   <span th:if="${cell.all()}" th:text="#{grants.matrix.all}">All</span>
                   <span th:if="${cell.none()}"><span aria-hidden="true">–</span><span class="sr-only" th:text="#{grants.matrix.noneText}">none</span></span>
                   <span th:if="${!cell.all() and !cell.none()}" th:text="#{grants.matrix.some(${cell.held()}, ${cell.total()})}">1 of 2</span>
@@ -373,15 +376,16 @@
 
       <form id="edit-scopes-form" method="post" th:action="@{/grants/sync}" class="form-wide scope-matrix-form"
             data-scope-matrix
-            th:attr="data-initial-scopes=${syncForm != null and syncForm.scopes() != null ? #strings.listJoin(syncForm.scopes(), ',') : ''},data-msg-unchanged=#{grants.matrix.unchanged},data-msg-changed=#{grants.matrix.changed},data-msg-added=#{grants.matrix.added},data-msg-removed=#{grants.matrix.removed}">
+            th:with="stored=${syncForm != null and sessionDetail != null ? sessionDetail.card().on(syncForm.project()) : null}"
+            th:attr="data-initial-scopes=${stored != null ? stored.initialScopesCsv() : ''},data-initial-expires=${stored != null ? stored.expiresAtIso() : ''},data-initial-note=${stored != null ? stored.note() : ''},data-msg-unchanged=#{grants.matrix.unchanged},data-msg-changed=#{grants.matrix.changed},data-msg-added=#{grants.matrix.added},data-msg-removed=#{grants.matrix.removed},data-msg-terms=#{grants.matrix.terms}">
+        <!--/*@thymesVar id="stored" type="org.veridger.admin.console.SessionAccessView.ProjectGrantRow"*/-->
         <input type="hidden" name="author" id="edit-scopes-author" th:value="${syncForm != null} ? ${syncForm.author()}">
         <input type="hidden" name="project" id="edit-scopes-project" th:value="${syncForm != null} ? ${syncForm.project()}">
         <input type="hidden" name="returnTo" th:value="${returnTo}">
 
+        <div th:replace="~{preset-fragments :: picker('edit-scopes-expires', true)}"></div>
         <div class="preset-row">
           <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
-          <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
-          <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
           <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
           <button type="button" class="ghost btn-sm" data-scope-reset hidden th:text="#{grants.matrix.reset}">Undo</button>
           <button type="button" class="secondary btn-sm" data-save-as-preset="edit-scopes-form"
@@ -389,55 +393,41 @@
                   th:text="#{grants.presets.saveCurrent}">Save current selection as preset</button>
         </div>
 
-        <th:block th:if="${!#lists.isEmpty(presets)}">
-          <div class="custom-preset-strip" th:fragment="customPresetStrip(expiryTarget)">
-            <span class="custom-preset-label" th:text="#{grants.presets.customLabel}">Saved presets</span>
-            <button th:each="preset : ${presets}" type="button" class="secondary btn-sm custom-preset-btn"
-                    th:classappend="${preset.hasSensitiveScopes()} ? ' custom-preset-btn-sensitive'"
-                    th:attr="data-custom-preset-scopes=${preset.scopeTokensCsv()},data-custom-preset-name=${preset.name()},data-custom-preset-expiry-days=${preset.defaultExpiryDays() != null ? preset.defaultExpiryDays() : ''},data-custom-preset-expiry-target=${expiryTarget ?: 'edit-scopes-expires'},title=${preset.description()}">
-              <span th:text="${preset.name()}">Preset</span>
-              <span th:if="${preset.defaultExpiryDays() != null}" class="custom-preset-expiry"
-                    th:text="|(#{grants.presets.expiryShort(${preset.defaultExpiryDays()})})|">(+30d)</span>
-              <span th:if="${preset.hasSensitiveScopes()}" class="sr-only" th:text="#{grants.presets.sensitiveBadge}">Sensitive</span>
-            </button>
-          </div>
-        </th:block>
-
         <div class="scope-group-picker" th:fragment="scopeGroupPicker">
           <span class="scope-group-caption" th:text="#{grants.group.caption}">Select by item</span>
           <label th:each="group : ${scopeGroups}" class="scope-group-option">
             <input type="checkbox" th:attr="data-scope-group=${group}">
-            <span th:text="#{${'grants.group.' + group}}">Issues</span>
+            <span th:text="${@labels.grantGroup(group)}">Issues</span>
           </label>
         </div>
 
         <div class="scope-chip-grid" role="group" th:attr="aria-label=#{grants.scopes}">
           <div th:each="sc : ${scopes}"
                  class="scope-chip"
-                 th:classappend="${sc.token() == 'verify' or sc.token() == 'test_review' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? ' scope-chip-sensitive' : ''"
+                 th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'test_review' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'"
                  th:with="token=${sc.token()},selected=${syncForm != null and syncForm.scopes() != null and syncForm.scopes().contains(token)}"
                  th:attr="data-scope-chip=${sc.token()}">
             <label th:fragment="scopeChipControl(token, selected)" class="scope-chip-control">
               <input type="checkbox" name="scopes" th:value="${token}" th:checked="${selected}">
               <span class="scope-chip-head">
-                <span class="scope-chip-title" th:text="#{${'grants.scope.' + token}}">Issue</span>
+                <span class="scope-chip-title" th:text="${@labels.scope(token)}">Issue</span>
                 <span class="scope-chip-code" th:text="${token}">issue</span>
               </span>
-              <span class="scope-chip-desc" th:text="#{${'grants.scope.desc.' + token}}">Create issues</span>
+              <span class="scope-chip-desc" th:text="${@labels.scopeDesc(token)}">Create issues</span>
             </label>
             <details th:fragment="scopeChipHelp(token)" class="scope-chip-help"
-                     th:with="scopeLabel=#{${'grants.scope.' + token}}">
+                     th:with="scopeLabel=${@labels.scope(token)}">
               <summary th:attr="aria-label=#{grants.scope.helpLabel(${scopeLabel})}">
                 <span aria-hidden="true">?</span>
               </summary>
-              <p th:text="#{${'grants.scope.help.' + token}}">Permission details</p>
+              <p th:text="${@labels.scopeHelp(token)}">Permission details</p>
             </details>
           </div>
         </div>
 
         <div class="alert alert-warning" role="alert" data-rule-publish-warning hidden>
           <strong th:text="#{grants.warning.rulePublish.title}">Delegated work-rule publishing (rule_publish)</strong>
-          <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant standalone to a trusted session only.</p>
+          <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant it only to a session you trust, preferably not one that also writes the work.</p>
         </div>
         <div class="alert alert-warning" role="alert" data-rule-propose-warning hidden>
           <strong th:text="#{grants.warning.rulePropose.title}">Work-rule proposals (rule_propose)</strong>
@@ -448,7 +438,10 @@
           <div class="form-field">
             <label for="edit-scopes-expires" th:text="#{grants.expires.short}">Expires (UTC, empty: never)</label>
             <input id="edit-scopes-expires" name="expiresAt" type="text" autocomplete="off"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('syncExpiresAt')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('syncExpiresAt')} ? 'edit-scopes-expires-error'"
                    th:value="${syncForm != null} ? ${syncForm.expiresAt()}">
+            <p th:replace="~{fragments :: inputError('syncExpiresAt', 'edit-scopes-expires-error')}">Not valid.</p>
             <div class="preset-row">
               <button type="button" class="secondary btn-sm" data-expiry-target="edit-scopes-expires" data-expiry-days="7" th:text="#{grants.expiry.7d}">+7d</button>
               <button type="button" class="secondary btn-sm" data-expiry-target="edit-scopes-expires" data-expiry-days="30" th:text="#{grants.expiry.30d}">+30d</button>
@@ -459,7 +452,10 @@
           <div class="form-field">
             <label for="edit-scopes-note" th:text="#{grants.note}">Note</label>
             <input id="edit-scopes-note" name="note" type="text" maxlength="500" autocomplete="off"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('syncNote')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('syncNote')} ? 'edit-scopes-note-error'"
                    th:value="${syncForm != null} ? ${syncForm.note()}">
+            <p th:replace="~{fragments :: inputError('syncNote', 'edit-scopes-note-error')}">Not valid.</p>
           </div>
         </div>
 
@@ -531,9 +527,12 @@
           </div>
           <div class="form-field">
             <label for="enrolled-alias" th:text="#{grants.session.alias}">Session alias</label>
-            <input id="enrolled-alias" name="alias" type="text" maxlength="80" aria-describedby="enrolled-alias-hint"
+            <input id="enrolled-alias" name="alias" type="text" maxlength="80"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('authorAlias')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('authorAlias')} ? 'enrolled-alias-hint enrolled-alias-error' : 'enrolled-alias-hint'"
                    th:value="${authorGrantForm != null ? authorGrantForm.alias() : ''}">
             <p id="enrolled-alias-hint" class="hint" th:text="#{grants.session.aliasHint}">A new session needs one.</p>
+            <p th:replace="~{fragments :: inputError('authorAlias', 'enrolled-alias-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="enrolled-project" th:text="#{common.project}">Project</label>
@@ -546,7 +545,10 @@
           <div class="form-field">
             <label for="enrolled-expires" th:text="#{grants.expires.short}">Expires (UTC, empty: never)</label>
             <input id="enrolled-expires" name="expiresAt" type="text" autocomplete="off"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('authorExpiresAt')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('authorExpiresAt')} ? 'enrolled-expires-error'"
                    th:value="${authorGrantForm != null} ? ${authorGrantForm.expiresAt()}">
+            <p th:replace="~{fragments :: inputError('authorExpiresAt', 'enrolled-expires-error')}">Not valid.</p>
             <div class="preset-row">
               <button type="button" class="secondary btn-sm" data-expiry-target="enrolled-expires" data-expiry-days="7" th:text="#{grants.expiry.7d}">+7d</button>
               <button type="button" class="secondary btn-sm" data-expiry-target="enrolled-expires" data-expiry-days="30" th:text="#{grants.expiry.30d}">+30d</button>
@@ -557,35 +559,34 @@
           <div class="form-field">
             <label for="enrolled-note" th:text="#{grants.note}">Note</label>
             <input id="enrolled-note" name="note" type="text" maxlength="500" autocomplete="off"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('authorNote')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('authorNote')} ? 'enrolled-note-error'"
                    th:value="${authorGrantForm != null} ? ${authorGrantForm.note()}">
+            <p th:replace="~{fragments :: inputError('authorNote', 'enrolled-note-error')}">Not valid.</p>
           </div>
         </div>
 
         <fieldset class="scope-fieldset">
           <legend th:text="#{grants.scopes}">Scopes</legend>
+          <div th:replace="~{preset-fragments :: picker('enrolled-expires', false)}"></div>
           <div class="preset-row">
             <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
-            <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
-            <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
             <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
             <button type="button" class="secondary btn-sm" data-save-as-preset="add-project-form"
                     th:disabled="${#lists.size(presets) >= presetLimit}"
                     th:text="#{grants.presets.saveCurrent}">Save current selection as preset</button>
           </div>
-          <th:block th:if="${!#lists.isEmpty(presets)}">
-            <div th:replace="~{::customPresetStrip('enrolled-expires')}"></div>
-          </th:block>
           <div th:replace="~{::scopeGroupPicker}"></div>
           <div class="scope-chip-grid">
             <div th:each="sc : ${scopes}" class="scope-chip"
-                 th:classappend="${sc.token() == 'verify' or sc.token() == 'test_review' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? ' scope-chip-sensitive' : ''">
+                 th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'test_review' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'">
               <label th:replace="~{::scopeChipControl(${sc.token()}, ${authorGrantForm != null and authorGrantForm.scopes() != null and authorGrantForm.scopes().contains(sc.token())})}"></label>
               <details th:replace="~{::scopeChipHelp(${sc.token()})}"></details>
             </div>
           </div>
           <div class="alert alert-warning" role="alert" data-rule-publish-warning hidden>
             <strong th:text="#{grants.warning.rulePublish.title}">Delegated work-rule publishing (rule_publish)</strong>
-            <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant standalone to a trusted session only.</p>
+            <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant it only to a session you trust, preferably not one that also writes the work.</p>
           </div>
           <div class="alert alert-warning" role="alert" data-rule-propose-warning hidden>
             <strong th:text="#{grants.warning.rulePropose.title}">Work-rule proposals (rule_propose)</strong>
@@ -679,7 +680,10 @@
         <div class="form-field">
           <label for="session-alias-name" th:text="#{grants.session.alias}">Session alias</label>
           <input id="session-alias-name" name="alias" type="text" required maxlength="80"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('alias')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('alias')} ? 'session-alias-name-error'"
                  th:value="${aliasForm != null ? aliasForm.alias() : ''}">
+          <p th:replace="~{fragments :: inputError('alias', 'session-alias-name-error')}">Not valid.</p>
         </div>
         <div class="modal-footer">
           <div class="modal-footer-actions">
@@ -793,10 +797,10 @@
           </div>
           <div class="preset-manager-actions">
             <button type="button" class="secondary btn-sm" data-modal-open="modal-preset-editor" data-preset-mode="edit"
-                    th:attr="data-preset-id=${preset.id()},data-preset-version=${preset.version()},data-preset-name=${preset.name()},data-preset-description=${preset.description() ?: ''},data-preset-scopes=${preset.scopeTokensCsv()},data-preset-expiry-days=${preset.defaultExpiryDays() != null ? preset.defaultExpiryDays() : ''}"
+                    th:attr="data-preset-id=${preset.id()},data-preset-version=${preset.version()},data-preset-name=${preset.name()},data-preset-description=${preset.description() ?: ''},data-preset-scopes=${preset.scopeTokensCsv()},data-preset-expiry-days=${preset.defaultExpiryDays() != null ? preset.defaultExpiryDays() : ''},aria-label=|#{projects.action.edit}: ${preset.name()}|"
                     th:text="#{projects.action.edit}">Edit</button>
             <button type="button" class="secondary danger-outline btn-sm" data-modal-open="modal-delete-preset"
-                    th:attr="data-preset-id=${preset.id()},data-preset-version=${preset.version()},data-preset-name=${preset.name()}"
+                    th:attr="data-preset-id=${preset.id()},data-preset-version=${preset.version()},data-preset-name=${preset.name()},aria-label=|#{grants.presets.action.delete}: ${preset.name()}|"
                     th:text="#{grants.presets.action.delete}">Delete</button>
           </div>
         </li>
@@ -846,13 +850,18 @@
             <label for="preset-editor-name" th:text="#{grants.presets.field.name}">Preset name</label>
             <input id="preset-editor-name" name="name" type="text" required maxlength="80" autocomplete="off"
                    th:placeholder="#{grants.presets.field.namePlaceholder}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('presetName')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('presetName')} ? 'preset-editor-name-error'"
                    th:value="${presetForm != null ? presetForm.name() : ''}">
+            <p th:replace="~{fragments :: inputError('presetName', 'preset-editor-name-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="preset-editor-expiry" th:text="#{grants.presets.field.defaultExpiryDays}">Default expiry days (optional, 1–3650)</label>
             <input id="preset-editor-expiry" name="defaultExpiryDays" type="number" min="1" max="3650" step="1"
-                   aria-describedby="preset-editor-expiry-hint"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('presetExpiryDays')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('presetExpiryDays')} ? 'preset-editor-expiry-hint preset-editor-expiry-error' : 'preset-editor-expiry-hint'"
                    th:value="${presetForm != null ? presetForm.defaultExpiryDays() : ''}">
+            <p th:replace="~{fragments :: inputError('presetExpiryDays', 'preset-editor-expiry-error')}">Not valid.</p>
             <div class="preset-row">
               <button type="button" class="secondary btn-sm" data-preset-days-target="preset-editor-expiry" data-preset-days="7" th:text="#{grants.expiry.7d}">+7d</button>
               <button type="button" class="secondary btn-sm" data-preset-days-target="preset-editor-expiry" data-preset-days="30" th:text="#{grants.expiry.30d}">+30d</button>
@@ -865,29 +874,31 @@
             <label for="preset-editor-description" th:text="#{grants.presets.field.description}">Description (optional)</label>
             <input id="preset-editor-description" name="description" type="text" maxlength="240" autocomplete="off"
                    th:placeholder="#{grants.presets.field.descriptionPlaceholder}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('presetDescription')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('presetDescription')} ? 'preset-editor-description-error'"
                    th:value="${presetForm != null ? presetForm.description() : ''}">
+            <p th:replace="~{fragments :: inputError('presetDescription', 'preset-editor-description-error')}">Not valid.</p>
           </div>
         </div>
 
         <fieldset class="scope-fieldset">
           <legend th:text="#{grants.presets.field.scopes}">Permissions</legend>
+          <div th:replace="~{preset-fragments :: picker(null, false)}"></div>
           <div class="preset-row">
             <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
-            <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
-            <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
             <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
           </div>
           <div th:replace="~{::scopeGroupPicker}"></div>
           <div class="scope-chip-grid">
             <div th:each="sc : ${scopes}" class="scope-chip"
-                 th:classappend="${sc.token() == 'verify' or sc.token() == 'test_review' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? ' scope-chip-sensitive' : ''">
+                 th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'test_review' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'">
               <label th:replace="~{::scopeChipControl(${sc.token()}, ${presetForm != null and presetForm.scopes() != null and presetForm.scopes().contains(sc.token())})}"></label>
               <details th:replace="~{::scopeChipHelp(${sc.token()})}"></details>
             </div>
           </div>
           <div class="alert alert-warning" role="alert" data-rule-publish-warning hidden>
             <strong th:text="#{grants.warning.rulePublish.title}">Delegated work-rule publishing (rule_publish)</strong>
-            <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant standalone to a trusted session only.</p>
+            <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant it only to a session you trust, preferably not one that also writes the work.</p>
           </div>
           <div class="alert alert-warning" role="alert" data-rule-propose-warning hidden>
             <strong th:text="#{grants.warning.rulePropose.title}">Work-rule proposals (rule_propose)</strong>

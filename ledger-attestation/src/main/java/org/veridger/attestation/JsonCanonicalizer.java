@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The canonical text of a JSON value, the JSON Canonicalization Scheme (JCS) of RFC 8785
@@ -27,8 +28,8 @@ import java.util.Objects;
  * <p>What the RFC makes an error is an error here, and, for integers, what the digest could not tell apart:
  * <ul>
  * <li>A decimal number ({@link Double}, {@link Float}, {@link java.math.BigDecimal}, the form a JSON number with a
- *     fraction or an exponent has) is canonicalised by its IEEE 754 double, as the RFC says (section 3.1 "JSON number
- *     data MUST be expressible as IEEE 754 double-precision values", section 3.2.2.3), so {@code 0.10} (whose decimal
+ *     fraction or an exponent has) is canonicalized by its IEEE 754 double. The RFC says so (section 3.1 "JSON number
+ *     data MUST be expressible as IEEE 754 double-precision values", section 3.2.2.3). So {@code 0.10} (whose decimal
  *     value is not exactly the double {@code 0.1}) and {@code 0.1} are one value. That is not ambiguous for the server,
  *     because a JSON number with a fraction or exponent reaches it as a double as well. The sender passes the original
  *     text on unchanged.</li>
@@ -72,7 +73,7 @@ public final class JsonCanonicalizer {
      *
      * @throws IllegalArgumentException if the value is not JSON as described in the class comment
      */
-    public static String canonicalize(Object value) {
+    public static String canonicalize(@Nullable Object value) {
         StringBuilder out = new StringBuilder();
         write(out, value, 0, false);
         return out.toString();
@@ -88,7 +89,7 @@ public final class JsonCanonicalizer {
         return out.toString();
     }
 
-    private static void write(StringBuilder out, Object value, int depth, boolean omitNullMembers) {
+    private static void write(StringBuilder out, @Nullable Object value, int depth, boolean omitNullMembers) {
         if (depth > MAX_DEPTH) {
             throw new IllegalArgumentException("JSON value nested deeper than " + MAX_DEPTH);
         }
@@ -104,7 +105,7 @@ public final class JsonCanonicalizer {
     }
 
     private static void object(StringBuilder out, Map<?, ?> map, int depth, boolean omitNullMembers,
-            String excludedTopLevelKey) {
+            @Nullable String excludedTopLevelKey) {
         List<String> names = new ArrayList<>(map.size());
         for (Map.Entry<?, ?> entry : map.entrySet()) {
             Object key = entry.getKey();

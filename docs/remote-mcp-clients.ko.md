@@ -138,7 +138,9 @@ curl -sS -o /dev/null -D - -X POST https://mcp.example.com/mcp
 3. **세션 작성자 ID**를 확인합니다. 장부에서 이 연결의 신원이며 `oauth:` 뒤에 이름을 붙인 형태입니다. 화면이 하나를 제안합니다. 클라이언트마다
    작성자를 하나씩 두어 각자의 이력과 권한을 유지합니다.
 4. 필요하면 프로젝트 권한을 고릅니다. 프로젝트마다 닫힌 묶음으로 보이며, 열어서 이 연결이 그 프로젝트에서 조회(`read`)하거나 바꿀 수 있는 것을 고릅니다. 프로젝트 권한이
-   하나도 없으면 이 연결은 `ledger_whoami`만 호출할 수 있습니다.
+   하나도 없으면 이 연결은 `ledger_whoami`만 호출할 수 있습니다. 프리셋(**조회**, **작성**, **검수** 또는 저장한 프리셋)에서 시작해 권한을 하나씩 바꾸거나, 고른
+   권한을 프리셋으로 저장할 수 있습니다. 세션 작성자가 이미 가진 권한은 만료 시각까지 그대로 유지됩니다. 승인은 고른 권한 중 없는 것만 추가하고
+   아무 권한도 회수하지 않습니다. 권한은 **세션 권한**(`/grants`)에서 회수합니다.
 5. **연결 승인** 또는 **거부**를 누릅니다. 브라우저는 클라이언트로 돌아갑니다.
 
 **확인:** 클라이언트가 `ledger_whoami`를 호출하면, 응답에 고른 세션 작성자와 그 권한이 나옵니다. 이 연결은 `/oauth`의 **연결(토큰 계열)**과
@@ -185,8 +187,8 @@ OAuth 클라이언트가 보낸 `_hostAttestation` 값은 호스트 증명으로
 
 1. 키 ID를 기록합니다. `ledger.mcp.oauth.key-directory`에 있는 키 파일의 이름에서 `.ed25519`를 뺀 것이며,
    `https://mcp.example.com/.well-known/jwks.json`의 `kid`이기도 합니다.
-2. 키 파일을 폴더에서 지우고(사본은 보호된 백업에만 두거나 두지 않습니다) MCP 서버를 다시 시작합니다. 이제부터 새 키가 서명하며, 옛 키는 자신이
-   서명한 액세스 토큰을 계속 검증합니다.
+2. 키 파일을 폴더에서 지우고 MCP 서버를 다시 시작합니다. 사본은 두지 않습니다. 데이터베이스가 모든 키의 공개 키를 가지고 있으므로 옛 키는 자신이
+   서명한 액세스 토큰을 계속 검증하며, 이제부터 새 키가 서명합니다.
 3. 옛 키를 은퇴시킵니다.
 
    ```sh
@@ -212,7 +214,7 @@ OAuth 클라이언트가 보낸 `_hostAttestation` 값은 호스트 증명으로
 | MCP 서버가 시작하지 않음: `ledger.mcp.oauth.public-url, authorization-url, and key-directory are required when OAuth is enabled; the URLs use https (plain http for a loopback host only)` | 1단계의 설정이 빠졌거나, 루프백이 아닌 호스트에 평문 `http`를 썼거나, 주소에 쿼리나 프래그먼트가 있습니다. |
 | MCP 서버가 시작하지 않음: `ledger.mcp.oauth durations must be positive, refresh-token-ttl must exceed access-token-ttl, and prune-retention must be at least 15m` 또는 `ledger.mcp.oauth.dcr-max-clients must be between 1 and 10000` | 해당 설정을 고칩니다. |
 | 관리 웹이 시작하지 않음: `ledger.admin.oauth.mcp-resource-url must be an https URL (plain http for a loopback host only) without query, fragment, or user information` | `ledger.mcp.oauth.public-url`의 주소로 설정합니다. |
-| `OAUTH_SIGNING_KEY_UNUSABLE` | 키 폴더의 파일이 쓸 수 있는 키가 아닙니다. 줄이 빠졌거나, `Ed25519` 키 쌍이 없거나, 이름이 키와 맞지 않습니다. 백업에서 파일을 복구합니다. |
+| `OAUTH_SIGNING_KEY_UNUSABLE` | 키 폴더의 파일이 쓸 수 있는 키가 아닙니다. 줄이 빠졌거나, `Ed25519` 키 쌍이 없거나, 이름이 키와 맞지 않습니다. 그 파일을 키 폴더 밖으로 옮기고 MCP 서버를 다시 시작합니다. 쓸 수 있는 키가 남지 않으면 시작이 새 키를 만들고, 옛 키가 서명한 토큰은 데이터베이스가 계속 검증합니다. 그다음 옛 키를 은퇴시킵니다. 키 ID는 파일 이름에서 `.ed25519`를 뺀 것입니다([8단계](#8-서명-키-교체)). |
 | `OAUTH_KEY_STORAGE_UNSAFE` | 키 폴더나 키 파일이 링크이거나, 폴더나 일반 파일이 아니거나, 서비스 계정만 읽을 수 있게 만들 수 없습니다. 서비스 계정의 일반 폴더를 씁니다. |
 | `OAUTH_KEY_STORAGE_IO_ERROR` | 키 폴더를 읽거나 쓸 수 없었습니다. 디스크, 경로, Linux에서는 `ReadWritePaths`를 확인합니다. |
 | 클라이언트가 인가 서버를 찾지 못하거나 `/.well-known/oauth-authorization-server`가 `404`로 응답 | MCP 서버에서 OAuth가 꺼져 있거나 프록시가 그 경로를 넘기지 않습니다(3단계). |

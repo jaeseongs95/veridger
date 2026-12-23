@@ -46,12 +46,15 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the owner changes the state of an issue, specification, task or criterion on its detail page. The change goes
  * through the same rules as the review tools; the history keeps the owner and the reason; a request that is not the
  * signed-in owner's, or has no token, or has no reason, changes nothing.
  */
+@VeridgerKind("INT")
 @AdminTest
 class ItemStatusTest {
 
@@ -101,7 +104,7 @@ class ItemStatusTest {
         String id = seeds.issue(project, "Issue for the console");
         deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(), "issue",
                 id, "code_change", "0123456789abcdef0123456789abcdef01234567", Seeds.REASON, "repo/console",
-                "the fix", null, null, null, null, seeds.archivedAttachment()));
+                "the fix", null, null, null, true, seeds.archivedAttachment()));
         return id;
     }
 
@@ -123,6 +126,7 @@ class ItemStatusTest {
         return browser.perform(browser.form(uri, form, browser.csrfOf(page)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7720")
     @Test
     @DisplayName("the detail page of an issue offers the allowed states, and the owner verifies it with a reason")
     void ownerVerifiesAnIssue() throws Exception {
@@ -149,6 +153,7 @@ class ItemStatusTest {
         assertThat(after).contains("The state was changed.").contains("Reopen as");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7721")
     @Test
     @DisplayName("the same verification by the agent session that did the work, over MCP, is refused as before")
     void agentSessionKeepsTheRule() {
@@ -166,6 +171,7 @@ class ItemStatusTest {
         assertThat(issues.findById(IssueId.of(id)).orElseThrow().status().name()).isEqualTo("RESOLVED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7722")
     @Test
     @DisplayName("the owner changes a specification, a task and a criterion")
     void ownerChangesTheOthers() throws Exception {
@@ -195,6 +201,7 @@ class ItemStatusTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7723")
     @Test
     @DisplayName("the owner opens a verified issue again, and the worker can write to it afterwards")
     void ownerReopens() throws Exception {
@@ -223,6 +230,7 @@ class ItemStatusTest {
                 "more", null, null, null, Boolean.FALSE, seeds.archivedAttachment()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7724")
     @Test
     @DisplayName("a refused move shows the reason on the page and changes nothing: no reason, a stale version, a move the rules refuse")
     void refusalsShowTheReason() throws Exception {
@@ -234,6 +242,7 @@ class ItemStatusTest {
         String noReason = post(browser, "/issues/" + id, "/issues/" + id + "/status", "version", "2", "to", "VERIFIED")
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
         assertThat(noReason).contains("id=\"status-change\"").contains("alert-danger");
+        assertThat(noReason.split("role=\"alert\">", -1)).as("one alert tells the refused move").hasSize(2);
         String stale = post(browser, "/issues/" + id, "/issues/" + id + "/status", "version", "1", "to", "VERIFIED",
                 "reason", REASON).andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
         assertThat(stale).contains("alert-danger").contains(REASON);
@@ -246,6 +255,7 @@ class ItemStatusTest {
         assertThat(history.findByEntityAndEntityIdOrderById(HistoryEntity.ISSUE, id)).hasSize(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7725")
     @Test
     @DisplayName("a refusal on the page of a specification, a task or a criterion shows the panel again with the reason of the owner")
     void refusalsOnTheOtherPages() throws Exception {
@@ -267,6 +277,7 @@ class ItemStatusTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7726")
     @Test
     @DisplayName("without a sign-in, with the code session of the enrolment, or without the CSRF token the move is refused")
     void notTheSignedInOwner() throws Exception {

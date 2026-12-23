@@ -18,6 +18,8 @@ import org.springframework.boot.context.properties.source.MapConfigurationProper
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.config.McpTransportConfiguration;
@@ -32,6 +34,7 @@ import org.veridger.mcp.support.RawHttp.Reply;
  * Verifies bounded Streamable HTTP session retention, capacity enforcement, automatic idle session eviction, and
  * keep-alive override validation configured by {@link McpTransportConfiguration}.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = {
     "ledger.test.context=session-eviction",
@@ -67,6 +70,7 @@ class SessionEvictionTest {
         clock.reset();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0959")
     @Test
     @DisplayName("PERF-MCP-01 / WCL-08: abandoned Streamable HTTP sessions are evicted by the sweep once they were idle longer than sessionIdleTimeout, and not before")
     void idleSessionIsEvictedAutomatically(RawHttp http) {
@@ -100,6 +104,7 @@ class SessionEvictionTest {
         return boundDefaults().oauth();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0958")
     @Test
     @DisplayName("PERF-MCP-02: LedgerMcpProperties defaults bound sessions, idle timeout, and keep-alive interval (with 0s opt-out)")
     void defaultsAndValidationHold() {
@@ -132,6 +137,7 @@ class SessionEvictionTest {
         assertThat(inverted.isSessionIdleTimeoutLongerThanKeepAlive()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0960")
     @Test
     @DisplayName("PERF-MCP-03 / WCL-09: maxSessions cap rejects sessions above the limit with 503, however long the requests took, and recovers after idle eviction")
     void maxSessionsRejectsOverflowAndRecoversAfterEviction(RawHttp http) {
@@ -154,6 +160,7 @@ class SessionEvictionTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0961")
     @Test
     @DisplayName("PERF-MCP-04: McpTransportConfiguration validates Spring AI keep-alive overrides and supports 0s opt-out")
     void resolveKeepAliveValidatesOverridesAndSupportsDisable() {

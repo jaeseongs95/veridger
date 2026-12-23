@@ -2,7 +2,6 @@
 
 package org.veridger.mcp.config;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.TypeRef;
@@ -42,6 +41,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerAutoConfiguration;
@@ -82,9 +82,9 @@ import tools.jackson.databind.json.JsonMapper;
  * <li>Per-principal session binding ({@code static:agent} vs {@code oauth:<authorId>}) so one authenticated caller can
  * never attach to, post to, or delete another caller's {@code mcp-session-id}, plus {@link McpTransportContext}
  * propagation of OAuth {@link AuthorId} into {@code ToolCatalog}.</li>
- * <li>A {@code list_changed} notification that a session could not receive, because its listening stream was not open
- * yet or was gone, is kept for the session and sent when it opens its listening stream next, so its lists never stay
- * stale until a later change.</li>
+ * <li>A session whose listening stream is not open yet, or is gone, cannot receive a {@code list_changed} notification.
+ * The notification is kept and sent when the session opens its next listening stream. The lists of the client therefore
+ * never stay stale until a later change.</li>
  * </ul>
  */
 @Component
@@ -112,7 +112,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private static final Set<String> LIST_CHANGED_METHODS = Set.of(McpSchema.METHOD_NOTIFICATION_TOOLS_LIST_CHANGED,
             McpSchema.METHOD_NOTIFICATION_RESOURCES_LIST_CHANGED, McpSchema.METHOD_NOTIFICATION_PROMPTS_LIST_CHANGED);
 
-    private record PrincipalBinding(String sessionKey, AuthorId oauthAuthor, String oauthFamily) {
+    private record PrincipalBinding(String sessionKey, @Nullable AuthorId oauthAuthor, @Nullable String oauthFamily) {
     }
 
     private final McpJsonMapper jsonMapper;
@@ -129,10 +129,10 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private final Object admissionLock = new Object();
     private long pendingAdmissions;
     private final Map<String, Long> pendingByPrincipal = new HashMap<>();
-    private final Map<String, CompletableFuture<SessionEntry>> inFlightRecoveries = new HashMap<>();
-    private volatile McpStreamableServerSession.Factory sessionFactory;
+    private final Map<String, CompletableFuture<@Nullable SessionEntry>> inFlightRecoveries = new HashMap<>();
+    private volatile McpStreamableServerSession.@Nullable Factory sessionFactory;
     private volatile boolean closing;
-    private final KeepAliveScheduler keepAliveScheduler;
+    private final @Nullable KeepAliveScheduler keepAliveScheduler;
     private final Disposable idleSweepSubscription;
 
     /**
@@ -144,17 +144,15 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     public BoundedStreamableServerTransportProvider(@Qualifier("mcpServerJsonMapper") JsonMapper jsonMapper,
             McpServerStreamableHttpProperties streamableProperties, LedgerMcpProperties mcpProperties, Clock clock,
             OAuthTokenService oauthTokens, OAuthEndpointPolicy endpointPolicy) {
-        this.jsonMapper = new JacksonMcpJsonMapper(Objects.requireNonNull(jsonMapper, "jsonMapper"));
-        Objects.requireNonNull(streamableProperties, "streamableProperties");
-        Objects.requireNonNull(mcpProperties, "mcpProperties");
-        this.clock = Objects.requireNonNull(clock, "clock");
-        this.oauthTokens = Objects.requireNonNull(oauthTokens, "oauthTokens");
-        this.endpointPolicy = Objects.requireNonNull(endpointPolicy, "endpointPolicy");
+        this.jsonMapper = new JacksonMcpJsonMapper(jsonMapper);
+        this.clock = clock;
+        this.oauthTokens = oauthTokens;
+        this.endpointPolicy = endpointPolicy;
         String mcpEndpoint = streamableProperties.getMcpEndpoint();
         this.disallowDelete = streamableProperties.isDisallowDelete();
         Duration keepAliveInterval = McpTransportConfiguration.resolveKeepAlive(
                 streamableProperties.getKeepAliveInterval(), mcpProperties);
-        this.sessionIdleTimeout = Objects.requireNonNull(mcpProperties.sessionIdleTimeout(), "sessionIdleTimeout");
+        this.sessionIdleTimeout = mcpProperties.sessionIdleTimeout();
         if (mcpProperties.maxSessions() < 1L) {
             throw new IllegalArgumentException("maxSessions must be positive");
         }
@@ -189,7 +187,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
         Duration sweepInterval = computeSweepInterval(sessionIdleTimeout);
         this.idleSweepSubscription = Flux.interval(sweepInterval, sweepInterval)
-                .subscribe(tick -> runIdleSweep(),
+                .subscribe(ignored -> runIdleSweep(),
                         err -> LOG.warn("idle MCP session sweep stream terminated unexpectedly: {}",
                                 err.getMessage(), err));
     }
@@ -214,23 +212,18 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     }
 
     /**
-     * Checks the OAuth token family of a listening stream or of a session that is recovered with the database, before
-     * the stream is sent to (a notification or a keep-alive ping) or the session is recovered, so a stream opened with
-     * a token whose family was revoked, expired or whose client was revoked since, or whose connection has no unused
-     * refresh token and its last access token expired, is closed instead of receiving more. With OAuth {@code OFF}
-     * no family is live.
+     * Asks the database whether the OAuth token family of a listening stream, or of a session to recover, is still live.
+     * The question comes before every notification and keep-alive ping of the stream, and before the recovery.
+     *
+     * <p>A family stops being live when it expires, or when it or its client is revoked. It also stops when its last access
+     * token has expired and no unused refresh token is left. The stream of such a family is closed and receives nothing
+     * more. With OAuth {@code OFF} no family is live.
      */
     private boolean isFamilyLive(String familyId) {
         if (endpointPolicy.effectiveState() == OAuthOperationalState.OFF) {
             return false;
         }
         return oauthTokens.isFamilyLive(familyId, endpointPolicy.existingTokenRetentionWindow());
-    }
-
-    @Override
-    public List<String> protocolVersions() {
-        return List.of(ProtocolVersions.MCP_2024_11_05, ProtocolVersions.MCP_2025_03_26,
-                ProtocolVersions.MCP_2025_06_18, ProtocolVersions.MCP_2025_11_25);
     }
 
     @Override
@@ -251,13 +244,13 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
      * on its own; until it is open, {@link #notifyClients} sends nothing to the session, and only a {@code list_changed}
      * notification sent then reaches it later, when the stream opens.
      */
-    public boolean hasListeningStream(String sessionId) {
+    public boolean hasListeningStream(@Nullable String sessionId) {
         SessionEntry entry = sessionId == null ? null : sessions.get(sessionId);
         return entry != null && entry.session.hasListeningStream();
     }
 
     @Override
-    public Mono<Void> notifyClients(String method, Object params) {
+    public Mono<Void> notifyClients(String method, @Nullable Object params) {
         if (sessions.isEmpty()) {
             return Mono.empty();
         }
@@ -268,11 +261,11 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                     // a stream of a family that is no longer live is released here, so it is not sent to below
                     releaseIfRevoked(entry);
                 }
-                // the check of the stream and the send (or keeping the notification) are one step against the opening
-                // of a listening stream, which sends what is kept: a notification is either sent or kept for it
+                // Under the lock no listening stream opens between the check and the sending (or keeping). An opening
+                // stream sends what was kept, so every notification is either sent now or kept for that stream.
                 entry.streamLock.lock();
                 try {
-                    if (!entry.session.hasListeningStream() || !send(entry, method, params)) {
+                    if (!entry.session.hasListeningStream() || sendFailed(entry, method, params)) {
                         if (keep) {
                             entry.missedChanges.put(method, params);
                         }
@@ -284,14 +277,14 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         });
     }
 
-    /** Sends the notification to the listening stream of the session and answers whether it was sent. */
-    private static boolean send(SessionEntry entry, String method, Object params) {
+    /** Sends the notification to the listening stream of the session and answers whether sending failed. */
+    private static boolean sendFailed(SessionEntry entry, String method, @Nullable Object params) {
         try {
             entry.session.sendNotification(method, params).block();
-            return true;
+            return false;
         } catch (IllegalStateException | McpError failure) {
             LOG.debug("failed to notify session {}: {}", redactSessionId(entry.session.getId()), failure.getMessage());
-            return false;
+            return true;
         }
     }
 
@@ -304,10 +297,10 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         if (entry.missedChanges.isEmpty()) {
             return;
         }
-        Map<String, Object> missed = new LinkedHashMap<>(entry.missedChanges);
+        Map<String, @Nullable Object> missed = new LinkedHashMap<>(entry.missedChanges);
         entry.missedChanges.clear();
-        for (Map.Entry<String, Object> change : missed.entrySet()) {
-            if (!send(entry, change.getKey(), change.getValue())) {
+        for (Map.Entry<String, @Nullable Object> change : missed.entrySet()) {
+            if (sendFailed(entry, change.getKey(), change.getValue())) {
                 entry.missedChanges.put(change.getKey(), change.getValue());
             }
         }
@@ -315,7 +308,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
 
     @Override
     public Mono<Void> closeGracefully() {
-        return Mono.fromRunnable(() -> {
+        return Mono.defer(() -> {
             List<SessionEntry> snapshot;
             synchronized (admissionLock) {
                 closing = true;
@@ -326,15 +319,21 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 keepAliveScheduler.shutdown();
             }
             idleSweepSubscription.dispose();
-            for (SessionEntry entry : snapshot) {
-                McpStreamableServerSession session = entry.session;
-                try {
-                    session.closeGracefully().block();
-                } catch (IllegalStateException | McpError failure) {
-                    LOG.debug("failed to close session {} during shutdown: {}", redactSessionId(session.getId()), failure.getMessage());
-                }
-            }
+            return Flux.fromIterable(snapshot)
+                    .concatMap(entry -> closeAtShutdown(entry.session))
+                    .then();
         });
+    }
+
+    /** Closes the session; one that is broken already is logged and does not keep the others from being closed. */
+    private static Mono<Void> closeAtShutdown(McpStreamableServerSession session) {
+        return Mono.defer(session::closeGracefully)
+                .onErrorResume(failure -> failure instanceof IllegalStateException || failure instanceof McpError,
+                        failure -> {
+                            LOG.debug("failed to close session {} during shutdown: {}", redactSessionId(session.getId()),
+                                    failure.getMessage());
+                            return Mono.empty();
+                        });
     }
 
     /** Evicts expired sessions after their in-flight requests have finished. */
@@ -373,12 +372,16 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
      */
     private boolean releaseIfRevoked(SessionEntry entry) {
         ListeningOpening checked = entry.listening;
-        if (checked == null || checked.family == null) {
+        if (checked == null) {
+            return false;
+        }
+        String family = checked.family();
+        if (family == null) {
             return false;
         }
         boolean live;
         try {
-            live = isFamilyLive(checked.family);
+            live = isFamilyLive(family);
         } catch (RuntimeException failure) {
             LOG.debug("token family check failed for SSE stream of session {}: {}", redactSessionId(entry.session.getId()),
                     failure.getMessage());
@@ -389,7 +392,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
         entry.streamLock.lock();
         try {
-            if (entry.listening != checked) {
+            if (!Objects.equals(checked, entry.listening)) {
                 // the client opened another stream meanwhile, authenticated when it opened: that one has its own check
                 return false;
             }
@@ -404,15 +407,16 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     }
 
     private static McpTransportContext buildTransportContext(PrincipalBinding principal) {
-        if (principal.oauthAuthor() == null) {
+        AuthorId oauthAuthor = principal.oauthAuthor();
+        if (oauthAuthor == null) {
             return McpTransportContext.EMPTY;
         }
         return McpTransportContext.create(Map.of(OAuthCallerAuthentication.TRANSPORT_AUTHOR_KEY,
-                principal.oauthAuthor()));
+                oauthAuthor));
     }
 
     // Called only while holding admissionLock and after the session cap is reached.
-    private SessionEntry reclaimCapacity() {
+    private @Nullable SessionEntry reclaimCapacity() {
         Instant now = clock.instant();
         Instant cutoff = now.minus(sessionIdleTimeout);
         Instant pressureCutoff = now.minus(CAPACITY_IDLE_GRACE);
@@ -441,7 +445,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
     }
 
-    private SessionEntry acquireSession(String sessionId, String expectedPrincipalKey, boolean trackRequest,
+    private @Nullable SessionEntry acquireSession(String sessionId, String expectedPrincipalKey, boolean trackRequest,
             String method) {
         String rejectionReason;
         synchronized (admissionLock) {
@@ -470,7 +474,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         return Math.clamp(maxSessions / 2L, 1L, DEFAULT_MAX_SESSIONS_PER_PRINCIPAL);
     }
 
-    private static SecretKeySpec deriveSessionMacKey(String secret) {
+    private static SecretKeySpec deriveSessionMacKey(@Nullable String secret) {
         if (secret == null || secret.isBlank()) {
             byte[] ephemeralKey = new byte[32];
             SESSION_MAC_RANDOM.nextBytes(ephemeralKey);
@@ -539,7 +543,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     }
 
     // Called only while holding admissionLock when a single OAuth principal reaches maxSessionsPerPrincipal.
-    private SessionEntry reclaimPrincipalCapacity(String principalKey) {
+    private @Nullable SessionEntry reclaimPrincipalCapacity(String principalKey) {
         SessionEntry oldest = null;
         for (SessionEntry entry : sessions.values()) {
             if (Objects.equals(entry.principalKey, principalKey) && entry.inFlight == 0
@@ -556,8 +560,8 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
      * a server restart or idle eviction. Arbitrary or cross-principal session IDs are rejected, per-principal and
      * global admission caps apply, and concurrent requests for the same {@code mcp-session-id} share a single recovery.
      */
-    private SessionEntry acquireOrRecoverSession(String sessionId, PrincipalBinding principal, boolean trackRequest,
-            String method) {
+    private @Nullable SessionEntry acquireOrRecoverSession(String sessionId, PrincipalBinding principal,
+            boolean trackRequest, String method) {
         synchronized (admissionLock) {
             SessionEntry entry = sessions.get(sessionId);
             if (entry != null) {
@@ -573,7 +577,8 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 return entry;
             }
         }
-        if (principal.oauthFamily() == null || !verifyRecoverableSessionId(sessionId, principal.sessionKey())) {
+        String oauthFamily = principal.oauthFamily();
+        if (oauthFamily == null || !verifyRecoverableSessionId(sessionId, principal.sessionKey())) {
             LOG.info("mcp transport rejected: method={} status=404 reason=session_not_found principal={}",
                     method, principal.sessionKey());
             return null;
@@ -586,7 +591,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
         boolean familyLive;
         try {
-            familyLive = isFamilyLive(principal.oauthFamily());
+            familyLive = isFamilyLive(oauthFamily);
         } catch (RuntimeException failure) {
             LOG.debug("token family check failed during MCP session recovery: {}", failure.getMessage());
             familyLive = false;
@@ -596,8 +601,8 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                     method, principal.sessionKey());
             return null;
         }
-        CompletableFuture<SessionEntry> existingRecovery;
-        CompletableFuture<SessionEntry> ownRecovery = null;
+        CompletableFuture<@Nullable SessionEntry> existingRecovery;
+        CompletableFuture<@Nullable SessionEntry> ownRecovery = null;
         boolean reservationHeld = false;
         SessionEntry evicted = null;
         try {
@@ -610,15 +615,11 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 }
                 existingRecovery = inFlightRecoveries.get(sessionId);
                 if (existingRecovery == null) {
-                    if (countPrincipalSessions(principal.sessionKey()) >= maxSessionsPerPrincipal) {
-                        evicted = reclaimPrincipalCapacity(principal.sessionKey());
-                        if (evicted == null) {
-                            LOG.warn("mcp transport rejected: method={} status=404 reason=session_recovery_capacity_full principal={}",
-                                    method, principal.sessionKey());
-                            return null;
-                        }
-                    } else if (sessions.size() + pendingAdmissions >= maxSessions) {
-                        evicted = reclaimCapacity();
+                    boolean principalFull = countPrincipalSessions(principal.sessionKey()) >= maxSessionsPerPrincipal;
+                    if (principalFull || sessions.size() + pendingAdmissions >= maxSessions) {
+                        evicted = principalFull
+                                ? reclaimPrincipalCapacity(principal.sessionKey())
+                                : reclaimCapacity();
                         if (evicted == null) {
                             LOG.warn("mcp transport rejected: method={} status=404 reason=session_recovery_capacity_full principal={}",
                                     method, principal.sessionKey());
@@ -697,14 +698,14 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     }
 
     /** Returns a non-reversible short fingerprint of a session ID for diagnostic logs and exceptions. */
-    static String redactSessionId(String sessionId) {
+    static String redactSessionId(@Nullable String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
             return "<empty>";
         }
         return "sid#" + Sha256.ofText(sessionId).hex().substring(0, 8);
     }
 
-    private static boolean isValidRecoverableSessionId(String sessionId) {
+    private static boolean isValidRecoverableSessionId(@Nullable String sessionId) {
         if (sessionId == null || sessionId.isEmpty() || sessionId.length() > 128) {
             return false;
         }
@@ -730,17 +731,16 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
      * object itself must never be the body: it would be written with its stack trace and class names.
      */
     private static ServerResponse jsonRpcError(HttpStatus status, int code, String message) {
+        Map<String, @Nullable Object> body = new LinkedHashMap<>();
+        body.put("jsonrpc", McpSchema.JSONRPC_VERSION);
+        body.put("id", null);
+        body.put("error", new JsonRpcErrorDetail(code, message));
         return ServerResponse.status(status)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(new JsonRpcErrorBody(McpSchema.JSONRPC_VERSION, null, new JsonRpcErrorDetail(code, message)));
+                .body(body);
     }
 
-    /** The body of {@link #jsonRpcError}: {@code {"jsonrpc":"2.0","id":null,"error":{"code":..,"message":".."}}}. */
-    @JsonInclude(JsonInclude.Include.ALWAYS)
-    record JsonRpcErrorBody(String jsonrpc, Object id, JsonRpcErrorDetail error) {
-    }
-
-    /** The {@code error} member of a {@link JsonRpcErrorBody}. */
+    /** The {@code error} member of the body of {@link #jsonRpcError}. */
     record JsonRpcErrorDetail(int code, String message) {
     }
 
@@ -770,7 +770,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             try {
                 // the family of the stream is set with the stream, so every ping or notification checks the family of
                 // the stream it is sent to
-                entry.listening = new ListeningOpening(principal.oauthFamily());
+                entry.listening = new ListeningOpening(++entry.openings, principal.oauthFamily());
                 stream = session.listeningStream(transport);
                 sendMissedChanges(entry);
             } finally {
@@ -1001,16 +1001,10 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     }
 
     /**
-     * One opening of a listening stream and the OAuth token family that opened it ({@code null}: the static token). A new
-     * object for every opening, so a family check knows whether the stream it checked is still the listening one.
+     * One opening of a listening stream and the OAuth token family that opened it ({@code null}: the static token). The
+     * openings of a session are numbered, so a family check knows whether the stream it checked is still the listening one.
      */
-    private static final class ListeningOpening {
-
-        private final String family;
-
-        ListeningOpening(String family) {
-            this.family = family;
-        }
+    private record ListeningOpening(long number, @Nullable String family) {
     }
 
     private static final class SessionEntry {
@@ -1019,11 +1013,13 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         private final McpStreamableServerSession session;
         private final String principalKey;
         /** The opening of the current listening stream, with the token family that opened it. */
-        private volatile ListeningOpening listening;
+        private volatile @Nullable ListeningOpening listening;
+        /** How many listening streams the session has opened; {@link #streamLock} guards it. */
+        private long openings;
         /** Orders the opening of a listening stream against notifications and the release of the stream. */
         private final ReentrantLock streamLock = new ReentrantLock();
         /** The {@code list_changed} notifications that the session missed, by method, with their latest params. */
-        private final Map<String, Object> missedChanges = new LinkedHashMap<>();
+        private final Map<String, @Nullable Object> missedChanges = new LinkedHashMap<>();
         private Instant lastActivity;
         private int inFlight;
 
@@ -1053,7 +1049,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
 
         @Override
-        public Mono<Void> sendMessage(McpSchema.JSONRPCMessage message, String messageId) {
+        public Mono<Void> sendMessage(McpSchema.JSONRPCMessage message, @Nullable String messageId) {
             return Mono.fromRunnable(() -> {
                 if (closed) {
                     throw new IllegalStateException("SSE stream already closed for session " + redactSessionId(sessionId));

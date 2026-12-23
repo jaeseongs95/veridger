@@ -34,7 +34,7 @@ public class HostKeyStateRepository {
     public Optional<HostKey> findLiveByFingerprint(String fingerprint) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM host_key WHERE fingerprint_key = :fingerprint AND revoked_at IS NULL")
                 .param("fingerprint", fingerprint)
-                .query((rs, n) -> read(rs))
+                .query((rs, _) -> read(rs))
                 .list().stream().findFirst();
     }
 
@@ -42,27 +42,29 @@ public class HostKeyStateRepository {
     public Optional<HostKey> findLiveByLabel(String label) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM host_key WHERE label_key = :label AND revoked_at IS NULL")
                 .param("label", label)
-                .query((rs, n) -> read(rs))
+                .query((rs, _) -> read(rs))
                 .list().stream().findFirst();
     }
 
     /** Every live key, by label: what {@code host-key-list} shows. */
     public List<HostKey> findAllLive() {
         return jdbc.sql("SELECT " + COLUMNS + " FROM host_key WHERE revoked_at IS NULL ORDER BY label, id")
-                .query((rs, n) -> read(rs))
+                .query((rs, _) -> read(rs))
                 .list();
     }
 
     /** Every key row, the live ones and the closed ones, oldest first. */
     public List<HostKey> findAll() {
         return jdbc.sql("SELECT " + COLUMNS + " FROM host_key ORDER BY id")
-                .query((rs, n) -> read(rs))
+                .query((rs, _) -> read(rs))
                 .list();
     }
 
     /** Closes one live key; false when it is already closed or does not exist. */
     public boolean close(long id, Instant now) {
-        return jdbc.sql("UPDATE host_key SET revoked_at = :now, label_key = :closed, fingerprint_key = :closed "
+        // the end is never before the beginning: the clock may have been set back in between
+        return jdbc.sql("UPDATE host_key SET revoked_at = CASE WHEN registered_at > :now THEN registered_at ELSE :now END, "
+                + "label_key = :closed, fingerprint_key = :closed "
                 + "WHERE id = :id AND revoked_at IS NULL")
                 .param("now", UtcTime.toDb(now))
                 .param("closed", HostKey.closedKey(id))
@@ -72,7 +74,7 @@ public class HostKeyStateRepository {
 
     private static HostKey read(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new HostKey(rs.getLong("id"), rs.getString("label"), rs.getString("public_key"),
-                rs.getString("fingerprint"), rs.getString("registered_by"), UtcTime.read(rs, "registered_at"),
+                rs.getString("fingerprint"), rs.getString("registered_by"), UtcTime.readPresent(rs, "registered_at"),
                 UtcTime.read(rs, "revoked_at"), rs.getString("note"), rs.getString("label_key"),
                 rs.getString("fingerprint_key"));
     }

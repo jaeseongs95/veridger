@@ -4,12 +4,14 @@ package org.veridger.mcp.support;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.jspecify.annotations.Nullable;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 /**
@@ -20,10 +22,15 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 public final class Parallel {
 
     /** What one task ended with: its value or the exception it threw. */
-    public record Outcome<T>(T value, Throwable failure) {
+    public record Outcome<T>(@Nullable T value, @Nullable Throwable failure) {
 
         public boolean succeeded() {
             return failure == null;
+        }
+
+        /** The value of a task that succeeded. */
+        public T result() {
+            return Objects.requireNonNull(value, () -> "the task failed: " + failure);
         }
     }
 

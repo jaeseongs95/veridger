@@ -6,7 +6,9 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleHeadCache.HeadSnapshot;
 import org.veridger.database.repository.WorkRuleReadRepository;
@@ -51,7 +53,7 @@ public class WorkRuleAckGate {
      * where {@code rules_enforce} is {@code ACK} or {@code CHECK} and at least one active rule exists.
      */
     public void requireAcknowledged(AuthorId author, Channel channel, boolean console,
-            Collection<ProjectId> projects, WorkRuleHeadCache cache) {
+            @Nullable Collection<ProjectId> projects, @Nullable WorkRuleHeadCache cache) {
         if (console || channel == Channel.ADMIN || projects == null || projects.isEmpty()) {
             return;
         }
@@ -67,7 +69,8 @@ public class WorkRuleAckGate {
      * Checks acknowledgement against an already-locked {@code project_rules_head} revision (used by
      * {@code RulesPublishOperation} immediately after locking head so concurrent publishes cannot bypass ACK).
      */
-    public void requireAcknowledgedForLockedHead(AuthorId author, ProjectId projectId, long revNo, String sha256) {
+    public void requireAcknowledgedForLockedHead(AuthorId author, ProjectId projectId, long revNo,
+            @Nullable String sha256) {
         RulesEnforce enforce = policy.currentForGate(projectId.value());
         int activeCount = revNo <= 0 ? 0 : read.countActiveRulesInProjectRev(projectId.value(), revNo);
         verifySnapshot(author, new HeadSnapshot(projectId.value(), revNo, sha256, enforce, activeCount));
@@ -80,15 +83,15 @@ public class WorkRuleAckGate {
         if (read.hasAck(snap.projectId(), author.value(), snap.revNo())) {
             return;
         }
+        // a revision above 0 always has its digest (the constraint of project_rules_head)
+        String sha256 = Objects.requireNonNull(snap.sha256(), "sha256");
         Map<String, List<String>> details = new LinkedHashMap<>();
         details.put("project_id", List.of(snap.projectId()));
         details.put("current_rev", List.of(Long.toString(snap.revNo())));
-        if (snap.sha256() != null) {
-            details.put("rules_sha256", List.of(snap.sha256()));
-        }
+        details.put("rules_sha256", List.of(sha256));
         details.put("min_hook_version", List.of(WorkRuleText.MIN_HOOK_VERSION));
         details.put("how_to_ack", List.of("Call ledger_rules(project) then ledger_rules_ack(project_id, rules_rev, rules_sha256)"));
         throw new TransitionException(TransitionCode.RULES_NOT_ACKNOWLEDGED,
-                List.of(snap.projectId(), Long.toString(snap.revNo())), details);
+                List.of(snap.projectId(), Long.toString(snap.revNo()), sha256, WorkRuleText.MIN_HOOK_VERSION), details);
     }
 }

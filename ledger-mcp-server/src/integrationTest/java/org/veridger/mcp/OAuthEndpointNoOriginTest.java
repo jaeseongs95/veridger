@@ -13,6 +13,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.support.BrowserHttp;
@@ -25,6 +27,7 @@ import org.veridger.mcp.support.RawHttp.Reply;
  * gets any CORS grant, and any request that carries an Origin header is refused before an endpoint runs. A client that
  * is not a browser (no Origin) is served.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = {
     "ledger.test.context=mcp-oauth-no-origin",
@@ -57,6 +60,7 @@ class OAuthEndpointNoOriginTest {
     @Autowired
     private LedgerMcpProperties properties;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0556")
     @Test
     @DisplayName("OAS-05: with no allowed origin configured, no OAuth endpoint grants CORS to any origin, and a registration, token or discovery request that carries an Origin is refused with 403 without registering anything")
     void noOriginMeansNoCrossOriginAccess() {

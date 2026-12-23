@@ -4,6 +4,7 @@ package org.veridger.database.driver;
 
 import java.nio.file.Path;
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The registered JDBC driver ({@code ledger.jdbc.driver.*}, read from the registration file through
@@ -16,5 +17,6 @@ import java.time.Instant;
  * @param sha256       SHA-256 of the jar (64 lower-case hex characters)
  * @param registeredAt when it was registered (UTC), informational
  */
-public record DriverRegistration(Path jar, String className, String sha256, Instant registeredAt) {
+public record DriverRegistration(@Nullable Path jar, @Nullable String className, @Nullable String sha256,
+        @Nullable Instant registeredAt) {
 }

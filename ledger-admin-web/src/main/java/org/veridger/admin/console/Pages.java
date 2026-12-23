@@ -13,7 +13,7 @@ import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
 import org.springframework.stereotype.Component;
-import org.springframework.ui.Model;
+import org.springframework.web.servlet.ModelAndView;
 
 /**
  * How a console handler hands what its screen service answered to the template, and how it names the page that a refusal falls
@@ -23,6 +23,10 @@ import org.springframework.ui.Model;
  */
 @Component
 public class Pages {
+
+    /** The inputs of a form that asks for a reason, by the wire path of the failure that names them. */
+    static final Map<String, String> REASON_INPUTS = Map.of("reason", "reason", "verification_waived_reason",
+            "verificationWaivedReason", "tests_waived_reason", "testsWaivedReason");
 
     /** The failure of the input that was found before the service was called: none. */
     private static final Runnable NO_PENDING_FAILURE = () -> {
@@ -36,11 +40,17 @@ public class Pages {
         this.markdown = markdown;
     }
 
-    /** Puts the page into the model of the template. */
-    public void fill(Model model, PageModel page) {
+    /** The answer of a handler that shows {@code page} with the template {@code view}. */
+    public ModelAndView page(String view, PageModel page) {
+        return new ModelAndView(view, attributes(page));
+    }
+
+    /** What the template reads: the attributes of the page and the Markdown renderer; the labels take the sessions of the page. */
+    private Map<String, @Nullable Object> attributes(PageModel page) {
         sessionNames.use(page.sessions());
-        model.addAttribute("markdown", markdown);
-        model.addAllAttributes(page.attributes());
+        Map<String, @Nullable Object> attributes = new LinkedHashMap<>(page.attributes());
+        attributes.put("markdown", markdown);
+        return attributes;
     }
 
     /** The page of {@code view} that a refusal of the request shows again, as the screen service answers it. */
@@ -96,13 +106,7 @@ public class Pages {
     private <T> FailurePage<T> failure(HttpServletRequest request, String view, @Nullable Map<String, String> inputs,
             Runnable pending, Function<T, PageModel> present) {
         return page -> {
-            Supplier<Map<String, Object>> model = () -> {
-                PageModel shown = present.apply(page.get());
-                sessionNames.use(shown.sessions());
-                Map<String, Object> attrs = new LinkedHashMap<>(shown.attributes());
-                attrs.putIfAbsent("markdown", markdown);
-                return attrs;
-            };
+            Supplier<Map<String, @Nullable Object>> model = () -> attributes(present.apply(page.get()));
             if (inputs == null) {
                 AdminHttpExceptionAdvice.recoverHtml(request, view, model);
             } else {

@@ -23,16 +23,20 @@ final class BuildProperties {
     }
 
     static int positiveInt(String name, String value) {
-        Integer number = null;
+        int number;
         try {
-            number = Integer.valueOf(value);
+            number = Integer.parseInt(value);
         } catch (NumberFormatException e) {
-            // reported below
+            throw new IllegalArgumentException(notPositive(name, value), e);
         }
-        if (number == null || number < 1) {
-            throw new IllegalArgumentException(name + " must be an integer of at least 1, but is '" + value + "'");
+        if (number < 1) {
+            throw new IllegalArgumentException(notPositive(name, value));
         }
         return number;
+    }
+
+    private static String notPositive(String name, String value) {
+        return name + " must be an integer of at least 1, but is '" + value + "'";
     }
 
     /** The heap size of a test JVM, given as {@code ledger.test.maxHeapSize}. */

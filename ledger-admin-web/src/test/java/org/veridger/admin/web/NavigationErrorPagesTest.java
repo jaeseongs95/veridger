@@ -22,7 +22,10 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class NavigationErrorPagesTest {
 
     private final NavigationErrorPages pages = pages();
@@ -47,6 +50,7 @@ class NavigationErrorPagesTest {
         return request;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0162")
     @Test
     @DisplayName("AWF-07: a standard exception that a navigation meets inside the dispatcher is the error view with its status, its headers, the code of its problem (its own, else the one of its status) and the sentence of that code in the language of the request (else the detail of the problem); a wrong parameter type is 400 VALIDATION_FAILED; a request before the dispatcher, an API request and any other exception are left to the next resolver")
     void awf07_standardExceptionsOfANavigationAreTheErrorPage() {

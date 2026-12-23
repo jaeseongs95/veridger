@@ -20,6 +20,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-078: the lists of the console that are not paged (the projects of the pages and of the filter forms, the
@@ -27,6 +29,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * than that, so it has a context (and so a schema) of its own: the default sign-in is named, which is what tells the test
  * context cache to build another one, and the rows do not reach the other test classes.
  */
+@VeridgerKind("INT")
 @AdminTest
 @TestPropertySource(properties = "ledger.admin.sign-in=passkey")
 class ListsBeyondOnePageTest {
@@ -69,6 +72,7 @@ class ListsBeyondOnePageTest {
         filled = false;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7727")
     @Test
     @DisplayName("ADM-078: the project list of the console and the project choice of the filter forms hold every project, also the last one past the first page")
     void adm075_projectsAreAllListed() throws Exception {
@@ -83,6 +87,7 @@ class ListsBeyondOnePageTest {
         assertThat(page).contains(last);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7728")
     @Test
     @DisplayName("ADM-078: the overview names every project, also the last one past the first page")
     void adm075_overviewHasAllProjects() throws Exception {
@@ -96,6 +101,7 @@ class ListsBeyondOnePageTest {
         assertThat(codes).contains("ZL" + number(ROWS)).hasSizeGreaterThanOrEqualTo(ROWS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7729")
     @Test
     @DisplayName("ADM-078: the common code list of the console and the active codes of a group hold every code, also the last one past the first page")
     void adm075_codesAreAllListed() throws Exception {

@@ -29,6 +29,10 @@ import org.springframework.boot.info.BuildProperties;
 import org.springframework.stereotype.Service;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.release.ChecksumMismatchException;
+import org.veridger.release.ChecksumVerifier;
+import org.veridger.release.SemVer;
+import org.veridger.release.TargetWriteException;
 
 /**
  * Orchestrates Veridger release checks, schema-compatibility gating, verification of the release signature of
@@ -126,16 +130,14 @@ public final class UpdateService {
     public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
             ChecksumVerifier verifier, UpdateQueue queue, Clock clock, BuildProperties build,
             @Qualifier("applicationTaskExecutor") Executor backgroundExecutor) {
-        Objects.requireNonNull(properties, "properties");
-        Objects.requireNonNull(build, "build");
         this.config = properties.update();
         this.currentVersion = Objects.requireNonNullElse(build.getVersion(), config.currentVersion());
-        this.schema = Objects.requireNonNull(schema, "schema");
-        this.releases = Objects.requireNonNull(releases, "releases");
-        this.verifier = Objects.requireNonNull(verifier, "verifier");
-        this.queue = Objects.requireNonNull(queue, "queue");
-        this.clock = Objects.requireNonNull(clock, "clock");
-        this.backgroundExecutor = Objects.requireNonNull(backgroundExecutor, "backgroundExecutor");
+        this.schema = schema;
+        this.releases = releases;
+        this.verifier = verifier;
+        this.queue = queue;
+        this.clock = clock;
+        this.backgroundExecutor = backgroundExecutor;
     }
 
     /**
@@ -213,12 +215,17 @@ public final class UpdateService {
             target = latest.version().text();
             stagingState.set(new StagingState(true, target, clock.instant(), ""));
         }
+        boolean handedOver = false;
         try {
             backgroundExecutor.execute(() -> runBackgroundApply(actor, target));
+            handedOver = true;
         } catch (RejectedExecutionException rejected) {
             LOG.warn("update staging executor rejected background task", rejected);
-            stagingState.set(new StagingState(false, target, clock.instant(), ERROR_INTERNAL));
             return new ApplyResult(false, ERROR_INTERNAL, target);
+        } finally {
+            if (!handedOver) {
+                stagingState.set(new StagingState(false, target, clock.instant(), ERROR_INTERNAL));
+            }
         }
         return new ApplyResult(true, "updates.flash.started", target);
     }
@@ -248,21 +255,24 @@ public final class UpdateService {
 
     /**
      * Applies the update on the background executor and records how it ended. The failure keeps the version that was
-     * accepted for staging when the answer names none (the release feed could not be read again).
+     * accepted for staging when the answer names none (the release feed could not be read again). The end is recorded
+     * whatever is thrown, also an {@link Error} that goes on to the executor: a staging that stays active would refuse every
+     * later update until the next start.
      */
     private void runBackgroundApply(OwnerIdentity actor, String target) {
+        ApplyResult result = new ApplyResult(false, ERROR_INTERNAL, target);
         try {
-            ApplyResult result = applyLatest(actor);
-            if (result.accepted()) {
-                stagingState.set(null);
-            } else {
-                String failedTarget = result.targetVersion().isEmpty() ? target : result.targetVersion();
-                stagingState.set(new StagingState(false, failedTarget, clock.instant(), result.flashKey()));
-            }
+            result = applyLatest(actor);
         } catch (RuntimeException unexpected) {
             LOG.warn("unexpected error while staging Veridger update {}", target, unexpected);
-            stagingState.set(new StagingState(false, target, clock.instant(), ERROR_INTERNAL));
+        } finally {
+            stagingState.set(result.accepted() ? null : failedStaging(result, target));
         }
+    }
+
+    private StagingState failedStaging(ApplyResult result, String accepted) {
+        String failedTarget = result.targetVersion().isEmpty() ? accepted : result.targetVersion();
+        return new StagingState(false, failedTarget, clock.instant(), result.flashKey());
     }
 
     private EffectiveQueue effectiveQueue() {
@@ -387,7 +397,7 @@ public final class UpdateService {
                 if (expected == null) {
                     throw new ApplyFailure(ERROR_MANIFEST, "SHA256SUMS does not list " + jarName, null);
                 }
-                Path file = emptyFile(tempDir.resolve(jarName));
+                Path file = tempDir.resolve(jarName);
                 downloadToFile(entry.getValue(), file);
                 verifiedHashes.put(jarName, verifiedDigest(file, expected));
                 downloaded.put(jarName, file);
@@ -426,18 +436,6 @@ public final class UpdateService {
             return queue.createVerificationDirectory();
         } catch (IOException e) {
             throw new ApplyFailure(ERROR_STAGING, "the verification directory could not be created", e);
-        }
-    }
-
-    /**
-     * Creates the empty file that a jar is downloaded into, so that a file that cannot be made on the disk is a failure of
-     * the disk and not of the download.
-     */
-    private static Path emptyFile(Path file) throws ApplyFailure {
-        try {
-            return Files.createFile(file);
-        } catch (IOException e) {
-            throw new ApplyFailure(ERROR_STAGING, "the file for " + file.getFileName() + " could not be created", e);
         }
     }
 
@@ -496,7 +494,7 @@ public final class UpdateService {
         try {
             return verifier.parseManifest(signedManifest);
         } catch (IllegalArgumentException e) {
-            throw new ApplyFailure(ERROR_MANIFEST, "the signed " + SHA256SUMS + " has a malformed line", e);
+            throw new ApplyFailure(ERROR_MANIFEST, "the signed " + SHA256SUMS + " is not a valid list of files", e);
         }
     }
 
@@ -521,6 +519,8 @@ public final class UpdateService {
     private void downloadToFile(ReleaseAsset asset, Path file) throws ApplyFailure {
         try {
             releases.downloadToFile(asset.downloadUrl(), file, MAX_JAR_BYTES);
+        } catch (TargetWriteException e) {
+            throw new ApplyFailure(ERROR_STAGING, "could not write " + asset.name() + " to disk", e);
         } catch (IOException e) {
             throw new ApplyFailure(ERROR_DOWNLOAD, "could not download " + asset.name(), e);
         }

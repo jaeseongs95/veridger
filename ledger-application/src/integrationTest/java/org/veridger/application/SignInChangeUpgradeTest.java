@@ -8,6 +8,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.ActiveSessionView;
 import org.veridger.application.admin.AdminSessionService.SignInBinding;
@@ -25,10 +27,12 @@ import org.veridger.testplatform.database.ClonedDatabaseInitializer;
  * the latest version as it starts, and the revocation that the admin web runs when it starts revokes the families that the
  * configured sign-in no longer admits.
  */
+@VeridgerKind("INT")
 class SignInChangeUpgradeTest {
 
     private static final SignInBinding CONFIGURED = SignInChangeV34Families.CONFIGURED;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8718")
     @Test
     @DisplayName("FUP-09: a V34 database with live families of an earlier admin token, of OpenID Connect and of a passkey and one of the configured token migrates to the latest version; the revocation of the start then revokes the three as SIGN_IN_CHANGED with exactly one audit row, keeps the family of the configured token and the revoked one as they were, and a second start revokes nothing and writes no row")
     void fup09_aV34DatabaseWithFamiliesOfAnEarlierSignInIsSweptOnceAfterTheUpgrade() {

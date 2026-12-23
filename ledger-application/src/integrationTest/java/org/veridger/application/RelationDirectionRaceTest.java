@@ -12,6 +12,8 @@ import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.support.HeldTransaction;
@@ -32,13 +34,15 @@ import org.veridger.testing.database.LockWaits;
  * direction is started, and the second connection commits. Whichever of the two the database lets go first, the relation that
  * is stored must be stored under the direction the code has.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class RelationDirectionRaceTest {
 
-    private static CodeCommand relationKind(String kind, String direction) {
+    private static CodeCommand relationKind(String kind, @Nullable String direction) {
         return new CodeCommand("RELATION_KIND", kind, "경쟁", "Race", null, null, 64, null, direction);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8666")
     @Test
     @DisplayName("a relation written while the direction of its kind is changed is never stored under the other direction")
     void aRelationIsNeverStoredUnderTheOtherDirection(Scenario s) throws Exception {
@@ -67,7 +71,7 @@ class RelationDirectionRaceTest {
 
         String direction = s.ctx().jdbc().sql("SELECT direction FROM common_code WHERE code_group = 'RELATION_KIND' "
                 + "AND code = :code").param("code", kind).query(String.class).single();
-        long stored = s.count("SELECT COUNT(*) FROM issue_relation WHERE kind = ?", kind);
+        long stored = s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE kind = ?").param(kind).query(Long.class).single();
         assertThat("GIVEN".equals(direction) && stored > 0)
                 .as("the code is %s and %d relation(s) of it are stored in the order of the other direction", direction, stored)
                 .isFalse();

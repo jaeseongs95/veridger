@@ -24,11 +24,14 @@ import org.springframework.core.env.SimpleCommandLinePropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import java.util.Map;
 import java.util.Objects;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * INS-012: {@code --owner-account=<DDL account>} puts the account and its typed password in front of the other settings for
  * one run; the password is asked for when the DataSource asks for it, once, and is never stored.
  */
+@VeridgerKind("INT")
 class OwnerAccountPropertySourceTest {
 
     /** The application Boot hands the post-processor when ledger-cli starts. */
@@ -48,6 +51,7 @@ class OwnerAccountPropertySourceTest {
         return true;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9289")
     @Test
     @DisplayName("INS-012 the username needs no input; the password is read from the hidden input once, however often it is asked for, and the typed characters are wiped")
     void ins012_thePasswordIsAskedForOnce() {
@@ -67,6 +71,7 @@ class OwnerAccountPropertySourceTest {
         assertThat(source.toString()).doesNotContain("typed-ddl-password");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9290")
     @Test
     @DisplayName("INS-012 an empty or missing input is refused (EMPTY_SECRET) and the refusal repeats at the next question")
     void ins012_anEmptyInputIsRefused() {
@@ -78,6 +83,7 @@ class OwnerAccountPropertySourceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9291")
     @Test
     @DisplayName("INS-012 without a terminal the real console input refuses (NO_CONSOLE)")
     void ins012_noConsole() {
@@ -89,6 +95,7 @@ class OwnerAccountPropertySourceTest {
                 e -> assertThat(e.code()).isEqualTo(ErrorCode.NO_CONSOLE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9292")
     @Test
     @DisplayName("INS-012 the connection settings bind from it: account and password of the owner, the URL from the settings file, one question")
     void ins012_theConnectionSettingsBind() {
@@ -106,6 +113,7 @@ class OwnerAccountPropertySourceTest {
         assertThat(input.reads()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9293")
     @Test
     @DisplayName("INS-012 / SET-017 the post-processor adds the source only for --owner-account=<account> of migrate or setup on the command line, never from the environment, and not for a blank value")
     void ins012_thePostProcessor() {
@@ -145,6 +153,7 @@ class OwnerAccountPropertySourceTest {
         assertThat(fromEnvironment.getPropertySources().stream()).noneMatch(OwnerAccountPropertySource.class::isInstance);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9294")
     @Test
     @DisplayName("M1X-009 (review C2) the post-processor of ledger-cli (registered in its spring.factories, so it is on the class path of every program built on this module) acts only for the application ledger-cli: another program is never asked for a password by it, whatever its command line says")
     void m1x009_onlyForTheCommandLineToolItself() {
@@ -161,6 +170,7 @@ class OwnerAccountPropertySourceTest {
         assertThat(own.getPropertySources().iterator().next()).isInstanceOf(OwnerAccountPropertySource.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9295")
     @Test
     @DisplayName("SEC-025 --stdin on the command line makes standard input the source of the password, without --stdin it is the console; nothing is read while the source is made")
     void sec025_theInputOfThePassword() {
@@ -182,6 +192,7 @@ class OwnerAccountPropertySourceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9296")
     @Test
     @DisplayName("SEC-025 --stdin alone does not make a source: the password is of an account, and a command that does not declare the option refuses it")
     void sec025_noAccountNoSource() {

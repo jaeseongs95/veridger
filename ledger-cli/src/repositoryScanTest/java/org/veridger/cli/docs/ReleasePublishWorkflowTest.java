@@ -8,11 +8,14 @@ import java.util.List;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * / the workflow that signs the release. It handles the private signing key, so its triggers, its permissions,
  * the pinning of its actions, the split of the build from the signing and the handling of the key are tested as text.
  */
+@VeridgerKind("UNIT")
 class ReleasePublishWorkflowTest {
 
     private static final String WORKFLOW = ".github/workflows/release-publish.yml";
@@ -30,7 +33,7 @@ class ReleasePublishWorkflowTest {
     /** The text of one job: from its name at the indent of two to the next job or the end. */
     private static String job(String text, String name) {
         int from = index(text, "\n  " + name + ":\n");
-        Pattern next = Pattern.compile("\n  [a-z-]+:\n");
+        Pattern next = Pattern.compile("\n {2}[a-z-]+:\n");
         var matcher = next.matcher(text);
         int to = text.length();
         while (matcher.find()) {
@@ -42,6 +45,7 @@ class ReleasePublishWorkflowTest {
         return text.substring(from, to);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6198")
     @Test
     @DisplayName("REL-10 release-publish.yml runs only by hand (workflow_dispatch with a tag) from main, gives no permission at the top, contents: read to the build job and contents: write to the sign job, and pins every action by commit SHA")
     void rel10_triggerPermissionsAndPinnedActions() {
@@ -62,6 +66,7 @@ class ReleasePublishWorkflowTest {
         assertThat(job(text, "sign")).contains("git merge-base --is-ancestor HEAD origin/main");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6199")
     @Test
     @DisplayName("REL-11 the private key is in the sign job only: the Environment release, no build, no Gradle, no script of the repository run there; the key goes to one step, is written with umask 077 to a file that is removed on exit and by an always step, never printed; the signature is made in the namespace veridger-release and verified with the key that the scripts pin before the draft release")
     void rel11_keyHandlingAndOrder() {
@@ -73,7 +78,7 @@ class ReleasePublishWorkflowTest {
         assertThat(sign).doesNotContain("gradlew", "setup-java", "./deploy", "bash ", "sha256sum -c");
         assertThat(Pattern.compile("(?m)^\\s*(sh|bash)\\s").matcher(sign).find()).as("no script is started by the sign job").isFalse();
         assertThat(Pattern.compile("secrets\\.").matcher(text).results().count()).isEqualTo(1);
-        assertThat(Pattern.compile("(?m)^\\s*RELEASE_SIGNING_SSH_KEY: \\$\\{\\{ secrets\\.RELEASE_SIGNING_SSH_KEY \\}\\}$")
+        assertThat(Pattern.compile("(?m)^\\s*RELEASE_SIGNING_SSH_KEY: \\$\\{\\{ secrets\\.RELEASE_SIGNING_SSH_KEY }}$")
                 .matcher(sign).results().count()).isEqualTo(1);
         assertThat(text).doesNotContain("echo \"$RELEASE_SIGNING_SSH_KEY\"", "echo $RELEASE_SIGNING_SSH_KEY", "set -x",
                 "cat \"$key\"", "ssh-add");
@@ -96,21 +101,22 @@ class ReleasePublishWorkflowTest {
         assertThat(remove).isLessThan(verify);
         assertThat(verify).isLessThan(draft);
         assertThat(sign).contains("--draft", "--verify-tag", "grep -qxF \"RELEASE_SIGNING_KEY='$pinned'\"",
-                "grep -qF \"\\$releaseSigningKey = '$pinned'\"", "SHA256SUMS.sig", "echo \"# veridger-release $TAG\"");
+                "grep -qF \"set \\\"RELEASE_SIGNING_KEY=$pinned\\\"\"", "SHA256SUMS.sig", "echo \"# veridger-release $TAG\"");
         // the build hands the assets over as an artifact and the sign job takes them from it
         assertThat(build).contains("actions/upload-artifact@", "name: release-assets", "if-no-files-found: error");
         assertThat(sign).contains("actions/download-artifact@", "name: release-assets");
         assertThat(index(text, "./gradlew --no-daemon assemble")).isLessThan(index(text, "actions/upload-artifact@"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6200")
     @Test
-    @DisplayName("REL-12 release-publish.yml lists in SHA256SUMS exactly the assets that the scripts download or install, the six jars and the six scripts, behind the line that names the release and the line of the schema the release needs, and the sign job computes the same list again and requires the same bytes")
+    @DisplayName("REL-12 release-publish.yml lists in SHA256SUMS exactly the assets that the scripts download or install, the five jars and the six scripts, behind the line that names the release and the line of the schema the release needs, and the sign job computes the same list again and requires the same bytes")
     void rel12_assets() {
         String text = workflow();
         String build = job(text, "build");
         int from = index(build, "sha256sum --");
         String listed = build.substring(from, index(build, ")\n          } > \"$dist/SHA256SUMS\""));
-        List<String> assets = List.of("ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar", "ledger-migrate-1x.jar",
+        List<String> assets = List.of("ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar",
                 "ledger-client-hook.jar", "ledger-hook-resident.jar", "install.sh", "install.cmd", "install-hook.sh",
                 "install-hook.cmd", "veridger-updater.sh", "veridger-updater.cmd");
         for (String asset : assets) {
@@ -133,6 +139,7 @@ class ReleasePublishWorkflowTest {
         }
         assertThat(Repository.read("deploy/install.sh")).contains("ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar",
                 "veridger-updater.sh");
-        assertThat(Repository.read("deploy/veridger-updater.sh")).contains("SHA256SUMS.sig");
+        assertThat(Repository.read("ledger-cli/src/main/java/org/veridger/cli/deploy/HostUpdateApplyService.java"))
+                .contains("SHA256SUMS.sig");
     }
 }

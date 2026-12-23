@@ -4,14 +4,18 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -25,6 +29,7 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  * End-to-end MockMvc boundary tests for {@code WorkRulesController} and {@code WorkRuleConsoleService}
  * covering project draft deletion, linked-set reordering, and shared-set detail/rename/draft-delete/revert/retire flows.
  */
+@VeridgerKind("INT")
 @AdminTest
 class WorkRuleScreensAndControllerBoundaryTest {
 
@@ -35,6 +40,7 @@ class WorkRuleScreensAndControllerBoundaryTest {
     @Autowired
     private WorkRuleReadService workRulesRead;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7934")
     @Test
     @DisplayName("Project draft delete and linked-set reorder endpoints persist state and redirect with expected flash keys")
     void projectDraftDeleteAndLinkedSetReorder() throws Exception {
@@ -85,6 +91,7 @@ class WorkRuleScreensAndControllerBoundaryTest {
                 .containsExactly(setB, setA);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7935")
     @Test
     @DisplayName("Shared-set detail, rename, draft-delete, publish, revert, and retire endpoints honor return paths and flash keys")
     void sharedSetDetailRenameDraftDeleteRevertAndRetire() throws Exception {
@@ -98,10 +105,15 @@ class WorkRuleScreensAndControllerBoundaryTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/rule-sets"));
 
-        // GET /rule-sets/{code} with no tab, blank tab, and explicit tab
-        owner.perform(owner.get("/rule-sets/" + code)).andExpect(status().isOk());
-        owner.perform(owner.get("/rule-sets/" + code + "?tab=%20")).andExpect(status().isOk());
-        owner.perform(owner.get("/rule-sets/" + code + "?tab=publish")).andExpect(status().isOk());
+        // GET /rule-sets/{code}: the re-authentication leads back to the tab that the page shows, not to the text of the request
+        owner.perform(owner.get("/rule-sets/" + code)).andExpect(status().isOk())
+                .andExpect(model().attribute("reauthReturnTo", "/rule-sets/" + code + "?tab=rules"));
+        Map<String, String> shownTabs = Map.of(" ", "rules", "publish", "publish", "Publish ", "publish",
+                "publish&fromRev=1", "rules");
+        for (Map.Entry<String, String> each : shownTabs.entrySet()) {
+            owner.perform(owner.get("/rule-sets/{code}?tab={tab}", code, each.getKey())).andExpect(status().isOk())
+                    .andExpect(model().attribute("reauthReturnTo", "/rule-sets/" + code + "?tab=" + each.getValue()));
+        }
 
         // Rename shared set
         csrf = owner.csrfOf("/rule-sets/" + code);

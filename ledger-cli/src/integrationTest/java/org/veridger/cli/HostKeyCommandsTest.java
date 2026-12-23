@@ -11,6 +11,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -19,6 +20,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.PublicKeys;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
@@ -28,11 +31,12 @@ import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.TestLedgerDatabase;
 
 /**
- * CLI-HK-01 .. CLI-HK-12: {@code host-key-register}, {@code host-key-revoke} and {@code host-key-list} on the real wiring. The
+ * CLI-HK-01 to CLI-HK-12: {@code host-key-register}, {@code host-key-revoke} and {@code host-key-list} on the real wiring. The
  * application context is the real one (the real {@code HostKeyService}, repositories and transaction manager; no mock) over a
  * schema of its own in the PostgreSQL of the test PC that the real migrator built; the test reads {@code host_key} and
- * {@code owner_audit} afterwards.
+ * {@code owner_audit} afterward.
  */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
 class HostKeyCommandsTest {
 
@@ -84,6 +88,7 @@ class HostKeyCommandsTest {
         return run(cli, output, "host-key-register", label, PublicKeys.encode(pair.getPublic()), fingerprint(pair));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8981")
     @Test
     @DisplayName("CLI-HK-01 host-key-register on the real wiring stores one live host_key row with the label, the fingerprint, the canonical key and cli:<process user>, and prints them")
     void storesTheKey(Cli cli) {
@@ -94,16 +99,17 @@ class HostKeyCommandsTest {
 
         assertThat(result.exitCode()).isZero();
         assertThat(result.failure()).isNull();
-        List<Map<String, Object>> live = database.rows(LIVE_KEYS);
+        List<Map<String, @Nullable Object>> live = database.jdbc().sql(LIVE_KEYS).query().listOfRows();
         assertThat(live).hasSize(1);
         assertThat(live.getFirst().get("label")).isEqualTo(LABEL);
         assertThat(live.getFirst().get("fingerprint")).isEqualTo(fingerprint(pair));
         assertThat(live.getFirst().get("public_key")).isEqualTo(PublicKeys.encode(pair.getPublic()));
         assertThat(live.getFirst().get("registered_by")).isEqualTo("cli:" + USER);
-        assertThat(database.rows(CLOSED_KEYS)).isEmpty();
+        assertThat(database.jdbc().sql(CLOSED_KEYS).query().listOfRows()).isEmpty();
         assertThat(output.info()).contains(LABEL).contains(fingerprint(pair));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8982")
     @Test
     @DisplayName("CLI-HK-02 the registration is in the owner audit trail: actor cli:<process user>, operation HOST_KEY_REGISTERED, the label as subject and the fingerprint in the detail")
     void auditsTheRegistration(Cli cli) {
@@ -111,7 +117,7 @@ class HostKeyCommandsTest {
 
         assertThat(register(cli, new RecordingOutput(), LABEL, pair).exitCode()).isZero();
 
-        List<Map<String, Object>> audit = database.rows(AUDIT);
+        List<Map<String, @Nullable Object>> audit = database.jdbc().sql(AUDIT).query().listOfRows();
         assertThat(audit).hasSize(1);
         assertThat(audit.getFirst().get("actor")).isEqualTo("cli:" + USER);
         assertThat(audit.getFirst().get("operation")).isEqualTo("HOST_KEY_REGISTERED");
@@ -119,6 +125,7 @@ class HostKeyCommandsTest {
         assertThat((String) audit.getFirst().get("detail")).contains(fingerprint(pair));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8983")
     @Test
     @DisplayName("CLI-HK-03 the whole block of the hook command host-key (server, public-key, fingerprint) is accepted in place of the key, and the server is shown next to the fingerprint")
     void acceptsTheBlock(Cli cli) {
@@ -128,10 +135,11 @@ class HostKeyCommandsTest {
         Outcome result = run(cli, output, "host-key-register", LABEL, block("test.ledger", pair), fingerprint(pair));
 
         assertThat(result.exitCode()).isZero();
-        assertThat(database.rows(LIVE_KEYS)).hasSize(1);
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).hasSize(1);
         assertThat(output.info()).contains("test.ledger").contains(fingerprint(pair));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8984")
     @Test
     @DisplayName("CLI-HK-04 a fingerprint that is not the one of the key is FINGERPRINT_MISMATCH (exit 1) showing the fingerprint of the key; the fingerprint may be in upper case; nothing is stored or audited")
     void refusesAWrongFingerprint(Cli cli, CapturedOutput captured) {
@@ -144,15 +152,16 @@ class HostKeyCommandsTest {
         assertThat(wrong.code()).contains(ErrorCode.FINGERPRINT_MISMATCH);
         assertThat(wrong.refusal().orElseThrow().arguments()).containsExactly(fingerprint(pair));
         assertThat(captured.getAll()).contains(fingerprint(pair));
-        assertThat(database.rows(LIVE_KEYS)).isEmpty();
-        assertThat(database.rows(AUDIT)).isEmpty();
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).isEmpty();
+        assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).isEmpty();
 
         Outcome upper = run(cli, new RecordingOutput(), "host-key-register", LABEL, PublicKeys.encode(pair.getPublic()),
                 "  " + fingerprint(pair).toUpperCase(Locale.ROOT) + " ");
         assertThat(upper.exitCode()).isZero();
-        assertThat(database.rows(LIVE_KEYS)).hasSize(1);
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8985")
     @Test
     @DisplayName("CLI-HK-05 a text that is not an Ed25519 key is INVALID_PUBLIC_KEY and a block with a missing or extra line is INVALID_KEY_BLOCK (exit 1); nothing is stored")
     void refusesBadKeysAndBlocks(Cli cli) {
@@ -174,10 +183,11 @@ class HostKeyCommandsTest {
         for (Outcome refused : List.of(notAKey, badBlockKey, missingLine, oldBlock)) {
             assertThat(refused.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         }
-        assertThat(database.rows(LIVE_KEYS)).isEmpty();
-        assertThat(database.rows(AUDIT)).isEmpty();
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).isEmpty();
+        assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8986")
     @Test
     @DisplayName("CLI-HK-06 registering the same key under the same label again succeeds and changes nothing: one live row, one audit row")
     void isIdempotent(Cli cli) {
@@ -188,12 +198,13 @@ class HostKeyCommandsTest {
         Outcome again = register(cli, output, LABEL, pair);
 
         assertThat(again.exitCode()).isZero();
-        assertThat(database.rows(LIVE_KEYS)).hasSize(1);
-        assertThat(database.rows(CLOSED_KEYS)).isEmpty();
-        assertThat(database.rows(AUDIT)).hasSize(1);
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).hasSize(1);
+        assertThat(database.jdbc().sql(CLOSED_KEYS).query().listOfRows()).isEmpty();
+        assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).hasSize(1);
         assertThat(output.info()).contains("nothing was changed");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8987")
     @Test
     @DisplayName("CLI-HK-07 the same key under another label, and another key under a live label, are HOST_KEY_IN_USE (exit 1); no second row, no audit row")
     void refusesDuplicates(Cli cli) {
@@ -207,10 +218,11 @@ class HostKeyCommandsTest {
             assertThat(refused.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(refused.code()).contains(ErrorCode.HOST_KEY_IN_USE);
         }
-        assertThat(database.rows(LIVE_KEYS)).hasSize(1);
-        assertThat(database.rows(AUDIT)).hasSize(1);
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).hasSize(1);
+        assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8988")
     @Test
     @DisplayName("CLI-HK-08 a label that is not a label (a space, a colon, the form of a fingerprint) is INVALID_HOST_LABEL (exit 1) and registers nothing")
     void refusesAnInvalidLabel(Cli cli) {
@@ -221,10 +233,11 @@ class HostKeyCommandsTest {
             assertThat(result.exitCode()).as(label).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(result.code()).as(label).contains(ErrorCode.INVALID_HOST_LABEL);
         }
-        assertThat(database.rows(LIVE_KEYS)).isEmpty();
-        assertThat(database.rows(AUDIT)).isEmpty();
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).isEmpty();
+        assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8989")
     @Test
     @DisplayName("CLI-HK-09 the number of operands is checked: fewer than three is MISSING_ARGUMENT and more than three is TOO_MANY_ARGUMENTS (usage, exit 2)")
     void checksTheOperands(Cli cli) {
@@ -237,9 +250,10 @@ class HostKeyCommandsTest {
         assertThat(many.code()).contains(ErrorCode.TOO_MANY_ARGUMENTS);
         assertThat(few.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(many.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(database.rows(LIVE_KEYS)).isEmpty();
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8990")
     @Test
     @DisplayName("CLI-HK-10 host-key-revoke closes the key by its fingerprint (any letter case) or by its label: the row stays, closed, HOST_KEY_REVOKED is audited with cli:<process user>; a second revoke is NO_LIVE_HOST_KEY; the label can be used again")
     void revokes(Cli cli) {
@@ -254,9 +268,9 @@ class HostKeyCommandsTest {
 
         assertThat(one.exitCode()).isZero();
         assertThat(two.exitCode()).isZero();
-        assertThat(database.rows(LIVE_KEYS)).isEmpty();
-        assertThat(database.rows(CLOSED_KEYS)).hasSize(2);
-        List<Map<String, Object>> audit = database.rows(AUDIT);
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).isEmpty();
+        assertThat(database.jdbc().sql(CLOSED_KEYS).query().listOfRows()).hasSize(2);
+        List<Map<String, @Nullable Object>> audit = database.jdbc().sql(AUDIT).query().listOfRows();
         assertThat(audit).hasSize(4);
         assertThat(audit.get(2).get("actor")).isEqualTo("cli:" + USER);
         assertThat(audit.get(2).get("operation")).isEqualTo("HOST_KEY_REVOKED");
@@ -270,6 +284,7 @@ class HostKeyCommandsTest {
         assertThat(register(cli, new RecordingOutput(), LABEL, pair()).exitCode()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8991")
     @Test
     @DisplayName("CLI-HK-11 host-key-revoke needs exactly one operand: none is MISSING_ARGUMENT, two are TOO_MANY_ARGUMENTS; an unknown key is NO_LIVE_HOST_KEY and nothing is audited")
     void revokeChecksItsOperands(Cli cli) {
@@ -281,9 +296,10 @@ class HostKeyCommandsTest {
         assertThat(two.code()).contains(ErrorCode.TOO_MANY_ARGUMENTS);
         assertThat(unknown.code()).contains(ErrorCode.NO_LIVE_HOST_KEY);
         assertThat(unknown.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
-        assertThat(database.rows(AUDIT)).isEmpty();
+        assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8992")
     @Test
     @DisplayName("CLI-HK-12 host-key-list prints one line per live key (label, fingerprint, time, registrar) ordered by label, no closed key and no public key; none is said once")
     void lists(Cli cli) {

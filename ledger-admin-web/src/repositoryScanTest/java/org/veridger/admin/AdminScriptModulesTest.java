@@ -17,12 +17,14 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The shape of the scripts of the admin pages: the pages load one module tree (static/js/admin, entry main.js) beside the
  * vendored grid library and the theme script that must run before the first paint; every helper is defined in one module
  * and imported where it is used; the scripts build the addresses of the application from its base path, never from the root.
  */
+@VeridgerKind("UNIT")
 class AdminScriptModulesTest {
 
     private static final Path RESOURCES = Path.of("src", "main", "resources");
@@ -45,7 +47,7 @@ class AdminScriptModulesTest {
             Matcher matcher = TOP_LEVEL_FUNCTION.matcher(read(module));
             while (matcher.find()) {
                 String name = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
-                definitions.computeIfAbsent(name, key -> new ArrayList<>()).add(module.getFileName().toString());
+                definitions.computeIfAbsent(name, _ -> new ArrayList<>()).add(module.getFileName().toString());
             }
         }
         assertThat(definitions).as("functions of the module tree").containsKeys("showToast", "syncScrollLock",
@@ -118,6 +120,27 @@ class AdminScriptModulesTest {
             assertThat(modules).as("modules under " + MODULES).isNotEmpty();
             return modules;
         }
+    }
+
+    @Test
+    @DisplayName("the stored JSON of a page is read in one place (dom.js parseJsonObject), and the end of a Korean IME "
+            + "composition of a field is followed in one place (dom.js onSettledInput): no module keeps a copy of its own")
+    void jsonAndCompositionAreReadInOnePlace() throws IOException {
+        List<String> jsonParsers = new ArrayList<>();
+        List<String> compositionWatchers = new ArrayList<>();
+        for (Path module : modules()) {
+            String source = read(module);
+            String name = module.getFileName().toString();
+            if (source.contains("JSON.parse(")) {
+                jsonParsers.add(name);
+            }
+            if (source.contains("\"compositionend\"")) {
+                compositionWatchers.add(name);
+            }
+        }
+        assertThat(jsonParsers).containsExactly("dom.js");
+        // modal.js follows the composition of the whole page (the Enter and Escape guards), dom.js that of one field
+        assertThat(compositionWatchers).containsExactlyInAnyOrder("dom.js", "modal.js");
     }
 
     private static String read(Path path) throws IOException {

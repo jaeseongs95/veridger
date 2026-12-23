@@ -19,8 +19,8 @@
     <div class="page-header-text">
       <h1 th:text="${spec.id()} + ' - ' + ${spec.title()}">Spec</h1>
       <div class="form-actions">
-        <span th:class="'badge badge-' + ${spec.status()}" th:text="${@labels.specStatus(spec.status())}">Draft</span>
-        <span th:if="${spec.priority() != null}" th:class="'badge badge-' + ${spec.priority()}" th:text="${spec.priority()}">P1</span>
+        <span class="badge" th:data-state="${spec.status()}" th:text="${@labels.specStatus(spec.status())}">Draft</span>
+        <span th:if="${spec.priority() != null}" class="badge" th:data-state="${spec.priority()}" th:text="${spec.priority()}">P1</span>
       </div>
     </div>
     <div class="page-header-actions">
@@ -31,13 +31,13 @@
   <div class="detail-layout">
     <aside class="detail-aside">
       <th:block th:if="${verification != null}">
-        <th:block th:replace="~{verification-card :: card(${verification}, ${statusChoices.entity()}, ${statusChoices.id()})}"></th:block>
+        <th:block th:replace="~{verification-card :: card(state=${verification}, id=${statusChoices.id()})}"></th:block>
       </th:block>
 
-      <th:block th:replace="~{status-panel :: panel(${statusChoices})}"></th:block>
+      <th:block th:replace="~{status-panel :: panel(choices=${statusChoices})}"></th:block>
 
       <th:block th:if="${testsCard != null}">
-        <th:block th:replace="~{tests-card :: card(${testsCard})}"></th:block>
+        <th:block th:replace="~{tests-card :: card(tc=${testsCard})}"></th:block>
       </th:block>
 
       <section class="card">
@@ -45,7 +45,7 @@
         <dl class="facts">
           <dt th:text="#{common.project}">Project</dt>
           <dd><a th:href="@{/(project=${spec.projectId()})}" th:text="${@choices.projectName(spec.projectId())}">p1</a></dd>
-          <dt th:text="#{common.status}">Status</dt><dd><span th:class="'badge badge-' + ${spec.status()}" th:text="${@labels.specStatus(spec.status())}">Draft</span></dd>
+          <dt th:text="#{common.status}">Status</dt><dd><span class="badge" th:data-state="${spec.status()}" th:text="${@labels.specStatus(spec.status())}">Draft</span></dd>
           <dt th:if="${spec.priority() != null}" th:text="#{specs.priority}">Priority</dt><dd th:if="${spec.priority() != null}" th:text="${spec.priority()}">P1</dd>
           <dt th:if="${spec.parentId() != null}" th:text="#{spec.parent}">Parent spec</dt><dd th:if="${spec.parentId() != null}"><a class="code" th:href="@{/specs/detail(id=${spec.parentId()})}" th:text="${spec.parentId()}">ID</a></dd>
           <dt th:text="#{common.owner}">Owner</dt><dd th:text="${spec.ownerActorId() != null} ? ${@sessionNames.label(spec.ownerActorId())} : #{common.noneValue}">owner</dd>
@@ -73,6 +73,63 @@
         <p th:unless="${spec.acceptanceCriteria() != null and !#strings.isEmpty(spec.acceptanceCriteria())}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 
+      <section th:if="${testsCard != null}" id="spec-test-cases" class="card" aria-labelledby="spec-test-cases-heading">
+        <h2 id="spec-test-cases-heading" th:text="#{spec.testCases}">Test cases that check this specification</h2>
+        <p th:if="${#lists.isEmpty(spec.testCases())}" class="hint" th:text="#{spec.testCases.none}">No test case is linked to this specification.</p>
+        <div th:unless="${#lists.isEmpty(spec.testCases())}" class="table-wrap" role="region" tabindex="0"
+             aria-labelledby="spec-test-cases-heading">
+          <table class="adaptive-table" role="table">
+            <caption class="sr-only" th:text="#{spec.testCases}">Test cases that check this specification</caption>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Title</th>
+                <th scope="col" role="columnheader" class="col-p2" th:text="#{tests.cases.kind}">Kind</th>
+                <th scope="col" role="columnheader" class="col-p2" th:text="#{common.state}">State</th>
+                <th scope="col" role="columnheader" class="col-p2" th:text="#{spec.testCases.test}">Test</th>
+                <th scope="col" role="columnheader" class="col-p1" th:text="#{spec.testCases.standings}">Result by milestone</th>
+                <th scope="col" role="columnheader" class="col-p2" th:text="#{col.id}">ID</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              <tr th:each="c : ${spec.testCases()}" role="row">
+                <!--/*@thymesVar id="c" type="org.veridger.application.tests.SpecCases.SpecCase"*/-->
+                <td class="cell-title col-p1" role="cell">
+                  <span class="cell-label" th:text="#{col.title}">Title</span>
+                  <a th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.title()}">Title</a>
+                </td>
+                <td class="cell-nowrap col-p2" role="cell">
+                  <span class="cell-label" th:text="#{tests.cases.kind}">Kind</span>
+                  <span class="badge" th:title="${c.kind()}" th:text="${@labels.codeName('TEST_CASE_KIND', c.kind())}">Unit</span>
+                </td>
+                <td class="cell-nowrap col-p2" role="cell">
+                  <span class="cell-label" th:text="#{common.state}">State</span>
+                  <span th:class="${@testPages.badgeClass(c.state())}" th:text="${@labels.testCaseState(c.state())}">Active</span>
+                </td>
+                <td class="cell-nowrap col-p2" role="cell">
+                  <span class="cell-label" th:text="#{spec.testCases.test}">Test</span>
+                  <span th:text="${c.withoutTest()} ? #{spec.testCases.test.none} : #{spec.testCases.test.linked}">Linked</span>
+                </td>
+                <td class="col-p1" role="cell">
+                  <span class="cell-label" th:text="#{spec.testCases.standings}">Result by milestone</span>
+                  <span th:if="${#lists.isEmpty(c.standings())}" class="muted" th:text="#{common.noneValue}">—</span>
+                  <ul th:unless="${#lists.isEmpty(c.standings())}" class="plain-list">
+                    <li th:each="st : ${c.standings()}">
+                      <!--/*@thymesVar id="st" type="org.veridger.application.tests.SpecCases.CaseStanding"*/-->
+                      <span th:text="${st.milestone()}">1.0.0</span>
+                      <span th:class="${@testPages.badgeClass(st.standing())}" th:text="${@labels.testStanding(st.standing())}">Met</span>
+                    </li>
+                  </ul>
+                </td>
+                <td class="cell-id col-p2" role="cell">
+                  <span class="cell-label" th:text="#{col.id}">ID</span>
+                  <a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">PRJ-TC-UNIT-0001</a>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <section class="card" th:if="${spec.originRef() != null or spec.originQuote() != null}">
         <h2 th:text="#{task.origin}">Origin</h2>
         <p th:if="${spec.originRef() != null}"><th:block th:replace="~{fragments :: evidence(${spec.originRef()})}"></th:block></p>
@@ -96,35 +153,7 @@
         </div>
       </details>
 
-      <section class="card">
-        <div class="card-header">
-          <h2 th:text="#{item.recent}">Recent changes</h2>
-          <a class="button secondary btn-sm" th:href="@{/history(project=${spec.projectId()}, entity='spec', entityId=${spec.id()})}" th:text="#{item.fullHistory}">Full history</a>
-        </div>
-        <div th:if="${!#lists.isEmpty(spec.recentChanges())}" class="table-wrap">
-          <table class="adaptive-table" role="table">
-            <thead role="rowgroup">
-              <tr role="row">
-                <th scope="col" role="columnheader" class="col-p1" th:text="#{history.op}">Operation</th>
-                <th scope="col" role="columnheader" class="col-p1" th:text="#{history.reason}">Reason</th>
-                <th scope="col" role="columnheader" class="col-p2" th:text="#{history.author}">Author</th>
-                <th scope="col" role="columnheader" class="col-p1" th:text="#{col.at}">At</th>
-                <th scope="col" role="columnheader" class="col-p3" th:text="#{col.id}">ID</th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup">
-              <tr th:each="h : ${spec.recentChanges()}" role="row">
-                <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{history.op}">Operation</span><th:block th:text="${@labels.historyOp(h.op())}">Create</th:block></td>
-                <td class="cell-reason col-p1" role="cell"><span class="cell-label" th:text="#{history.reason}">Reason</span><th:block th:replace="~{fragments :: textPreview(${h.reason()}, 96)}"></th:block></td>
-                <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{history.author}">Author</span><th:block th:text="${@sessionNames.labelHistory(h.author(), h.id())}">author</th:block></td>
-                <td class="cell-time col-p1" role="cell"><span class="cell-label" th:text="#{col.at}">At</span><time th:replace="~{fragments :: time(${h.at()})}">t</time></td>
-                <td class="num cell-nowrap col-p3" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><th:block th:text="${h.id()}">1</th:block></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p th:if="${#lists.isEmpty(spec.recentChanges())}" class="hint" th:text="#{item.noChanges}">No recent changes.</p>
-      </section>
+      <section th:replace="~{fragments :: recentChanges(changes=${spec.recentChanges()}, historyHref=@{/history(project=${spec.projectId()}, entity='spec', entityId=${spec.id()})})}"></section>
     </div>
   </div>
 </main>

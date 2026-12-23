@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -24,6 +25,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.admin.MilestoneService;
@@ -44,6 +47,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.application.write.ConsoleMilestoneHistory;
+import org.veridger.application.write.ReopenedMilestones;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -70,11 +74,13 @@ import tools.jackson.databind.json.JsonMapper;
  * {@link ChoiceLists}: activation guards, optimistic locking, automatic clearing on deactivation, JSON wire
  * compatibility, and default-first ordering across console screens.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ProjectDefaultServiceTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8507")
     @Test
     @DisplayName("setDefault designates, switches, clears, rejects inactive/stale/missing projects, and preserves MCP ProjectView JSON shape")
     void setDefaultLifecycleAndGuards(Scenario s) {
@@ -111,11 +117,11 @@ class ProjectDefaultServiceTest {
                 .satisfies(ex -> assertThat(((ConflictException) ex).code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
 
         // Designate p2 as default -> version bumps, audit recorded, ChoiceLists puts p2 first and selects p2 by default
-        long auditsBefore = s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=true'", p2);
+        long auditsBefore = s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=true'").param(p2).query(Long.class).single();
         projects.setDefault(new DefaultCommand(p2, true, v2), TestOwners.OWNER);
         long v2After = versionOf(catalog, p2);
         assertThat(v2After).isEqualTo(v2 + 1);
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=true'", p2))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=true'").param(p2).query(Long.class).single())
                 .isEqualTo(auditsBefore + 1);
         assertThat(choices.defaultProjectId()).isEqualTo(p2);
 
@@ -139,7 +145,7 @@ class ProjectDefaultServiceTest {
         // Idempotent no-op: setting default=true again does not bump version or add audit row
         projects.setDefault(new DefaultCommand(p2, true, v2After), TestOwners.OWNER);
         assertThat(versionOf(catalog, p2)).isEqualTo(v2After);
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=true'", p2))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=true'").param(p2).query(Long.class).single())
                 .isEqualTo(auditsBefore + 1);
 
         // Switch default from p2 to p1
@@ -157,6 +163,7 @@ class ProjectDefaultServiceTest {
         assertThat(versionOf(catalog, p1)).isEqualTo(v1Cleared);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8508")
     @Test
     @DisplayName("Deactivating the default project via setActive or edit automatically clears default_project, and lookup maps resolve names")
     void deactivatingClearsDefaultAndLookupMapsWork(Scenario s) {
@@ -201,6 +208,7 @@ class ProjectDefaultServiceTest {
         assertThat(milestoneNames.values()).contains("v1.0.0", "v2.0.0");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8509")
     @Test
     @DisplayName("TestScreens and ChoiceLists prefer an active tests-enabled default project over alphabetically earlier projects")
     void testScreensHonorsActiveDefaultProjectFirst(Scenario s) {
@@ -221,7 +229,7 @@ class ProjectDefaultServiceTest {
             assertThat(choice.selected()).isEqualTo(zeta);
             assertThat(choice.projects().getFirst().id()).isEqualTo(zeta);
 
-            var casesScreen = testScreens.cases(new TestScreens.CaseListRequest(null, null, null, null, null, null,
+            var casesScreen = testScreens.cases(new TestScreens.CaseListRequest(null, null, null, null, null, false,
                     null, 10, null));
             assertThat(casesScreen.choice().selected()).isEqualTo(zeta);
             assertThat(casesScreen.choice().projects().getFirst().id()).isEqualTo(zeta);
@@ -231,19 +239,12 @@ class ProjectDefaultServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8510")
     @Test
-    @DisplayName("setDefault rejects misconfigured repository, treats 0-row clearIfMatches as an honest no-op, and batches milestoneNamesById")
+    @DisplayName("setDefault treats 0-row clearIfMatches as an honest no-op, and milestoneNamesById is batched")
     void setDefaultGuardsAndBatchedMilestoneLookup() {
         ProjectRepository projectRepo = mock(ProjectRepository.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-        ProjectService misconfigured = new ProjectService(projectRepo, mock(ProjectPinner.class), audit,
-                mock(VerificationRepository.class), mock(ProjectAttributeService.class),
-                mock(WorkRuleEnforcementPolicy.class), mock(WorkRuleSetService.class));
-
-        assertThatThrownBy(() -> misconfigured.setDefault(new DefaultCommand("p1", true, 1L), TestOwners.OWNER))
-                .isInstanceOf(IllegalStateException.class);
-        verify(projectRepo, never()).touch(any(), anyLong());
-        verify(audit, never()).record(any(), any(), any(), any());
 
         // Concurrent clear where clearIfMatches returns false leaves project version and audit untouched
         DefaultProjectRepository defaultRepo = mock(DefaultProjectRepository.class);
@@ -271,7 +272,7 @@ class ProjectDefaultServiceTest {
                 new MilestoneRepository.Entry("p3", "m3", "v3.0", null, MilestoneStatus.ARCHIVED, 1L)));
         MilestoneService msService = new MilestoneService(mock(ProjectPinner.class), milestoneRepo,
                 mock(EntityLookupRepository.class), mock(SaveService.class), audit, mock(ConsoleMilestoneHistory.class),
-                mock(org.veridger.database.repository.TestRunRepository.class));
+                mock(org.veridger.database.repository.TestRunRepository.class), mock(ReopenedMilestones.class));
         ChoiceLists batchChoices = new ChoiceLists(mock(CatalogService.class), msService);
 
         Map<String, String> resolved = batchChoices.milestoneNamesById(List.of("p1", "p2", "p3", "p1"));
@@ -279,6 +280,7 @@ class ProjectDefaultServiceTest {
         verify(milestoneRepo, times(1)).list(anyCollection(), eq(true));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8511")
     @Test
     @DisplayName("Concurrent setDefault vs setActive and concurrent default switches never deadlock or leave an inactive default")
     void concurrentDefaultAndDeactivationNeverDeadlock(Scenario s) throws Exception {
@@ -330,21 +332,21 @@ class ProjectDefaultServiceTest {
         long v2Fresh = versionOf(catalog, p2);
         CyclicBarrier b2 = new CyclicBarrier(2);
         try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
-            List<Future<Void>> futures = new ArrayList<>();
+            List<Future<Boolean>> futures = new ArrayList<>();
             futures.add(pool.submit(() -> {
                 b2.await();
                 projects.setDefault(new DefaultCommand(p1, true, v1Fresh), TestOwners.OWNER);
-                return null;
+                return Boolean.TRUE;
             }));
             futures.add(pool.submit(() -> {
                 b2.await();
                 projects.setDefault(new DefaultCommand(p2, true, v2Fresh), TestOwners.OWNER);
-                return null;
+                return Boolean.TRUE;
             }));
-            for (Future<Void> f : futures) {
+            for (Future<Boolean> f : futures) {
                 f.get();
             }
-            String winner = choices.defaultProjectId();
+            String winner = Objects.requireNonNull(choices.defaultProjectId());
             assertThat(winner).isIn(p1, p2);
             projects.setDefault(new DefaultCommand(winner, false, versionOf(catalog, winner)), TestOwners.OWNER);
         }

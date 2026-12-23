@@ -4,7 +4,6 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Instant;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -23,11 +22,14 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.testing.database.LockWaits;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * REPO-039, REPO-040: the number of the next case is one conditional UPDATE of the issue row, which a merge of
  * the same row is decided against.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class CaseSequenceTest {
 
@@ -55,6 +57,7 @@ class CaseSequenceTest {
                         LedgerTestContext.START.plusSeconds(60)))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0437")
     @DisplayName("REPO-039: next case seq works on live issues and leaves version and time alone")
     @Test
     void repo039_nextCaseSeqWorksOnLiveIssuesAndLeavesVersionAndTimeAlone() {
@@ -75,6 +78,7 @@ class CaseSequenceTest {
         assertThat(caseSeq(live)).as("the read-only counter is not overwritten by a save").isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0436")
     @DisplayName("REPO-040: a merge waits for the case that wrote the row")
     @Test
     void repo040_aMergeWaitsForTheCaseThatWroteTheRow() throws Exception {
@@ -86,7 +90,7 @@ class CaseSequenceTest {
         CountDownLatch locked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger holderPid = new AtomicInteger();
-        Future<Boolean> recorder = Parallel.start(() -> tx.execute(status -> {
+        Future<Boolean> recorder = Parallel.start(() -> tx.execute(_ -> {
             boolean ok = issues.nextCaseSeq(source.id());
             holderPid.set(LockWaits.backendPid(txJdbc));
             locked.countDown();
@@ -99,7 +103,7 @@ class CaseSequenceTest {
         }));
         assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
         Future<Issue> merger = Parallel.start(() -> ScopedValue.where(org.veridger.domain.context.ActorScope.CURRENT,
-                Seed.ALICE).call(() -> tx.execute(status -> issues.save(source.transitioned(IssueStatus.MERGED,
+                Seed.ALICE).call(() -> tx.execute(_ -> issues.save(source.transitioned(IssueStatus.MERGED,
                         target.id(), LedgerTestContext.START.plusSeconds(1))))));
         LockWaits.awaitWaitingFor(txJdbc, holderPid.get());
         release.countDown();

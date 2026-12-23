@@ -1,19 +1,19 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
--- V44: the catalog of test cases of a project and the plan of test cases of a milestone.
+-- V44: the test case catalog for a project and the test case plan for a milestone.
 --
--- A test case is one stable key of a project (the identity that the test engine gives the test, normalized); key_hash is the
--- SHA-256 of the normalized key and is unique within the project. The row of a case is never deleted: a case that leaves a
--- plan only stops being a member of later revisions.
+-- A test case is one stable key per project (the normalized identity given by the test engine).
+-- key_hash is the SHA-256 of the normalized key and is unique within the project.
+-- A case row is never deleted. A case that leaves a plan simply stops being a member of later revisions.
 --
--- A milestone has one plan, kept as immutable revisions: a revision is written once with its members and its difference from
--- the revision before it, and never changed. A revision that would shrink a scope or remove many cases is written HELD and
--- waits for a reviewer; the decision (publish or abandon) is a row of test_plan_decision, so the revision itself stays as it
--- was written. test_plan_head is the one row of a milestone that a publication locks; head_seq is the publication sequence
--- at which the head moved, so results published before it do not count for the new head.
+-- A milestone has one plan kept as immutable revisions.
+-- Each revision is written once with its members and its difference from the previous revision, then never changed.
+-- A revision that would shrink a scope or remove many cases is written as HELD and waits for a reviewer.
+-- The decision (publish or abandon) is recorded in test_plan_decision, so the revision stays unchanged.
+-- test_plan_head is the single row per milestone that a publication locks.
+-- head_seq is the publication sequence when the head moved, so earlier results do not count for the new head.
 --
--- Projects that exist before this file have test cases off (the attribute test_cases), so nothing here changes their
--- behaviour.
+-- Existing projects have test cases disabled (via the test_cases attribute), so nothing here changes their behavior.
 
 ALTER TABLE project ADD COLUMN next_tc_no BIGINT DEFAULT 0 NOT NULL;
 ALTER TABLE project ADD COLUMN next_tp_no BIGINT DEFAULT 0 NOT NULL;

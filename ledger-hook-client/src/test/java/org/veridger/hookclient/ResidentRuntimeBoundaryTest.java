@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
@@ -16,16 +17,22 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
 import org.veridger.testing.DirectoryLinks;
+import org.veridger.testing.files.FaultFileSystem;
+import org.veridger.testing.files.FaultFileSystem.Operation;
 
 /** Error-path, concurrent-install race, and locked-build pruning tests for {@link ResidentRuntime}. */
+@VeridgerKind("UNIT")
 class ResidentRuntimeBoundaryTest {
 
     @TempDir
     Path home;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2377")
     @Test
     @DisplayName("Installing from a missing source jar throws IOException and leaves no temporary files behind")
     void installMissingSourceJarFailsAndCleansPartialFile() throws IOException {
@@ -44,6 +51,7 @@ class ResidentRuntimeBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2381")
     @Test
     @DisplayName("Concurrent install race where atomic move fails after another client placed the copy returns the existing copy and deletes the temporary file")
     void installRaceReturnsCopyPlacedByConcurrentClient() throws IOException {
@@ -69,6 +77,7 @@ class ResidentRuntimeBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2382")
     @Test
     @DisplayName("pruneOtherBuilds counts and retains build directories that cannot be removed while deleting removable old builds")
     void pruneOtherBuildsCountsUnremovableBuildsAndDeletesRemovableOnes() throws IOException {
@@ -94,6 +103,7 @@ class ResidentRuntimeBoundaryTest {
         assertThat(nonEmptyNested.resolve("marker")).isRegularFile();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2380")
     @Test
     @DisplayName("install refuses linked build folders and pruneOtherBuilds unlinks directory links without deleting target contents")
     void linkAndJunctionDefenseInInstallAndPrune() throws IOException {
@@ -123,6 +133,61 @@ class ResidentRuntimeBoundaryTest {
         }
     }
 
+    @Test
+    @DisplayName("install and pruneOtherBuilds do not go through a .veridger folder that is a link, and leave what is behind it alone; "
+            + "a home that is a link is used")
+    void aLinkedStateFolderIsNotUsed() throws IOException {
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(home, ProcessAccount.name().orElse(""));
+        Path sourceJar = Files.writeString(home.resolve("source.jar"), "jar-bytes");
+        Path realHome = Files.createDirectory(home.resolve("real-home"));
+        Path linkedHome = home.resolve("linked-home");
+        DirectoryLinks.createDirectoryLink(linkedHome, realHome);
+        ResidentRuntime throughLinkedHome = new ResidentRuntime(linkedHome, files);
+        assertThat(throughLinkedHome.install(new ResidentJar(sourceJar, "build-a"))).hasContent("jar-bytes");
+
+        Path user = Files.createDirectory(home.resolve("user"));
+        DirectoryLinks.createDirectoryLink(user.resolve(".veridger"), realHome.resolve(".veridger"));
+        ResidentRuntime linkedState = new ResidentRuntime(user, files);
+        for (String build : new String[] {"build-a", "build-b"}) {
+            assertThatThrownBy(() -> linkedState.install(new ResidentJar(sourceJar, build))).isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("symbolic link or reparse point");
+        }
+        assertThat(linkedState.pruneOtherBuilds("build-b")).isZero();
+        assertThat(realHome.resolve(".veridger").resolve("resident-runtime")).isDirectoryContaining("glob:**build-a")
+                .isDirectoryNotContaining("glob:**build-b");
+    }
+
+    @Test
+    @DisplayName("a copy that another client makes right before the move is kept, and a failure to delete the partial file is kept as "
+            + "suppressed of the failure that stopped the copy")
+    void aCopyOfAnotherClientIsKeptAndTheFirstFailureIsTold() throws IOException {
+        Path sourceJar = Files.writeString(home.resolve("source.jar"), "mine");
+        Path folder = home.resolve(".veridger").resolve("resident-runtime").resolve("build-raced");
+        Path copy = folder.resolve(ResidentJar.FILE_NAME);
+        FaultFileSystem racing = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.MOVE, _ -> {
+            try {
+                Files.writeString(copy, "of the other client");
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+            return false;
+        });
+        OwnerOnlyFiles files = new OwnerOnlyFiles(new FileProtection.Unprotected());
+        Path installed = new ResidentRuntime(racing.wrap(home), files).install(new ResidentJar(sourceJar, "build-raced"));
+        assertThat(FaultFileSystem.real(installed)).isEqualTo(copy);
+        assertThat(copy).hasContent("of the other client");
+        assertThat(folder).isDirectoryNotContaining("glob:**.tmp-*");
+
+        FaultFileSystem failing = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.MOVE, _ -> true)
+                .failing(Operation.DELETE, _ -> true);
+        ResidentRuntime failed = new ResidentRuntime(failing.wrap(home), files);
+        assertThatThrownBy(() -> failed.install(new ResidentJar(sourceJar, "build-failed")))
+                .hasMessage("simulated MOVE failure")
+                .satisfies(failure -> assertThat(failure.getSuppressed()).extracting(Throwable::getMessage)
+                        .containsExactly("simulated DELETE failure"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2379")
     @Test
     @DisplayName("pruneOtherBuilds returns zero for missing, empty, non-directory, or linked roots and removes or counts non-directory entries")
     void pruneOtherBuildsHandlesNonDirectoryRootStrayFilesDeleteFailureAndDisappearingEntries() throws IOException {
@@ -203,6 +268,7 @@ class ResidentRuntimeBoundaryTest {
         assertThat(otherEntry).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2378")
     @Test
     @DisplayName("install rejects symbolic-link or reparse-point root and copy paths and refuses directory at copy target")
     void installRejectsLinkOrReparseAtRootAndCopyAndDirectoryAtCopy() throws IOException {

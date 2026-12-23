@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /** Supported OAuth 2.1 grant types ({@code grant_type} / {@code grant_types_supported}). */
 public enum OAuthGrantType {
@@ -31,7 +32,7 @@ public enum OAuthGrantType {
     }
 
     /** Resolves a {@code grant_type} wire value without string switch bytecode. */
-    public static Optional<OAuthGrantType> fromWireValue(String value) {
+    public static Optional<OAuthGrantType> fromWireValue(@Nullable String value) {
         if (value == null) {
             return Optional.empty();
         }

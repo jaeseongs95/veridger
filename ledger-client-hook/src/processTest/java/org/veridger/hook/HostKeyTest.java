@@ -20,13 +20,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.PublicKeys;
 import tools.jackson.databind.JsonNode;
 
 /**
- * HK-024..HK-027 and HK-031: where the host keys live, how they are protected, and what a bad key file does. The key is the
+ * HK-024 to HK-027 and HK-031: where the host keys live, how they are protected, and what a bad key file does. The key is the
  * key of the PC account for an MCP server: the sessions of the account (host ids, vendors) share it.
  */
+@VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
 class HostKeyTest {
 
@@ -67,6 +70,7 @@ class HostKeyTest {
 
     // ---- HK-024: creation and reuse ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1362")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-024 the first call for a server creates exactly one key file (server, private and public key lines); nothing else changes outside the key folder")
@@ -84,6 +88,7 @@ class HostKeyTest {
         assertThat(lines.get(2)).startsWith("public-key=");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1363")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-024 the second call (a new command each time) reuses the key: same file bytes, same public key, same key id, both tokens verify")
@@ -101,6 +106,7 @@ class HostKeyTest {
         assertThat(two.claims().keyId()).isEqualTo(one.claims().keyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1364")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-024 two sessions (another host id) of the same server are signed with the same key: one key file, one public key, one key id; only the author in the claims differs")
@@ -115,6 +121,7 @@ class HostKeyTest {
         assertThat(two.claims().author()).isEqualTo(host.author(OTHER_ID));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1365")
     @Test
     @DisplayName("HK-024 the vendors of one PC account share the key of a server: Claude and Antigravity sessions of the same server name are signed with one key")
     void vendorsShareTheKey(HookFixture fixture) throws IOException {
@@ -130,6 +137,7 @@ class HostKeyTest {
         assertThat(snapshot(fixture.keyDirectory())).containsExactly(Path.of(Attestations.keyFileName("shared")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1366")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-024 two servers of the same PC account have two key files, different public keys and different key ids")
@@ -147,6 +155,7 @@ class HostKeyTest {
                 .isNotEqualTo(PublicKeys.encode(Attestations.publicKey(fixture.keyDirectory(), "beta")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1367")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-024 real jar: the first process creates the key, the second process (a new JVM) reuses it; only the key folder changes outside the processes' own working files")
@@ -156,9 +165,9 @@ class HostKeyTest {
         Run first = jar.run(stdin, host.client().argument());
         Path file = keyFile(jar.keyDirectory(), host);
         byte[] bytes = Files.readAllBytes(file);
-        jar.stamp(host, "issue_save", EMPTY, first);
+        jar.stamp(host, EMPTY, first);
         Run second = jar.run(stdin, host.client().argument());
-        jar.stamp(host, "issue_save", EMPTY, second);
+        jar.stamp(host, EMPTY, second);
         assertThat(Files.readAllBytes(file)).isEqualTo(bytes);
         // the resident program keeps its state and its program copy in the home folder of the process, nowhere else
         List<Path> outside = snapshot(workspace.root()).stream()
@@ -174,6 +183,7 @@ class HostKeyTest {
 
     // ---- HK-025 / HK-026: protection on a POSIX file system ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1368")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-025 POSIX only: a folder and a key file the hook creates are rwx------ and rw-------")
@@ -194,6 +204,7 @@ class HostKeyTest {
                 Arguments.argumentSet(host + " folder rwx--x---", host, true, "rwx--x---")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1369")
     @ParameterizedTest
     @MethodSource("widenedModes")
     @DisplayName("HK-026 (changed by SFR-020) POSIX only: a key file or folder that group or others can reach is used as it is: the call signs with the same key, the mode is not repaired and the file is not touched")
@@ -251,6 +262,7 @@ class HostKeyTest {
         return Hosts.cross(List.of(Corruption.values()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1370")
     @ParameterizedTest
     @MethodSource("corruptions")
     @DisplayName("HK-027 a corrupt key file (garbage, empty, not base64, truncated, server line of another server, private key of another pair) is refused (HOST_KEY_UNAVAILABLE): the file is unchanged and no key material is shown")
@@ -277,6 +289,7 @@ class HostKeyTest {
         assertThat(command.err()).doesNotContain(ownPrivateKey).doesNotContain(foreignPrivateKey);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1371")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-027 a key folder that is a plain file is refused (HOST_KEY_UNAVAILABLE) and left as it is")
@@ -289,6 +302,7 @@ class HostKeyTest {
 
     // ---- HK-031: no private key in any output ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1372")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-031 stdout and stderr of a stamping run and of the host-key command (in process and as a real process) never contain the private key text")

@@ -22,10 +22,13 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.secret.ProcessUser;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileLocks;
@@ -41,6 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
  * runs elevated; {@link FileProtection.Unprotected} makes the folders and files with no ACL of their own, so that the branch for a
  * file system with POSIX permissions (home owned by the account, {@code ~/.veridger} private) runs on every host.
  */
+@VeridgerKind("INT")
 class OAuthTokenCacheTest {
 
     private static final String RESOURCE = "https://mcp.example/mcp";
@@ -51,7 +55,7 @@ class OAuthTokenCacheTest {
 
     private Path home;
     private Path directory;
-    private final ProcessUser ownerOfHome = fileSystem -> Files.getOwner(home);
+    private final ProcessUser ownerOfHome = _ -> Files.getOwner(home);
 
     @BeforeEach
     void makeTheHome() throws IOException {
@@ -66,7 +70,7 @@ class OAuthTokenCacheTest {
 
     /** A cache of a file system with POSIX permissions, as far as the cache can tell: no entries of its own, the owner judged. */
     private OAuthTokenCache plainCache() {
-        return cache(protection -> new FileProtection.Unprotected());
+        return cache(_ -> new FileProtection.Unprotected());
     }
 
     private static OAuthTokenCache.Entry entry(String clientId, String accessToken) {
@@ -80,6 +84,7 @@ class OAuthTokenCacheTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9275")
     @Test
     @DisplayName("a record is written, read back and replaced; the record of a replaced registration is deleted, and the secrets stay out of toString")
     void writesReadsAndReplaces() throws IOException {
@@ -115,6 +120,7 @@ class OAuthTokenCacheTest {
         assertThat(files("lock-")).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9276")
     @Test
     @DisplayName("invalidate deletes the record and its index, and does nothing when there is none or the index names no registration")
     void invalidateDeletesTheRecord() throws IOException {
@@ -139,6 +145,7 @@ class OAuthTokenCacheTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9277")
     @Test
     @DisplayName("a record that does not match the identity it is written for, or lacks what a sign-in needs, is refused and nothing is written")
     void writeRefusesAMismatchedOrIncompleteRecord() throws IOException {
@@ -148,11 +155,11 @@ class OAuthTokenCacheTest {
                 new OAuthTokenCache.Entry(other, RESOURCE, ISSUER, "c", "r", "t", "a", "x", 1L),
                 new OAuthTokenCache.Entry(RESOURCE, other, ISSUER, "c", "r", "t", "a", "x", 1L),
                 new OAuthTokenCache.Entry(RESOURCE, RESOURCE, other, "c", "r", "t", "a", "x", 1L),
-                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, null, "r", "t", "a", "x", 1L),
+                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "", "r", "t", "a", "x", 1L),
                 new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, " ", "r", "t", "a", "x", 1L),
-                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", null, "t", "a", "x", 1L),
+                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "", "t", "a", "x", 1L),
                 new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", " ", "a", "x", 1L),
-                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", "t", null, "x", 1L));
+                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", "t", "", "x", 1L));
 
         try (OAuthTokenCache.Locked locked = cache.lock(RESOURCE, RESOURCE, ISSUER)) {
             for (OAuthTokenCache.Entry entry : refused) {
@@ -164,6 +171,7 @@ class OAuthTokenCacheTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9278")
     @Test
     @DisplayName("a record that cannot be used is no cache hit: a damaged index, an index without a registration, a missing or damaged record, a record of another identity or without a token")
     void readIgnoresUnusableRecords() throws IOException {
@@ -180,6 +188,8 @@ class OAuthTokenCacheTest {
             assertThat(locked.read()).as("a damaged index").isEmpty();
             Files.writeString(index, "{\"client_id\":\"\"}");
             assertThat(locked.read()).as("an index without a registration").isEmpty();
+            Files.writeString(index, "{}");
+            assertThat(locked.read()).as("an index that names no registration").isEmpty();
             Files.writeString(index, "{\"client_id\":\"client-other\"}");
             assertThat(locked.read()).as("an index that names a record that is not there").isEmpty();
             Files.writeString(index, "null");
@@ -207,6 +217,7 @@ class OAuthTokenCacheTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9279")
     @Test
     @DisplayName("a record larger than the limit is refused rather than read")
     void anOversizedRecordIsRefused() throws IOException {
@@ -220,6 +231,7 @@ class OAuthTokenCacheTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9280")
     @Test
     @DisplayName("the lock is held by one holder at a time, whoever asks for it in the process, and close can be called again")
     void theLockIsExclusive() throws Exception {
@@ -247,7 +259,7 @@ class OAuthTokenCacheTest {
     @DisplayName("a sign-in waits for the lock only so long: past its limit the lock is refused as busy, naming the lock file, and the holder keeps it")
     void theWaitForTheLockHasALimit() throws Exception {
         OAuthTokenCache hurried = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome, directory, WellKnownAccounts.host(),
-                protection -> new FileProtection.Unprotected(), Duration.ofMillis(300));
+                _ -> new FileProtection.Unprotected(), Duration.ofMillis(300));
         try (OAuthTokenCache.Locked held = hurried.lock(RESOURCE, RESOURCE, ISSUER)) {
             try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
                 Future<OAuthTokenCache.Locked> second = pool.submit(() -> hurried.lock(RESOURCE, RESOURCE, ISSUER));
@@ -259,12 +271,13 @@ class OAuthTokenCacheTest {
         assertThat(OAuthTokenCache.LOCK_WAIT).as("longer than the browser login a holder may wait for").isGreaterThan(Duration.ofMinutes(5));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9281")
     @Test
     @DisplayName("a thread that is interrupted while it waits for the lock stops waiting, keeps its interrupt and reports an IOException")
     void waitingForTheLockCanBeInterrupted() throws Exception {
         OAuthTokenCache cache = plainCache();
-        AtomicReference<Throwable> failure = new AtomicReference<>();
-        AtomicReference<Boolean> interrupted = new AtomicReference<>();
+        AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
+        AtomicReference<@Nullable Boolean> interrupted = new AtomicReference<>();
         try (OAuthTokenCache.Locked held = cache.lock(RESOURCE, RESOURCE, ISSUER)) {
             Thread waiting = new Thread(() -> {
                 try {
@@ -288,12 +301,13 @@ class OAuthTokenCacheTest {
         assertThat(interrupted.get()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9282")
     @Test
     @DisplayName("the home must be a directory the account owns where the file system has POSIX permissions; one that another account owns or that is not a directory is refused and nothing is made")
     void aHomeThatIsNotTheAccountsIsRefused() throws IOException {
         UserPrincipal stranger = () -> "stranger";
-        OAuthTokenCache another = new OAuthTokenCache(JsonMapper.builder().build(), fileSystem -> stranger, directory,
-                WellKnownAccounts.host(), protection -> new FileProtection.Unprotected());
+        OAuthTokenCache another = new OAuthTokenCache(JsonMapper.builder().build(), _ -> stranger, directory,
+                WellKnownAccounts.host(), _ -> new FileProtection.Unprotected());
         assertThatThrownBy(() -> lockExpectingFailure(another)).isInstanceOf(IOException.class)
                 .hasMessageContaining("home directory is unsafe");
         assertThat(home.resolve(".veridger")).doesNotExist();
@@ -301,20 +315,21 @@ class OAuthTokenCacheTest {
         Path fileHome = Files.createFile(root.resolve("file-home"));
         OAuthTokenCache notADirectory = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome,
                 fileHome.resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(),
-                protection -> new FileProtection.Unprotected());
+                _ -> new FileProtection.Unprotected());
         assertThatThrownBy(() -> lockExpectingFailure(notADirectory)).isInstanceOf(IOException.class)
                 .hasMessageContaining("home directory is unsafe");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9283")
     @Test
     @DisplayName("a folder at the top of the file system has no home, so there is no cache, on either kind of file system")
     void aFolderWithoutAHomeIsRefused() throws IOException {
         Path top = root.getRoot();
         UserPrincipal owner = Files.getOwner(home);
         OAuthTokenCache plain = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome, top, WellKnownAccounts.host(),
-                protection -> new FileProtection.Unprotected());
+                _ -> new FileProtection.Unprotected());
         OAuthTokenCache acl = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome, top.resolve("oauth"),
-                WellKnownAccounts.host(), protection -> new FileProtection.Acl(owner));
+                WellKnownAccounts.host(), _ -> new FileProtection.Acl(owner));
 
         assertThatThrownBy(() -> lockExpectingFailure(plain)).isInstanceOf(IOException.class)
                 .hasMessageContaining("home directory is unavailable");
@@ -322,6 +337,7 @@ class OAuthTokenCacheTest {
                 .hasMessageContaining("home directory is unavailable");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9284")
     @Test
     @DisplayName("a cache folder or a lock that is not what the cache makes (a file for a folder, a folder for the lock file) is refused")
     void somethingElseInPlaceOfTheCacheIsRefused() throws IOException {
@@ -348,11 +364,12 @@ class OAuthTokenCacheTest {
     /** A protection of the kind that has no entries of its own, whose answers are the ones that {@code answer} gives, else the plain ones. */
     private static UnaryOperator<FileProtection> answering(String method, Object answer) {
         FileProtection plain = new FileProtection.Unprotected();
-        return protection -> mock(FileProtection.Unprotected.class, invocation ->
+        return _ -> mock(FileProtection.Unprotected.class, invocation ->
                 method.equals(invocation.getMethod().getName()) ? answer
                         : invocation.getMethod().invoke(plain, invocation.getArguments()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9285")
     @Test
     @DisplayName("a path of the cache that another account can reach is refused, and so is one that cannot be settled as private")
     void anExposedPathIsRefused() {
@@ -363,7 +380,7 @@ class OAuthTokenCacheTest {
 
         assertThatThrownBy(() -> lockExpectingFailure(cannotSettle))
                 .isInstanceOf(IOException.class).hasMessageContaining("not private");
-        assertThat(home.resolve(".veridger")).as("what was made is left for the next run to judge").isDirectory();
+        assertThat(home.resolve(".veridger")).as("what was made and stays exposed is deleted again").doesNotExist();
 
         assertThatThrownBy(() -> lockExpectingFailure(exposed))
                 .isInstanceOf(IOException.class).hasMessageContaining("outside the current account");
@@ -371,11 +388,11 @@ class OAuthTokenCacheTest {
 
     /**
      * A protection that answers as {@code real} does, and that creates the next missing folder of the cache (with the attributes
-     * of {@code real}) when the cache asks for the attributes of a folder: another process that creates the folder after this one
-     * has found it missing and before it creates it.
+     * of {@code real}) when the cache asks for the attributes of a folder. That is another process that creates the folder
+     * between the moment this one finds it missing and the moment this one creates it.
      */
     private UnaryOperator<FileProtection> racing(FileProtection real) {
-        return protection -> mock(real.getClass(), invocation -> {
+        return _ -> mock(real.getClass(), invocation -> {
             if ("directoryAttributes".equals(invocation.getMethod().getName())) {
                 for (Path folder : List.of(directory.getParent(), directory)) {
                     if (!Files.exists(folder)) {
@@ -395,6 +412,7 @@ class OAuthTokenCacheTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9286")
     @Test
     @DisplayName("a folder that another process made between the check and the creation is used when it is the folder the cache needs, and judged like any other")
     void aRaceForTheFolderIsAccepted() throws IOException {
@@ -406,6 +424,7 @@ class OAuthTokenCacheTest {
         assertThat(directory).isDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9287")
     @Test
     @DisplayName("on a file system with ACLs a folder that another process made between the check and the creation is used when it is safe")
     void aRaceForTheFolderIsAcceptedWithAcls() throws IOException {
@@ -421,6 +440,7 @@ class OAuthTokenCacheTest {
         assertThat(directory).isDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9288")
     @Test
     @DisplayName("on a file system with ACLs a folder above the cache that is not a directory, or that an account other than the account, the system and the administrators owns, is refused")
     void aclAncestorsAreJudged() throws IOException {
@@ -428,7 +448,7 @@ class OAuthTokenCacheTest {
         UserPrincipal owner = Files.getOwner(home);
         // a home as Windows makes one: only the account, the system and the administrators (what this test checks is not the ACL)
         AclAccess.set(home, ServicePrincipalAcl.ownerOnly(owner, true));
-        UnaryOperator<FileProtection> acl = protection -> new FileProtection.Acl(owner);
+        UnaryOperator<FileProtection> acl = _ -> new FileProtection.Acl(owner);
 
         Files.createFile(home.resolve(".veridger"));
         OAuthTokenCache parentIsAFile = cache(acl);
@@ -445,7 +465,7 @@ class OAuthTokenCacheTest {
         WellKnownAccounts nobody = account -> "NOBODY\\" + account.name();
         Path otherHome = Files.createDirectories(root.resolve("other-home"));
         OAuthTokenCache foreignOwner = new OAuthTokenCache(JsonMapper.builder().build(), ignored -> stranger,
-                otherHome.resolve(".veridger").resolve("oauth"), nobody, protection -> new FileProtection.Acl(stranger));
+                otherHome.resolve(".veridger").resolve("oauth"), nobody, _ -> new FileProtection.Acl(stranger));
         assertThatThrownBy(() -> lockExpectingFailure(foreignOwner)).isInstanceOf(IOException.class)
                 .hasMessageContaining("owned by another account");
     }

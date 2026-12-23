@@ -13,14 +13,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 
 /**
- * OPK-013: the part of the schema of the operation key that {@code SchemaCatalogTest} does not look at: the index of
- * {@code history} is named {@code ix_history_operation_key} and covers {@code operation_key} only, no index and no column of
- * the old name {@code request_id} is left in either table, and {@code request_receipt} keeps its table name.
+ * OPK-013: the part of the schema of the operation key that {@code SchemaCatalogTest} does not look at: no index and no column
+ * of the old name {@code request_id} is left in either table, and {@code request_receipt} keeps its table name. An operation is
+ * looked up by its receipt; the history has no index on the key.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class OperationKeyIndexTest {
 
@@ -51,19 +54,16 @@ class OperationKeyIndexTest {
     }
 
     @Test
-    @DisplayName("OPK-013: the index of history on the operation key is ix_history_operation_key, over operation_key alone, and no index of either table is named or built on request_id")
-    void opk013_theIndexIsNamedAfterTheOperationKey() {
-        List<IndexColumn> history = indexColumns("history");
-
-        assertThat(history).contains(new IndexColumn("ix_history_operation_key", "operation_key"));
-        assertThat(history.stream().filter(index -> "ix_history_operation_key".equals(index.index())))
-                .as("one column").hasSize(1);
+    @DisplayName("OPK-013: no index of the history or of the receipts is named or built on request_id, and the history has none on the operation key")
+    void opk013_noIndexHasTheOldName() {
         for (String table : List.of("history", "request_receipt")) {
-            assertThat(indexColumns(table)).as("indexes of %s", table)
+            assertThat(indexColumns(table)).as("indexes of %s", table).isNotEmpty()
                     .noneMatch(index -> index.index().contains("request_id") || "request_id".equals(index.column()));
         }
+        assertThat(indexColumns("history")).noneMatch(index -> "operation_key".equals(index.column()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0425")
     @Test
     @DisplayName("OPK-013: the receipt table is still called request_receipt and its primary key pk_request_receipt covers author_id and operation_key")
     void opk013_theReceiptTableKeepsItsName() {

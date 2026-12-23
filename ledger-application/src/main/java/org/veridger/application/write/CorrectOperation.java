@@ -11,13 +11,14 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentLinks;
-import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.Change;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.history.Snapshot;
@@ -39,7 +40,6 @@ import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
-import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.rule.LockOrder;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AdrId;
@@ -63,6 +63,9 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResult> {
+
+    /** How a refusal names an entry of the history. */
+    private static final String HISTORY_ENTRY = "history";
 
     private final WriteGate gate;
     private final Rows rows;
@@ -110,7 +113,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     }
 
     /** Read-only endpoint discovery for {@link BatchLockPlanner} before Phase 1 locks are acquired. */
-    List<EndpointRef> referencedEndpoints(Long historyId) {
+    List<EndpointRef> referencedEndpoints(@Nullable Long historyId) {
         if (historyId == null) {
             return List.of();
         }
@@ -125,14 +128,11 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     }
 
     @Override
-    protected Lookup resolve(CorrectCommand c) {
-        return Lookup.verifiable(() -> {
-            if (c.historyId() == null) {
-                return Resolution.unresolved(ValidationException.invalid("history_id", ValidationReason.REQUIRED));
-            }
-            return historyRows.findById(c.historyId()).map(row -> inspect(row).resolution())
-                    .orElseGet(() -> Resolution.unresolved(Rows.notFound("history", c.historyId().toString())));
-        });
+    protected Resolution resolve(CorrectCommand c) {
+        long id = c.requireHistoryId();
+        // the caller names the entry: what it is about is answered under the id of the entry
+        return historyRows.findById(id).map(row -> inspect(row).resolution()).orElseGet(() -> Resolution.failed(
+                Rows.notFound(HISTORY_ENTRY, Long.toString(id)))).namedAs(HISTORY_ENTRY, Long.toString(id));
     }
 
     private ResolvedPlan inspect(HistoryEntry row) {
@@ -167,18 +167,18 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
                     }, () -> unreadable(origin, parts));
             case CRITERION_LINK -> addCriterionLinkTargets(origin, scope, endpoints, parts);
             // a milestone has no record of its own to correct: its rows are changed by a new operation on the milestone
-            case MILESTONE -> parts.add(Resolution.unresolved(ValidationException.invalid("history_id",
-                    ValidationReason.CANNOT_BE_SAVED, HistoryEntity.MILESTONE.token())));
+            case MILESTONE -> refuse(origin, ValidationException.invalid("history_id", ValidationReason.CANNOT_BE_SAVED,
+                    HistoryEntity.MILESTONE.token()), parts);
             // a row about test cases or work rules is changed by a new operation rather than history correction
-            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
-                parts.add(Resolution.unresolved(ValidationException.invalid(
-                        "history_id", ValidationReason.CANNOT_BE_SAVED, origin.entity().token())));
+            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                refuse(origin, ValidationException.invalid("history_id", ValidationReason.CANNOT_BE_SAVED,
+                        origin.entity().token()), parts);
             case VERIFICATION -> addVerificationTargets(origin, scope, endpoints, parts);
             // a row of a decision record or of one of its links is corrected with the update grant of the record
             case ADR, ADR_LINK -> addAdr(new HistoryKey(origin.entity(), origin.entityId()).ownerId(), scope, endpoints,
                     parts);
         }
-        return new ResolvedPlan(endpoints, combine(parts));
+        return new ResolvedPlan(endpoints, parts.stream().reduce(Resolution.of(), Resolution::and));
     }
 
     /**
@@ -199,7 +199,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     private void addIssue(String raw, Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
         Optional<IssueId> parsed = IssueId.parse(raw);
         if (parsed.isEmpty()) {
-            parts.add(Resolution.unresolved(IssueId.malformed()));
+            parts.add(Resolution.failed(IssueId.malformed()));
             return;
         }
         IssueId id = parsed.orElseThrow();
@@ -210,7 +210,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     private void addSpec(String raw, Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
         Optional<SpecId> parsed = SpecId.parse(raw);
         if (parsed.isEmpty()) {
-            parts.add(Resolution.unresolved(SpecId.malformed()));
+            parts.add(Resolution.failed(SpecId.malformed()));
             return;
         }
         SpecId id = parsed.orElseThrow();
@@ -221,7 +221,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     private void addTask(String raw, Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
         Optional<TaskId> parsed = TaskId.parse(raw);
         if (parsed.isEmpty()) {
-            parts.add(Resolution.unresolved(TaskId.malformed()));
+            parts.add(Resolution.failed(TaskId.malformed()));
             return;
         }
         TaskId id = parsed.orElseThrow();
@@ -232,7 +232,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     private void addCriterion(String raw, Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
         Optional<CriterionId> parsed = CriterionId.parse(raw);
         if (parsed.isEmpty()) {
-            parts.add(Resolution.unresolved(CriterionId.malformed()));
+            parts.add(Resolution.failed(CriterionId.malformed()));
             return;
         }
         CriterionId id = parsed.orElseThrow();
@@ -243,18 +243,18 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     private void addAdr(String raw, Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
         Optional<AdrId> parsed = AdrId.parse(raw);
         if (parsed.isEmpty()) {
-            parts.add(Resolution.unresolved(AdrId.malformed()));
+            parts.add(Resolution.failed(AdrId.malformed()));
             return;
         }
         AdrId id = parsed.orElseThrow();
         Optional<Adr> adr = adrs.findById(id);
         if (adr.isEmpty()) {
-            parts.add(Resolution.unresolved(Rows.notFound(HistoryEntity.ADR.token(), id.value())));
+            parts.add(Resolution.failed(Rows.notFound(HistoryEntity.ADR.token(), id.value())));
             return;
         }
         ProjectId project = adr.orElseThrow().projectId();
         endpoints.add(new Endpoint.AdrEnd(id, project, scope));
-        parts.add(Resolution.of(new Target(project, scope)));
+        parts.add(Resolution.found(project, HistoryEntity.ADR.token(), id.value(), scope));
     }
 
     private void addDeliverableTarget(HistoryEntry origin, Scope scope, List<Endpoint> endpoints,
@@ -268,18 +268,16 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
                 return;
             }
         }
-        if (origin.changes() != null) {
-            ChangeSet parsed = json.read(origin.changes(), ChangeSet.class);
-            Change entityChange = parsed.entries().get("target_entity");
-            Change idChange = parsed.entries().get("target_id");
-            String targetEntity = entityChange == null ? null : entityChange.after();
-            String targetId = idChange == null ? null : idChange.after();
-            if (targetEntity != null && targetId != null) {
-                Optional<DeliverableTarget> kind = Tokens.find(targetEntity, DeliverableTarget.values());
-                if (kind.isPresent()) {
-                    addByDeliverableTarget(kind.orElseThrow(), targetId, scope, endpoints, parts);
-                    return;
-                }
+        ChangeSet parsed = json.read(origin.changes(), ChangeSet.class);
+        Change entityChange = parsed.entries().get("target_entity");
+        Change idChange = parsed.entries().get("target_id");
+        String targetEntity = entityChange == null ? null : entityChange.after();
+        String targetId = idChange == null ? null : idChange.after();
+        if (targetEntity != null && targetId != null) {
+            Optional<DeliverableTarget> kind = Tokens.find(targetEntity, DeliverableTarget.values());
+            if (kind.isPresent()) {
+                addByDeliverableTarget(kind.orElseThrow(), targetId, scope, endpoints, parts);
+                return;
             }
         }
         HistoryKey.deliverable(origin.entityId(), origin.ownerKey()).ifPresentOrElse(
@@ -339,36 +337,35 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             }
             return;
         }
-        criterionLinkKind(origin)
+        json.read(origin.changes(), ChangeSet.class).linkKind()
                 .flatMap(kind -> HistoryKey.criterionLink(origin.entityId(), origin.ownerKey(), kind))
                 .ifPresentOrElse(link -> {
                     addCriterion(link.criterionId().value(), scope, endpoints, parts);
                     switch (link.kind()) {
-                        case CRITERION_TASK -> addTask(link.taskId().value(), scope, endpoints, parts);
-                        case CRITERION_ISSUE -> addIssue(link.issueId().value(), scope, endpoints, parts);
-                        default -> addSpec(link.specId().value(), scope, endpoints, parts);
+                        case CRITERION_TASK -> addTask(Objects.requireNonNull(link.taskId()).value(), scope, endpoints, parts);
+                        case CRITERION_ISSUE -> addIssue(Objects.requireNonNull(link.issueId()).value(), scope, endpoints, parts);
+                        default -> addSpec(Objects.requireNonNull(link.specId()).value(), scope, endpoints, parts);
                     }
                 }, () -> unreadable(origin, parts));
     }
 
-    /** The link kind a criterion link row records in its changes (after a LINK, before an UNLINK). */
-    private Optional<LinkKind> criterionLinkKind(HistoryEntry origin) {
-        Change kindChange = json.read(origin.changes(), ChangeSet.class).entries().get("kind");
-        if (kindChange == null) {
-            return Optional.empty();
-        }
-        String token = kindChange.after() != null ? kindChange.after() : kindChange.before();
-        return Tokens.find(token, LinkKind.values());
+    private static void unreadable(HistoryEntry origin, List<Resolution> parts) {
+        refuse(origin, HistoryKey.unreadable(origin.entity()), parts);
     }
 
-    private static void unreadable(HistoryEntry origin, List<Resolution> parts) {
-        parts.add(Resolution.unresolved(HistoryKey.unreadable(origin.entity())));
+    /** An entry that no correction is for: its project is that of the row, which decides whether the caller is told why. */
+    private static void refuse(HistoryEntry origin, ValidationException failure, List<Resolution> parts) {
+        if (origin.projectId() != null) {
+            parts.add(Resolution.found(ProjectId.of(origin.projectId()), HISTORY_ENTRY, String.valueOf(origin.id())));
+        }
+        parts.add(Resolution.failed(failure));
     }
 
     private HistoryEntry originRow(HistoryEntry row) {
         HistoryEntry current = row;
         Set<Long> seen = new HashSet<>();
-        while (current.op() == HistoryOp.CORRECT && current.correctsId() != null && seen.add(current.id())) {
+        while (current.op() == HistoryOp.CORRECT && current.correctsId() != null
+                && seen.add(Objects.requireNonNull(current.id()))) {
             Optional<HistoryEntry> parent = historyRows.findById(current.correctsId());
             if (parent.isEmpty()) {
                 return current;
@@ -379,26 +376,12 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     }
 
     private Optional<IssueId> mergedInto(HistoryEntry origin) {
-        if (origin.op() != HistoryOp.TRANSITION || !Objects.equals(IssueStatus.MERGED.name(), origin.toState())
-                || origin.changes() == null) {
+        if (origin.op() != HistoryOp.TRANSITION || !Objects.equals(IssueStatus.MERGED.name(), origin.toState())) {
             return Optional.empty();
         }
         ChangeSet parsed = json.read(origin.changes(), ChangeSet.class);
         return Optional.ofNullable(parsed.entries().get("merged_into")).map(Change::after).filter(v -> !v.isBlank())
                 .flatMap(IssueId::parse);
-    }
-
-    private static Resolution combine(List<Resolution> parts) {
-        List<Target> targets = new ArrayList<>();
-        for (Resolution part : parts) {
-            switch (part) {
-                case Resolution.Unresolved u -> {
-                    return u;
-                }
-                case Resolution.Resolved r -> targets.addAll(r.targets());
-            }
-        }
-        return new Resolution.Resolved(targets);
     }
 
     @Override
@@ -409,28 +392,54 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         return new Prepared<>(payload, ctx -> {
             attachments.requireOwnedBy(c.attachmentId(), ctx.author());
             HistoryEntry row = historyRows.findById(id)
-                    .orElseThrow(() -> Rows.notFound("history", Long.toString(id)));
+                    .orElseThrow(() -> Rows.notFound(HISTORY_ENTRY, Long.toString(id)));
             ResolvedPlan plan = inspect(row);
-            if (plan.resolution() instanceof Resolution.Unresolved(LedgerException failure)) {
+            LedgerException failure = plan.resolution().failure();
+            if (failure != null) {
                 throw failure;
             }
             boolean retraction = row.entity() == HistoryEntity.VERIFICATION;
             String primaryProject = pinAndAuthorize(ctx, plan.endpoints(), retraction);
             if (retraction && (verifications.retraction(row.entityId()).isPresent()
-                    || (ctx.isBatched() && !ctx.batch().claimRetraction(row.entityId())))) {
+                    || (ctx.isBatched() && !Objects.requireNonNull(ctx.batch()).claimRetraction(row.entityId())))) {
                 // a retracted record stays retracted: a new check is a new record
                 throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
             }
             String projectId = row.projectId() != null ? row.projectId() : primaryProject;
             ChangeSet changes = retraction ? ChangeSet.empty().with("retracted", null, "true") : ChangeSet.empty();
-            long newId = ctx.appendHistory(history, HistoryWriter.Entry.of(row.entity(), row.entityId(),
+            HistoryWriter.Entry entry = HistoryWriter.Entry.of(row.entity(), row.entityId(),
                     HistoryOp.CORRECT, changes).correcting(id).withAttachment(c.attachmentId())
-                    .withOwner(row.ownerKey()).withProject(projectId));
+                    .withOwner(row.ownerKey()).withProject(projectId);
+            long newId = ctx.appendHistory(history, withMilestones(entry, plan.endpoints()));
             if (retraction) {
                 retract(ctx, row.entityId(), newId);
             }
             return new CorrectResult(WriteStatus.COMMITTED, id, newId, ctx.author().value(), ctx.login());
         });
+    }
+
+    /**
+     * A correction of a row of a record is of the milestones of that record, and one of a link, a case, a deliverable or a
+     * verification is of those of the records it names.
+     */
+    private static HistoryWriter.Entry withMilestones(HistoryWriter.Entry entry, List<Endpoint> endpoints) {
+        return switch (entry.entity()) {
+            case ISSUE, SPEC, TASK, CRITERION, ADR -> entry;
+            case ADR_LINK -> entry.withMilestonesOf(HistoryKey.adrLinkEnds(entry.entityId()));
+            default -> entry.withMilestonesOf(endpoints.stream().map(CorrectOperation::item)
+                    .toArray(EntryMilestones.Item[]::new));
+        };
+    }
+
+    private static EntryMilestones.Item item(Endpoint endpoint) {
+        HistoryEntity kind = switch (endpoint) {
+            case Endpoint.IssueEnd _ -> HistoryEntity.ISSUE;
+            case Endpoint.SpecEnd _ -> HistoryEntity.SPEC;
+            case Endpoint.TaskEnd _ -> HistoryEntity.TASK;
+            case Endpoint.CriterionEnd _ -> HistoryEntity.CRITERION;
+            case Endpoint.AdrEnd _ -> HistoryEntity.ADR;
+        };
+        return new EntryMilestones.Item(kind, entityId(endpoint));
     }
 
     /** Writes the retraction of a verification record by the correction row {@code historyId} (a slot inside a batch). */
@@ -439,7 +448,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         String by = ctx.author().value();
         Instant now = clock.instant();
         if (ctx.isBatched()) {
-            ctx.batch().afterHistory(historyId, realId -> verifications.insertRetraction(
+            Objects.requireNonNull(ctx.batch()).afterHistory(historyId, realId -> verifications.insertRetraction(
                     new VerificationRepository.Retraction(verificationId, realId, reason, by, now)));
         } else {
             verifications.insertRetraction(new VerificationRepository.Retraction(verificationId, historyId, reason, by, now));
@@ -451,7 +460,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
      * every pinned {@code (project, scope)} once in canonical {@code session_grant} order so concurrent project moves
      * cannot slip past authorization or deadlock on {@code session_grant}.
      */
-    private String pinAndAuthorize(WriteContext ctx, List<Endpoint> endpoints, boolean holdIssues) {
+    private @Nullable String pinAndAuthorize(WriteContext ctx, List<Endpoint> endpoints, boolean holdIssues) {
         Endpoint primary = endpoints.isEmpty() ? null : endpoints.getFirst();
         List<Endpoint> ordered = new ArrayList<>(endpoints);
         ordered.sort(Comparator.comparingInt(CorrectOperation::orderRank)

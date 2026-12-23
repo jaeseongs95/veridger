@@ -14,6 +14,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.ErrorCode;
@@ -31,6 +33,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * Boundary tests for {@link OAuthSettingCommand}: display formatting across default/null and populated settings
  * (including DCR flag on/off/config), invalid operands/state options, and local state narrowing.
  */
+@VeridgerKind("UNIT")
 class OAuthSettingCommandBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
@@ -40,8 +43,8 @@ class OAuthSettingCommandBoundaryTest {
         when(actor.current()).thenReturn(OwnerIdentity.of("cli:ops"));
         SchemaReadiness readiness = mock(SchemaReadiness.class);
         LedgerRefusals refusals = mock(LedgerRefusals.class);
-        return new CliLedger(null, null, null, null, null, null, null, null, settingService,
-                null, null, null, null, null, actor, readiness, refusals);
+        return new CliLedger(mock(), mock(), mock(), mock(), mock(), mock(), mock(), mock(), settingService,
+                mock(), mock(), mock(), mock(), mock(), mock(), actor, readiness, refusals);
     }
 
     private static ObjectProvider<CliLedger> providerOf(CliLedger ledger) {
@@ -51,6 +54,7 @@ class OAuthSettingCommandBoundaryTest {
         return provider;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6379")
     @Test
     @DisplayName("Formats null/default and fully populated settings including DCR flag config/on/off and validates state option")
     void formatsAllSettingFieldsAndValidatesOptions() {

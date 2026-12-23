@@ -9,6 +9,7 @@ import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.ptr.PointerByReference;
 import com.sun.jna.win32.StdCallLibrary;
 import java.io.IOException;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The Windows boundary class that turns the SID of a {@link WellKnownAccount} into the name this Windows gives the account,
@@ -42,22 +43,28 @@ final class WindowsAccountNames implements WellKnownAccounts {
         if (!Advapi32.INSTANCE.ConvertStringSidToSidW(new WString(sid), sidReference)) {
             throw failure("ConvertStringSidToSidW", sid);
         }
-        Pointer binarySid = sidReference.getValue();
-        try {
+        try (AllocatedSid binarySid = new AllocatedSid(sidReference.getValue(), sid)) {
             char[] name = new char[NAME_CHARACTERS];
             char[] domain = new char[NAME_CHARACTERS];
             IntByReference nameLength = new IntByReference(NAME_CHARACTERS);
             IntByReference domainLength = new IntByReference(NAME_CHARACTERS);
             IntByReference use = new IntByReference();
-            if (!Advapi32.INSTANCE.LookupAccountSidW(Pointer.NULL, binarySid, name, nameLength, domain, domainLength, use)) {
+            if (!Advapi32.INSTANCE.LookupAccountSidW(Pointer.NULL, binarySid.memory(), name, nameLength, domain, domainLength, use)) {
                 throw failure("LookupAccountSidW", sid);
             }
             String account = Native.toString(name);
             String authority = Native.toString(domain);
             return authority.isEmpty() ? account : authority + "\\" + account;
-        } finally {
-            if (binarySid != null) {
-                Kernel32.INSTANCE.LocalFree(binarySid);
+        }
+    }
+
+    /** The SID that {@code ConvertStringSidToSidW} allocated, given back when closed; {@code LocalFree} returns null when it did so. */
+    private record AllocatedSid(Pointer memory, String text) implements AutoCloseable {
+
+        @Override
+        public void close() throws IOException {
+            if (Kernel32.INSTANCE.LocalFree(memory) != null) {
+                throw failure("LocalFree", text);
             }
         }
     }
@@ -83,6 +90,6 @@ final class WindowsAccountNames implements WellKnownAccounts {
 
         Kernel32 INSTANCE = Native.load("kernel32", Kernel32.class);
 
-        Pointer LocalFree(Pointer memory);
+        @Nullable Pointer LocalFree(Pointer memory);
     }
 }

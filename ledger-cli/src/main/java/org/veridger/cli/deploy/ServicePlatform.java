@@ -5,6 +5,7 @@ package org.veridger.cli.deploy;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.deploy.DeployLayout.Platform;
 
 /**
@@ -31,7 +32,7 @@ interface ServicePlatform extends HostPaths {
      * @throws org.veridger.cli.UsageException MISSING_ARGUMENT when the platform needs a home and none was given,
      *         INVALID_DEPLOY_VALUE naming {@code home} when it is not a home of this platform
      */
-    DeployLayout layout(String name, String home);
+    DeployLayout layout(String name, @Nullable String home);
 
     /**
      * The options of the parameters that this platform cannot use, by name ({@link DeployOptions}): a path of the form of another
@@ -50,5 +51,5 @@ interface ServicePlatform extends HostPaths {
      * @param root the directory to put everything below, or null for the real paths
      * @param wrappers what {@link ServiceWrappers#wrappers} found, none for a platform that has no wrapper
      */
-    void prepare(DeployLayout layout, Path root, Path jars, Path driver, List<Path> wrappers) throws IOException;
+    void prepare(DeployLayout layout, @Nullable Path root, Path jars, Path driver, List<Path> wrappers) throws IOException;
 }

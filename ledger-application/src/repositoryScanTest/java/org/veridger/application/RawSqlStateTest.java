@@ -12,12 +12,15 @@ import java.util.List;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * TXA-06 (principle 7.1, the real path): a service test makes its state through the services. The cases that cannot
  * (a state that no service makes) keep their SQL, and each statement says why in the comment above it. The test reads the
  * sources of those cases.
  */
+@VeridgerKind("UNIT")
 class RawSqlStateTest {
 
     private static final Path TESTS = Path.of("src", "integrationTest", "java", "org", "veridger", "application");
@@ -31,6 +34,7 @@ class RawSqlStateTest {
         return Files.readAllLines(TESTS.resolve(file));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0792")
     @Test
     @DisplayName("TXA-06: every statement that writes state with SQL in the cases that no service can make (SVC-TRN-05, MCR-H10, MCR-L02, MCR-L04, MCR-ST01) has a comment above it that says why no service can make the state")
     void txa06_rawSqlStatementsSayWhy() throws IOException {
@@ -53,6 +57,7 @@ class RawSqlStateTest {
         assertThat(unexplained).as("statements without the comment that says why").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0791")
     @Test
     @DisplayName("TXA-06: SVC-SAV-04 makes its state through CommonCodeService.set and SaveService.save (a category that is active when the issue is saved and retired afterwards), with no SQL")
     void txa06_retiredCategoryCaseUsesTheServices() throws IOException {

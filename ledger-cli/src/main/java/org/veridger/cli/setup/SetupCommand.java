@@ -34,9 +34,9 @@ import org.springframework.stereotype.Component;
  * <ol>
  * <li>the migration of the schema, the path of {@code migrate} with its three options ({@link SchemaMigration}: the schema
  * files and the history, the grants of the application account);</li>
- * <li>the check that the application account can use the schema ({@link ApplicationAccountAccess}). The privilege that lets an
- * account use a schema is a statement of the database system, not ANSI SQL, so it is not in the product SQL: when it is
- * missing the command says in a generic sentence that an operator has to give it, and ends with exit code 3
+ * <li>the check that the application account can use the schema ({@link ApplicationAccountAccess}). Running {@code setup} or
+ * {@code migrate} with {@code --app-account} grants usage on the schema together with the table rights; when it is still
+ * missing (for example when {@code --app-account} was omitted) the command ends with exit code 3
  * ({@link OperatorStepException}) before anything is added;</li>
  * <li>the codes of the seed bundle ({@link PackagedSeed}) that the ledger does not have, added through the service of
  * {@code code-set} and of the admin web, so the code revision and the owner's audit trail ({@code cli:<process user>}) are kept;

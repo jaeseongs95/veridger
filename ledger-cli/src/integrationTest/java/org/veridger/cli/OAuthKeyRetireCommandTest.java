@@ -7,11 +7,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -24,6 +27,7 @@ import org.veridger.cli.support.TestLedgerDatabase;
  * OAP-20 (CLI): the retirement is recorded once in the owner audit trail with the process user as its actor; the
  * second call and the refusals record nothing.
  */
+@VeridgerKind("INT")
 @ExtendWith(CliExtension.class)
 class OAuthKeyRetireCommandTest {
 
@@ -33,7 +37,7 @@ class OAuthKeyRetireCommandTest {
     @TempDir
     Path tmp;
 
-    private static List<Map<String, Object>> audit(JdbcClient jdbc) {
+    private static List<Map<String, @Nullable Object>> audit(JdbcClient jdbc) {
         return jdbc.sql("SELECT actor, operation, subject FROM owner_audit").query().listOfRows();
     }
 
@@ -42,6 +46,7 @@ class OAuthKeyRetireCommandTest {
                 .query(String.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9031")
     @Test
     @DisplayName("OAP-09: oauth-key-retire retires a key that no longer signs, answers a second call without a change, and refuses the active key and an unknown key")
     void retiresAVerifyOnlyKey(Cli cli) {

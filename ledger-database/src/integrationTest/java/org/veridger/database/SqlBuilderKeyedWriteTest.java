@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestMilestonePin;
@@ -33,6 +34,7 @@ import org.veridger.testing.database.LockWaits;
  * repositories that moved to the keyed writes and had a race of their own ({@link TestMilestonePin#pin},
  * {@link TestRunRepository#ensureSummary}) are run here the same way. The text of the other products is SqlBuilderTest's.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class SqlBuilderKeyedWriteTest {
 
@@ -68,7 +70,7 @@ class SqlBuilderKeyedWriteTest {
 
     private List<Long> nextNos(String kind) {
         return jdbc.sql("SELECT next_no FROM test_case_seq WHERE project_id = :project AND kind_code = :kind")
-                .param("project", project).param("kind", kind).query(Long.class).list();
+                .param("project", project).param("kind", kind).query((rs, _) -> rs.getLong(1)).list();
     }
 
     /**
@@ -159,15 +161,12 @@ class SqlBuilderKeyedWriteTest {
     @DisplayName("two pins of a milestone without a summary row at once: the second waits for the row the first inserts and, once it commits, pins that row; its transaction stays usable")
     void twoPinsCreateTheSummaryRowOnce() throws Exception {
         String milestone = project + "|pin";
-        ctx.tx(() -> {
-            ctx.bean(MilestoneRepository.class).insert(project, milestone, "pin", null);
-            return null;
-        });
+        ctx.txVoid(() -> ctx.bean(MilestoneRepository.class).insert(project, milestone, "pin", null));
         TestMilestonePin pin = ctx.bean(TestMilestonePin.class);
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
 
-        TestRunRepository.Summary seen = whileHeld(() -> assertThat(pin.pin(project, milestone)).isTrue(), true, () -> {
-            assertThat(pin.pin(project, milestone)).isTrue();
+        TestRunRepository.Summary seen = whileHeld(() -> pin.pin(project, milestone), true, () -> {
+            pin.pin(project, milestone);
             return runs.summary(project, milestone).orElseThrow();
         });
 
@@ -180,10 +179,7 @@ class SqlBuilderKeyedWriteTest {
     @DisplayName("two ensures of a missing summary row at once: the second waits for the row the first inserts and returns it once that one commits, instead of failing at the key")
     void twoEnsuresOfASummaryReturnTheOneRow() throws Exception {
         String milestone = project + "|ensure";
-        ctx.tx(() -> {
-            ctx.bean(MilestoneRepository.class).insert(project, milestone, "ensure", null);
-            return null;
-        });
+        ctx.txVoid(() -> ctx.bean(MilestoneRepository.class).insert(project, milestone, "ensure", null));
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
 
         TestRunRepository.Summary second = whileHeld(() -> runs.ensureSummary(project, milestone), true,

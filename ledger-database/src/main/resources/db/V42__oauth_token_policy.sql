@@ -1,9 +1,9 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
 -- Singleton policy storing optional owner-configured OAuth 2.1 access and refresh token lifetimes.
--- When both columns are NULL, the MCP server uses its local.yaml settings (default 15m access, 30d refresh).
--- When set, both lifetimes are populated with access in 1m..24h (60..86400s), refresh in 5m..365d (300..31536000s),
--- and refresh strictly longer than access.
+-- When both columns are NULL, the MCP server uses its local.yaml settings (default 15-minute access, 30-day refresh).
+-- When set, access is from 1 minute to 24 hours (60 to 86400 seconds).
+-- Refresh is from 5 minutes to 365 days (300 to 31536000 seconds) and strictly longer than access.
 CREATE TABLE oauth_token_policy (
   id INTEGER NOT NULL,
   access_ttl_seconds INTEGER,

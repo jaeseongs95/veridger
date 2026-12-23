@@ -6,11 +6,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.failedWith;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -18,12 +19,16 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.MilestoneService.Milestone;
@@ -40,6 +45,7 @@ import org.veridger.application.ci.ProjectCiScreens.CreatedCiToken;
 import org.veridger.application.ci.ProjectCiScreens.IssueTokenInput;
 import org.veridger.application.ci.ProjectCiScreens.TrustPolicyInput;
 import org.veridger.application.read.CatalogService;
+import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.CiExchangeTokenRepository;
 import org.veridger.database.repository.CiTokenRepository;
 import org.veridger.database.repository.Counter;
@@ -52,10 +58,10 @@ import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
-import org.veridger.domain.error.LookupException;
+import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CiExchangeToken;
 import org.veridger.domain.model.CiToken;
 import org.veridger.domain.model.OidcClaimRule;
@@ -74,6 +80,7 @@ import org.veridger.domain.value.Sha256;
  * Security and validation boundary tests for {@link ProjectCiScreens}, {@link CiAuthService},
  * {@link CiTokenService}, and {@link CiOidcExchangeService}.
  */
+@VeridgerKind("UNIT")
 class CiServicesAndScreensBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
@@ -83,33 +90,7 @@ class CiServicesAndScreensBoundaryTest {
     private static final StepUpState VERIFIED = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW, () -> true);
     private static final StepUpState UNVERIFIED = StepUpState.unverified(StepUpState.METHOD_PASSKEY);
 
-    private static final class MutableClock extends Clock {
-        private Instant current;
-
-        MutableClock(Instant start) {
-            this.current = start;
-        }
-
-        void advance(Duration delta) {
-            this.current = this.current.plus(delta);
-        }
-
-        @Override
-        public ZoneOffset getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(java.time.ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return current;
-        }
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6012")
     @Test
     @DisplayName("ProjectCiScreens enforces step-up, cross-project isolation, claim-rule syntax, and form validation")
     void projectCiScreensBoundaries() {
@@ -122,7 +103,8 @@ class CiServicesAndScreensBoundaryTest {
 
         // Missing project throws NOT_FOUND
         when(projects.existsById(ProjectId.of("MISSING"))).thenReturn(false);
-        assertThatThrownBy(() -> screens.page("MISSING", "https://mcp.example")).isInstanceOf(LookupException.class);
+        assertThatThrownBy(() -> screens.page("MISSING", "https://mcp.example"))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "project", "MISSING"));
 
         // Existing project page populates milestones, tokens, and formatted policy rules
         when(projects.existsById(ProjectId.of("DEMO"))).thenReturn(true);
@@ -145,8 +127,8 @@ class CiServicesAndScreensBoundaryTest {
         assertThat(page.attributes().get("policyRulesText"))
                 .isEqualTo(Map.of("tp_1", "protected:ref=refs/heads/main\nenv~=prod-*"));
 
-        // issueToken: null form, null fields, non-integer ttl, valid ttl, failure recovery invoked
-        AtomicReference<Supplier<PageModel>> lastRecovery = new AtomicReference<>();
+        // issueToken: null form, null fields, a ttl that is no integer, valid ttl, failure recovery invoked
+        AtomicReference<@Nullable Supplier<PageModel>> lastRecovery = new AtomicReference<>();
         FailurePage<PageModel> captureFailure = lastRecovery::set;
 
         CiToken storedToken = new CiToken("ct_1", "DEMO", "ms_1", "nightly", "vdu_12345678", "h",
@@ -155,26 +137,26 @@ class CiServicesAndScreensBoundaryTest {
 
         CreatedCiToken fromNullForm = screens.issueToken("DEMO", null, "https://mcp.example", ACTOR, captureFailure);
         assertThat(fromNullForm.rawToken()).isEqualTo("vdu_secret");
-        assertThat(lastRecovery.get().get().attributes()).containsKey("tokenForm");
+        assertThat(Objects.requireNonNull(lastRecovery.get()).get().attributes()).containsKey("tokenForm");
 
         screens.issueToken("DEMO", new IssueTokenInput(null, null, null), "https://mcp.example", ACTOR, captureFailure);
         screens.issueToken("DEMO", new IssueTokenInput("nightly", "ms_1", "  "), "https://mcp.example", ACTOR, captureFailure);
         assertThatThrownBy(() -> screens.issueToken("DEMO", new IssueTokenInput("nightly", "", "not-int"),
                 "https://mcp.example", ACTOR, captureFailure))
-                .isInstanceOf(ValidationException.class)
+                .satisfies(refusal("ttlDays", ValidationReason.NOT_AN_INTEGER))
                 .hasCauseInstanceOf(NumberFormatException.class);
 
         // revokeToken: null tokenId, token belonging to OTHER project refused, same project succeeds
         when(tokenService.findById(null)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> screens.revokeToken("DEMO", null, "https://mcp.example", ACTOR, captureFailure))
-                .isInstanceOf(LookupException.class);
-        assertThat(lastRecovery.get().get().attributes()).containsKey("ciTokens");
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "ci_token", ""));
+        assertThat(Objects.requireNonNull(lastRecovery.get()).get().attributes()).containsKey("ciTokens");
 
         CiToken otherProjToken = new CiToken("ct_other", "OTHER", null, "other", "vdu_00000000", "h2",
                 CiToken.UPLOAD_SCOPE, ACTOR.value(), NOW, NOW.plusSeconds(86400), null, null, null);
         when(tokenService.findById("ct_other")).thenReturn(Optional.of(otherProjToken));
         assertThatThrownBy(() -> screens.revokeToken("DEMO", "ct_other", "https://mcp.example", ACTOR, captureFailure))
-                .isInstanceOf(LookupException.class);
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "ci_token", "ct_other"));
 
         when(tokenService.findById("ct_1")).thenReturn(Optional.of(storedToken));
         screens.revokeToken("DEMO", "ct_1", "https://mcp.example", ACTOR, captureFailure);
@@ -184,7 +166,7 @@ class CiServicesAndScreensBoundaryTest {
         assertThatThrownBy(() -> screens.saveTrustPolicy("DEMO", null, "https://mcp.example", ACTOR, UNVERIFIED, captureFailure))
                 .isInstanceOf(AdminException.class)
                 .extracting(ex -> ((AdminException) ex).code()).isEqualTo(AdminCode.REAUTH_REQUIRED);
-        assertThat(lastRecovery.get().get().attributes()).containsKey("policyForm");
+        assertThat(Objects.requireNonNull(lastRecovery.get()).get().attributes()).containsKey("policyForm");
 
         when(trustService.create(any(), eq(ACTOR))).thenReturn(pol);
         TrustPolicyInput createForm = new TrustPolicyInput("", "", "Main", "https://idp.example", "veridger:demo",
@@ -203,7 +185,7 @@ class CiServicesAndScreensBoundaryTest {
                 "veridger:demo", "repo:acme/*", "", false, false, null, null, "ACTIVE");
         assertThatThrownBy(() -> screens.saveTrustPolicy("DEMO", updateBadVersion, "https://mcp.example", ACTOR,
                 VERIFIED, captureFailure))
-                .isInstanceOf(ValidationException.class)
+                .satisfies(refusal("version", ValidationReason.NOT_AN_INTEGER))
                 .hasCauseInstanceOf(NumberFormatException.class);
 
         OidcTrustPolicy otherProjPolicy = new OidcTrustPolicy("tp_other", "OTHER", "Other", "https://idp.example",
@@ -213,26 +195,26 @@ class CiServicesAndScreensBoundaryTest {
         TrustPolicyInput crossProjUpdate = new TrustPolicyInput("tp_other", "0", "Main", "https://idp.example",
                 "veridger:demo", "repo:acme/*", "", false, false, null, null, "ACTIVE");
         assertThatThrownBy(() -> screens.saveTrustPolicy("DEMO", crossProjUpdate, "https://mcp.example", ACTOR,
-                VERIFIED, captureFailure)).isInstanceOf(LookupException.class);
+                VERIFIED, captureFailure)).satisfies(failedWith(LookupCode.NOT_FOUND, "oidc_trust", "tp_other"));
 
         // setTrustPolicyState: unverified step-up, null policyId, cross-project policyId, blank/unknown state, explicit version, bad version
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_1", "PAUSED", "2", "https://mcp.example",
                 ACTOR, UNVERIFIED, captureFailure)).isInstanceOf(AdminException.class)
                 .extracting(ex -> ((AdminException) ex).code()).isEqualTo(AdminCode.REAUTH_REQUIRED);
-        assertThat(lastRecovery.get().get().attributes()).containsKey("oidcPolicies");
+        assertThat(Objects.requireNonNull(lastRecovery.get()).get().attributes()).containsKey("oidcPolicies");
 
         when(trustService.findById(null)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", null, "PAUSED", "2", "https://mcp.example",
-                ACTOR, VERIFIED, captureFailure)).isInstanceOf(LookupException.class);
+                ACTOR, VERIFIED, captureFailure)).satisfies(failedWith(LookupCode.NOT_FOUND, "oidc_trust", ""));
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_other", "PAUSED", "0", "https://mcp.example",
-                ACTOR, VERIFIED, captureFailure)).isInstanceOf(LookupException.class);
+                ACTOR, VERIFIED, captureFailure)).satisfies(failedWith(LookupCode.NOT_FOUND, "oidc_trust", "tp_other"));
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_1", "   ", "2", "https://mcp.example",
-                ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
+                ACTOR, VERIFIED, captureFailure)).satisfies(refusal("state", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_1", "BOGUS", "2", "https://mcp.example",
-                ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
+                ACTOR, VERIFIED, captureFailure)).satisfies(refusal("state", ValidationReason.UNKNOWN_VALUE, "BOGUS"));
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_1", "PAUSED", "bad", "https://mcp.example",
                 ACTOR, VERIFIED, captureFailure))
-                .isInstanceOf(ValidationException.class)
+                .satisfies(refusal("version", ValidationReason.NOT_AN_INTEGER))
                 .hasCauseInstanceOf(NumberFormatException.class);
 
         when(trustService.setState("tp_1", OidcTrustState.PAUSED, 2L, ACTOR)).thenReturn(pol);
@@ -254,11 +236,13 @@ class CiServicesAndScreensBoundaryTest {
         assertThat(ProjectCiScreens.parseClaimRules("   ")).isEmpty();
         assertThat(ProjectCiScreens.formatClaimRules(null)).isEmpty();
         assertThat(ProjectCiScreens.formatClaimRules(List.of())).isEmpty();
-        assertThatThrownBy(() -> ProjectCiScreens.parseClaimRules("no_operator_line")).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> ProjectCiScreens.parseClaimRules("=missing_claim")).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> ProjectCiScreens.parseClaimRules("protected:ref~=refs/*")).isInstanceOf(ValidationException.class);
+        for (String badRules : List.of("no_operator_line", "=missing_claim", "protected:ref~=refs/*")) {
+            assertThatThrownBy(() -> ProjectCiScreens.parseClaimRules(badRules)).as(badRules)
+                    .satisfies(refusal("claimRulesText", ValidationReason.CI_OIDC_CLAIM_RULE_INVALID));
+        }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6013")
     @Test
     @DisplayName("CiAuthService enforces token prefix dispatch and live DB checks for ci: and ci-oidc: callers")
     void ciAuthServiceBoundaries() {
@@ -367,6 +351,7 @@ class CiServicesAndScreensBoundaryTest {
                 .isInstanceOf(TrustException.class).extracting(e -> ((TrustException) e).code()).isEqualTo(TrustCode.CI_CREDENTIAL_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6014")
     @Test
     @DisplayName("CiTokenService validates issuance, revocation races, listing bounds, and authentication boundaries")
     void ciTokenServiceBoundaries() {
@@ -379,26 +364,30 @@ class CiServicesAndScreensBoundaryTest {
         OwnerAuditWriter audit = new OwnerAuditWriter(auditRepo, ids, FIXED_CLOCK);
         CiTokenService service = new CiTokenService(tokens, projects, milestones, audit, FIXED_CLOCK);
 
-        assertThatThrownBy(() -> service.issue(null, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.issue(null, ACTOR)).satisfies(refusal("ci_token", ValidationReason.REQUIRED));
         when(projects.existsById(ProjectId.of("MISSING"))).thenReturn(false);
         assertThatThrownBy(() -> service.issue(new IssueCommand("MISSING", null, "label", 30), ACTOR))
-                .isInstanceOf(LookupException.class);
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "project", "MISSING"));
 
         when(projects.existsById(ProjectId.of("DEMO"))).thenReturn(true);
         when(milestones.findById("DEMO", "ms_missing")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", "ms_missing", "label", 30), ACTOR))
-                .isInstanceOf(LookupException.class);
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "milestone", "ms_missing"));
 
-        assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", "  ", null, 30), ACTOR))
-                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", "  ", "", 30), ACTOR))
+                .satisfies(refusal("label", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", null, "  ", 30), ACTOR))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("label", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", null, Character.toString(0x3164), 30), ACTOR))
+                .satisfies(refusal("label", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", null, "ci\u202Elabel", 30), ACTOR))
+                .satisfies(refusal("label", ValidationReason.CONTAINS_CONTROL_CHAR, "U+202E"));
         assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", null, "x".repeat(121), 30), ACTOR))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("label", ValidationReason.MUST_BE_AT_MOST_CHARS, "120"));
         assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", null, "ok", 0), ACTOR))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("ttl_days", ValidationReason.OUT_OF_RANGE, "1", "90"));
         assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", null, "ok", 91), ACTOR))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("ttl_days", ValidationReason.OUT_OF_RANGE, "1", "90"));
 
         // Default TTL when null + milestone lookup & null-milestone issuance + listByProject
         when(milestones.findById("DEMO", "ms_1"))
@@ -412,16 +401,18 @@ class CiServicesAndScreensBoundaryTest {
         assertThat(service.listByProject("DEMO")).containsExactly(issued.token());
 
         // Revoke validation, already revoked, and concurrent revoke failure
-        assertThatThrownBy(() -> service.revoke(null, ACTOR)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> service.revoke("  ", ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.revoke(null, ACTOR)).satisfies(refusal("token_id", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> service.revoke("  ", ACTOR)).satisfies(refusal("token_id", ValidationReason.REQUIRED));
         CiToken alreadyRevoked = new CiToken("ct_rev", "DEMO", null, "l", "vdu_12345678", "h", CiToken.UPLOAD_SCOPE,
                 ACTOR.value(), NOW, NOW.plusSeconds(3600), null, NOW, ACTOR.value());
         when(tokens.findById("ct_rev")).thenReturn(Optional.of(alreadyRevoked));
-        assertThatThrownBy(() -> service.revoke("ct_rev", ACTOR)).isInstanceOf(LookupException.class);
+        assertThatThrownBy(() -> service.revoke("ct_rev", ACTOR))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "ci_token", "ct_rev"));
 
         when(tokens.findById(issued.token().id())).thenReturn(Optional.of(issued.token()));
         when(tokens.revoke(eq(issued.token().id()), any(), eq(ACTOR.value()))).thenReturn(false);
-        assertThatThrownBy(() -> service.revoke(issued.token().id(), ACTOR)).isInstanceOf(LookupException.class);
+        assertThatThrownBy(() -> service.revoke(issued.token().id(), ACTOR))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "ci_token", issued.token().id()));
 
         // findById / listAll bounds
         assertThat(service.findById(null)).isEmpty();
@@ -446,6 +437,7 @@ class CiServicesAndScreensBoundaryTest {
         assertThat(service.authenticate(raw)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6015")
     @Test
     @DisplayName("CiOidcExchangeService is non-transactional and enforces input validation, TTL clamping, replay, mid-flight policy changes, rate limit, and auth liveness")
     void ciOidcExchangeServiceBoundaries() {
@@ -464,30 +456,35 @@ class CiServicesAndScreensBoundaryTest {
         OidcJwtVerifier verifier = mock(OidcJwtVerifier.class);
         OidcJtiRepository jtis = mock(OidcJtiRepository.class);
         CiExchangeTokenRepository exchanges = mock(CiExchangeTokenRepository.class);
-        MutableClock clock = new MutableClock(NOW);
+        TestClock clock = new TestClock(NOW);
         CiOidcExchangeSteps steps = new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges);
         CiOidcExchangeService service = new CiOidcExchangeService(steps, verifier, clock);
 
         // Blank projectId, bad JWT, blank issuer, empty candidates
         assertThatThrownBy(() -> service.exchange(null, "jwt", null))
-                .isInstanceOf(TrustException.class).extracting(e -> ((TrustException) e).code()).isEqualTo(TrustCode.CI_OIDC_REJECTED);
-        assertThatThrownBy(() -> service.exchange("   ", "jwt", null)).isInstanceOf(TrustException.class);
+                .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
+        assertThatThrownBy(() -> service.exchange("   ", "jwt", null))
+                .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
         when(verifier.parseStructure("bad")).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.exchange("DEMO", "bad", null)).isInstanceOf(TrustException.class);
+        assertThatThrownBy(() -> service.exchange("DEMO", "bad", null))
+                .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
 
         ParsedJwt blankIss = new ParsedJwt(OidcJwsAlgorithm.RS256, "k1", "a.b", "sig", Map.of("iss", "   "));
         when(verifier.parseStructure("blank-iss")).thenReturn(Optional.of(blankIss));
-        assertThatThrownBy(() -> service.exchange("DEMO", "blank-iss", null)).isInstanceOf(TrustException.class);
+        assertThatThrownBy(() -> service.exchange("DEMO", "blank-iss", null))
+                .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
 
         ParsedJwt noIss = new ParsedJwt(OidcJwsAlgorithm.RS256, "k1", "a.b", "sig", Map.of());
         when(verifier.parseStructure("no-iss")).thenReturn(Optional.of(noIss));
-        assertThatThrownBy(() -> service.exchange("DEMO", "no-iss", null)).isInstanceOf(TrustException.class);
+        assertThatThrownBy(() -> service.exchange("DEMO", "no-iss", null))
+                .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
 
         ParsedJwt validParsed = new ParsedJwt(OidcJwsAlgorithm.RS256, "k1", "a.b", "sig",
                 Map.of("iss", "https://idp.example"));
         when(verifier.parseStructure("good")).thenReturn(Optional.of(validParsed));
         when(trustService.listActiveByProjectAndIssuer("DEMO", "https://idp.example")).thenReturn(List.of());
-        assertThatThrownBy(() -> service.exchange("DEMO", "good", null)).isInstanceOf(TrustException.class);
+        assertThatThrownBy(() -> service.exchange("DEMO", "good", null))
+                .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
 
         // TTL clamping (min 60s, max 3600s, default 900s) + upload-only vs sync scopes
         OidcTrustPolicy uploadPol = new OidcTrustPolicy("tp_up", "DEMO", "Up", "https://idp.example", "aud",
@@ -550,7 +547,8 @@ class CiServicesAndScreensBoundaryTest {
                     "repo:acme/*", List.of(), 0, 0, null, null, OidcTrustState.ACTIVE, 0L, ACTOR.value(), NOW, ACTOR.value(), NOW);
             when(trustService.listActiveByProjectAndIssuer("DEMO", "https://idp.example")).thenReturn(List.of(p));
             when(verifier.verifyAgainst(validParsed, p)).thenReturn(Optional.empty());
-            assertThatThrownBy(() -> service.exchange("DEMO", "good", 900)).isInstanceOf(TrustException.class);
+            assertThatThrownBy(() -> service.exchange("DEMO", "good", 900))
+                    .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
         }
 
         // authenticate boundaries

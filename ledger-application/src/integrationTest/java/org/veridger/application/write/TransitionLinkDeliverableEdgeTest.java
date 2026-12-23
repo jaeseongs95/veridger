@@ -3,11 +3,14 @@
 package org.veridger.application.write;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
@@ -25,14 +28,15 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.IssueSpecLink;
 import org.veridger.domain.model.SpecTaskLink;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.EntityId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
@@ -41,9 +45,11 @@ import org.veridger.domain.value.TaskId;
  * Edge, boundary, and error-path tests for {@link TransitionOperation}, {@link LinkOperation}, and
  * {@link RecordDeliverableOperation}.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class TransitionLinkDeliverableEdgeTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8914")
     @Test
     @DisplayName("Transition validates malformed or missing IDs, unknown target states, evidence sha256, reverse merge order, and merge replay")
     void transitionValidationReverseMergeAndReplay(Scenario s) {
@@ -56,11 +62,13 @@ class TransitionLinkDeliverableEdgeTest {
         TransitionService transitions = s.bean(TransitionService.class);
 
         // Malformed IDs across all 4 entities
-        for (String entity : List.of("issue", "spec", "task", "criterion")) {
-            String malformed = "issue".equals(entity) ? "not-an-issue" : "   ";
-            Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
-                    new TransitionCommand(Scenario.uuid(), entity, malformed, 1L, "OPEN", Scenario.REASON, null, null,
-                            null)), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
+                "not-an-issue", 1L, "OPEN", Scenario.REASON, null, null, null)), "issue_id",
+                ValidationReason.ISSUE_ID_FORMAT);
+        for (String entity : List.of("spec", "task", "criterion")) {
+            Expect.refused(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), entity,
+                    "   ", 1L, "OPEN", Scenario.REASON, null, null, null)), entity + "_id", ValidationReason.MUST_BE_ID,
+                    String.valueOf(EntityId.MAX_LENGTH));
         }
 
         // Not-found IDs across all 4 entities
@@ -74,48 +82,48 @@ class TransitionLinkDeliverableEdgeTest {
                 s.move("criterion", s.criterionId("99"), 1, "ACTIVE", null)), LookupCode.NOT_FOUND);
 
         // Unknown target states on spec, task, and criterion
-        Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
-                s.move("spec", spec.id(), 1, "BOGUS", null)), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
-                s.move("task", task.id(), 1, "BOGUS", null)), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
-                s.move("criterion", crit.id(), 1, "BOGUS", null)), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> transitions.transition(Scenario.AUTHOR,
+                s.move("spec", spec.id(), 1, "BOGUS", null)), "to", ValidationReason.UNKNOWN_VALUE, "BOGUS");
+        Expect.refused(() -> transitions.transition(Scenario.AUTHOR,
+                s.move("task", task.id(), 1, "BOGUS", null)), "to", ValidationReason.UNKNOWN_VALUE, "BOGUS");
+        Expect.refused(() -> transitions.transition(Scenario.AUTHOR,
+                s.move("criterion", crit.id(), 1, "BOGUS", null)), "to", ValidationReason.UNKNOWN_VALUE, "BOGUS");
 
         // Missing expected_version fails REQUIRED
         ValidationException missingVer = (ValidationException) Expect.failure(() -> transitions.transition(
                 Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue", issue1.id(), null, "DISPUTED",
                         Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR))),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(missingVer.issues().getFirst().path()).isEqualTo("expected_version");
+        assertThat(missingVer).satisfies(refusal("expected_version", ValidationReason.REQUIRED));
 
         // Blank mergedInto normalizes to null (-> MERGE_TARGET_INVALID); malformed mergedInto fails validation
         Expect.fails(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
                 issue1.id(), 1L, "MERGED", Scenario.REASON, null, null, "   ", null)),
                 TransitionCode.MERGE_TARGET_INVALID);
-        Expect.fails(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
-                issue1.id(), 1L, "MERGED", Scenario.REASON, null, null, "bad-target", null)),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
+                issue1.id(), 1L, "MERGED", Scenario.REASON, null, null, "bad-target", null)), "issue_id",
+                ValidationReason.ISSUE_ID_FORMAT);
 
         // Valid 64-hex evidence_sha256 without uri/attachment fails EVIDENCE_REQUIRED; uri+sha without attachment fails attachment guard; with attachment succeeds
         String sha = "a".repeat(64);
         Expect.fails(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
                 issue1.id(), 1L, "DISPUTED", Scenario.REASON, null, sha, null, null)),
                 TransitionCode.EVIDENCE_REQUIRED);
-        Expect.fails(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
-                issue1.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, sha, null, null)),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
+                issue1.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, sha, null, null)), "attachment_id",
+                ValidationReason.REQUIRED);
         TransitionResult disputed = transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(),
                 "issue", issue1.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, sha, null,
                 s.archivedAttachment(Scenario.AUTHOR)));
         assertThat(disputed.to()).isEqualTo("DISPUTED");
-        assertThat(s.historyRow(disputed.historyId()).evidenceSha256().hex()).isEqualTo(sha);
+        assertThat(Objects.requireNonNull(s.historyRow(disputed.historyId()).evidenceSha256()).hex()).isEqualTo(sha);
 
         // Reverse merge order (issue2 > issue1) locks target before source, and replay of MERGED uses targetsAnswered
         TransitionCommand reverseMerge = new TransitionCommand(Scenario.uuid(), "issue", issue2.id(), 1L, "MERGED",
                 Scenario.REASON, null, null, issue1.id(), null);
         TransitionResult merged = transitions.transition(Scenario.AUTHOR, reverseMerge);
         assertThat(merged.to()).isEqualTo("MERGED");
-        assertThat(s.issue(issue2.id()).mergedInto().value()).isEqualTo(issue1.id());
+        assertThat(Objects.requireNonNull(s.issue(issue2.id()).mergedInto()).value()).isEqualTo(issue1.id());
         assertThat(transitions.transition(Scenario.AUTHOR, reverseMerge)).isEqualTo(merged);
 
         // Replay of a spec review reversal exercises targetsAnswered(reviewReversal=true)
@@ -131,6 +139,7 @@ class TransitionLinkDeliverableEdgeTest {
         assertThat(reviews.review(reviewer, reversalCmd)).isEqualTo(reversed);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8915")
     @Test
     @DisplayName("Link handles null or unknown kinds, duplicate add, absent unlink, multi-link filtering, and latestCreator fallbacks")
     void linkEdgeCasesMultiLinkFilteringAndLatestCreatorFallbacks(Scenario s) {
@@ -146,26 +155,26 @@ class TransitionLinkDeliverableEdgeTest {
         LinkService links = s.bean(LinkService.class);
 
         // Null kind fails unknownKind validation
-        Expect.fails(() -> links.link(Scenario.AUTHOR,
-                new LinkCommand(Scenario.uuid(), null, i1.id(), t1.id(), Scenario.REASON, false)),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> links.link(Scenario.AUTHOR,
+                new LinkCommand(Scenario.uuid(), null, i1.id(), t1.id(), Scenario.REASON, false)), "kind",
+                ValidationReason.UNKNOWN_VALUE, "null");
 
         // Unknown relation kind in a batch exercises directionOf orElseThrow
-        Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.Link("nonexistent_rel", i1.id(), i2.id(), Scenario.REASON, false))),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
+                List.of(new BatchOpInput.Link("nonexistent_rel", i1.id(), i2.id(), Scenario.REASON, false))), "kind",
+                ValidationReason.UNKNOWN_VALUE, "nonexistent_rel");
 
         // Duplicate link add -> NOTHING_CHANGES across all link kinds
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", i1.id(), t1.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", i1.id(), t2.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_spec", i1.id(), sp1.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "spec_task", sp1.id(), t1.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_task", crit.id(), t1.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_issue", crit.id(), i1.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_spec", crit.id(), sp1.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "blocks", i1.id(), i2.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "blocks", i1.id(), i3.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "caused_by", i1.id(), i2.id(), Scenario.REASON, false));
+        s.link("issue_task", i1.id(), t1.id());
+        s.link("issue_task", i1.id(), t2.id());
+        s.link("issue_spec", i1.id(), sp1.id());
+        s.link("spec_task", sp1.id(), t1.id());
+        s.link("criterion_task", crit.id(), t1.id());
+        s.link("criterion_issue", crit.id(), i1.id());
+        s.link("criterion_spec", crit.id(), sp1.id());
+        s.link("blocks", i1.id(), i2.id());
+        s.link("blocks", i1.id(), i3.id());
+        s.link("caused_by", i1.id(), i2.id());
 
         Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "issue_task", i1.id(), t1.id(), Scenario.REASON, false)),
@@ -203,7 +212,8 @@ class TransitionLinkDeliverableEdgeTest {
                 TransitionCode.NOTHING_CHANGES);
 
         // latestCreator in batch when link predates batch (buffered is empty, skips CORRECT row, finds LINK)
-        long sp1LinkHistory = s.history(HistoryEntity.ISSUE_SPEC, i1.id() + "|" + sp1.id()).getFirst().id();
+        long sp1LinkHistory = Objects.requireNonNull(
+                s.history(HistoryEntity.ISSUE_SPEC, i1.id() + "|" + sp1.id()).getFirst().id());
         s.bean(CorrectService.class).correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), sp1LinkHistory, Scenario.REASON));
         BatchResult batchUnlink = s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
@@ -242,6 +252,7 @@ class TransitionLinkDeliverableEdgeTest {
                 .isEqualTo(Scenario.REVIEWER);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8916")
     @Test
     @DisplayName("Deliverable handles soleDeliverable fallback, replay scopes, missing attachment, and completed spec/task owner transitions")
     void deliverableSoleFallbackReplayScopesAndCompletedTargets(Scenario s) {
@@ -253,15 +264,15 @@ class TransitionLinkDeliverableEdgeTest {
         String ref = Scenario.ref('e');
 
         // Missing attachment on new deliverable fails across issue, spec, and task
-        Expect.fails(() -> deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
+        Expect.refused(() -> deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
                 "issue", issue.id(), "code_change", ref, Scenario.REASON, "repo/a", "sum", null, null, null, false)),
-                ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
+                "attachment_id", ValidationReason.REQUIRED);
+        Expect.refused(() -> deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
                 "spec", spec.id(), "document", ref, Scenario.REASON, "repo/a", "sum", null, null, null, false)),
-                ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
+                "attachment_id", ValidationReason.REQUIRED);
+        Expect.refused(() -> deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
                 "task", task.id(), "code_change", ref, Scenario.REASON, "repo/a", "sum", null, null, null, false)),
-                ValidationCode.VALIDATION_FAILED);
+                "attachment_id", ValidationReason.REQUIRED);
 
         // Create deliverable with location="repo/a" + blank checkResult/checkedAt; replay after amendment uses DELIVERABLE_ADD
         String creatorOnly = s.actorWith("deliverable_create");
@@ -296,21 +307,19 @@ class TransitionLinkDeliverableEdgeTest {
         assertThat(s.bean(DeliverableRepository.class)
                 .findByTargetEntityAndTargetIdOrderById(DeliverableTarget.ISSUE, issue.id())).hasSize(3);
 
-        // Clear issue owner to null then amend -> covers oldOwner==null && newOwner==null branch
-        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", issue.id(), s.issue(issue.id()).version(),
-                Map.of("owner_actor_id", "")));
+        // No deliverable completed the issue, so it has no owner yet, and an amendment gives it none
         RecordDeliverableResult amendedNoOwner = deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(
                 Scenario.uuid(), "issue", issue.id(), "code_change", ref, Scenario.REASON, "repo/b", "second",
                 "chk-b", "passed", null, false));
         assertThat(amendedNoOwner.ownerActorId()).isNull();
         assertThat(amendedNoOwner.transitionHistoryId()).isNull();
 
-        // Spec: markDone=false keeps PLANNED; markDone=true completes; further deliverables on COMPLETED cover same-owner (op==null) and different-owner (EDIT)
+        // Spec: markDone=false keeps PLANNED; markDone=true completes; further deliverables on COMPLETED, by the owner and by another session, leave the owner
         RecordDeliverableResult specKeepPlanned = deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(
                 Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "spec", spec.id(), "document",
                         Scenario.ref('1'), Scenario.REASON, "repo/s", "draft", null, null, null, false)));
         assertThat(specKeepPlanned.targetState()).isEqualTo(SpecStatus.PLANNED.name());
-        assertThat(s.historyRow(specKeepPlanned.transitionHistoryId()).op()).isEqualTo(HistoryOp.EDIT);
+        assertThat(specKeepPlanned.transitionHistoryId()).isNull();
 
         RecordDeliverableResult specComplete = deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(
                 Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "spec", spec.id(), "document",
@@ -324,11 +333,11 @@ class TransitionLinkDeliverableEdgeTest {
 
         RecordDeliverableResult specDiffOwner = deliv.recordDeliverable(Scenario.REVIEWER, s.withEvidence(
                 Scenario.REVIEWER, new RecordDeliverableCommand(Scenario.uuid(), "spec", spec.id(), "document",
-                        Scenario.ref('4'), Scenario.REASON, "repo/s", "by-rev", null, null, null, true)));
-        assertThat(s.historyRow(specDiffOwner.transitionHistoryId()).op()).isEqualTo(HistoryOp.EDIT);
-        assertThat(specDiffOwner.ownerActorId()).isEqualTo(Scenario.REVIEWER);
+                        Scenario.ref('4'), Scenario.REASON, "repo/s", "by-rev", null, null, null, false)));
+        assertThat(specDiffOwner.transitionHistoryId()).isNull();
+        assertThat(specDiffOwner.ownerActorId()).isEqualTo(Scenario.AUTHOR);
 
-        // Task: markDone=false keeps PLANNED; markDone=true completes; further deliverables on COMPLETED cover same-owner and different-owner
+        // Task: markDone=false keeps PLANNED; markDone=true completes; further deliverables on COMPLETED leave the owner
         RecordDeliverableResult taskKeepPlanned = deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(
                 Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "task", task.id(), "code_change",
                         Scenario.ref('5'), Scenario.REASON, "repo/t", "wip", null, null, null, false)));
@@ -346,8 +355,8 @@ class TransitionLinkDeliverableEdgeTest {
 
         RecordDeliverableResult taskDiffOwner = deliv.recordDeliverable(Scenario.REVIEWER, s.withEvidence(
                 Scenario.REVIEWER, new RecordDeliverableCommand(Scenario.uuid(), "task", task.id(), "code_change",
-                        Scenario.ref('8'), Scenario.REASON, "repo/t", "by-rev", null, null, null, true)));
-        assertThat(s.historyRow(taskDiffOwner.transitionHistoryId()).op()).isEqualTo(HistoryOp.EDIT);
-        assertThat(taskDiffOwner.ownerActorId()).isEqualTo(Scenario.REVIEWER);
+                        Scenario.ref('8'), Scenario.REASON, "repo/t", "by-rev", null, null, null, false)));
+        assertThat(taskDiffOwner.transitionHistoryId()).isNull();
+        assertThat(taskDiffOwner.ownerActorId()).isEqualTo(Scenario.AUTHOR);
     }
 }

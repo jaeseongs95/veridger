@@ -4,8 +4,11 @@ package org.veridger.mcp.support;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 
@@ -21,13 +24,37 @@ public final class Calls {
         return UUID.randomUUID().toString();
     }
 
+    /** The arguments that the name and value pairs give, in their order. */
+    public static Map<String, Object> pairs(Object... pairs) {
+        Map<String, Object> arguments = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            arguments.put((String) pairs[i], pairs[i + 1]);
+        }
+        return arguments;
+    }
+
+    /**
+     * The arguments of a write call from name and value pairs, with a fresh operation key, the author, and the standard
+     * reason unless the pairs give one.
+     */
+    public static Map<String, Object> write(String author, Object... pairs) {
+        Map<String, Object> arguments = pairs(pairs);
+        arguments.putIfAbsent("reason", Scenario.REASON);
+        arguments.put("operationKey", freshKey());
+        arguments.put("_hostAttestation", author);
+        return arguments;
+    }
+
     /** {@code fields} object used inside {@code save} operations of {@code ledger_batch}. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record Fields(String projectId, String parentId, String title, String category, String severity,
-            String symptom, String rootCause, String summary, String acceptanceCriteria, String priority,
-            String ownerActorId, String purpose, String successCondition, String originRef, String originQuote,
-            String milestone, String goalLabel, String code, String criterionText) {
+    public record Fields(@Nullable String projectId, @Nullable String parentId, @Nullable String title,
+            @Nullable String category, @Nullable String severity, @Nullable String symptom,
+            @Nullable String rootCause, @Nullable String summary, @Nullable String acceptanceCriteria,
+            @Nullable String priority, @Nullable String ownerActorId, @Nullable String purpose,
+            @Nullable String successCondition, @Nullable String originRef, @Nullable String originQuote,
+            @Nullable String milestone, @Nullable String goalLabel, @Nullable String code,
+            @Nullable String criterionText) {
 
         public static Fields issue(String projectId, String title) {
             return new Fields(projectId, null, title, "ARC", "P2", "symptom of " + title, "cause of " + title,
@@ -48,21 +75,17 @@ public final class Calls {
             return new Fields(projectId, null, null, null, null, null, null, null, null, null, null, null, null,
                     null, null, milestone, null, code, "criterion " + code);
         }
-
-        public static Fields titled(String title) {
-            return new Fields(null, null, title, null, null, null, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null);
-        }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record IssueSave(String projectId, String title, String category, String severity, String symptom,
-            String rootCause, String ownerActorId, String id, Long expectedVersion, String reason,
-            @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record IssueSave(@Nullable String projectId, @Nullable String title, @Nullable String category,
+            @Nullable String severity, @Nullable String symptom, @Nullable String rootCause,
+            @Nullable String ownerActorId, @Nullable String id, @Nullable Long expectedVersion,
+            @Nullable String reason, @JsonProperty("operationKey") @Nullable String operationKey,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static IssueSave create(String projectId, String title, String author) {
+        public static IssueSave create(String projectId, String title, @Nullable String author) {
             return new IssueSave(projectId, title, "ARC", "P2", "symptom of " + title, "cause of " + title,
                     null, null, null, Scenario.REASON, freshKey(), author);
         }
@@ -90,12 +113,14 @@ public final class Calls {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record SpecSave(String projectId, String parentId, String title, String summary, String acceptanceCriteria,
-            String priority, String ownerActorId, String originRef, String originQuote, String id,
-            Long expectedVersion, String reason, @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record SpecSave(@Nullable String projectId, @Nullable String parentId, @Nullable String title,
+            @Nullable String summary, @Nullable String acceptanceCriteria, @Nullable String priority,
+            @Nullable String ownerActorId, @Nullable String originRef, @Nullable String originQuote,
+            @Nullable String id, @Nullable Long expectedVersion, @Nullable String reason,
+            @JsonProperty("operationKey") @Nullable String operationKey,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static SpecSave create(String projectId, String title, String author) {
+        public static SpecSave create(String projectId, String title, @Nullable String author) {
             return new SpecSave(projectId, null, title, "summary of " + title, "criteria of " + title, "P1", null,
                     null, null, null, null, Scenario.REASON, freshKey(), author);
         }
@@ -113,12 +138,13 @@ public final class Calls {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record TaskSave(String projectId, String title, String purpose, String successCondition,
-            String ownerActorId, String originRef, String originQuote, String id, Long expectedVersion, String reason,
-            @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record TaskSave(@Nullable String projectId, @Nullable String title, @Nullable String purpose,
+            @Nullable String successCondition, @Nullable String ownerActorId, @Nullable String originRef,
+            @Nullable String originQuote, @Nullable String id, @Nullable Long expectedVersion,
+            @Nullable String reason, @JsonProperty("operationKey") @Nullable String operationKey,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static TaskSave create(String projectId, String title, String author) {
+        public static TaskSave create(String projectId, String title, @Nullable String author) {
             return new TaskSave(projectId, title, "purpose of " + title, "success of " + title, null, null, null,
                     null, null, Scenario.REASON, freshKey(), author);
         }
@@ -136,30 +162,28 @@ public final class Calls {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record CriterionSave(String projectId, String id, String milestone, String goalLabel, String code,
-            String criterionText, Long expectedVersion, String reason,
-            @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record CriterionSave(@Nullable String projectId, @Nullable String id, @Nullable String milestone,
+            @Nullable String goalLabel, @Nullable String code, @Nullable String criterionText,
+            @Nullable Long expectedVersion, @Nullable String reason,
+            @JsonProperty("operationKey") @Nullable String operationKey,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
         public static CriterionSave create(String projectId, String id, String milestone, String code,
-                String author) {
+                @Nullable String author) {
             return new CriterionSave(projectId, id, milestone, null, code, "criterion " + code, null,
                     Scenario.REASON, freshKey(), author);
-        }
-
-        public static CriterionSave editText(String id, long version, String text, String author) {
-            return new CriterionSave(null, id, null, null, null, text, version, Scenario.REASON, freshKey(), author);
         }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record Transition(String entity, String id, Long expectedVersion, String to, String reason,
-            String evidenceUri, String evidenceSha256, String mergedInto,
-            @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record Transition(@Nullable String entity, @Nullable String id, @Nullable Long expectedVersion,
+            @Nullable String to, @Nullable String reason, @Nullable String evidenceUri,
+            @Nullable String evidenceSha256, @Nullable String mergedInto,
+            @JsonProperty("operationKey") @Nullable String operationKey,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static Transition of(String entity, String id, long version, String to, String author) {
+        public static Transition of(String entity, String id, long version, String to, @Nullable String author) {
             return new Transition(entity, id, version, to, Scenario.REASON, null, null, null, freshKey(), author);
         }
 
@@ -171,14 +195,16 @@ public final class Calls {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record RecordDeliverable(String targetEntity, String targetId, String kind, String deliverableRef,
-            String summary, String reason, String location, String checkRef, String checkResult, String checkedAt,
-            Boolean markDone, @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record RecordDeliverable(@Nullable String targetEntity, @Nullable String targetId, @Nullable String kind,
+            @Nullable String deliverableRef, @Nullable String summary, @Nullable String reason,
+            @Nullable String location, @Nullable String checkRef, @Nullable String checkResult,
+            @Nullable String checkedAt, @Nullable Boolean markDone,
+            @JsonProperty("operationKey") @Nullable String operationKey,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static RecordDeliverable ofIssue(String issueId, String deliverableRef, String author) {
+        public static RecordDeliverable ofIssue(String issueId, String deliverableRef, @Nullable String author) {
             return new RecordDeliverable("issue", issueId, "document", deliverableRef,
-                    "deliverable summary for " + issueId, Scenario.REASON, "vault/docs", null, null, null, null,
+                    "deliverable summary for " + issueId, Scenario.REASON, "vault/docs", null, null, null, true,
                     freshKey(), author);
         }
 
@@ -191,32 +217,34 @@ public final class Calls {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record RecordCase(String issueId, String observation, String reason, String evidence, String sourceQuote,
-            String observedAt, @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record RecordCase(@Nullable String issueId, @Nullable String observation, @Nullable String reason,
+            @Nullable String evidence, @Nullable String sourceQuote, @Nullable String observedAt,
+            @JsonProperty("operationKey") @Nullable String operationKey,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static RecordCase of(String issueId, String observation, String author) {
+        public static RecordCase of(String issueId, String observation, @Nullable String author) {
             return new RecordCase(issueId, observation, Scenario.REASON, null, null, null, freshKey(), author);
         }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record Link(String kind, String a, String b, String reason, Boolean remove,
-            @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record Link(@Nullable String kind, @Nullable String a, @Nullable String b, @Nullable String reason,
+            @Nullable Boolean remove, @JsonProperty("operationKey") @Nullable String operationKey,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static Link of(String kind, String a, String b, String author) {
+        public static Link of(String kind, String a, String b, @Nullable String author) {
             return new Link(kind, a, b, Scenario.REASON, null, freshKey(), author);
         }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record Correct(Long historyId, String reason, @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record Correct(@Nullable Long historyId, @Nullable String reason,
+            @JsonProperty("operationKey") @Nullable String operationKey,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static Correct of(long historyId, String author) {
+        public static Correct of(long historyId, @Nullable String author) {
             return new Correct(historyId, Scenario.REASON, freshKey(), author);
         }
     }
@@ -224,18 +252,15 @@ public final class Calls {
     /** One operation inside {@code ledger_batch}. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record Op(String op, String entity, String id, Long expectedVersion, String to, String reason,
-            Fields fields, String evidenceUri, String targetEntity, String targetId, String deliverableRef,
-            String summary, String location, String issueId, String observation, String kind, String a, String b,
-            Long historyId) {
+    public record Op(@Nullable String op, @Nullable String entity, @Nullable String id, @Nullable Long expectedVersion,
+            @Nullable String to, @Nullable String reason, @Nullable Fields fields, @Nullable String evidenceUri,
+            @Nullable String targetEntity, @Nullable String targetId, @Nullable String deliverableRef,
+            @Nullable String summary, @Nullable String location, @Nullable String issueId,
+            @Nullable String observation, @Nullable String kind, @Nullable String a, @Nullable String b,
+            @Nullable Long historyId) {
 
         public static Op save(String entity, Fields fields) {
             return new Op("save", entity, null, null, null, Scenario.REASON, fields, null, null, null, null, null,
-                    null, null, null, null, null, null, null);
-        }
-
-        public static Op saveWithId(String entity, String id, Fields fields) {
-            return new Op("save", entity, id, null, null, Scenario.REASON, fields, null, null, null, null, null,
                     null, null, null, null, null, null, null);
         }
 
@@ -268,15 +293,11 @@ public final class Calls {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record Batch(List<Op> ops, @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record Batch(@Nullable List<Op> ops, @JsonProperty("operationKey") @Nullable String operationKey,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static Batch of(String author, Op... ops) {
+        public static Batch of(@Nullable String author, Op... ops) {
             return new Batch(List.of(ops), freshKey(), author);
-        }
-
-        public Batch withOperationKey(String newKey) {
-            return new Batch(ops, newKey, hostAttestation);
         }
     }
 
@@ -288,17 +309,13 @@ public final class Calls {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record Review(String entity, String id, Long expectedVersion, String to, String reason,
-            String evidenceUri, String evidenceSha256, @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record Review(@Nullable String entity, @Nullable String id, @Nullable Long expectedVersion,
+            @Nullable String to, @Nullable String reason, @Nullable String evidenceUri,
+            @Nullable String evidenceSha256, @JsonProperty("operationKey") @Nullable String operationKey,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static Review of(String entity, String id, long version, String to, String author) {
+        public static Review of(String entity, String id, long version, String to, @Nullable String author) {
             return new Review(entity, id, version, to, Scenario.REASON, Scenario.EVIDENCE, null, freshKey(), author);
-        }
-
-        public Review withoutEvidence() {
-            return new Review(entity, id, expectedVersion, to, reason, null, evidenceSha256, operationKey,
-                    hostAttestation);
         }
     }
 
@@ -308,9 +325,10 @@ public final class Calls {
     public record RecordVerification(String projectId, List<java.util.Map<String, Object>> targets,
             String methodSummary, List<java.util.Map<String, Object>> items, String result, String reason,
             @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static RecordVerification of(String projectId, String entity, String targetId, String author) {
+        public static RecordVerification of(String projectId, String entity, String targetId,
+                @Nullable String author) {
             return new RecordVerification(projectId,
                     List.of(java.util.Map.of("entity", entity, "id", targetId)),
                     "Checked the seeded record.",
@@ -325,9 +343,9 @@ public final class Calls {
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record AdrSave(String projectId, String title, String context, String reason,
             @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static AdrSave create(String projectId, String title, String author) {
+        public static AdrSave create(String projectId, String title, @Nullable String author) {
             return new AdrSave(projectId, title, "context of " + title, Scenario.REASON, freshKey(), author);
         }
     }
@@ -335,33 +353,33 @@ public final class Calls {
     /** A single project-owned test case ({@code ledger_test_case_save}). */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record TestCaseSave(String projectId, String id, Long expectedVersion, String kind, String title,
-            String purpose, String preconditions, String steps, String expectedResult, String priority, String testRef,
-            String framework, String sourcePath, List<String> tags, String state, List<String> milestoneIds,
-            List<String> milestones, String reason, @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record TestCaseSave(@Nullable String projectId, @Nullable String id, @Nullable Long expectedVersion,
+            @Nullable String kind, @Nullable String title, @Nullable String purpose, @Nullable String preconditions,
+            @Nullable String inputs, @Nullable String steps, @Nullable String expectedResult,
+            @Nullable String postconditions, @Nullable String environment, @Nullable String priority,
+            @Nullable List<String> tags, @Nullable String state, @Nullable List<String> milestoneIds,
+            @Nullable List<String> milestones, @Nullable List<String> specIds, @Nullable String reason,
+            @JsonProperty("operationKey") @Nullable String operationKey,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static TestCaseSave create(String projectId, String kind, String title, String purpose, String author) {
+        public static TestCaseSave create(String projectId, String kind, String title, String purpose,
+                @Nullable String author) {
             return new TestCaseSave(projectId, null, null, kind, title, purpose, null, null, null, null, null, null,
-                    null, null, null, null, null, Scenario.REASON, freshKey(), author);
+                    null, null, null, null, null, null, Scenario.REASON, freshKey(), author);
         }
     }
 
-    /** Automated test cases synced into a project catalog ({@code ledger_test_sync}). */
+    /** The tests of a suite, each with the number of the case it checks ({@code ledger_test_sync}). */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record TestSync(String projectId, String milestone, List<java.util.Map<String, Object>> cases,
+    public record TestSync(String projectId, String milestone, String suite, List<java.util.Map<String, Object>> tests,
             String reason, @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static TestSync of(String projectId, String milestone, List<String> refs, String author) {
-            return new TestSync(projectId, milestone,
-                    refs.stream().map(ref -> java.util.Map.<String, Object>of(
-                            "kind", "UNIT",
-                            "test_ref", ref,
-                            "title", "Test " + ref,
-                            "purpose", "Verify " + ref,
-                            "framework", "junit")).toList(),
+        /** One unit test for each of {@code caseIds}. */
+        public static TestSync of(String projectId, String milestone, List<String> caseIds, @Nullable String author) {
+            return new TestSync(projectId, milestone, "backend",
+                    caseIds.stream().map(id -> TestCaseCalls.test("demo.CaseTest.checks(" + id + ")", "UNIT", id)).toList(),
                     Scenario.REASON, freshKey(), author);
         }
     }
@@ -371,18 +389,18 @@ public final class Calls {
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record TestResults(String projectId, String milestone, List<java.util.Map<String, Object>> results,
             String reason, @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static TestResults pass(String projectId, String milestone, String testRef, String author) {
+        public static TestResults pass(String projectId, String milestone, String caseId, @Nullable String author) {
             return new TestResults(projectId, milestone,
-                    List.of(java.util.Map.of("test_ref", testRef, "outcome", "PASS")), Scenario.REASON,
+                    List.of(java.util.Map.of("case_id", caseId, "outcome", "PASS")), Scenario.REASON,
                     freshKey(), author);
         }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record Whoami(@JsonProperty("_hostAttestation") String hostAttestation) {
+    public record Whoami(@JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
         public static Whoami as(String author) {
             return new Whoami(author);
@@ -395,13 +413,14 @@ public final class Calls {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record RulePropose(String projectId, String setCode, String action, String targetRuleId, String title,
-            String body, String level, List<String> phases, String role, String kind, String adrRef,
-            String sourceQuote, String overridesRuleId, String reason,
-            @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record RulePropose(@Nullable String projectId, @Nullable String setCode, @Nullable String action,
+            @Nullable String targetRuleId, @Nullable String title, @Nullable String body, @Nullable String level,
+            @Nullable List<String> phases, @Nullable String role, @Nullable String kind, @Nullable String adrRef,
+            @Nullable String sourceQuote, @Nullable String overridesRuleId, @Nullable String reason,
+            @JsonProperty("operationKey") @Nullable String operationKey,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static RulePropose add(String projectId, String setCode, String title, String author) {
+        public static RulePropose add(String projectId, String setCode, String title, @Nullable String author) {
             return new RulePropose(projectId, setCode, "ADD", null, title, "Body for " + title, "SHOULD",
                     List.of("GENERAL"), "ALL", "PROCESS", null, null, null, Scenario.REASON, freshKey(), author);
         }
@@ -409,20 +428,20 @@ public final class Calls {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record RulesAck(String projectId, Long rulesRev, String rulesSha256,
+    public record RulesAck(String projectId, Long rulesRev, @Nullable String rulesSha256,
             @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static RulesAck of(String projectId, long rev, String sha256, String author) {
+        public static RulesAck of(String projectId, long rev, @Nullable String sha256, @Nullable String author) {
             return new RulesAck(projectId, rev, sha256, freshKey(), author);
         }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record RuleDrafts(String projectId, @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record RuleDrafts(String projectId, @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static RuleDrafts of(String projectId, String author) {
+        public static RuleDrafts of(String projectId, @Nullable String author) {
             return new RuleDrafts(projectId, author);
         }
     }
@@ -431,9 +450,10 @@ public final class Calls {
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record RuleDecide(String projectId, String proposalId, String decision, String reason,
             Long expectedVersion, @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static RuleDecide reject(String projectId, String proposalId, long expectedVersion, String author) {
+        public static RuleDecide reject(String projectId, String proposalId, long expectedVersion,
+                @Nullable String author) {
             return new RuleDecide(projectId, proposalId, "REJECT", Scenario.REASON, expectedVersion, freshKey(),
                     author);
         }
@@ -443,9 +463,9 @@ public final class Calls {
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record RulesPublish(String projectId, Long expectedDraftRev, String reason,
             @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static RulesPublish of(String projectId, long expectedDraftRev, String author) {
+        public static RulesPublish of(String projectId, long expectedDraftRev, @Nullable String author) {
             return new RulesPublish(projectId, expectedDraftRev, Scenario.REASON, freshKey(), author);
         }
     }
@@ -469,7 +489,7 @@ public final class Calls {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record Codes(String group, Boolean includeInactive, Integer maxRows) {
+    public record Codes(@Nullable String group, @Nullable Boolean includeInactive, @Nullable Integer maxRows) {
 
         public static Codes of(String group) {
             return new Codes(group, null, null);
@@ -478,7 +498,7 @@ public final class Calls {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record History(String project, Boolean includeBefore, Integer maxRows) {
+    public record History(@Nullable String project, @Nullable Boolean includeBefore, @Nullable Integer maxRows) {
 
         public static History of(String project) {
             return new History(project, null, null);

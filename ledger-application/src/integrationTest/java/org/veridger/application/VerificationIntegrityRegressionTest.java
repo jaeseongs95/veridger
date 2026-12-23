@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.VerificationScreens;
 import org.veridger.application.attachment.AttachmentFlow;
@@ -20,6 +22,7 @@ import org.veridger.application.read.VerificationReadService.ForTarget;
 import org.veridger.application.read.VerificationReadService.ListPage;
 import org.veridger.application.read.VerificationReadService.Query;
 import org.veridger.application.support.AttachmentContext;
+import org.veridger.application.support.Expect;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.Uploads;
 import org.veridger.application.write.CorrectCommand;
@@ -40,6 +43,7 @@ import org.veridger.database.repository.VerificationRepository.Item;
 import org.veridger.database.repository.VerificationRepository.Retraction;
 import org.veridger.database.repository.VerificationRepository.Stored;
 import org.veridger.database.repository.VerificationRepository.Target;
+import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.CheckOutcome;
@@ -56,9 +60,11 @@ import org.veridger.domain.value.OperationKey;
  * history project metadata, batched target hydration / screen loading query ceilings, and standing lookup beyond 200
  * retracted records.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class VerificationIntegrityRegressionTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8786")
     @Test
     @DisplayName("verification evidence attachment is accessible to non-uploader project members and excluded from unreferencedIds")
     void verificationEvidenceIsProjectAccessibleAndNotUnreferenced(Scenario s) {
@@ -83,15 +89,15 @@ class VerificationIntegrityRegressionTest {
         assertThat(attachments.unreferencedIds()).doesNotContain(attachmentId);
 
         // Non-uploader reviewer without Scope.READ is refused; once granted Scope.READ they can read status and file view.
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> uploads.attachmentStatus(Scenario.REVIEWER, attachmentId))
-                .isInstanceOf(org.veridger.domain.error.LookupException.class);
+        Expect.fails(() -> uploads.attachmentStatus(Scenario.REVIEWER, attachmentId), LookupCode.ARTIFACT_NOT_FOUND);
         s.grant(Scenario.REVIEWER, s.projectId(), "read");
         assertThat(uploads.attachmentStatus(Scenario.REVIEWER, attachmentId).attachmentId()).isEqualTo(attachmentId);
         assertThat(uploads.fileView(Scenario.REVIEWER, attachmentId, 0).attachment().id()).isEqualTo(attachmentId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8787")
     @Test
-    @DisplayName("HistoryQueryRepository.pageMeta resolves project IDs for VERIFICATION CREATE and CORRECT rows with or without history.project_id")
+    @DisplayName("HistoryQueryRepository.pageMeta gives VERIFICATION CREATE and CORRECT rows the project they store, and none to a row that stores none")
     void pageMetaResolvesVerificationCreateAndCorrectProjectIds(Scenario s) {
         String taskId = s.newTask("Task meta").id();
         RecordVerificationResult recorded = s.bean(RecordVerificationService.class).recordVerification(
@@ -110,7 +116,7 @@ class VerificationIntegrityRegressionTest {
         assertThat(meta.projects()).containsEntry(createHistoryId, s.projectId());
         assertThat(meta.projects()).containsEntry(retractHistoryId, s.projectId());
 
-        // Also verify fallback via verification.project_id when a legacy/synthetic history row has project_id IS NULL.
+        // the upgrade gives an older row its project; a row that has none is of none
         long syntheticHistoryId = s.ctx().tx(() -> {
             long id = s.bean(IdAllocator.class).next(Counter.HISTORY);
             s.bean(HistoryRepository.class).insert(new HistoryEntry(id, s.ctx().clock().instant(),
@@ -120,10 +126,10 @@ class VerificationIntegrityRegressionTest {
                     new OperationKey(UUID.randomUUID().toString()), null, null, null, null));
             return id;
         });
-        PageMeta fallbackMeta = historyQueries.pageMeta(List.of(syntheticHistoryId));
-        assertThat(fallbackMeta.projects()).containsEntry(syntheticHistoryId, s.projectId());
+        assertThat(historyQueries.pageMeta(List.of(syntheticHistoryId)).projects()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8788")
     @Test
     @DisplayName("VerificationReadService.detail, list, and VerificationScreens.verification stay within constant query ceilings regardless of target count")
     void verificationReadsAndScreensAvoidPerTargetNPlusOneQueries(Scenario s) {
@@ -166,6 +172,7 @@ class VerificationIntegrityRegressionTest {
                 .isLessThanOrEqualTo(20);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8789")
     @Test
     @DisplayName("VerificationReadService.forTarget resolves the latest standing verification even after more than 200 newer retracted records")
     void forTargetResolvesStandingVerificationBeyondTwoHundredRetractions(Scenario s) {
@@ -207,7 +214,7 @@ class VerificationIntegrityRegressionTest {
                 verifications.insertRetraction(new Retraction(verId, retractHid, "retracted verification record",
                         Scenario.AUTHOR, at.plusMillis(1)));
             }
-            return null;
+            return Boolean.TRUE;
         });
 
         ForTarget state = s.bean(VerificationReadService.class).forTarget(HistoryEntity.TASK, taskId, s.projectId(), 5);

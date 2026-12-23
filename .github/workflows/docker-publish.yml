@@ -1,0 +1,256 @@
+name: Docker Publish
+
+# Builds and publishes the Veridger container image (mcp-server, admin-web, and cli) to
+# ghcr.io/<repository> for a release tag that points at a commit of main.
+#
+# Two jobs separate repository code execution from registry publish credentials:
+#   build:   checks out the tag with contents: read only, validates the Gradle wrapper and tag,
+#            builds the image with docker build, and hands over the image tarball and SHA-256.
+#   publish: uses the Environment "release" (deployment branch main) with packages: write, and id-token and
+#            attestations: write for the signed build provenance. It checks out no repository code: it verifies the
+#            artifact checksum, loads the tarball, pushes the tags to GHCR, signs the provenance of the pushed digest,
+#            and records the digest in the summary.
+#
+# The version tag names this release. The major.minor tag moves only to the newest release of its line and latest only to
+# the newest release of all, so publishing an older release again never moves them back.
+#
+# Run manually after the release tag is pushed on main:
+#   gh workflow run docker-publish.yml --ref main -f tag=v18.0.0
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag on main to build and publish (for example v18.0.0)
+        required: true
+        type: string
+
+permissions: {}
+
+# One publication at a time: the choice of the moving tags depends on the releases that exist when the run starts.
+concurrency:
+  group: docker-publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build container image (no registry secret)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      major_minor: ${{ steps.meta.outputs.major_minor }}
+      revision: ${{ steps.meta.outputs.revision }}
+      moves_minor: ${{ steps.meta.outputs.moves_minor }}
+      moves_latest: ${{ steps.meta.outputs.moves_latest }}
+      tarball_sha256: ${{ steps.image.outputs.sha256 }}
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check the tag name
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The tag must look like v18.0.0."
+            exit 1
+          fi
+
+      - name: Checkout the tag
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Verify the tag belongs to main and matches build.gradle.kts
+        id: meta
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "The tag $TAG does not point at a commit of main."
+            exit 1
+          fi
+          version="$(sed -n 's/^version = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p' build.gradle.kts)"
+          if [[ "v$version" != "$TAG" ]]; then
+            echo "The tag $TAG does not match build.gradle.kts version $version."
+            exit 1
+          fi
+          major_minor="${version%.*}"
+          revision="$(git rev-parse HEAD)"
+          # the release versions tagged on main, oldest first; a pre-release tag does not have the form X.Y.Z
+          releases="$(git tag --list 'v*' --merged origin/main | sed -n 's/^v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' | sort -V)"
+          newest="$(tail -n 1 <<< "$releases")"
+          newest_of_line="$(awk -v line="$major_minor." 'index($0, line) == 1 { last = $0 } END { print last }' <<< "$releases")"
+          moves_latest=false
+          moves_minor=false
+          if [[ "$version" == "$newest" ]]; then moves_latest=true; fi
+          if [[ "$version" == "$newest_of_line" ]]; then moves_minor=true; fi
+          {
+            echo "version=$version"
+            echo "major_minor=$major_minor"
+            echo "revision=$revision"
+            echo "moves_minor=$moves_minor"
+            echo "moves_latest=$moves_latest"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build container image tarball and checksum
+        id: image
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          REVISION: ${{ steps.meta.outputs.revision }}
+        run: |
+          set -euo pipefail
+          created="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          docker build --pull \
+            --build-arg "VERIDGER_VERSION=$VERSION" \
+            --build-arg "VERIDGER_REVISION=$REVISION" \
+            --build-arg "VERIDGER_CREATED=$created" \
+            -t "veridger-build:$VERSION" \
+            .
+          mkdir -p "$RUNNER_TEMP/docker-image"
+          docker save -o "$RUNNER_TEMP/docker-image/veridger-image.tar" "veridger-build:$VERSION"
+          (cd "$RUNNER_TEMP/docker-image" && sha256sum -- veridger-image.tar > veridger-image.tar.sha256)
+          tarball_sha256="$(awk '{print $1}' "$RUNNER_TEMP/docker-image/veridger-image.tar.sha256")"
+          echo "sha256=$tarball_sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Upload container image artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: veridger-docker-image
+          path: ${{ runner.temp }}/docker-image
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: publish image to GHCR (no repository code runs here)
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ inputs.tag }}
+      VERSION: ${{ needs.build.outputs.version }}
+      MAJOR_MINOR: ${{ needs.build.outputs.major_minor }}
+      REVISION: ${{ needs.build.outputs.revision }}
+      MOVES_MINOR: ${{ needs.build.outputs.moves_minor }}
+      MOVES_LATEST: ${{ needs.build.outputs.moves_latest }}
+      EXPECTED_SHA256: ${{ needs.build.outputs.tarball_sha256 }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Validate release metadata
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid tag format."
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "v$VERSION" != "$TAG" ]]; then
+            echo "Version output does not match tag."
+            exit 1
+          fi
+          if [[ ! "$MAJOR_MINOR" =~ ^[0-9]+\.[0-9]+$ || "$VERSION" != "$MAJOR_MINOR."* ]]; then
+            echo "Major.minor output does not match version."
+            exit 1
+          fi
+          if [[ ! "$REVISION" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Revision output is not a 40-character commit SHA."
+            exit 1
+          fi
+          if [[ ! "$MOVES_MINOR" =~ ^(true|false)$ || ! "$MOVES_LATEST" =~ ^(true|false)$ ]]; then
+            echo "The outputs that say which tags move are missing or malformed."
+            exit 1
+          fi
+          if [[ ! "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Expected tarball SHA-256 output is missing or malformed."
+            exit 1
+          fi
+
+      - name: Download container image artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: veridger-docker-image
+          path: ${{ runner.temp }}/docker-image
+
+      - name: Verify image tarball and load it
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/docker-image"
+          [[ "$(cd "$dir" && ls -A | sort | tr '\n' ' ')" == "veridger-image.tar veridger-image.tar.sha256 " ]]
+          (cd "$dir" && sha256sum -c --strict veridger-image.tar.sha256)
+          actual_sha256="$(sha256sum -- "$dir/veridger-image.tar" | awk '{print $1}')"
+          if [[ "$actual_sha256" != "$EXPECTED_SHA256" ]]; then
+            echo "Tarball SHA-256 does not match build output."
+            exit 1
+          fi
+          docker load -i "$dir/veridger-image.tar"
+
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_ACTOR" --password-stdin
+
+      - name: Tag and push
+        id: push
+        run: |
+          set -euo pipefail
+          image="ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
+          tags=("$VERSION")
+          if [[ "$MOVES_MINOR" == "true" ]]; then tags+=("$MAJOR_MINOR"); fi
+          if [[ "$MOVES_LATEST" == "true" ]]; then tags+=("latest"); fi
+          for tag in "${tags[@]}"; do
+            docker tag "veridger-build:$VERSION" "$image:$tag"
+            docker push "$image:$tag"
+          done
+          reference="$(docker inspect --format='{{index .RepoDigests 0}}' "$image:$VERSION")"
+          digest="${reference#*@}"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "The registry returned no digest for the pushed image."
+            exit 1
+          fi
+          {
+            echo "image=$image"
+            echo "digest=$digest"
+            echo "tags=${tags[*]}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Sign the build provenance of the pushed digest
+        uses: actions/attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373 # v4.1.1
+        with:
+          subject-name: ${{ steps.push.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Summarize the publication
+        env:
+          IMAGE: ${{ steps.push.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          TAGS: ${{ steps.push.outputs.tags }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Published container image"
+            echo ""
+            echo "- Image: \`$IMAGE@$DIGEST\`"
+            echo "- Tags: \`$TAGS\`"
+            echo "- Revision: \`$REVISION\`"
+            echo "- Verify: \`gh attestation verify oci://$IMAGE@$DIGEST --repo $REPO --bundle-from-oci\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io

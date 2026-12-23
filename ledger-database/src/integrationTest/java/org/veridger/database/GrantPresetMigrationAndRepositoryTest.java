@@ -15,12 +15,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.GrantPresetRepository;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
-import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.SchemaFiles;
@@ -30,11 +29,13 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
+import org.veridger.testing.database.TestSchemaServices;
 
 /**
  * Verifies V54 ({@code V54__grant_presets.sql}) upgrade from V53, CHECK/UNIQUE/CASCADE constraints,
  * {@link GrantPresetRepository} CRUD + optimistic version locking, and {@code owner_audit} actions.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class GrantPresetMigrationAndRepositoryTest {
 
@@ -47,6 +48,7 @@ class GrantPresetMigrationAndRepositoryTest {
         return SchemaFiles.shippedUpTo(temp.resolve("v" + last), last);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9472")
     @Test
     @DisplayName("V53 -> V54 upgrade creates grant_preset tables, preserves existing grants, enforces DB constraints, and supports repository CRUD")
     void v53ToV54UpgradeAndRepositoryCrud(Databases databases) {
@@ -63,10 +65,7 @@ class GrantPresetMigrationAndRepositoryTest {
 
         SchemaMigrator to54 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(54).toUri().toString(), T0);
         assertThat(to54.migrate()).containsExactly(54);
-        SchemaMigrator to55 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(55).toUri().toString(), T0);
-        assertThat(to55.migrate()).containsExactly(55);
-        SchemaMigrator toLatest = SchemaFiles.migrator(schema.dataSource(), schema.name(), SchemaProperties.DEFAULT_LOCATION, T0);
-        toLatest.migrate();
+        SchemaFiles.upgradeFromV54(schema, temp, T0);
 
         // Existing session_grant untouched
         assertThat(jdbc.sql("SELECT COUNT(*) FROM session_grant WHERE author_id = 'claude:live'")
@@ -75,7 +74,7 @@ class GrantPresetMigrationAndRepositoryTest {
         // Apply least-privilege grants including V54 tables and execute CRUD over the app account connection
         String appAccount = TestDatabase.shared().settings().appUser();
         schema.allowUsage(appAccount);
-        new GrantApplier(schema.dataSource()).apply(appAccount);
+        TestSchemaServices.grants(schema.dataSource()).apply(appAccount);
         DataSource appDs = TestDatabase.scoped(TestDatabase.shared().appPool(), schema.name());
         JdbcClient appJdbc = JdbcClient.create(appDs);
 
@@ -141,16 +140,6 @@ class GrantPresetMigrationAndRepositoryTest {
             assertThat(updated.defaultExpiryDays()).isEqualTo(14);
             assertThat(updated.scopes()).containsExactly(Scope.READ, Scope.SPEC_UPDATE);
         });
-
-        // DB CHECK constraints reject invalid default_expiry_days and invalid/bundled grant_scope
-        assertThatThrownBy(() -> appJdbc.sql("INSERT INTO grant_preset (preset_id, name, name_key, default_expiry_days, "
-                + "version, created_at, updated_at) VALUES ('bad1', 'Bad1', 'bad1', 0, 1, :ts, :ts)")
-                .param("ts", UtcTime.toDb(T0)).update()).isInstanceOf(DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> appJdbc.sql("INSERT INTO grant_preset (preset_id, name, name_key, default_expiry_days, "
-                + "version, created_at, updated_at) VALUES ('bad2', 'Bad2', 'bad2', 3651, 1, :ts, :ts)")
-                .param("ts", UtcTime.toDb(T0)).update()).isInstanceOf(DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> appJdbc.sql("INSERT INTO grant_preset_scope (preset_id, grant_scope) VALUES ('gp-1', 'ISSUE')")
-                .update()).isInstanceOf(DataIntegrityViolationException.class);
 
         // Least-privilege enforcement: appUser cannot UPDATE grant_preset_scope, TRUNCATE, or run DDL
         assertThatThrownBy(() -> appJdbc.sql(

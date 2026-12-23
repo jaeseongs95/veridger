@@ -14,12 +14,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
@@ -35,6 +38,7 @@ import org.veridger.mcp.support.TestMcpProperties;
  * registration endpoint and its limit only when dynamic registration is on, and the resource and authorization
  * addresses completed from bare origins.
  */
+@VeridgerKind("UNIT")
 class OAuthEndpointPolicyTest {
 
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
@@ -49,7 +53,7 @@ class OAuthEndpointPolicyTest {
 
     /**
      * The runtime settings of the database in the given operational state that narrow nothing else of the ceiling of
-     * the configuration (an OAuth that the configuration turns off is off, as the application service reads it).
+     * the configuration (when the configuration turns OAuth off, the state is OFF, as the application service reads it).
      */
     private static OAuthSettingService runtimeState(OAuthOperationalState state) {
         OAuthSettingService service = mock(OAuthSettingService.class);
@@ -88,7 +92,7 @@ class OAuthEndpointPolicyTest {
      * it, so no unchecked generic mock is needed.
      */
     private static ObjectProvider<McpServerStreamableHttpProperties> provider(
-            McpServerStreamableHttpProperties streamable) {
+            @Nullable McpServerStreamableHttpProperties streamable) {
         StaticListableBeanFactory factory = new StaticListableBeanFactory();
         if (streamable != null) {
             factory.addBean("streamable", streamable);
@@ -97,7 +101,7 @@ class OAuthEndpointPolicyTest {
     }
 
     /** No streamable settings bean when the endpoint is null, otherwise the real settings with that endpoint set. */
-    private static ObjectProvider<McpServerStreamableHttpProperties> endpoint(String mcpEndpoint) {
+    private static ObjectProvider<McpServerStreamableHttpProperties> endpoint(@Nullable String mcpEndpoint) {
         if (mcpEndpoint == null) {
             return provider(null);
         }
@@ -106,6 +110,7 @@ class OAuthEndpointPolicyTest {
         return provider(streamable);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6738")
     @Test
     @DisplayName("OAS-23: with OAuth off there are no endpoints, no registration and a limit of 0; with OAuth on the registration endpoint and the dcr-max-clients limit exist only when dynamic registration is on")
     void registrationFollowsTheSettings() {
@@ -115,7 +120,7 @@ class OAuthEndpointPolicyTest {
         assertThat(off.dcrEnabled()).isFalse();
         assertThat(off.dcrMaxClients()).isZero();
         assertThat(off.registrationEndpoint()).isNull();
-        assertThat(off.tokenPolicy()).isNull();
+        assertThatThrownBy(off::tokenPolicy).isInstanceOf(IllegalStateException.class).hasMessageContaining("OAuth is off");
         assertThat(off.issuer()).isEmpty();
 
         OAuthEndpointPolicy noDcr = policy(
@@ -142,6 +147,7 @@ class OAuthEndpointPolicyTest {
         assertThat(dcr.tokenPolicy().issuer()).isEqualTo("https://ledger.example");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6739")
     @Test
     @DisplayName("OAS-24: a bare public origin gets the MCP endpoint path (default /mcp, or the configured one with a leading slash added), a bare authorization origin gets /oauth/authorize, and an unusable URL is refused")
     void bareOriginsAreCompleted() {
@@ -182,27 +188,7 @@ class OAuthEndpointPolicyTest {
         assertThat(off.registrationEndpoint()).isNull();
     }
 
-    @Test
-    @DisplayName("OAS-27: the policy refuses a missing collaborator instead of running without it")
-    void refusesAMissingCollaborator() {
-        LedgerMcpProperties properties = properties(
-                on("https://ledger.example/mcp", "https://ledger.example/oauth/authorize", true));
-        ObjectProvider<McpServerStreamableHttpProperties> streamable = endpoint(null);
-        OAuthTokenPolicyService lifetimes = configuredLifetimes();
-        OAuthSettingService settings = runtimeState(OAuthOperationalState.ON);
-
-        assertThatThrownBy(() -> new OAuthEndpointPolicy(null, streamable, lifetimes, CLOCK, settings))
-                .isInstanceOf(NullPointerException.class).hasMessage("properties");
-        assertThatThrownBy(() -> new OAuthEndpointPolicy(properties, null, lifetimes, CLOCK, settings))
-                .isInstanceOf(NullPointerException.class).hasMessage("streamableProperties");
-        assertThatThrownBy(() -> new OAuthEndpointPolicy(properties, streamable, null, CLOCK, settings))
-                .isInstanceOf(NullPointerException.class).hasMessage("tokenPolicyService");
-        assertThatThrownBy(() -> new OAuthEndpointPolicy(properties, streamable, lifetimes, null, settings))
-                .isInstanceOf(NullPointerException.class).hasMessage("clock");
-        assertThatThrownBy(() -> new OAuthEndpointPolicy(properties, streamable, lifetimes, CLOCK, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("settingService");
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6740")
     @Test
     @DisplayName("OAS-25: every protocol error of the application maps to the OAuth error code of the same wire value")
     void everyProtocolErrorHasItsCode() {

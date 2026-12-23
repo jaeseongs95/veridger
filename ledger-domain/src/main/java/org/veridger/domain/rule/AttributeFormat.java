@@ -3,12 +3,14 @@
 package org.veridger.domain.rule;
 
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Token;
+import org.veridger.domain.value.VisibleText;
 
 /**
- * The format of an attribute value that a program reads: a common code slot ({@code atrb01} .. {@code atrb10}) that a code group
+ * The format of an attribute value that a program reads: a common code slot ({@code atrb01}–{@code atrb10}) that a code group
  * declares, or a project attribute. {@code FLAG} is {@code Y} or {@code N}, {@code INTEGER} a whole number, {@code DATE} a calendar
  * date {@code YYYY-MM-DD}, {@code TEXT} any text. {@code CODE} is a project attribute whose values are codes of a common code
  * group; it has no textual check of its own (the code catalog decides).
@@ -37,13 +39,13 @@ public enum AttributeFormat implements Token {
      * @param field the wire name of the value, for the failure
      * @throws ValidationException VALIDATION_FAILED when the value does not have the format
      */
-    public String normalize(String field, String value) {
+    public @Nullable String normalize(String field, @Nullable String value) {
         if (value == null) {
             return null;
         }
         return switch (this) {
             case FLAG -> {
-                String flag = value.strip().toUpperCase(Locale.ROOT);
+                String flag = VisibleText.token(value).toUpperCase(Locale.ROOT);
                 if (!YES.equals(flag) && !NO.equals(flag)) {
                     throw ValidationException.invalid(field, ValidationReason.MUST_BE_EXACTLY_ONE_OF, YES, NO);
                 }
@@ -51,14 +53,14 @@ public enum AttributeFormat implements Token {
             }
             case INTEGER -> {
                 try {
-                    yield Long.toString(Long.parseLong(value.strip()));
+                    yield Long.toString(Long.parseLong(VisibleText.token(value)));
                 } catch (NumberFormatException e) {
                     throw ValidationException.invalid(field, ValidationReason.NOT_AN_INTEGER, e);
                 }
             }
             case DATE -> {
                 try {
-                    yield java.time.LocalDate.parse(value.strip()).toString();
+                    yield java.time.LocalDate.parse(VisibleText.token(value)).toString();
                 } catch (java.time.format.DateTimeParseException e) {
                     throw ValidationException.invalid(field, ValidationReason.NOT_A_DATE, e);
                 }

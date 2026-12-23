@@ -24,12 +24,14 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.files.InMemoryFileSystem.Account;
 
 /**
  * The well-known accounts of Windows are found by their SID, never by an English name: the Windows API turns the SID into the name of
  * this host, and the decisions of the product follow that name whatever its language (a host in German is played by a table).
  */
+@VeridgerKind("UNIT")
 class WellKnownAccountsTest {
 
     private static final String REF = "org.veridger.files.WellKnownAccountsTest.";
@@ -49,7 +51,7 @@ class WellKnownAccountsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "theSidsAreTheWellKnownOnes()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2328")
     @DisplayName("the SIDs are the well-known ones: LocalService, SYSTEM, Administrators, Everyone, Authenticated Users, Users")
     void theSidsAreTheWellKnownOnes() {
         Map<WellKnownAccount, String> expected = new EnumMap<>(Map.of(WellKnownAccount.SERVICE, "S-1-5-19", WellKnownAccount.SYSTEM,
@@ -62,7 +64,7 @@ class WellKnownAccountsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "aHostWithOtherNamesIsJudgedBySid()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2324")
     @DisplayName("on a host whose names are not English the administrative principals are its own (in any case), not the English ones")
     void aHostWithOtherNamesIsJudgedBySid() throws IOException {
         assertThat(ServicePrincipalAcl.isAdministrative(new Account("NT-AUTORITÄT\\SYSTEM"), GERMAN)).isTrue();
@@ -75,11 +77,11 @@ class WellKnownAccountsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "theServiceAccountIsLookedUpByTheHostsName()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2327")
     @DisplayName("the service account is looked up by the name the host gives it, and a name of another language is not found")
     void theServiceAccountIsLookedUpByTheHostsName() throws IOException {
         Account service = new Account("NT-AUTORITÄT\\LOKALER DIENST");
-        FileSystem german = new FileSystemWithViews(HOST, FileSystemWithViews.WINDOWS, Map.of(service.getName(), service));
+        FileSystem german = new FileSystemWithViews(Map.of(service.getName(), service));
 
         assertThat(ServicePrincipalAcl.principal(german, WellKnownAccount.SERVICE, GERMAN)).isSameAs(service);
         assertThatThrownBy(() -> ServicePrincipalAcl.principal(german, WellKnownAccount.SERVICE, _ -> "NT AUTHORITY\\LocalService"))
@@ -87,7 +89,7 @@ class WellKnownAccountsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "cachedResolvesEachAccountOnceAndDoesNotCacheFailures()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2323")
     @DisplayName("the cache asks for each account once, keeps every account apart, and does not keep a failure")
     void cachedResolvesEachAccountOnceAndDoesNotCacheFailures() throws IOException {
         Map<WellKnownAccount, AtomicInteger> calls = new EnumMap<>(WellKnownAccount.class);
@@ -113,6 +115,7 @@ class WellKnownAccountsTest {
         assertThat(calls.get(WellKnownAccount.ADMINISTRATORS)).hasValue(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5943")
     @Test
     @DisplayName("a caller that waits while another resolves the same account gets the name the other resolved, and the host is asked "
             + "once")
@@ -154,7 +157,7 @@ class WellKnownAccountsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "eachSidIsAnAccountOfThisHost()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2326")
     @DisplayName("on Windows each well-known account has a name on this host, the file system finds it, and they are distinct accounts")
     void eachSidIsAnAccountOfThisHost() throws IOException {
         assumeWindows();
@@ -175,7 +178,7 @@ class WellKnownAccountsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "theProductJudgesByTheSid()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2325")
     @DisplayName("on Windows the service principal is the one of the name of its SID, and SYSTEM and Administrators are administrative "
             + "by SID, LocalService and Everyone are not")
     void theProductJudgesByTheSid() throws IOException {
@@ -192,7 +195,7 @@ class WellKnownAccountsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "anUnknownSidIsRefused()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2322")
     @DisplayName("a SID that no account has, and a text that is no SID, are an IOException naming the function and the status")
     void anUnknownSidIsRefused() {
         assumeWindows();

@@ -4,21 +4,26 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.IntStream;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
@@ -36,21 +41,24 @@ import org.veridger.apptest.LedgerTestRunners;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
+import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.VersionedCode;
 import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.testing.TestOwners;
 
-/** SVC-CC-01 .. SVC-CC-11, SVC-CC-14, SVC-CC-17 and SVC-CC-18: extensible common codes. */
+/** SVC-CC-01 to SVC-CC-11, SVC-CC-14, SVC-CC-17 and SVC-CC-18: extensible common codes. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CommonCodeTest {
 
@@ -66,6 +74,7 @@ class CommonCodeTest {
         return Stream.of("ISSUE_CATEGORY", "ISSUE_SEVERITY", "DELIVERABLE_KIND", "RELATION_KIND");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8146")
     @ParameterizedTest
     @MethodSource("codeGroups")
     @DisplayName("SVC-CC-01: all four extensible code groups are accepted")
@@ -75,13 +84,15 @@ class CommonCodeTest {
                 .isEqualTo(group);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8147")
     @Test
     @DisplayName("SVC-CC-01: any other group is refused")
     void cc01_otherGroup(Scenario s) {
-        Expect.fails(() -> s.bean(CommonCodeService.class).set(code("X", "CC01"), TestOwners.OWNER),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(CommonCodeService.class).set(code("X", "CC01"), TestOwners.OWNER), "group",
+                ValidationReason.UNKNOWN_VALUE, "X");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8148")
     @Test
     @DisplayName("SVC-CC-02: a new code is active, bumps the revision and is usable at once")
     void cc02_newCode(Scenario s) {
@@ -97,6 +108,7 @@ class CommonCodeTest {
                 .isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8149")
     @Test
     @DisplayName("SVC-CC-03: an inactive code stays, is refused for new writes and kept by existing rows")
     void cc03_inactive(Scenario s) {
@@ -114,9 +126,10 @@ class CommonCodeTest {
                 ValidationCode.CODE_INVALID);
         assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", issue.id(), 1,
                 Map.of("title", "kept"))).version()).isEqualTo(2);
-        assertThat(s.issue(issue.id()).category().value()).isEqualTo(category);
+        assertThat(Objects.requireNonNull(s.issue(issue.id()).category()).value()).isEqualTo(category);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8150")
     @Test
     @DisplayName("SVC-CC-04: the same key updates text and state; the service has no delete and no rename")
     void cc04_neverDeleted(Scenario s) {
@@ -132,40 +145,44 @@ class CommonCodeTest {
                 .noneMatch(n -> n.contains("delete") || n.contains("remove") || n.contains("rename"));
     }
 
-    record Limit(String name, CodeCommand command, ErrorCode expected) {
+    record Limit(String name, CodeCommand command, @Nullable Consumer<Throwable> expected) {
         @Override
         public String toString() {
             return name;
         }
     }
 
-    private static CodeCommand named(String code, String ko, String en, String descriptionKo) {
+    private static CodeCommand named(String code, String ko, String en, @Nullable String descriptionKo) {
         return new CodeCommand("RELATION_KIND", code, ko, en, descriptionKo, null, 40, null);
     }
 
     static Stream<Limit> limits() {
-        ErrorCode refused = ValidationCode.VALIDATION_FAILED;
+        Consumer<Throwable> noCode = refusal("code", ValidationReason.MUST_MATCH, CodeValue.FORMAT.pattern());
         return Stream.of(
-                new Limit("name_ko empty", named("LIM_A", "", "x", null), refused),
+                new Limit("name_ko empty", named("LIM_A", "", "x", null),
+                        refusal("code_name", ValidationReason.REQUIRED)),
                 new Limit("name_ko 1", named("LIM_B", "k", "x", null), null),
                 new Limit("name_ko 200", named("LIM_C", "k".repeat(200), "x", null), null),
-                new Limit("name_ko 201", named("LIM_D", "k".repeat(201), "x", null), refused),
+                new Limit("name_ko 201", named("LIM_D", "k".repeat(201), "x", null),
+                        refusal("code_name", ValidationReason.MUST_BE_AT_MOST_CHARS, "200")),
                 new Limit("description 500", named("LIM_E", "k", "x", "d".repeat(500)), null),
-                new Limit("description 501", named("LIM_F", "k", "x", "d".repeat(501)), refused),
-                new Limit("code with leading digit", named("1LIM", "k", "x", null), refused),
+                new Limit("description 501", named("LIM_F", "k", "x", "d".repeat(501)),
+                        refusal("code_description", ValidationReason.MUST_BE_AT_MOST_CHARS, "500")),
+                new Limit("code with leading digit", named("1LIM", "k", "x", null), noCode),
                 new Limit("code of 32 chars", named("L".repeat(32), "k", "x", null), null),
-                new Limit("code of 33 chars", named("L".repeat(33), "k", "x", null), refused),
-                new Limit("code with dash", named("LIM-G", "k", "x", null), refused));
+                new Limit("code of 33 chars", named("L".repeat(33), "k", "x", null), noCode),
+                new Limit("code with dash", named("LIM-G", "k", "x", null), noCode));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8151")
     @ParameterizedTest
     @MethodSource("limits")
     @DisplayName("SVC-CC-05: text and code limits")
     void cc05_limits(Limit limit, Scenario s) {
-        assertThat(Expect.outcome(() -> s.bean(CommonCodeService.class).set(limit.command(), TestOwners.OWNER)))
-                .isEqualTo(Optional.ofNullable(limit.expected()));
+        Expect.ends(() -> s.bean(CommonCodeService.class).set(limit.command(), TestOwners.OWNER), limit.expected());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8152")
     @Test
     @DisplayName("SVC-CC-06: omitted English text falls back to Korean text")
     void cc06_englishFallback(Scenario s) {
@@ -175,6 +192,7 @@ class CommonCodeTest {
         assertThat(result.code().descriptionEn()).isEqualTo("설명");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8153")
     @Test
     @DisplayName("SVC-CC-07/08: unchanged set does not bump revision; rollback leaves revision unchanged")
     void cc07_08_revisionAndRollback(Scenario s) {
@@ -188,11 +206,12 @@ class CommonCodeTest {
         assertThatThrownBy(() -> s.ctx().tx(() -> {
             s.bean(CommonCodeService.class).set(code("RELATION_KIND", rbName), TestOwners.OWNER);
             throw new IllegalStateException("rolled back");
-        })).isInstanceOf(IllegalStateException.class);
+        })).isInstanceOf(IllegalStateException.class).hasMessage("rolled back");
         assertThat(revision(s)).isEqualTo(before);
         assertThat(s.bean(CommonCodeRepository.class).find(CodeGroup.RELATION_KIND, CodeValue.of(rbName))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8154")
     @Test
     @DisplayName("SVC-CC-09: list is ordered by sort order and code and starts with seed")
     void cc09_ordering(Scenario s) {
@@ -204,6 +223,7 @@ class CommonCodeTest {
                         "same_work_unit", "regression_of");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8155")
     @Test
     @DisplayName("SVC-CC-10: with no category an issue cannot be created and message points at codes")
     void cc10_noCategories() {
@@ -218,12 +238,13 @@ class CommonCodeTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8156")
     @ParameterizedTest
     @ValueSource(strings = {"1LEADING", "WITH SPACE"})
     @DisplayName("SVC-CC-05: code pattern refusal")
     void cc05_codePattern(String code, Scenario s) {
-        Expect.fails(() -> s.bean(CommonCodeService.class).set(code("RELATION_KIND", code), TestOwners.OWNER),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(CommonCodeService.class).set(code("RELATION_KIND", code), TestOwners.OWNER), "code",
+                ValidationReason.MUST_MATCH, CodeValue.FORMAT.pattern());
     }
 
     private static long auditRows(Scenario s, String subject) {
@@ -232,9 +253,10 @@ class CommonCodeTest {
     }
 
     private static long codeRows(Scenario s, String name) {
-        return s.count("SELECT COUNT(*) FROM common_code WHERE code = ?", name);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code = ?").param(name).query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8157")
     @Test
     @DisplayName("SVC-CC-14 & SVC-CC-17 & SVC-CC-18 & SET-023: a set that lost the race is VERSION_CONFLICT, a seed with an invalid code adds nothing, addIfAbsent never overwrites, reactivation needs the confirmation")
     void cc11_to_16_concurrencyAndSeed(Scenario s) {
@@ -257,7 +279,7 @@ class CommonCodeTest {
             }
         };
         CommonCodeService service = new CommonCodeService(racing, s.bean(CodeRevisionRepository.class),
-                s.bean(OwnerAuditWriter.class), s.bean(LinkRepository.class));
+                s.bean(OwnerAuditWriter.class), s.bean(LinkRepository.class), s.bean(ProjectAttrRepository.class));
         long audit = auditRows(s, subject);
         LedgerException failure = Expect.failure(() -> s.ctx().tx(() -> service.set(loser, TestOwners.OWNER)),
                 ConflictCode.VERSION_CONFLICT);
@@ -271,7 +293,7 @@ class CommonCodeTest {
         long before = revision(s);
         List<CodeCommand> broken = List.of(named(first, "하나", "One", null), named(second, "둘", "Two", null),
                 named("CC14C_" + s.code(), "", "Three", null));
-        Expect.fails(() -> real.seed(broken, TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> real.seed(broken, TestOwners.OWNER), "code_name", ValidationReason.REQUIRED);
         assertThat(codeRows(s, first)).isZero();
         assertThat(revision(s)).isEqualTo(before);
         assertThat(real.seed(broken.subList(0, 2), TestOwners.OWNER)).isEqualTo(2);
@@ -292,10 +314,12 @@ class CommonCodeTest {
         // Service enforces reactivation confirmation atomically inside CommonCodeService.set
         CodeCommand reactivate = new CodeCommand("ISSUE_CATEGORY", seedName, "내 이름", "My name", "내 설명",
                 "My description", 77, "ACTIVE");
-        Expect.fails(() -> real.set(reactivate, false, TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> real.set(reactivate, false, TestOwners.OWNER), "confirm_reactivation",
+                ValidationReason.REQUIRED);
         assertThat(real.set(reactivate, true, TestOwners.OWNER).code().state()).isEqualTo(CodeState.ACTIVE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8158")
     @Test
     @DisplayName("Changing a declared operational attribute requires explicit confirmation with exact affected project count, records audit detail, does not block non-operational edits, and CodeScreens batches counts")
     void operationalAttributeChangeRequiresConfirmationAndCodeScreensBatchCounts(Scenario s) {
@@ -320,7 +344,7 @@ class CommonCodeTest {
                 TestOwners.OWNER);
 
         // CodeScreens.page() exposes batched affected project counts and operational slot metadata
-        Map<String, Object> page = screens.page().attributes();
+        Map<String, @Nullable Object> page = screens.page().attributes();
         assertThat(page.get("codeAffectedProjects")).isInstanceOfSatisfying(Map.class,
                 map -> assertThat(map.get(subject)).isEqualTo(2L));
         assertThat(page.get("operationalGroups")).isInstanceOfSatisfying(java.util.Collection.class,
@@ -364,5 +388,20 @@ class CommonCodeTest {
                 .sql("SELECT detail FROM owner_audit WHERE operation = 'CODE_SET' AND subject = :subject ORDER BY id DESC LIMIT 1")
                 .param("subject", subject).query(String.class).single();
         assertThat(latestDetail).contains("attributes=atrb01").contains("affected_projects=2");
+    }
+
+    @Test
+    @DisplayName("the token of a structural link cannot become a relation kind")
+    void structuralLinkTokensAreReserved(Scenario s) {
+        CommonCodeService codes = s.bean(CommonCodeService.class);
+        for (LinkKind kind : LinkKind.values()) {
+            if (kind != LinkKind.RELATION) {
+                ValidationIssue issue = Expect.firstIssue(Expect.failure(() -> codes.set(code("RELATION_KIND", kind.token()),
+                        TestOwners.OWNER), ValidationCode.VALIDATION_FAILED));
+                assertThat(issue.path()).isEqualTo("code");
+                assertThat(issue.reason()).isEqualTo(ValidationReason.RESERVED_LINK_TOKEN);
+                assertThat(issue.reasonArgs()).containsExactly(kind.token());
+            }
+        }
     }
 }

@@ -9,18 +9,123 @@
 // the space Tabulator puts around a header title and a cell. On a desktop the grid sets the widths of its columns so that
 // they fill it: the room left over is shared out, and a crowded grid shrinks its columns in steps (an id may wrap, then a row
 // of buttons, and a word is cut only when nothing else is left), so that no column collapses; a column the owner widens
-// takes the room of its neighbours. The widths follow the grid's own size (ResizeObserver): a sidebar, a zoom level or a
+// takes the room of its neighbors. The widths follow the grid's own size (ResizeObserver): a sidebar, a zoom level or a
 // window size that changes the width of the grid lays the columns out again.
 
-import { isSafeInternalHref } from "./dom.js";
+import { isSafeInternalHref, message } from "./dom.js";
 import { isDesktopLayout, isMobileShell } from "./shell.js";
 import { formatLocalTimes } from "./local-time.js";
 
+// What the grids use of Tabulator (vendor/tabulator.min.js), which has no types of its own.
+/**
+ * @typedef {Object} GridRow
+ * @property {function(): Object<string, *>} getData
+ * @property {function(): HTMLElement} getElement
+ */
+/**
+ * @typedef {Object} GridCell
+ * @property {function(): GridRow} getRow
+ * @property {function(): HTMLElement} getElement
+ */
+/**
+ * @typedef {Object} GridColumn
+ * @property {function(): string} getField
+ * @property {function(): Object<string, *>} getDefinition
+ * @property {function(): HTMLElement} getElement
+ * @property {function(): GridCell[]} getCells
+ * @property {function(): number} getWidth
+ * @property {function(number): void} setWidth
+ * @property {function(): boolean} isVisible
+ * @property {{setMinWidth: function(number): void}} _column the column behind the public one
+ */
+/**
+ * @typedef {Object} GridOptions
+ * @property {Object[]} data
+ * @property {Object[]} columns
+ * @property {string} layout
+ * @property {string} responsiveLayout
+ * @property {boolean} responsiveLayoutCollapseStartOpen
+ * @property {boolean} responsiveLayoutCollapseUseFormatters
+ * @property {function(Object[]): (HTMLElement|string)} responsiveLayoutCollapseFormatter
+ * @property {boolean} movableColumns
+ * @property {boolean} resizableColumnFit
+ * @property {string} renderHorizontal
+ * @property {string} renderVertical
+ * @property {string} headerSortClickElement
+ * @property {Object} columnDefaults
+ * @property {function(): HTMLElement} placeholder
+ * @property {function(GridRow): void} rowFormatter
+ */
+/**
+ * @typedef {Object} Grid
+ * @property {boolean} destroyed
+ * @property {Object<string, *>} modules
+ * @property {function(): GridColumn[]} getColumns
+ * @property {function(string): GridColumn} getColumn
+ * @property {function(Object[]): void} setColumns
+ * @property {function(): {field: string, dir: string}[]} getSorters
+ * @property {function(string, string): void} setSort
+ * @property {function(function(Object): boolean): void} setFilter
+ * @property {function(string): number} getDataCount
+ * @property {function(Object[]): Promise<void>} replaceData
+ * @property {function(boolean): void} redraw
+ * @property {function(string, function(...*): void): void} on
+ * @property {function(): void} destroy
+ */
+/**
+ * An item of the attention queue, as the server sends it.
+ * @typedef {Object} AttentionItem
+ * @property {string} id
+ * @property {string} title
+ * @property {string} itemHref
+ * @property {string} kind
+ * @property {string} kindLabel
+ * @property {string} entity
+ * @property {string} entityLabel
+ * @property {string} ownerLabel
+ * @property {string} updatedAtIso
+ * @property {string} projectId
+ * @property {string} projectName
+ */
+/**
+ * One table of the page and the grid that took its place.
+ * @typedef {Object} GridRecord
+ * @property {Grid|null} tabulator
+ * @property {HTMLElement} host
+ * @property {HTMLElement} wrap
+ * @property {string} tbodyId
+ * @property {Object[]} specs
+ * @property {Map<string, number>} ownerWidths the widths of the columns the owner resized, by field: they outlive the layouts
+ * @property {Object|null} appliedLayout
+ * @property {number} observedWidth
+ * @property {Object[]} rowsData
+ * @property {number} total
+ * @property {boolean} showProjectCol
+ * @property {boolean} built
+ * @property {boolean} destroyed
+ * @property {boolean} needsRedraw
+ * @property {(function(Object): boolean)|null} pendingFilter
+ * @property {Promise<void>} buildSettled resolves once the grid is built, or its page was left before that
+ * @property {(function(): void)|null} settleBuild
+ * @property {function(): void} enhanceSortableHeaders
+ * @property {HTMLElement|null} sortNote
+ * @property {HTMLElement|null} sortStatus
+ */
+
+/**
+ * The class that vendor/tabulator.min.js makes a global of the page; undefined when that script did not load.
+ * @returns {(new (host: HTMLElement, options: GridOptions) => Grid)|undefined}
+ */
+function gridClass() {
+  const page = /** @type {{Tabulator: (new (host: HTMLElement, options: GridOptions) => Grid)|undefined}} */ (window);
+  return page.Tabulator;
+}
+
 const instances = new Map();
+let sortNoteSeq = 0;
 const byTargetId = new Map();
 const byWrap = new Map();
 let pendingBuilds = 0;
-let readyResolvers = [];
 let resizeObserver = null;
 
 // Text that may break anywhere (ids, addresses, hashes), and text that is not shown.
@@ -36,20 +141,7 @@ function resolveReadyIfIdle(notify = true) {
     if (notify) {
       document.dispatchEvent(new CustomEvent("veridger:grids-ready"));
     }
-    const list = readyResolvers;
-    readyResolvers = [];
-    list.forEach((fn) => fn());
   }
-}
-
-/** Resolves once every grid of the page is built. */
-export function gridsReady() {
-  if (pendingBuilds === 0) {
-    return Promise.resolve(true);
-  }
-  return new Promise((resolve) => {
-    readyResolvers.push(() => resolve(true));
-  });
 }
 
 function textOfCell(cellEl) {
@@ -175,24 +267,41 @@ function atomicElements(root) {
     !el.closest(SKIPPED_SELECTOR) && !el.parentElement.closest(ATOMIC_SELECTOR));
 }
 
-/** Whether {@code style} lays its children out side by side on one line: a flex row that does not wrap. */
+/** Whether {@code style} puts its children side by side on one line: a flex row that does not wrap. */
 function isOneLineRow(style) {
   return /flex/.test(style.display) && !style.flexDirection.startsWith("column") && style.flexWrap === "nowrap";
 }
 
 /**
  * Whether {@code el} is a row that no width can cut: a flex row that does not wrap and holds nothing but whole pieces
- * (buttons, badges), as the attachment actions do. A row that also holds text or a link may shrink that part instead.
+ * (buttons, badges), as the attachment actions do. A form that holds nothing but one such piece (a button that sends its
+ * hidden fields) is that piece. A row that also holds text or a link may shrink that part instead.
  */
 function isUnbreakableRow(el) {
   if (!isOneLineRow(getComputedStyle(el))) { return false; }
   let pieces = 0;
   for (const child of el.querySelectorAll(":scope > *")) {
     if (!isShown(child, getComputedStyle(child))) { continue; }
-    if (!child.matches(ATOMIC_SELECTOR)) { return false; }
+    if (!child.matches(ATOMIC_SELECTOR) && !isFormOfOnePiece(child)) { return false; }
     pieces += 1;
   }
   return pieces > 1;
+}
+
+/**
+ * Whether {@code el} is a form whose only shown child is a whole piece (a button, a badge).
+ * @param {Element} el
+ */
+function isFormOfOnePiece(el) {
+  if (el.tagName !== "FORM") { return false; }
+  const shown = Array.from(el.children).filter((child) => isShown(child, getComputedStyle(child)));
+  return shown.length === 1 && shown[0].matches(ATOMIC_SELECTOR);
+}
+
+/** The row a whole piece {@code el} sits in: its parent, or the parent of the form that holds nothing but it. */
+function rowOf(el) {
+  const parent = el.parentElement;
+  return parent && isFormOfOnePiece(parent) && parent.parentElement ? parent.parentElement : parent;
 }
 
 /**
@@ -208,7 +317,7 @@ function measureContent(cells, { action, token }) {
     const buttons = atomicElements(cell).map((el) => ({ el, width: oneLineWidth(el) })).filter((b) => b.width > 0);
     buttons.forEach(({ width }) => { content.whole = Math.max(content.whole, width); });
     // buttons in a flex row that does not wrap (the attachment actions) never part: the row is one piece no width cuts
-    new Set(buttons.map(({ el }) => el.parentElement).filter((p) => p !== cell && isUnbreakableRow(p)))
+    new Set(buttons.map(({ el }) => rowOf(el)).filter((p) => p !== cell && isUnbreakableRow(p)))
       .forEach((row) => { content.fixed = Math.max(content.fixed, oneLineWidth(row)); });
     if (action) {
       const group = cell.querySelector(ACTION_GROUP_SELECTOR);
@@ -283,7 +392,8 @@ function headerContentWidth(el) {
 /**
  * The upper limits of what one column asks for, as numbers of "0" widths of the cell font: --vg-word-max-ch (a word or a
  * badge), --vg-token-max-ch (an id) and --vg-actions-max-ch (a row of buttons) of the .table-wrap, and --vg-col-min-ch, the
- * narrowest a column gets on a desktop when even cut words do not make the columns fit.
+ * narrowest a column gets on a desktop when even cut words do not make the columns fit. --vg-wide-min-ch is what a column of
+ * long texts gets first out of the room left over.
  */
 function limitsOf(wrap) {
   const style = getComputedStyle(wrap);
@@ -292,14 +402,16 @@ function limitsOf(wrap) {
     word: ch("--vg-word-max-ch"),
     token: ch("--vg-token-max-ch"),
     actions: ch("--vg-actions-max-ch"),
-    column: ch("--vg-col-min-ch")
+    column: ch("--vg-col-min-ch"),
+    wide: ch("--vg-wide-min-ch")
   };
 }
 
 /**
  * The widths of one column on a desktop, from the widest to the narrowest step: {@code base} (an id on one line, the buttons
- * side by side), {@code wordSafe} (no word, badge or switch is cut), {@code buttonsWrap} (the buttons of a row may wrap) and
- * {@code last} (words may be cut; a switch and a row of buttons that does not wrap never are).
+ * side by side), {@code wordSafe} (no word, badge or switch is cut), {@code buttonsWrap} (the buttons of a row may wrap),
+ * {@code headerSafe} (a word of a cell may be broken onto two lines, one of the header, which would be cut off, not) and
+ * {@code last} (the header may be cut too; a switch and a row of buttons that does not wrap never are).
  */
 function columnWidths(spec, limits) {
   const { content, headerWord, chrome } = spec.measure;
@@ -317,10 +429,10 @@ function columnWidths(spec, limits) {
     base = Math.max(wordSafe, cell(cap(content.token, limits.token)));
   }
   if (spec.hasToggle) {
-    return { base, wordSafe: base, buttonsWrap: base, last: base };
+    return { base, wordSafe: base, buttonsWrap: base, headerSafe: base, last: base };
   }
   const last = Math.max(fixed, limits.column > 0 ? Math.min(buttonsWrap, cell(limits.column * content.zero)) : buttonsWrap);
-  return { base, wordSafe, buttonsWrap, last };
+  return { base, wordSafe, buttonsWrap, headerSafe: Math.max(header, last), last };
 }
 
 function classify(th, sampleCells) {
@@ -390,7 +502,7 @@ function detectColumnSpec(th, colIndex, sampleCells) {
     headerSort: !kind.isAction && !sortLink,
     resizable: !kind.isAction,
     variableHeight: true,
-    formatter: (cell) => {
+    formatter: (/** @type {GridCell} */ cell) => {
       const data = cell.getRow().getData();
       const node = data["__n_" + colIndex];
       return node instanceof Node ? node : "";
@@ -401,7 +513,7 @@ function detectColumnSpec(th, colIndex, sampleCells) {
     const linkClone = sortLink.cloneNode(true);
     colDef.titleFormatter = () => {
       const wrap = document.createElement("span");
-      wrap.className = "vg-sort-header";
+      wrap.dataset.vgSortHeader = "";
       wrap.appendChild(linkClone.cloneNode(true));
       return wrap;
     };
@@ -424,11 +536,15 @@ function detectColumnSpec(th, colIndex, sampleCells) {
 
 /**
  * Measures the columns again inside the grid, where the nodes of the cells are drawn: the content in its own styles, and
- * the space Tabulator puts around a header title (padding, sort arrow, border) and inside a cell. A column that is not drawn
- * (a hidden grid) keeps what was measured before, and so does a collapsed column (its nodes are then in the collapse list
- * under the row, in the smaller font of that list) and a row that is not drawn (out of the document, a node has no font).
+ * the space Tabulator puts around a header title (padding, sort arrow, border) and inside a cell. What is not drawn keeps
+ * what was measured before: a column of a hidden grid, and a row out of the document, where a node has no font. So does a
+ * collapsed column, whose nodes are in the collapse list under the row, in the smaller font of that list.
+ * Answers whether a header was drawn for the first time: until then its column has only the measure of the server's table,
+ * which has no sort arrow.
+ * @param {GridRecord} record
  */
 function remeasure(record) {
+  let firstDrawn = false;
   record.tabulator.getColumns().forEach((column) => {
     const spec = record.specs.find((s) => s.colDef.field === column.getField());
     if (!spec) { return; }
@@ -443,6 +559,8 @@ function remeasure(record) {
         ? sorter.getBoundingClientRect().width + px(getComputedStyle(holder).columnGap) : 0;
       spec.measure.chrome.header = colWidth - holder.getBoundingClientRect().width + sorterWidth;
       spec.measure.headerWord = headerContentWidth(titleEl);
+      firstDrawn ||= !spec.drawn;
+      spec.drawn = true;
     }
     const index = spec.colDef.field.slice(1);
     const drawn = column.getCells().map((cell) => ({ el: cell.getElement(), node: cell.getRow().getData()["__n_" + index] }))
@@ -454,6 +572,7 @@ function remeasure(record) {
       spec.measure.content = measureContent(holders, { action: spec.isAction, token: spec.isToken });
     }
   });
+  return firstDrawn;
 }
 
 const sumOf = (values) => values.reduce((sum, value) => sum + value, 0);
@@ -491,31 +610,48 @@ function shrink(widths, floors, excess) {
 /**
  * The layout of the columns of a grid {@code containerWidth} wide: the minimum width of each column, and on a desktop its
  * width. On a desktop the grid sets the widths itself, so that they fill it exactly and a column the owner widens takes the
- * room of its neighbours (resizableColumnFit) instead of being pushed back. When the content fits, the minimum width is what
- * the content asks for and the room left over is shared by {@link growOf}; that room is what a neighbour gives. When it does
- * not, the columns shrink step by step to the width of the grid and the minimum width is the narrowest step, the room a
- * neighbour gives down to it. Elsewhere, and when even the narrowest steps do not fit, Tabulator shares the room above the
- * minimum widths itself and collapses the columns that do not fit.
+ * room of its neighbors (resizableColumnFit) instead of being pushed back. When the content fits, the minimum width is what
+ * the content asks for and the room left over goes first to the columns of long texts, up to a readable line
+ * (--vg-wide-min-ch), and then to all of them by {@link growOf}; that room is what a neighbor gives. When it does not, the
+ * columns shrink step by step to the width of the grid and the minimum width is the narrowest step, the room a neighbor
+ * gives down to it. Elsewhere, and when even the narrowest steps do not fit, Tabulator shares the room above the minimum
+ * widths itself and collapses the columns that do not fit.
+ *
+ * A column the owner resized keeps that width: the room left over goes to the other columns, and it gives room only in the
+ * last step, once the other columns have no more to give.
  */
 function columnLayout(record, containerWidth) {
   const limits = limitsOf(record.wrap);
-  const steps = record.specs.map((spec) => columnWidths(spec, limits));
-  const widths = steps.map((step) => step.base);
+  const content = record.specs.map((spec) => columnWidths(spec, limits));
   const flexible = (minWidths) => ({ minWidths, widths: minWidths.map(() => null) });
   if (!isDesktopLayout() || !Number.isFinite(containerWidth) || containerWidth <= 0) {
-    return flexible(widths);
+    return flexible(content.map((step) => step.base));
   }
+  const chosen = record.specs.map((spec) => record.ownerWidths.get(spec.colDef.field));
+  const steps = content.map((step, i) => {
+    if (chosen[i] === undefined) { return step; }
+    const width = Math.max(step.last, chosen[i]);
+    return { base: width, wordSafe: width, buttonsWrap: width, headerSafe: width, last: step.last };
+  });
+  const widths = steps.map((step) => step.base);
   let excess = sumOf(widths) - Math.floor(containerWidth);
   if (excess <= 0) {
-    const minWidths = widths.slice();
-    wholeShares(record.specs.map(growOf), -excess).forEach((extra, i) => { widths[i] += extra; });
+    const minWidths = widths.map((width, i) => Math.min(width, content[i].base));
+    const everyColumnChosen = chosen.every((width) => width !== undefined);
+    const weights = record.specs.map((spec, i) => (everyColumnChosen || chosen[i] === undefined ? growOf(spec) : 0));
+    const add = (shares) => shares.forEach((extra, i) => { widths[i] += extra; });
+    const readable = record.specs.map((spec, i) => (weights[i] > 0 && spec.isWide
+      ? Math.max(0, Math.ceil(limits.wide * spec.measure.content.zero + spec.measure.chrome.cell) - widths[i]) : 0));
+    const first = Math.min(-excess, sumOf(readable));
+    add(wholeShares(readable, first));
+    add(wholeShares(weights, -excess - first));
     return { minWidths, widths };
   }
-  for (const step of ["wordSafe", "buttonsWrap", "last"]) {
+  for (const step of ["wordSafe", "buttonsWrap", "headerSafe", "last"]) {
     excess = shrink(widths, steps.map((s) => s[step]), excess);
   }
   if (excess > 0) {
-    return flexible(widths);
+    return flexible(content.map((step) => step.last));
   }
   return { minWidths: steps.map((step, i) => Math.min(step.last, widths[i])), widths };
 }
@@ -561,8 +697,17 @@ function syncGridAria(host) {
   host.querySelectorAll(".tabulator-col").forEach((el) => {
     el.setAttribute("role", "columnheader");
   });
-  host.querySelectorAll(".tabulator-cell, .tabulator-responsive-collapse, .waiver-inline-note, .tabulator-placeholder > *").forEach((el) => {
+  host.querySelectorAll(".tabulator-cell, .tabulator-responsive-collapse, [data-vg-waiver-note], .tabulator-placeholder > *").forEach((el) => {
     el.setAttribute("role", "cell");
+  });
+  // a cell that was the header of its row (<th scope="row">) stays the header of its row, with the name the server gave it
+  host.querySelectorAll(".tabulator-cell").forEach((el) => {
+    const holder = el.querySelector(":scope > [data-vg-cell][data-vg-row-header]");
+    if (!holder) { return; }
+    el.setAttribute("role", "rowheader");
+    if (holder.dataset.vgRowLabel) {
+      el.setAttribute("aria-label", holder.dataset.vgRowLabel);
+    }
   });
 }
 
@@ -587,12 +732,27 @@ function sameLayout(a, b) {
   return Boolean(a) && ["minWidths", "widths"].every((key) => a[key].every((value, i) => b[key][i] === value));
 }
 
+/**
+ * Lays the columns out for the width of the grid; answers whether that changed them. A column that is shown for the first time,
+ * by this layout or by Tabulator when the window got wider, is then measured with its sort arrow and all are laid out again.
+ */
 function applyColumnLayout(record) {
   if (record.destroyed || !record.built) { return false; }
   const width = hostWidth(record);
   if (width <= 0) { return false; }
   const layout = columnLayout(record, width);
-  if (sameLayout(record.appliedLayout, layout)) { return false; }
+  const changed = !sameLayout(record.appliedLayout, layout);
+  if (changed) { layOutColumns(record, layout); }
+  const measured = record.specs.some((s) => !s.drawn) && remeasure(record);
+  return (measured && applyColumnLayout(record)) || changed;
+}
+
+/**
+ * Sets the columns of {@code record} again, with {@code layout}, in the order they have now.
+ * @param {GridRecord} record
+ * @param {Object} layout what {@link columnLayout} chose
+ */
+function layOutColumns(record, layout) {
   setLayout(record, layout);
   const specByField = new Map(record.specs.map((s) => [s.colDef.field, s.colDef]));
   const orderedDefs = [];
@@ -624,12 +784,12 @@ function applyColumnLayout(record) {
   record.enhanceSortableHeaders();
   syncGridAria(record.host);
   clearCellHeights(record.host);
-  return true;
 }
 
 function wrapCellDom(cellEl) {
   const holder = document.createElement("div");
-  const classes = ["vg-cell-content"];
+  holder.dataset.vgCell = "";
+  const classes = [];
   cellEl.classList.forEach((cls) => {
     if (cls !== "col-p1" && cls !== "col-p2" && cls !== "col-p3") {
       classes.push(cls);
@@ -637,6 +797,11 @@ function wrapCellDom(cellEl) {
   });
   holder.className = classes.join(" ");
   if (cellEl.title) { holder.title = cellEl.title; }
+  if (cellEl.tagName === "TH") {
+    holder.dataset.vgRowHeader = "true";
+    const label = cellEl.getAttribute("aria-label");
+    if (label) { holder.dataset.vgRowLabel = label; }
+  }
   while (cellEl.firstChild) {
     const child = cellEl.firstChild;
     if (child.nodeType === 1 && child.classList.contains("cell-label")) {
@@ -672,6 +837,10 @@ function createRowNodesFromTable(tr, specs) {
   return rowData;
 }
 
+/**
+ * Draws a grid again; one that is hidden or not built yet is drawn when it is shown.
+ * @param {GridRecord} record
+ */
 function redrawRecord(record) {
   if (!record || record.destroyed) { return false; }
   if (!record.built || record.wrap.hidden || record.host.offsetWidth === 0) {
@@ -688,16 +857,33 @@ function redrawRecord(record) {
 }
 
 /**
- * A column the owner widened takes the room of its neighbours only down to their minimum widths (resizableColumnFit): what
- * it took beyond that is given back, so that the columns still fill the grid without a row wrapping or the grid scrolling.
+ * Lays the columns out around the width the owner gave {@code column}, so that they still fill the grid without scrolling. On
+ * a desktop the other columns give room, or take it, as {@link columnLayout} says; the column elements stay, as the owner may
+ * hold or focus one. Elsewhere the neighbors gave what they had above their minimum widths (resizableColumnFit), and what
+ * the column took beyond that is given back.
+ * @param {GridRecord} record
+ * @param {GridColumn} column
  */
-function keepColumnsInGrid(record, column) {
+function fitAroundResized(record, column) {
   const width = hostWidth(record);
   if (width <= 0) { return; }
+  record.ownerWidths.set(column.getField(), column.getWidth());
+  const layout = columnLayout(record, width);
+  if (layout.widths.every((w) => w !== null)) {
+    setLayout(record, layout);
+    record.specs.forEach((spec, i) => {
+      const resized = record.tabulator.getColumn(spec.colDef.field);
+      // no public call changes the minimum width of a column that is there
+      resized._column.setMinWidth(layout.minWidths[i]);
+      resized.setWidth(layout.widths[i]);
+    });
+    return;
+  }
   const total = sumOf(record.tabulator.getColumns().filter((c) => c.isVisible()).map((c) => c.getWidth()));
   const over = Math.ceil(total - width);
   if (over > 0) {
     column.setWidth(column.getWidth() - over);
+    record.ownerWidths.set(column.getField(), column.getWidth());
   }
 }
 
@@ -720,8 +906,24 @@ function onGridResize(entries) {
   });
 }
 
+// The pager of the list in wrap: it follows the list, before the next list of the page. A page may hold several lists, and
+// a list without a pager shows all of its rows.
+function pagerOf(wrap) {
+  for (let next = wrap.nextElementSibling; next && !next.matches(".table-wrap"); next = next.nextElementSibling) {
+    if (next.matches(".pager")) { return next; }
+  }
+  return null;
+}
+
+function stopDescribing(host, noteId) {
+  const rest = (host.getAttribute("aria-describedby") || "").split(/\s+/).filter((id) => id && id !== noteId);
+  if (rest.length > 0) { host.setAttribute("aria-describedby", rest.join(" ")); }
+  else { host.removeAttribute("aria-describedby"); }
+}
+
 function upgradeTable(tableEl) {
-  if (typeof window.Tabulator !== "function") { return; }
+  const Tabulator = gridClass();
+  if (typeof Tabulator !== "function") { return; }
   if (!tableEl || tableEl.dataset.vgUpgraded === "true") { return; }
   const wrap = tableEl.closest(".table-wrap");
   if (!wrap || wrap.classList.contains("table-wrap--matrix")) { return; }
@@ -748,7 +950,8 @@ function upgradeTable(tableEl) {
       const subTd = tr.querySelector("td");
       if (subTd) {
         const note = document.createElement("div");
-        note.className = "waiver-row waiver-inline-note";
+        note.className = "waiver-row";
+        note.dataset.vgWaiverNote = "";
         if (subTd.id) { note.id = subTd.id; }
         while (subTd.firstChild) { note.appendChild(subTd.firstChild); }
         rowsData[rowsData.length - 1].__meta.waiverNode = note;
@@ -778,12 +981,14 @@ function upgradeTable(tableEl) {
   const lang = (document.documentElement.lang || "en").toLowerCase().startsWith("ko") ? "ko" : "en";
   const emptyText = lang === "ko" ? "표시할 항목이 없습니다." : "No records to display.";
 
+  /** @type {GridRecord} */
   const record = {
     tabulator: null,
     host,
     wrap,
     tbodyId,
     specs,
+    ownerWidths: new Map(),
     appliedLayout: null,
     observedWidth: -1,
     rowsData,
@@ -793,13 +998,17 @@ function upgradeTable(tableEl) {
     destroyed: false,
     needsRedraw: false,
     pendingFilter: null,
-    pendingAttentionItems: null,
+    buildSettled: Promise.resolve(),
     settleBuild: null,
-    enhanceSortableHeaders: () => {}
+    enhanceSortableHeaders: () => {},
+    sortNote: null,
+    sortStatus: null
   };
   setLayout(record, columnLayout(record, hostWidth(record)));
+  let endOfBuild = () => {};
+  record.buildSettled = new Promise((resolve) => { endOfBuild = resolve; });
 
-  const tabulator = new window.Tabulator(host, {
+  const tabulator = new Tabulator(host, {
     data: rowsData,
     columns: specs.map((s) => s.colDef),
     layout: "fitColumns",
@@ -809,10 +1018,10 @@ function upgradeTable(tableEl) {
     responsiveLayoutCollapseFormatter: (data) => {
       if (!Array.isArray(data) || data.length === 0) { return ""; }
       const list = document.createElement("dl");
-      list.className = "vg-collapse-list";
+      list.dataset.vgCollapseList = "";
       data.forEach((item) => {
         const row = document.createElement("div");
-        row.className = "vg-collapse-item";
+        row.dataset.vgCollapseItem = "";
         const dt = document.createElement("dt");
         dt.textContent = item.title == null ? "" : String(item.title);
         const dd = document.createElement("dd");
@@ -838,12 +1047,12 @@ function upgradeTable(tableEl) {
     },
     placeholder: () => {
       const el = document.createElement("div");
-      el.className = "vg-empty-placeholder";
+      el.dataset.vgEmpty = "";
       el.textContent = emptyText;
       return el;
     },
     // The state of a row (a failed check, the selected session) is a class of the Tabulator row that the styles of the
-    // pages color: the server's row classes are carried over from the <tr>.
+    // pages color: the server's row classes are carried over from the table row.
     rowFormatter: (row) => {
       const meta = row.getData().__meta;
       if (!meta) { return; }
@@ -852,7 +1061,7 @@ function upgradeTable(tableEl) {
         meta.rowClass.split(/\s+/).filter(Boolean).forEach((cls) => el.classList.add(cls));
       }
       if (meta.selected) {
-        el.classList.add("vg-row-selected");
+        el.dataset.vgSelected = "";
       }
       if (meta.verificationRow) {
         el.dataset.verificationRow = meta.verificationRow;
@@ -915,8 +1124,31 @@ function upgradeTable(tableEl) {
   record.settleBuild = () => {
     if (builtSettled) { return; }
     builtSettled = true;
+    endOfBuild();
     pendingBuilds = Math.max(0, pendingBuilds - 1);
     resolveReadyIfIdle();
+  };
+
+  const ensureSortScopeNotice = () => {
+    if (record.sortNote || !wrap.parentElement || !pagerOf(wrap)) { return; }
+    const hasSortable = tabulator.getColumns().some((col) => Boolean(col.getDefinition()?.headerSort));
+    if (!hasSortable) { return; }
+    const noteId = "vg-sort-scope-" + (++sortNoteSeq);
+    const note = document.createElement("p");
+    note.id = noteId;
+    note.className = "hint";
+    note.dataset.vgSortNote = "";
+    note.textContent = message("sortScopeNotice", "Sorting applies to rows on the current page only.");
+    const statusEl = document.createElement("span");
+    statusEl.className = "sr-only";
+    statusEl.setAttribute("role", "status");
+    statusEl.setAttribute("aria-live", "polite");
+    wrap.parentElement.insertBefore(note, wrap);
+    wrap.parentElement.insertBefore(statusEl, wrap);
+    const described = host.getAttribute("aria-describedby");
+    host.setAttribute("aria-describedby", described ? described + " " + noteId : noteId);
+    record.sortNote = note;
+    record.sortStatus = statusEl;
   };
 
   tabulator.on("tableBuilt", () => {
@@ -928,12 +1160,8 @@ function upgradeTable(tableEl) {
     }
     record.built = true;
     record.enhanceSortableHeaders();
+    ensureSortScopeNotice();
     syncGridAria(host);
-    if (record.pendingAttentionItems !== null) {
-      const queuedItems = record.pendingAttentionItems;
-      record.pendingAttentionItems = null;
-      replaceAttentionRows(record.wrap, queuedItems);
-    }
     if (record.pendingFilter) {
       const pred = record.pendingFilter;
       record.pendingFilter = null;
@@ -951,9 +1179,17 @@ function upgradeTable(tableEl) {
     resizeObserver?.observe(host);
     record.settleBuild();
   });
-  tabulator.on("dataSorted", () => {
+  tabulator.on("dataSorted", (sorters) => {
     syncAriaSort();
     clearCellHeights(host);
+    if (record.sortStatus && record.sortNote && Array.isArray(sorters) && sorters.length > 0) {
+      const active = sorters[0];
+      const col = tabulator.getColumn(active.field);
+      const title = col?.getDefinition()?.title || "";
+      const dirMark = active.dir === "desc" ? "↓" : "↑";
+      record.sortStatus.textContent = title ? title + " " + dirMark + " — " + record.sortNote.textContent
+        : record.sortNote.textContent;
+    }
   });
   tabulator.on("renderComplete", () => {
     syncGridAria(host);
@@ -964,11 +1200,13 @@ function upgradeTable(tableEl) {
     clearCellHeights(host);
   });
   tabulator.on("columnResized", (column) => {
-    keepColumnsInGrid(record, column);
+    fitAroundResized(record, column);
     clearCellHeights(host);
   });
   host.addEventListener("toggle", () => clearCellHeights(host), true);
   tabulator.on("columnVisibilityChanged", (column, visible) => {
+    // the collapse list of a row and the cells of a shown column are new elements: they get their roles too
+    syncGridAria(host);
     if (!visible) { return; }
     const field = column.getField();
     if (!field || !field.startsWith("c")) { return; }
@@ -992,10 +1230,14 @@ function destroyAll() {
   instances.forEach((record) => {
     record.destroyed = true;
     record.pendingFilter = null;
-    record.pendingAttentionItems = null;
     if (record.built && !record.tabulator.destroyed) {
       record.tabulator.destroy();
     }
+    if (record.sortNote) { stopDescribing(record.host, record.sortNote.id); }
+    record.sortNote?.remove();
+    record.sortStatus?.remove();
+    record.sortNote = null;
+    record.sortStatus = null;
     record.host.replaceChildren();
     record.settleBuild();
   });
@@ -1009,7 +1251,7 @@ function destroyAll() {
 /** Turns the tables of the page into grids, until the page is left (desktop shell only). */
 export function connectGrids(signal) {
   signal.addEventListener("abort", destroyAll, { once: true });
-  if (typeof window.Tabulator !== "function" || isMobileShell()) {
+  if (typeof gridClass() !== "function" || isMobileShell()) {
     resolveReadyIfIdle();
     return;
   }
@@ -1026,6 +1268,11 @@ export function connectGrids(signal) {
   });
 }
 
+/**
+ * Shows only the rows of {@code record} whose data matches {@code predicate}, now or once the grid is built.
+ * @param {GridRecord|undefined} record
+ * @param {function(Object): boolean} predicate
+ */
 function applyFilterRecord(record, predicate) {
   if (!record) { return null; }
   if (!record.built) {
@@ -1046,9 +1293,16 @@ function makeBadge(text, extraClass) {
   return span;
 }
 
-function linkOrText(className, href, text) {
+/** The content of a grid cell, as {@link wrapCellDom} makes it from a cell of the server. */
+function cellContent(className) {
   const cell = document.createElement("div");
   cell.className = className;
+  cell.dataset.vgCell = "";
+  return cell;
+}
+
+function linkOrText(className, href, text) {
+  const cell = cellContent(className);
   const inner = document.createElement(href ? "a" : "span");
   if (href) { inner.href = href; }
   inner.textContent = text;
@@ -1056,23 +1310,26 @@ function linkOrText(className, href, text) {
   return cell;
 }
 
+/**
+ * The row of the attention grid that shows {@code item}.
+ * @param {AttentionItem} item
+ * @param {boolean} includeProject whether the grid has a project column
+ */
 function buildAttentionRowData(item, includeProject) {
   // Column order matches overview.html:
   // 0: Kind, 1: Title (link), 2: ID (link), 3: Entity, 4: Owner, 5: Updated, [6: Project]
   const safeHref = isSafeInternalHref(item.itemHref) ? item.itemHref : "";
-  const nKind = linkOrText("vg-cell-content", "", item.kindLabel || item.kind || "");
-  const nTitle = linkOrText("vg-cell-content cell-title", safeHref,
+  const nKind = linkOrText("cell-kind", "", item.kindLabel || item.kind || "");
+  const nTitle = linkOrText("cell-title", safeHref,
     safeHref ? (item.title || item.id || "") : (item.title || ""));
-  const nId = linkOrText("vg-cell-content cell-id", safeHref, item.id || "");
+  const nId = linkOrText("cell-id", safeHref, item.id || "");
 
-  const nEntity = document.createElement("div");
-  nEntity.className = "vg-cell-content cell-nowrap";
+  const nEntity = cellContent("cell-nowrap");
   nEntity.appendChild(makeBadge(item.entityLabel || item.entity || ""));
 
-  const nOwner = linkOrText("vg-cell-content cell-owner", "", item.ownerLabel || "—");
+  const nOwner = linkOrText("cell-owner", "", item.ownerLabel || "—");
 
-  const nTime = document.createElement("div");
-  nTime.className = "vg-cell-content cell-time";
+  const nTime = cellContent("cell-time");
   if (item.updatedAtIso) {
     const timeEl = document.createElement("time");
     timeEl.setAttribute("datetime", item.updatedAtIso);
@@ -1103,26 +1360,28 @@ function buildAttentionRowData(item, includeProject) {
 
   if (includeProject) {
     row.c6 = (item.projectName || item.projectId || "").toLowerCase();
-    row.__n_6 = linkOrText("vg-cell-content", "", item.projectName || item.projectId || "");
+    row.__n_6 = linkOrText("", "", item.projectName || item.projectId || "");
   }
 
   return row;
 }
 
-/** Replaces the rows of the attention grid in {@code wrapEl} with {@code items}; false when there is no such grid. */
-export function replaceAttentionRows(wrapEl, items) {
+/**
+ * Replaces the rows of the attention grid in {@code wrapEl} with {@code items}. The answer comes once the grid has taken the
+ * rows: true, or false when there is no such grid (any more) or {@code signal} has ended the request for the rows. A grid
+ * that refuses the rows rejects.
+ */
+export async function replaceAttentionRows(wrapEl, items, signal) {
   const record = byWrap.get(wrapEl);
   if (!record) { return false; }
-  if (!record.built) {
-    record.pendingAttentionItems = items || [];
-    record.total = record.pendingAttentionItems.length;
-    return true;
-  }
+  await record.buildSettled;
+  if (record.destroyed || signal.aborted) { return false; }
   const includeProject = record.showProjectCol;
   const mapped = (items || []).map((item) => buildAttentionRowData(item, includeProject));
+  await record.tabulator.replaceData(mapped);
+  if (record.destroyed || signal.aborted) { return false; }
   record.rowsData = mapped;
   record.total = mapped.length;
-  record.tabulator.replaceData(mapped);
   formatLocalTimes(record.host);
   return true;
 }

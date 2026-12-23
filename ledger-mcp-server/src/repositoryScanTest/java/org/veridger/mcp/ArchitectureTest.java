@@ -36,12 +36,15 @@ import org.veridger.testing.TestSources;
 import java.util.Map;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.stereotype.Component;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The ARC rules that apply to the MCP server module (the shared rules come from the attestation test fixtures), and the
  * rules of the MCP server itself: reflection only in the binding package, tools call services only, the token is
  * compared in constant time.
  */
+@VeridgerKind("UNIT")
 class ArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.mcp");
@@ -54,12 +57,14 @@ class ArchitectureTest {
         return PrincipleRules.all(MAIN, MAIN_JAVA, PRINCIPLE_ALLOWED).stream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6538")
     @ParameterizedTest
     @MethodSource("principleRules")
     void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
         assertThat(rule.problems()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6539")
     @Test
     @DisplayName("the source link (ledger.source.url) is for the users of the admin web: nothing of the MCP server, its sources and its resources, mentions it")
     void noSourceLinkInTheMcpServer() throws java.io.IOException {
@@ -157,6 +162,7 @@ class ArchitectureTest {
                         "jakarta.persistence..", "org.hibernate.orm..", "org.springframework.data.jpa..")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6540")
     @ParameterizedTest
     @MethodSource("rules")
     @DisplayName("ARC: the rule holds for the MCP server")
@@ -164,6 +170,7 @@ class ArchitectureTest {
         rule.rule().check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6541")
     @Test
     @DisplayName("ARC-020: the rule against ordinary token comparison fails on a class that compares with "
             + "String.equals (the rule can fail)")
@@ -186,6 +193,7 @@ class ArchitectureTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6542")
     @Test
     @DisplayName("ARC-021 each @McpTool method calls exactly one application-service method and has no branch (no if, no "
             + "conditional expression, no loop, no switch, also in its lambdas, method references and private helpers) and "
@@ -200,6 +208,7 @@ class ArchitectureTest {
                 name -> name.startsWith("org.veridger.mcp."))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6543")
     @Test
     @DisplayName("each production MCP tool lives in its own ToolAdapter class declaring exactly one @McpTool method")
     void oneClassPerMcpToolImplementingToolAdapter() {
@@ -228,6 +237,7 @@ class ArchitectureTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6544")
     @Test
     @DisplayName("ARC-021: the rule fails on a tool that calls two service methods (also by a method reference, a private "
             + "helper or a class of the module), none, that branches (an if, a conditional expression, a branch in a lambda, "
@@ -260,6 +270,7 @@ class ArchitectureTest {
                 .noneMatch(problem -> problem.startsWith("FatTool.cleanHelper "));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6545")
     @Test
     @DisplayName("ARC-008/025/032 and the text part of ARC-002: sources of the server and of its tests")
     void sourceRules() {
@@ -272,12 +283,14 @@ class ArchitectureTest {
         assertThat(SourceRules.forbiddenBuildSwitches(java.util.List.of(Path.of("build.gradle.kts")))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6546")
     @Test
     @DisplayName("ARC-036 catch rules: no empty catch, no broad catch outside the MCP boundary ToolResults.run")
     void arc036_catchRules() {
         assertThat(CodingScan.catchProblems(Set.of("ToolResults.java"), null, TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6547")
     @Test
     @DisplayName("ARC-037 string rules: literal first in equals, no == on strings, no string switch, no intern(), no new String(")
     void arc037_stringRules() {
@@ -289,12 +302,14 @@ class ArchitectureTest {
         assertThat(CodingScan.stringProblems(Set.of(), TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6548")
     @Test
     @DisplayName("ARC-033: neither the sources nor the tests detect the operating system")
     void noOperatingSystemDetectionInSources() {
         assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6549")
     @Test
     @DisplayName("ARC-033: the test classes do not switch by operating system or by the path separator")
     void testsDoNotSwitchByOperatingSystem() {
@@ -303,24 +318,21 @@ class ArchitectureTest {
         ArchitectureRules.noOperatingSystemDetection().check(tests);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6550")
     @Test
     @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
     void arc1x01_noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
     }
 
-    @Test
-    @DisplayName("ARC-1X-02 / M1X-005 no class of the module depends on the migration tool")
-    void arc1x02_noDependencyOnTheMigrationTool() {
-        NoOneXRules.noDependencyOnTheMigrationTool().check(MAIN);
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6551")
     @Test
     @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
     void arc1x03_noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6552")
     @Test
     @DisplayName("OPK-017 no main source or resource of the module uses a name of the retired request key (request_id, batch_request_id, RequestId): the key of a write is the operationKey")
     void opk017_noRetiredRequestKeyName() {

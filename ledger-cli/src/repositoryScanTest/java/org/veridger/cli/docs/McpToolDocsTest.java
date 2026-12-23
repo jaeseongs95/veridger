@@ -10,14 +10,17 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.ToolContract;
 
 /**
- * the attachment steps of {@code docs/mcp.md} and {@code docs/mcp.ko.md} name the tool that returns the
- * file content (not {@code artifact_read}, which answers the plan and the ticket only), and the documents tell the version marker of
- * the tool descriptions, which follows the build, and the SHA-256 fingerprint, the one review gate of the descriptions. The text is
+ * The attachment steps of {@code docs/mcp.md} and {@code docs/mcp.ko.md} name the tool that returns the file content (not
+ * {@code artifact_read}, which answers the plan and the ticket only). The documents also tell the version marker of the tool
+ * descriptions, which follows the build, and the SHA-256 fingerprint, the one review gate of the descriptions. The text is
  * read as it is written (a wrapped line is one sentence).
  */
+@VeridgerKind("UNIT")
 class McpToolDocsTest {
 
     private static final Pattern PARAGRAPH_BREAK = Pattern.compile("\\R\\s*\\R");
@@ -51,6 +54,7 @@ class McpToolDocsTest {
         throw new AssertionError(file(language) + " has no bullet " + title);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6154")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the download steps name artifact_read for the plan and artifact_download_chunk for the content, and say that artifact_read returns no content")
@@ -64,6 +68,7 @@ class McpToolDocsTest {
         assertThat(download).contains(language == Language.KO ? "파일 내용은 돌려주지 않습니다" : "never the file content");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6155")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("a paragraph that tells to request data, size and totalBytes names artifact_download_chunk, the tool that has them")
@@ -76,6 +81,7 @@ class McpToolDocsTest {
         assertThat(naming).isNotEmpty().allSatisfy(paragraph -> assertThat(paragraph).contains("`artifact_download_chunk`"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6156")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the reference tells the version marker of the tool descriptions, the stale rule and that the marker comes from the version of the build")
@@ -88,6 +94,7 @@ class McpToolDocsTest {
         assertThat(text).contains(language == Language.KO ? "표기는 빌드 판본입니다" : "The marker is the version of the build");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6157")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the reference makes the SHA-256 fingerprint the only review gate of the descriptions, says what the marker and the fingerprint do not ensure, and names no per-tool version key")
@@ -112,6 +119,7 @@ class McpToolDocsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6158")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the reference says that the central processing of the served schema has a fingerprint of its own that fails for every tool, and what it covers")

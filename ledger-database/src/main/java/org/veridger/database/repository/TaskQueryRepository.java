@@ -2,8 +2,11 @@
 
 package org.veridger.database.repository;
 
+import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
@@ -23,12 +26,12 @@ import org.springframework.stereotype.Repository;
 public class TaskQueryRepository {
 
     /** Optional filters; {@code owner} is the exact owner id, {@code attention} one of the two task kinds. */
-    public record Filter(TaskState state, String owner, AttentionKind attention) {
+    public record Filter(@Nullable TaskState state, @Nullable String owner, @Nullable AttentionKind attention) {
         public static final Filter NONE = new Filter(null, null, null);
     }
 
     /** The columns a task list shows. */
-    public record TaskSummary(TaskId id, String title, TaskState state, String ownerActorId, long version,
+    public record TaskSummary(TaskId id, String title, TaskState state, @Nullable String ownerActorId, long version,
             Instant createdAt, Instant updatedAt) {
     }
 
@@ -36,76 +39,80 @@ public class TaskQueryRepository {
     public record Position(Instant at, TaskId id) {
     }
 
+    private static final String PAGE_SELECT = "SELECT id, title, state, owner_actor_id, version, created_at, "
+            + "updated_at ";
+    private static final String BASE_WHERE = "FROM task WHERE project_id = :project";
+    /**
+     * The items of the milestone. The test for null stays although the text is written only with a milestone: without it PostgreSQL
+     * turns the list into a join and looks up each item of the milestone.
+     */
+    private static final String IN_MILESTONE = " AND (CAST(:milestoneId AS VARCHAR) IS NULL OR id IN (SELECT item_id "
+            + "FROM milestone_item WHERE project_id = :project AND item_kind = " + StateParameters.token(HistoryEntity.TASK)
+            + " AND milestone_id = :milestoneId))";
+
+    private static final String PAGE_ROWS = PAGE_SELECT + BASE_WHERE;
+    private static final String COUNT_BASE = "SELECT COUNT(*) " + BASE_WHERE;
+
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
 
     public TaskQueryRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
         this.sqlBuilder = sqlBuilder;
     }
 
-    public KeysetPage<TaskSummary> page(ProjectId project, Filter filter, MaxRows maxRows, Position after) {
+    public KeysetPage<TaskSummary> page(ProjectId project, Filter filter, MaxRows maxRows, @Nullable Position after) {
         return page(project, filter, maxRows, DateQuery.NONE, after);
     }
 
     public KeysetPage<TaskSummary> page(ProjectId project, Filter filter, MaxRows maxRows, DateQuery dates,
-            Position after) {
+            @Nullable Position after) {
         return page(project, filter, maxRows, dates, after, null);
     }
 
     public KeysetPage<TaskSummary> page(ProjectId project, Filter filter, MaxRows maxRows, DateQuery dates,
-            Position after, String milestoneId) {
-        StringBuilder sql = new StringBuilder("SELECT id, title, state, owner_actor_id, version, created_at, "
-                + "updated_at ");
-        appendMatching(sql, filter, dates, milestoneId);
+            @Nullable Position after, @Nullable String milestoneId) {
         DateQuery order = dates.defaultOrder(DateQuery.Column.CREATED, false);
-        if (after != null) {
-            order.appendSeek(sql, "id", after.at(), false);
-        }
-        order.appendOrder(sql, "id", false);
-        JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
-                .param("row_count", maxRows.value() + 1), project, filter, dates, milestoneId);
-        if (after != null) {
-            spec = order.bindSeek(spec, after.at(), after.id().value());
-        }
-        List<TaskSummary> fetched = spec.query((rs, n) -> new TaskSummary(TaskId.of(rs.getString("id")),
+        ItemListPages.Seek seek = after == null ? null : new ItemListPages.Seek(after.at(), after.id().value());
+        ItemListPages pages = ItemListPages.of("task", order);
+        String sql = PAGE_ROWS + conditions(filter, dates, milestoneId) + (seek == null ? pages.first : pages.after);
+        JdbcClient.StatementSpec page = ItemListPages.bind(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")), order, maxRows, seek);
+        List<TaskSummary> fetched = bindMatching(page, project, filter, dates, milestoneId).query((rs, _) -> new TaskSummary(
+                TaskId.of(rs.getString("id")),
                 rs.getString("title"), TaskState.valueOf(rs.getString("state")), rs.getString("owner_actor_id"),
-                rs.getLong("version"), UtcTime.read(rs, "created_at"), UtcTime.read(rs, "updated_at"))).list();
+                rs.getLong("version"), Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "updated_at")))).list();
         return KeysetPage.of(fetched, maxRows.value());
     }
 
-    public long count(ProjectId project, Filter filter, DateQuery dates, String milestoneId) {
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) ");
-        appendMatching(sql, filter, dates, milestoneId);
-        return bindMatching(jdbc.sql(sql.toString()), project, filter, dates, milestoneId)
+    public long count(ProjectId project, Filter filter, DateQuery dates, @Nullable String milestoneId) {
+        return bindMatching(jdbc.sql(countSql(filter, dates, milestoneId)), project, filter, dates, milestoneId)
                 .query(Long.class).single();
     }
 
-    private static void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, String milestoneId) {
-        sql.append("FROM task WHERE project_id = :project");
-        if (filter.state() != null) {
-            sql.append(" AND state = :state");
-        }
-        if (filter.owner() != null) {
-            sql.append(" AND owner_actor_id = :owner");
-        }
-        if (filter.attention() != null) {
-            sql.append(" AND ").append(AttentionSql.condition(filter.attention(), HistoryEntity.TASK));
-        }
-        MilestoneRepository.appendItemFilter(sql, milestoneId, "id", HistoryEntity.TASK);
-        dates.appendRange(sql);
+    private static String countSql(Filter filter, DateQuery dates, @Nullable String milestoneId) {
+        return COUNT_BASE + conditions(filter, dates, milestoneId);
+    }
+
+    /**
+     * The conditions that are given, for the list and its count. One that is not given is not written: an optional condition
+     * ({@code :x IS NULL OR ...}) makes PostgreSQL expect almost no rows in the plan it keeps for a repeated statement.
+     */
+    private static String conditions(Filter filter, DateQuery dates, @Nullable String milestoneId) {
+        AttentionKind attention = filter.attention();
+        return (milestoneId == null ? "" : IN_MILESTONE)
+                + (filter.state() == null ? "" : " AND state = :state")
+                + (filter.owner() == null ? "" : " AND owner_actor_id = :owner")
+                + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null)
+                + (attention == null ? "" : " AND " + AttentionSql.condition(attention, HistoryEntity.TASK));
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,
-            Filter filter, DateQuery dates, String milestoneId) {
-        spec = spec.param("project", project.value());
-        if (filter.state() != null) {
-            spec = spec.param("state", filter.state().name());
-        }
-        if (filter.owner() != null) {
-            spec = spec.param("owner", filter.owner());
-        }
-        return dates.bindRange(MilestoneRepository.bindItemFilter(spec, milestoneId));
+            Filter filter, DateQuery dates, @Nullable String milestoneId) {
+        TaskState state = filter.state();
+        return dates.bindItemRange(spec, "task").param("project", project.value())
+                .param("state", state == null ? null : state.name(), Types.VARCHAR)
+                .param("owner", filter.owner(), Types.VARCHAR)
+                .param("milestoneId", milestoneId, Types.VARCHAR);
     }
-
 }

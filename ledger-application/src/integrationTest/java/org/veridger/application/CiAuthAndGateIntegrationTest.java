@@ -12,6 +12,7 @@ import java.security.Signature;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,6 +23,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectService;
@@ -39,18 +42,16 @@ import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestRuns;
 import org.veridger.application.tests.TestStandings;
-import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.application.write.TestResultsCommand;
-import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncCommand;
-import org.veridger.application.write.TestSyncCommand.CaseInput;
-import org.veridger.application.write.TestSyncCommand.RenameInput;
+import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
@@ -79,9 +80,17 @@ import org.veridger.testing.TestOwners;
  * End-to-end PG18 tests for project CI upload tokens, vendor-neutral OIDC trust policies, RS256/ES256 JWT exchange,
  * jti replay refusal, per-policy 60/min rate limit, and test_ci_gate=N/Y test gate enforcement.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CiAuthAndGateIntegrationTest {
 
+    /** The sync of a suite that a pipeline sends for the milestone. */
+    private static TestSyncCommand suite(Scenario s, String milestoneId, List<TestInput> tests) {
+        return new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), milestoneId, null, null, null, "backend",
+                tests, "main", Scenario.REASON);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0024")
     @Test
     @DisplayName("CI upload token: hash-only storage, milestone/project scoping, test_sync refusal, immediate revoke, and test_ci_gate toggle")
     void uploadTokenScopingRevokeAndCiGateToggle(Scenario s) {
@@ -97,17 +106,13 @@ class CiAuthAndGateIntegrationTest {
                 .orElseThrow().id();
 
         TestSyncService testSync = s.bean(TestSyncService.class);
-        testSync.sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), ms1, null,
-                null, null, null,
-                List.of(new CaseInput("UNIT", "suite::case1", "case1", "Verify case1", null, null, null, null, "junit",
-                        "Test.java", List.of("fast"), false)),
-                List.of(), "rev-1", Scenario.REASON));
+        TestRuns.sync(s, "ci-v1", "suite::case1");
 
         SaveService saves = s.bean(SaveService.class);
         String taskId = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("CI gated task")), Scenario.REASON, "ci-v1")).id();
-        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestScope(
-                s.projectId(), "task", taskId, "add", null, null, null, "KEY", "suite::case1", null, Scenario.REASON)));
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
+                List.of(TestRuns.rule(s, "task", taskId, null, "CASE", TestRuns.caseId(s, "suite::case1"))));
 
         // Issue milestone-scoped CI upload token on ms1
         CiTokenService ciTokens = s.bean(CiTokenService.class);
@@ -115,9 +120,9 @@ class CiAuthAndGateIntegrationTest {
                 new CiTokenService.IssueCommand(s.projectId(), ms1, "nightly runner", 30), TestOwners.OWNER);
         assertThat(issued.rawToken()).startsWith(CiToken.PREFIX);
         assertThat(issued.token().tokenPrefix()).startsWith(CiToken.PREFIX).hasSize(12);
-        assertThat(s.count("SELECT COUNT(*) FROM test_ci_token WHERE token_hash = ? OR token_prefix = ?",
-                issued.rawToken(), issued.rawToken())).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'CI_TOKEN_ISSUE'")).isGreaterThanOrEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ci_token WHERE token_hash = ? OR token_prefix = ?").param(issued.rawToken()).param(issued.rawToken()).query(Long.class).single()).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT operation FROM owner_audit WHERE subject = ?")
+                .param(issued.token().id() + "|" + s.projectId()).query(String.class).list()).containsExactly("CI_TOKEN_ISSUE");
 
         // Authenticate and verify last_used_at updates
         CiAuthService ciAuth = s.bean(CiAuthService.class);
@@ -126,16 +131,13 @@ class CiAuthAndGateIntegrationTest {
         assertThat(ciTokens.findById(issued.token().id()).orElseThrow().lastUsedAt()).isNotNull();
 
         // Refused on test_sync
-        Expect.fails(() -> testSync.syncAsCi(caller, new TestSyncCommand(UUID.randomUUID().toString(),
-                s.projectId(), ms1, null, null, null, null,
-                List.of(new CaseInput("UNIT", "suite::case2", "case2", "Verify case2", null, null, null, null, "junit",
-                        "Test.java", null, false)),
-                List.of(), null, Scenario.REASON)), TrustCode.CI_SCOPE_FORBIDDEN);
+        List<TestInput> second = TestRuns.tests(s, "suite::case2");
+        Expect.fails(() -> testSync.syncAsCi(caller, suite(s, ms1, second)), TrustCode.CI_SCOPE_FORBIDDEN);
 
         // Refused on another milestone (ms2)
         Expect.fails(() -> testSync.resultsAsCi(caller, new TestResultsCommand(UUID.randomUUID().toString(),
                 s.projectId(), ms2, null, "rk-other-ms", "ci-env",
-                List.of(new ResultInput(null, "suite::case1", "PASS", false, 1, 10L, null)),
+                List.of(TestRuns.result(s, "suite::case1", "PASS")),
                 Scenario.REASON)), TrustCode.CI_SCOPE_FORBIDDEN);
 
         // Refused on another project
@@ -145,13 +147,13 @@ class CiAuthAndGateIntegrationTest {
                 TestOwners.OWNER).id().value();
         Expect.fails(() -> testSync.resultsAsCi(caller, new TestResultsCommand(UUID.randomUUID().toString(),
                 otherProject, ms1, null, "rk-other-proj", "ci-env",
-                List.of(new ResultInput(null, "suite::case1", "PASS", false, 1, 10L, null)),
+                List.of(TestRuns.result(s, "suite::case1", "PASS")),
                 Scenario.REASON)), TrustCode.CI_SCOPE_FORBIDDEN);
 
         // Upload PASS on ms1 via CI token
         var ciRes = testSync.resultsAsCi(caller, new TestResultsCommand(UUID.randomUUID().toString(),
                 s.projectId(), ms1, null, "ci-run-1", "linux-runner",
-                List.of(new ResultInput(null, "suite::case1", "PASS", false, 1, 42L, null)),
+                List.of(TestRuns.result(s, "suite::case1", "PASS")),
                 Scenario.REASON));
         assertThat(ciRes.pass()).isEqualTo(1);
         assertThat(ciRes.author()).isEqualTo("ci:" + issued.token().id());
@@ -183,15 +185,18 @@ class CiAuthAndGateIntegrationTest {
         assertThat(ciAuth.authenticateBearer(issued.rawToken())).isEmpty();
         Expect.fails(() -> testSync.resultsAsCi(caller, new TestResultsCommand(UUID.randomUUID().toString(),
                 s.projectId(), ms1, null, "ci-run-after-revoke", "linux-runner",
-                List.of(new ResultInput(null, "suite::case1", "PASS", false, 1, 10L, null)),
+                List.of(TestRuns.result(s, "suite::case1", "PASS")),
                 Scenario.REASON)), TrustCode.CI_CREDENTIAL_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0027")
     @Test
     @DisplayName("OIDC trust policy validation, RS256/ES256 verification, jti replay refusal, 60/min per-policy limit, and CI metadata recording")
     void oidcPolicyVerificationExchangeAndRateLimit(Scenario s) throws Exception {
         ProjectAttributeService attrs = s.bean(ProjectAttributeService.class);
         attrs.set(s.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
+        // the author writes the cases that the pipeline then links
+        s.grant(Scenario.AUTHOR, s.projectId(), "test_sync");
         s.ensureMilestone("oidc-v1");
         String ms1 = s.bean(MilestoneRepository.class).readiness(s.projectId(), true).stream()
                 .filter(r -> "oidc-v1".equals(r.name())).findFirst().orElseThrow().id();
@@ -201,15 +206,15 @@ class CiAuthAndGateIntegrationTest {
         String aud = "veridger:test-server";
 
         // Wildcard-only subject with no claim rules -> rejected
-        Expect.fails(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "too broad",
+        Expect.refused(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "too broad",
                 issuer, aud, "*", List.of(), false, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER),
-                ValidationCode.VALIDATION_FAILED);
+                "subject_pattern", ValidationReason.CI_OIDC_POLICY_TOO_BROAD);
 
         // allowSync without protected EXACT claim rule -> rejected (even with GLOB rule!)
-        Expect.fails(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "sync no prot",
+        Expect.refused(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "sync no prot",
                 issuer, aud, "job:build-*", List.of(new OidcClaimRule("branch", OidcClaimMatch.GLOB, "release/*", 0)),
-                true, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER),
-                ValidationCode.VALIDATION_FAILED);
+                true, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER), "allow_sync",
+                ValidationReason.CI_OIDC_SYNC_REQUIRES_PROTECTED);
 
         // Valid policy with protected EXACT claim rule -> allows test_sync and maps ref/commit from generic claims
         OidcTrustPolicy policy = trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(),
@@ -226,18 +231,16 @@ class CiAuthAndGateIntegrationTest {
         KeyPair ecPair = ecGen.generateKeyPair();
 
         AtomicBoolean txActiveDuringKeyResolution = new AtomicBoolean(true);
-        OidcKeySource stubKeys = (iss, kid, allowPriv) -> {
+        OidcKeySource stubKeys = (_, _, _) -> {
             txActiveDuringKeyResolution.set(TransactionSynchronizationManager.isActualTransactionActive());
             return List.of(
                     new OidcKeySource.VerificationKey("rsa-1", "RS256", rsaPair.getPublic()),
                     new OidcKeySource.VerificationKey("ec-1", "ES256", ecPair.getPublic()));
         };
-        Clock clock = s.bean(Clock.class);
         LedgerJson json = s.bean(LedgerJson.class);
-        OidcJwtVerifier verifier = new OidcJwtVerifier(stubKeys, json, clock);
-        CiOidcExchangeService exchange = s.bean(CiOidcExchangeService.class).withVerifier(verifier);
+        CiOidcExchangeService exchange = exchangeWith(s, stubKeys);
 
-        Instant now = clock.instant();
+        Instant now = s.bean(Clock.class).instant();
         // Reject alg=none
         String noneJwt = unsignedJwt(json, Map.of("alg", "none"), Map.of("iss", issuer, "aud", aud,
                 "sub", "job:release-1", "branch", "main", "iat", now.getEpochSecond(),
@@ -285,14 +288,10 @@ class CiAuthAndGateIntegrationTest {
         assertThat(oidcCaller.allowSync()).isTrue();
 
         TestSyncService testSync = s.bean(TestSyncService.class);
-        testSync.syncAsCi(oidcCaller, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), ms1, null,
-                null, null, null,
-                List.of(new CaseInput("UNIT", "oidc::case1", "oidc case", "Verify oidc case", null, null, null, null,
-                        "junit", "OidcTest.java", null, false)),
-                List.of(), "main", Scenario.REASON));
+        testSync.syncAsCi(oidcCaller, suite(s, ms1, TestRuns.tests(s, "oidc::case1")));
         var runRes = testSync.resultsAsCi(oidcCaller, new TestResultsCommand(UUID.randomUUID().toString(),
                 s.projectId(), ms1, null, "oidc-run-1", "ci-oidc",
-                List.of(new ResultInput(null, "oidc::case1", "PASS", false, 1, 5L, null)),
+                List.of(TestRuns.result(s, "oidc::case1", "PASS")),
                 Scenario.REASON));
         TestRunRepository.Run run = s.bean(TestRunRepository.class).run(runRes.runId()).orElseThrow();
         assertThat(run.source()).isEqualTo(TestRunSource.CI);
@@ -300,30 +299,14 @@ class CiAuthAndGateIntegrationTest {
         assertThat(run.ciRef()).isEqualTo("main");
         assertThat(run.ciCommit()).isEqualTo("cafebabe5678");
 
-        // CI caller cannot abuse renames to drop an unmet case onto an already-linked passing case or a disabled target.
-        // The CI pass of oidc::case1 counts toward the gate only with test_ci_gate=Y; without it the case is unmet too,
-        // and a rename onto an unmet case keeps the milestone unmet.
+        // a CI caller cannot turn off the test of an unmet case, as an author cannot
         attrs.set(s.projectId(), List.of(new ProjectAttrInput("test_ci_gate", List.of("Y"), null)), null, TestOwners.OWNER);
-        testSync.syncAsCi(oidcCaller, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), ms1, null,
-                null, null, false,
-                List.of(new CaseInput("UNIT", "oidc::case2", "oidc case 2", "Verify CI rename guard", null, null, null,
-                        null, "junit", "OidcTest.java", null, false)),
-                List.of(), "main", Scenario.REASON));
-        var ciRenameToPassing = Expect.failure(() -> testSync.syncAsCi(oidcCaller, new TestSyncCommand(
-                UUID.randomUUID().toString(), s.projectId(), ms1, null, null, null, false,
-                List.of(new CaseInput("UNIT", "oidc::case1", "oidc case", "Verify oidc case", null, null, null, null,
-                        "junit", "OidcTest.java", null, false)),
-                List.of(new RenameInput("oidc::case2", "oidc::case1")), "main", Scenario.REASON)),
+        testSync.syncAsCi(oidcCaller, suite(s, ms1, TestRuns.tests(s, "oidc::case1", "oidc::case2")));
+        List<TestInput> secondOff = List.of(TestRuns.test(s, "oidc::case1", false), TestRuns.test(s, "oidc::case2", true));
+        var ciTurnedOff = Expect.failure(() -> testSync.syncAsCi(oidcCaller, suite(s, ms1, secondOff)),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(ciRenameToPassing).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
-
-        var ciRenameToDisabled = Expect.failure(() -> testSync.syncAsCi(oidcCaller, new TestSyncCommand(
-                UUID.randomUUID().toString(), s.projectId(), ms1, null, null, null, false,
-                List.of(new CaseInput("UNIT", "oidc::disabledTarget", "disabled target", "Disabled target", null, null,
-                        null, null, "junit", "OidcTest.java", null, true)),
-                List.of(new RenameInput("oidc::case2", "oidc::disabledTarget")), "main", Scenario.REASON)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(ciRenameToDisabled).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
+        assertThat(Expect.firstIssue(ciTurnedOff).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
+        assertThat(Expect.firstIssue(ciTurnedOff).reasonArgs()).first().isEqualTo(TestRuns.caseId(s, "oidc::case2"));
 
         // Pausing the policy immediately invalidates issued vdc_ tokens
         trustService.setState(policy.id(), OidcTrustState.PAUSED, policy.version(), TestOwners.OWNER);
@@ -332,20 +315,27 @@ class CiAuthAndGateIntegrationTest {
         // Re-activate and verify 60/min per-policy rate limit (no IP limit)
         OidcTrustPolicy reactivated = trustService.setState(policy.id(), OidcTrustState.ACTIVE,
                 policy.version() + 1, TestOwners.OWNER);
-        CiOidcExchangeService freshExchange = s.bean(CiOidcExchangeService.class).withVerifier(verifier);
-        for (int i = 0; i < CiOidcExchangeService.RATE_LIMIT_PER_MINUTE; i++) {
-            String jwt = signJwt(json, "ES256", "ec-1", ecPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
+        CiOidcExchangeService freshExchange = exchangeWith(s, stubKeys);
+        List<String> jwts = new ArrayList<>();
+        while (jwts.size() <= CiOidcExchangeService.RATE_LIMIT_PER_MINUTE) {
+            jwts.add(signJwt(json, "ES256", "ec-1", ecPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
                     "sub", "job:release-rl", "branch", "main", "iat", now.getEpochSecond(),
-                    "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-rl-" + i));
-            assertThat(freshExchange.exchange(s.projectId(), jwt, null).accessToken()).startsWith("vdc_");
+                    "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-rl-" + jwts.size())));
         }
-        String jwt61 = signJwt(json, "ES256", "ec-1", ecPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
-                "sub", "job:release-rl", "branch", "main", "iat", now.getEpochSecond(),
-                "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-rl-61"));
-        Expect.fails(() -> freshExchange.exchange(s.projectId(), jwt61, null), TrustCode.CI_OIDC_RATE_LIMITED);
+        String overTheLimit = jwts.removeLast();
+        assertThat(jwts).hasSize(CiOidcExchangeService.RATE_LIMIT_PER_MINUTE).allSatisfy(jwt -> assertThat(
+                freshExchange.exchange(s.projectId(), jwt, null).accessToken()).startsWith("vdc_"));
+        Expect.fails(() -> freshExchange.exchange(s.projectId(), overTheLimit, null), TrustCode.CI_OIDC_RATE_LIMITED);
         assertThat(reactivated.state()).isEqualTo(OidcTrustState.ACTIVE);
     }
 
+    /** The exchange service with a verifier that takes its keys from {@code keys}. */
+    private static CiOidcExchangeService exchangeWith(Scenario s, OidcKeySource keys) {
+        return s.bean(CiOidcExchangeService.class).withVerifier(
+                new OidcJwtVerifier(keys, s.bean(LedgerJson.class), s.bean(Clock.class)));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0026")
     @Test
     @DisplayName("jti-less OIDC JWT rejects padded and flipped-trailing-bit Base64URL replay variants without issuing a second token")
     void jtiLessOidcJwtRejectsNonCanonicalBase64UrlReplay(Scenario s) throws Exception {
@@ -360,14 +350,12 @@ class CiAuthAndGateIntegrationTest {
         ecGen.initialize(new ECGenParameterSpec("secp256r1"));
         KeyPair ecPair = ecGen.generateKeyPair();
 
-        OidcKeySource stubKeys = (iss, kid, allowPriv) -> List.of(
+        OidcKeySource stubKeys = (_, _, _) -> List.of(
                 new OidcKeySource.VerificationKey("ec-r1", "ES256", ecPair.getPublic()));
-        Clock clock = s.bean(Clock.class);
         LedgerJson json = s.bean(LedgerJson.class);
-        OidcJwtVerifier verifier = new OidcJwtVerifier(stubKeys, json, clock);
-        CiOidcExchangeService exchange = s.bean(CiOidcExchangeService.class).withVerifier(verifier);
+        CiOidcExchangeService exchange = exchangeWith(s, stubKeys);
 
-        Instant now = clock.instant();
+        Instant now = s.bean(Clock.class).instant();
         // jti-less ES256 JWT: 64-byte signature encodes to 86 Base64URL chars with 4 unused low bits
         String canonicalJwt = signJwt(json, "ES256", "ec-r1", ecPair.getPrivate(), Map.of(
                 "iss", issuer, "aud", aud, "sub", "job:build-1",
@@ -375,7 +363,7 @@ class CiAuthAndGateIntegrationTest {
 
         var first = exchange.exchange(s.projectId(), canonicalJwt, null);
         assertThat(first.accessToken()).startsWith("vdc_");
-        assertThat(s.count("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?", policy.id())).isEqualTo(1L);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?").param(policy.id()).query(Long.class).single()).isEqualTo(1L);
 
         // Exact replay is refused
         Expect.fails(() -> exchange.exchange(s.projectId(), canonicalJwt, null), TrustCode.CI_OIDC_REJECTED);
@@ -391,9 +379,10 @@ class CiAuthAndGateIntegrationTest {
         String trailingBitJwt = canonicalJwt.substring(0, canonicalJwt.length() - 1) + mutatedChar;
         Expect.fails(() -> exchange.exchange(s.projectId(), trailingBitJwt, null), TrustCode.CI_OIDC_REJECTED);
 
-        assertThat(s.count("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?", policy.id())).isEqualTo(1L);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?").param(policy.id()).query(Long.class).single()).isEqualTo(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0025")
     @Test
     @DisplayName("ProjectService.edit refreshes test standings and milestone close gate when test_ci_gate toggles Y->N and N->Y")
     void projectServiceEditRefreshesTestStandingsInBothDirections(Scenario s) {
@@ -419,18 +408,18 @@ class CiAuthAndGateIntegrationTest {
         s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER,
                 s.move("criterion", readyCriterion.id(), 2L, "MET", Scenario.EVIDENCE)));
 
-        testSync.sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), msId, null,
-                null, null, null,
-                List.of(new CaseInput("UNIT", "suite::ciOnly", "ciOnly", "Verify ciOnly", null, null, null, null,
-                        "junit", "Ci.java", null, false)),
-                List.of(), "rev-edit", Scenario.REASON));
+        TestRuns.sync(s, "ms-edit", List.of(TestRuns.test(s, "suite::ciOnly", false),
+                TestRuns.test(s, "suite::disabledInGate", true)));
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ? AND milestone_id = ? "
+                + "AND disabled_flag = 1").param(s.projectId()).param(msId).query(Long.class).single()).isEqualTo(1L);
+        assertThat(s.bean(TestStandings.class).of(s.projectId(), msId)).hasSize(1);
 
         CiTokenService.IssuedToken issued = ciTokens.issue(
                 new CiTokenService.IssueCommand(s.projectId(), msId, "ci-runner", 7), TestOwners.OWNER);
         CiCaller ciCaller = ciAuth.authenticateBearer(issued.rawToken()).orElseThrow();
         testSync.resultsAsCi(ciCaller, new TestResultsCommand(UUID.randomUUID().toString(), s.projectId(), msId, null,
                 "ci-only-run", "ci-env",
-                List.of(new ResultInput(null, "suite::ciOnly", "PASS", false, 1, 10L, null)), Scenario.REASON));
+                List.of(TestRuns.result(s, "suite::ciOnly", "PASS")), Scenario.REASON));
 
         // With test_ci_gate=Y and CI PASS only, tests_unmet == 0 and milestone is READY_TO_CLOSE
         MilestoneService.Readiness before = milestones.readiness(s.projectId(), true).stream()

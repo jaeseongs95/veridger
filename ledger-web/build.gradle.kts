@@ -24,4 +24,6 @@ dependencies {
         exclude(group = "org.apache.tomcat", module = "tomcat-annotations-api")
     }
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    // The kind and the numbers of the test cases (@VeridgerKind, @VeridgerCase).
+    testImplementation(project(":ledger-test-adapter"))
 }

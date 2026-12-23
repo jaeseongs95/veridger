@@ -11,6 +11,8 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -20,6 +22,7 @@ import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.SavedItems;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.application.write.WriteResult.LinkResult;
@@ -58,6 +61,7 @@ import org.veridger.domain.value.TaskId;
  * Tests for {@link WriteContext} pin/grant/relation-direction guards and {@link BatchBuffer} deferral,
  * latest-link-author lookup, replay preservation, and surrogate-ID patching on flush.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class WriteContextAndBatchBufferTest {
 
@@ -66,19 +70,16 @@ class WriteContextAndBatchBufferTest {
                 OperationKey.parse(Scenario.uuid()), batch);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8917")
     @Test
     @DisplayName("Non-batched WriteContext pins entities, checks relation direction, and appends history immediately")
     void nonBatchedWriteContextBehavior(Scenario s) {
-        SaveResult issue = s.newIssue("ctx-issue");
-        SaveResult spec = s.newSpec("ctx-spec");
-        SaveResult task = s.newTask("ctx-task");
-        SaveResult crit = s.newCriterion("ctx-1", "M1", "C1");
-
+        SavedItems items = SavedItems.create(s, "ctx");
         Rows rows = s.bean(Rows.class);
         WriteGate gate = s.bean(WriteGate.class);
         CommonCodeRepository codes = s.bean(CommonCodeRepository.class);
         HistoryWriter writer = s.bean(HistoryWriter.class);
-        ProjectId project = ProjectId.of(s.projectId());
+        ProjectId project = items.project();
 
         WriteContext ctx = new WriteContext(new GateSession(AuthorId.of(Scenario.AUTHOR), Channel.AUTHOR),
                 Reason.of(Scenario.REASON), OperationKey.parse(Scenario.uuid()));
@@ -88,16 +89,16 @@ class WriteContextAndBatchBufferTest {
 
         s.ctx().tx(() -> ctx.session().bind(() -> {
             ctx.pinProject(rows, project);
-            ctx.requirePinnedIssue(IssueId.of(issue.id()));
-            assertThat(ctx.pinSpec(rows, SpecId.of(spec.id()))).isEqualTo(project);
-            assertThat(ctx.pinTask(rows, TaskId.of(task.id()))).isEqualTo(project);
-            assertThat(ctx.pinCriterion(rows, CriterionId.of(crit.id()))).isEqualTo(project);
+            ctx.requirePinnedIssue(items.issue());
+            assertThat(ctx.pinSpec(rows, items.spec())).isEqualTo(project);
+            assertThat(ctx.pinTask(rows, items.task())).isEqualTo(project);
+            assertThat(ctx.pinCriterion(rows, items.criterion())).isEqualTo(project);
 
             // markCreated* are safe no-ops outside a batch
-            ctx.markCreatedIssue(IssueId.of(issue.id()));
-            ctx.markCreatedSpec(SpecId.of(spec.id()));
-            ctx.markCreatedTask(TaskId.of(task.id()));
-            ctx.markCreatedCriterion(CriterionId.of(crit.id()));
+            ctx.markCreatedIssue(items.issue());
+            ctx.markCreatedSpec(items.spec());
+            ctx.markCreatedTask(items.task());
+            ctx.markCreatedCriterion(items.criterion());
 
             ctx.authorize(gate, List.of(new Target(project, Scope.ISSUE_UPDATE)));
             ctx.holdRelationDirection(codes, "same_family", CodeDirection.CANONICAL);
@@ -109,25 +110,22 @@ class WriteContextAndBatchBufferTest {
                     });
 
             long historyId = ctx.appendHistory(writer,
-                    HistoryWriter.Entry.of(HistoryEntity.ISSUE, issue.id(), HistoryOp.EDIT, ChangeSet.empty()));
+                    HistoryWriter.Entry.of(HistoryEntity.ISSUE, items.issue().value(), HistoryOp.EDIT, ChangeSet.empty()));
             assertThat(historyId).isPositive();
-            return null;
+            return Boolean.TRUE;
         }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8918")
     @Test
     @DisplayName("Batched WriteContext rejects unpinned entities, unauthorized targets, and unheld relation directions")
     void batchedWriteContextGuardsAndMarkCreated(Scenario s) {
-        SaveResult issue = s.newIssue("batch-ctx-issue");
-        SaveResult spec = s.newSpec("batch-ctx-spec");
-        SaveResult task = s.newTask("batch-ctx-task");
-        SaveResult crit = s.newCriterion("bctx-1", "M1", "C1");
-
-        ProjectId project = ProjectId.of(s.projectId());
-        IssueId issueId = IssueId.of(issue.id());
-        SpecId specId = SpecId.of(spec.id());
-        TaskId taskId = TaskId.of(task.id());
-        CriterionId critId = CriterionId.of(crit.id());
+        SavedItems items = SavedItems.create(s, "batch-ctx");
+        ProjectId project = items.project();
+        IssueId issueId = items.issue();
+        SpecId specId = items.spec();
+        TaskId taskId = items.task();
+        CriterionId critId = items.criterion();
 
         Rows rows = s.bean(Rows.class);
         WriteGate gate = s.bean(WriteGate.class);
@@ -212,7 +210,7 @@ class WriteContextAndBatchBufferTest {
             long slot = ctx.appendHistory(writer,
                     HistoryWriter.Entry.of(HistoryEntity.ISSUE, issueId.value(), HistoryOp.EDIT, ChangeSet.empty()));
             assertThat(slot).isNegative();
-            return null;
+            return Boolean.TRUE;
         }));
 
         // Pre-pinned project succeeds inside batch
@@ -223,6 +221,7 @@ class WriteContextAndBatchBufferTest {
         pinnedProjectCtx.pinProject(rows, project);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8919")
     @Test
     @DisplayName("BatchBuffer tracks held relation kinds, filters latestLinkAuthor, and flushes all WriteResult variants")
     void batchBufferLatestLinkAuthorAndFlushPatching(Scenario s) {
@@ -247,7 +246,7 @@ class WriteContextAndBatchBufferTest {
 
         // Defer a case (entry is null until flush), a LINK on another entity, wrong entityId, matching LINK, and UNLINK
         BatchBuffer.DeferredCase deferredCase = buffer.deferCase(firstAuthor, issueId, "buffered obs", "ev", "quote",
-                now, null, ChangeSet.empty(), now);
+                now, null, ChangeSet.empty(), now, null);
         assertThat(buffer.latestLinkAuthor(HistoryEntity.ISSUE_SPEC, "I|S")).isEmpty();
 
         long h1 = buffer.deferHistory(firstAuthor,
@@ -354,6 +353,7 @@ class WriteContextAndBatchBufferTest {
                 r -> assertThat(r.historyId()).isEqualTo(issue.historyId()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8920")
     @Test
     @DisplayName("A new batch containing an already-answered derived operation key replays that op and flushes remaining ops")
     void batchReplaysPreExecutedDerivedOpEndToEnd(Scenario s) {
@@ -378,6 +378,7 @@ class WriteContextAndBatchBufferTest {
                 ConflictCode.OPERATION_CONFLICT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8921")
     @Test
     @DisplayName("BatchBuffer latestRecordedVerification honors operation order and skips verifications retracted in the same batch")
     void batchBufferLatestRecordedVerificationSkipsRetracted(Scenario s) {

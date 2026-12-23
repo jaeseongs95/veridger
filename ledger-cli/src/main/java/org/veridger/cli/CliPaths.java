@@ -3,6 +3,9 @@
 package org.veridger.cli;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import org.veridger.files.PathGuards;
@@ -16,12 +19,23 @@ public final class CliPaths {
     private CliPaths() {
     }
 
+    /**
+     * The text of the small plain file {@code path} ({@link PathGuards#readPlainFile}), without a byte order mark. A file that is
+     * not UTF-8 is a {@link java.nio.charset.CharacterCodingException}.
+     */
+    public static String readText(Path path, int maxBytes) throws IOException {
+        String text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(PathGuards.readPlainFile(path, maxBytes))).toString();
+        return text.startsWith("\uFEFF") ? text.substring(1) : text;
+    }
+
     /** The absolute, normalized path of {@code raw} ({@link PathGuards#userPath}), or a usage error with {@code code}. */
     public static Path given(String raw, ErrorCode code) {
         try {
             return PathGuards.userPath(raw).toAbsolutePath();
         } catch (InvalidPathException refused) {
-            throw new UsageException(code, refused, String.valueOf(raw));
+            throw new UsageException(code, refused, raw);
         }
     }
 
@@ -37,7 +51,7 @@ public final class CliPaths {
             try {
                 PathGuards.requirePlainDirectories(parent, true);
             } catch (IOException refused) {
-                throw new UsageException(code, refused, String.valueOf(raw));
+                throw new UsageException(code, refused, raw);
             }
         }
         return path;

@@ -2,6 +2,8 @@
 
 package org.veridger.application.support;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -10,6 +12,8 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.StorageKeys;
@@ -62,12 +66,20 @@ public final class Uploads {
         return begin("op-" + UUID.randomUUID(), body);
     }
 
-    public static Begin begin(String operationKey, byte[] body) {
+    public static Begin begin(@Nullable String operationKey, byte[] body) {
         return new Begin(operationKey, List.of(beginFile(body)), null);
     }
 
     public static Begin beginBundle(String operationKey, List<BeginFile> files) {
         return new Begin(operationKey, files, null);
+    }
+
+    /** Sends the only chunk of a file of {@code size} bytes twice: it is received whole, and the second time answers the same. */
+    public static void assertReceivedOnce(Supplier<Received> chunk, long size) {
+        Received received = chunk.get();
+        assertThat(received.sequence()).isZero();
+        assertThat(received.received()).isEqualTo(size);
+        assertThat(chunk.get()).as("the same chunk again").isEqualTo(received);
     }
 
     public static Chunk chunk(String uploadId, long sequence, byte[] part) {
@@ -94,7 +106,8 @@ public final class Uploads {
         return result;
     }
 
-    public static Received send(AttachmentFlow flow, String actor, String uploadId, long sequence, byte[] part) {
+    /** Sends one part; without an actor the upload id alone names the upload, as a transfer ticket does. */
+    public static Received send(AttachmentFlow flow, @Nullable String actor, String uploadId, long sequence, byte[] part) {
         return flow.chunk(actor, chunk(uploadId, sequence, part));
     }
 

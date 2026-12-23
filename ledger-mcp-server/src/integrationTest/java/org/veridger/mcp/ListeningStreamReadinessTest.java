@@ -9,6 +9,8 @@ import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationContext;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
@@ -19,12 +21,14 @@ import org.veridger.mcp.support.McpSession;
  * only once the server has its listening stream, so the first change that the test makes reaches it however late the
  * stream opens; without that, a change made in that window was lost (the cause of a failed wait in MCC-004).
  */
+@VeridgerKind("INT")
 @McpServerTest
 class ListeningStreamReadinessTest {
 
     /** Far longer than the rest of an {@code initialize}, so the stream is surely not open when it returns. */
     private static final Duration LATE = Duration.ofSeconds(1);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0569")
     @Test
     @DisplayName("MCC-030: a session whose listening stream opens late is listening when it is handed to the test, so the first list change reaches it")
     void aLateListeningStreamIsOpenBeforeTheSessionIsUsed(ApplicationContext context) {
