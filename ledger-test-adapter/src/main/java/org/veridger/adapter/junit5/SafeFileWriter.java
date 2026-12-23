@@ -43,7 +43,7 @@ final class SafeFileWriter {
     private static final String INVISIBLE = "[\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]";
 
     /** A white space or control character at the start or the end of a path, which one program would cut and another keep. */
-    private static final Pattern INVISIBLE_EDGE = Pattern.compile("\\A" + INVISIBLE + "|" + INVISIBLE + "\\z");
+    private static final Pattern INVISIBLE_EDGE = Pattern.compile(INVISIBLE + "\\z|\\A" + INVISIBLE);
 
     private SafeFileWriter() {
     }
