@@ -37,10 +37,13 @@ import org.junit.jupiter.params.provider.EnumSource;
  * {@code fixture} excluded), whose runtime does not inherit {@code testRuntimeOnly}. Each task is discovered with its own classes,
  * class path and tags, and each task that runs writes its own manifest and results with the adapter on its class path.
  *
- * <p>The build is a child process of the Gradle installation of this build, without a daemon, offline and with a Gradle user home
- * of its own under the temporary folder. Without a daemon the launcher still starts a single-use build process (and that one the
- * test JVMs of the fixture), which ends a moment after the launcher and holds the native libraries of the Gradle user home until
- * then; the test waits for every process that the build started, so nothing outlives the test and holds its files.
+ * <p>The build is a child process of the Gradle installation of this build, without a daemon and offline. Without a daemon the
+ * launcher still starts a single-use build process (and that one the test JVMs of the fixture), which ends a moment after the
+ * launcher; the test waits for every process that the build started, so nothing outlives the test and holds its files.
+ *
+ * <p>The builds share one Gradle user home in the build folder of the module, apart from the one of the user. It is not in the
+ * temporary folder of a test: Gradle loads native libraries from it, and Windows can refuse to delete a library for a moment
+ * after the process that loaded it has ended.
  *
  * <p>The tests share nothing that changes, so they run at the same time; the build script of the module limits how many.
  */
@@ -354,7 +357,7 @@ class GradleScriptsDiscoveryTest {
         }
         List<String> arguments = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-jar", launcher.toString(), "--no-daemon", "--offline", "--no-watch-fs", "--stacktrace",
-                "--gradle-user-home", project.resolve(".gradle-home").toString(),
+                "--gradle-user-home", System.getProperty("veridger.gradle.user.home"),
                 "--project-dir", project.toString()));
         arguments.addAll(List.of(tasks));
         arguments.addAll(script.arguments(scriptFile));
