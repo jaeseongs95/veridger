@@ -71,7 +71,7 @@ class ArchitectureTest {
             call -> "hashCode".equals(call.getTarget().getName()) && call.getTargetOwner().isEquivalentTo(String.class));
 
     private static final DescribedPredicate<JavaMethodCall> INSERTS_HISTORY = DescribedPredicate.describe(
-            "inserts into the history", call -> "insert".equals(call.getTarget().getName())
+            "inserts into the history", call -> Set.of("insert", "insertAll").contains(call.getTarget().getName())
                     && call.getTargetOwner().isAssignableTo(HistoryRepository.class));
 
     static Stream<Rule> rules() {

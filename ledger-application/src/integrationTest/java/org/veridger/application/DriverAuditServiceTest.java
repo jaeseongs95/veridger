@@ -89,6 +89,11 @@ class DriverAuditServiceTest {
         }
 
         @Override
+        public void insertAll(List<OwnerAuditEntry> aggregates) {
+            throw new UnsupportedOperationException("the blind trail is read only");
+        }
+
+        @Override
         public List<OwnerAuditEntry> findBySubjectOrderById(String subject) {
             return List.of();
         }

@@ -105,6 +105,11 @@ final class BatchBuffer {
         this.heldRelationKinds = Map.copyOf(heldRelationKinds);
     }
 
+    /** The buffer of a write that holds its rows itself and only writes its history together ({@link #appendHistory}). */
+    BatchBuffer() {
+        this(Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
+    }
+
     /** Whether the code of the relation kind was held in this direction by the planner (Phase 1.6). */
     boolean hasHeldRelationKind(String kind, CodeDirection direction) {
         return direction == heldRelationKinds.get(kind);
@@ -268,11 +273,7 @@ final class BatchBuffer {
                         .withMilestonesOf(new EntryMilestones.Item(HistoryEntity.ISSUE, pc.issueId().value()));
             }
         }
-        List<HistoryWriter.BatchItem> historyItems = new ArrayList<>(pendingHistories.size());
-        for (PendingHistory ph : pendingHistories) {
-            historyItems.add(new HistoryWriter.BatchItem(ph.ctx, Objects.requireNonNull(ph.entry)));
-        }
-        long[] historyIds = history.appendAll(historyItems);
+        long[] historyIds = appendHistory(history);
         for (Map.Entry<Long, LongConsumer> pending : afterHistory) {
             pending.getValue().accept(resolve(pending.getKey(), historyIds));
         }
@@ -290,6 +291,15 @@ final class BatchBuffer {
         }
         receipts.finishAll(toFinish);
         return results;
+    }
+
+    /** Writes the deferred history rows in their order and returns their ids. */
+    long[] appendHistory(HistoryWriter history) {
+        List<HistoryWriter.BatchItem> items = new ArrayList<>(pendingHistories.size());
+        for (PendingHistory ph : pendingHistories) {
+            items.add(new HistoryWriter.BatchItem(ph.ctx, Objects.requireNonNull(ph.entry)));
+        }
+        return history.appendAll(items);
     }
 
     private static long slot(int index) {

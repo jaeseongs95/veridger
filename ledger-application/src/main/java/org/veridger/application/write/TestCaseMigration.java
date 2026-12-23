@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,6 +42,7 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.Evidence;
@@ -164,6 +166,10 @@ public class TestCaseMigration {
         CodeCatalog kinds = codes.catalog(CodeGroup.TEST_CASE_KIND);
         Set<String> seen = new HashSet<>();
         Map<TestCaseRepository.Case, String> out = new LinkedHashMap<>();
+        List<String> asked = requests.stream().map(RenumberRequest::caseId).filter(Objects::nonNull).toList();
+        Map<String, TestCaseRepository.Case> found = cases.casesOfProject(project.value(), asked);
+        Map<String, String> laterIds = cases.aliasesOf(project.value(), asked);
+        Map<String, TestCaseRepository.Case> later = cases.casesOfProject(project.value(), laterIds.values());
         for (int i = 0; i < requests.size(); i++) {
             RenumberRequest request = requests.get(i);
             String at = FIELD + "[" + i + "]";
@@ -173,9 +179,14 @@ public class TestCaseMigration {
             if (!seen.add(caseId)) {
                 throw ValidationException.invalid(FIELD, ValidationReason.LISTED_TWICE, caseId);
             }
-            TestCaseRepository.Case current = cases.findCase(project.value(), caseId)
-                    .orElseThrow(() -> Rows.notFound("test_case", caseId));
-            if (Objects.equals(current.kindCode(), kind) || renumberedTo(project, caseId, kind)) {
+            TestCaseRepository.Case current = found.get(caseId);
+            if (current == null) {
+                throw Rows.notFound("test_case", caseId);
+            }
+            // a case that was renumbered to the kind before has its new number already
+            TestCaseRepository.Case renumbered = later.get(laterIds.get(caseId));
+            if (Objects.equals(current.kindCode(), kind)
+                    || (renumbered != null && Objects.equals(renumbered.kindCode(), kind))) {
                 continue;
             }
             if (current.state() != TestCaseState.ACTIVE) {
@@ -184,13 +195,6 @@ public class TestCaseMigration {
             out.put(current, kind);
         }
         return out;
-    }
-
-    /** Whether the case was given a new number of the kind before. */
-    private boolean renumberedTo(ProjectId project, String caseId, String kind) {
-        String later = cases.aliasesOf(project.value(), List.of(caseId)).get(caseId);
-        return later != null
-                && cases.findCase(project.value(), later).filter(c -> Objects.equals(c.kindCode(), kind)).isPresent();
     }
 
     private void renumber(WriteContext ctx, Project project, Map<TestCaseRepository.Case, String> wanted,
@@ -205,13 +209,13 @@ public class TestCaseMigration {
         Map<String, MilestoneRepository.Stored> open = pinOpenMilestones(projectId, linksOf.values(), selectors);
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        List<Renumbered> renumbered = new ArrayList<>(wanted.size());
+        List<Renumbered> renumbered = numbered(project, wanted, now);
         // the old case gives its test name away before the new one takes it: a name belongs to one case of a project
-        wanted.forEach((old, kind) -> renumbered.add(new Renumbered(old, successor(project, old, kind, now))));
-        for (Renumbered r : renumbered) {
-            if (!cases.updateCase(retired(r.before(), now), r.before().version())) {
-                throw Rows.versionConflict("test_case", r.before().id(), r.before().version(), r.before().version() + 1);
-            }
+        List<TestCaseRepository.Case> changed = cases.updateCases(renumbered.stream()
+                .map(r -> retired(r.before(), now)).toList());
+        if (!changed.isEmpty()) {
+            TestCaseRepository.Case first = changed.getFirst();
+            throw Rows.versionConflict("test_case", first.id(), first.version() - 1, first.version());
         }
         cases.insertCases(renumbered.stream().map(Renumbered::after).toList());
         Map<String, List<TestTagRepository.Tag>> tagsOf = tags.tagsOfCases(projectId, oldIds);
@@ -221,22 +225,34 @@ public class TestCaseMigration {
                 .map(r -> new TestCaseRepository.Alias(r.before().id(), r.after().id())).toList(),
                 AuthorId.OWNER.value(), now);
 
+        moveMilestones(projectId, renumbered, linksOf, open.keySet(), now);
+
         Map<String, String> newIds = new LinkedHashMap<>();
+        BatchBuffer rowsOfHistory = new BatchBuffer();
         for (Renumbered r : renumbered) {
             newIds.put(r.before().id(), r.after().id());
-            recordCase(ctx, r, evidence);
-            moveMilestones(ctx, r, linksOf.getOrDefault(r.before().id(), List.of()), open, now, evidence);
+            // the rows of the case are of the milestones it had before they are moved, so the move is an operation of its own
+            recordCase(operation(ctx, rowsOfHistory), r, evidence);
+            WriteContext move = operation(ctx, rowsOfHistory);
+            recordMove(move, r, linksOf.getOrDefault(r.before().id(), List.of()), open, evidence);
             for (TestCaseSpecRepository.Link link : specsOf.getOrDefault(r.before().id(), List.of())) {
-                specs.unlink(ctx, project.id(), r.before().id(), SpecId.of(link.specId()), evidence);
-                specs.link(ctx, project.id(), r.after().id(), SpecId.of(link.specId()), now, evidence);
+                specs.unlink(move, project.id(), r.before().id(), SpecId.of(link.specId()), evidence);
+                specs.link(move, project.id(), r.after().id(), SpecId.of(link.specId()), now, evidence);
             }
         }
+        WriteContext scoped = operation(ctx, rowsOfHistory);
         selectors.stream().filter(s -> open.containsKey(s.milestoneId()))
-                .forEach(s -> renameInScope(ctx, s, Objects.requireNonNull(newIds.get(s.pattern())), evidence));
+                .forEach(s -> renameInScope(scoped, s, Objects.requireNonNull(newIds.get(s.pattern())), evidence));
         for (String milestoneId : open.keySet()) {
             scopes.refreshMilestone(projectId, milestoneId);
             standings.refreshSummary(projectId, milestoneId);
         }
+        rowsOfHistory.appendHistory(history);
+    }
+
+    /** One operation of the renumbering, whose history rows wait in {@code rowsOfHistory} for those of the others. */
+    private static WriteContext operation(WriteContext ctx, BatchBuffer rowsOfHistory) {
+        return new WriteContext(ctx.session(), ctx.reason(), ctx.operationKey(), rowsOfHistory);
     }
 
     /** The milestones that accept work and link or select one of the cases, pinned in the order of their id. */
@@ -256,13 +272,30 @@ public class TestCaseMigration {
         return open;
     }
 
+    /** The cases with their new numbers, which are taken at once for all cases of a kind and follow the order of the cases. */
+    private List<Renumbered> numbered(Project project, Map<TestCaseRepository.Case, String> wanted, Instant now) {
+        Map<String, Integer> casesOfKind = new LinkedHashMap<>();
+        wanted.values().forEach(kind -> casesOfKind.merge(kind, 1, Integer::sum));
+        Map<String, Long> nextOfKind = new HashMap<>();
+        casesOfKind.forEach((kind, count) ->
+                nextOfKind.put(kind, ids.nextTestCaseKindNos(project.id().value(), kind, count)));
+        long caseNo = ids.nextTestCaseNos(project.code(), wanted.size());
+        List<Renumbered> out = new ArrayList<>(wanted.size());
+        for (Map.Entry<TestCaseRepository.Case, String> e : wanted.entrySet()) {
+            long kindSeq = nextOfKind.merge(e.getValue(), 1L, Long::sum) - 1;
+            out.add(new Renumbered(e.getKey(), successor(project, e.getKey(), e.getValue(), kindSeq, caseNo, now)));
+            caseNo++;
+        }
+        return out;
+    }
+
     /** The case under its new number: the same content and test name, made by the owner now. */
-    private TestCaseRepository.Case successor(Project project, TestCaseRepository.Case old, String kind, Instant now) {
-        long kindSeq = ids.nextTestCaseKindNos(project.id().value(), kind, 1);
+    private TestCaseRepository.Case successor(Project project, TestCaseRepository.Case old, String kind, long kindSeq,
+            long caseNo, Instant now) {
         String id = TestCaseId.of(project.code(), kind, kindSeq).value();
         String owner = AuthorId.OWNER.value();
-        return new TestCaseRepository.Case(id, old.projectId(), kind, kindSeq, ids.nextTestCaseNos(project.code(), 1),
-                old.title(), old.purpose(), old.preconditions(), old.inputs(), old.steps(), old.expectedResult(),
+        return new TestCaseRepository.Case(id, old.projectId(), kind, kindSeq, caseNo, old.title(), old.purpose(),
+                old.preconditions(), old.inputs(), old.steps(), old.expectedResult(),
                 old.postconditions(), old.environment(), old.priority(), old.testRef(), old.testRefHash(),
                 old.testRef() == null ? TestCaseText.manualRefKey(id) : old.testRefKey(), old.framework(),
                 old.sourcePath(), null, TestCaseState.ACTIVE, 0L, owner, now, owner, now);
@@ -289,8 +322,37 @@ public class TestCaseMigration {
                 .with("purpose", null, r.after().purpose()), evidence));
     }
 
-    private void moveMilestones(WriteContext ctx, Renumbered r, List<TestCaseRepository.CaseMilestone> links,
-            Map<String, MilestoneRepository.Stored> open, Instant now, Evidence evidence) {
+    /** Puts the new cases in the place of the old ones in the open milestones, with their standing waivers. */
+    private void moveMilestones(String project, List<Renumbered> renumbered,
+            Map<String, List<TestCaseRepository.CaseMilestone>> linksOf, Set<String> open, Instant now) {
+        List<TestCaseRepository.MilestoneLink> links = new ArrayList<>();
+        Map<String, Map<String, String>> newIdsOf = new TreeMap<>();
+        for (Renumbered r : renumbered) {
+            for (TestCaseRepository.CaseMilestone link : linksOf.getOrDefault(r.before().id(), List.of())) {
+                if (open.contains(link.milestoneId())) {
+                    links.add(new TestCaseRepository.MilestoneLink(project, r.after().id(), link.milestoneId(), link.disabled(),
+                            link.linkedSeq(), AuthorId.OWNER.value(), now));
+                    newIdsOf.computeIfAbsent(link.milestoneId(), _ -> new HashMap<>()).put(r.before().id(), r.after().id());
+                }
+            }
+        }
+        cases.linkCases(links);
+        newIdsOf.forEach((milestone, newIds) -> {
+            for (TestWaiverRepository.Waiver waiver : waivers.ofMilestone(project, milestone,
+                    List.of(TestWaiverState.REQUESTED, TestWaiverState.APPROVED))) {
+                String newId = newIds.get(waiver.caseId());
+                if (newId != null) {
+                    waivers.moveStanding(project, milestone, waiver.caseId(), newId);
+                }
+            }
+            runs.deleteCaseStates(project, milestone, newIds.keySet());
+            cases.unlinkCases(project, milestone, newIds.keySet());
+        });
+    }
+
+    /** Writes down that the case left its open milestones and that the new one is in them. */
+    private void recordMove(WriteContext ctx, Renumbered r, List<TestCaseRepository.CaseMilestone> links,
+            Map<String, MilestoneRepository.Stored> open, Evidence evidence) {
         String project = r.after().projectId();
         String from = r.before().id();
         String to = r.after().id();
@@ -299,11 +361,6 @@ public class TestCaseMigration {
             if (milestone == null) {
                 continue;
             }
-            cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(project, to, milestone.id(), link.disabled(),
-                    link.linkedSeq(), AuthorId.OWNER.value(), now)));
-            waivers.moveStanding(project, milestone.id(), from, to);
-            runs.deleteCaseState(project, milestone.id(), from);
-            cases.unlinkCase(project, from, milestone.id());
             ctx.appendHistory(history, entry(project, HistoryEntity.TEST_CASE, from, HistoryOp.UNLINK, milestone.id(),
                     ChangeSet.empty().with("milestone", milestone.name(), null), evidence).ofMilestone(milestone.id())
                     .unlinking(project, HistoryEntity.TEST_CASE, from, milestone.id()));

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -156,6 +157,65 @@ class TestCaseMigrationTest {
         assertThat(before.tags()).containsExactly("SLOW");
         assertThat(now.tags()).as("the new number carries the tags").isEqualTo(before.tags());
         assertThat(retired.tags()).as("the old number keeps them").isEqualTo(before.tags());
+    }
+
+    @Test
+    @DisplayName("the new numbers follow the order of the request in each kind, and the history has the rows case by case: each row is of the milestones that its case had when it was changed")
+    void theOrderOfTheNumbersAndTheHistory(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        s.ensureMilestone(CLOSED);
+        String one = earlierCase(s, "a::one", MILESTONE, CLOSED);
+        String two = earlierCase(s, "a::two", MILESTONE);
+        String three = earlierCase(s, "a::three");
+        String specId = s.newSpec("checked").id();
+        s.ctx().jdbc().sql("INSERT INTO test_case_spec (project_id, case_id, spec_id, linked_by, linked_at) "
+                + "VALUES (?, ?, ?, 'user:owner', CURRENT_TIMESTAMP)").params(s.projectId(), one, specId).update();
+        s.ctx().jdbc().sql("UPDATE milestone SET status = 'CLOSED' WHERE project_id = ? AND name = ?")
+                .params(s.projectId(), CLOSED).update();
+        long before = s.ctx().jdbc().sql("SELECT MAX(id) FROM history").query(Long.class).single();
+
+        renumber(s, new RenumberRequest(three, "INT"), new RenumberRequest(one, "E2E"), new RenumberRequest(two, "INT"));
+
+        String newThree = s.code() + "-TC-INT-0001";
+        String newOne = s.code() + "-TC-E2E-0001";
+        String newTwo = s.code() + "-TC-INT-0002";
+        assertThat(s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND state = 'ACTIVE' ORDER BY case_no")
+                .params(s.projectId()).query(String.class).list()).containsExactly(newThree, newOne, newTwo);
+        assertThat(s.ctx().jdbc().sql("SELECT h.entity_id || ' ' || h.op || ' ' || COALESCE((SELECT STRING_AGG(hm.milestone_name, "
+                + "',' ORDER BY hm.milestone_name) FROM history_milestone hm WHERE hm.history_id = h.id), '-') "
+                + "FROM history h WHERE h.project_id = ? AND h.id > ? ORDER BY h.id")
+                .params(s.projectId(), before).query(String.class).list()).containsExactly(
+                        three + " EDIT -", newThree + " CREATE -",
+                        one + " EDIT " + CLOSED + "," + MILESTONE, newOne + " CREATE -",
+                        one + " UNLINK " + MILESTONE, newOne + " LINK " + MILESTONE,
+                        one + " UNLINK " + CLOSED, newOne + " LINK " + MILESTONE,
+                        two + " EDIT " + MILESTONE, newTwo + " CREATE -",
+                        two + " UNLINK " + MILESTONE, newTwo + " LINK " + MILESTONE);
+    }
+
+    private static List<String> statementsOfRenumbering(Scenario s, String name, int count) {
+        RenumberRequest[] requests = IntStream.range(0, count)
+                .mapToObj(i -> new RenumberRequest(earlierCase(s, name + "::" + i, MILESTONE), "INT"))
+                .toArray(RenumberRequest[]::new);
+        s.ctx().spy().clear();
+        renumber(s, requests);
+        return s.ctx().spy().statements();
+    }
+
+    @Test
+    @DisplayName("the statements of a renumbering do not follow the number of its cases: the numbers of the cases and of the history are taken once")
+    void statementsDoNotFollowTheCases(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+
+        List<String> ofTwo = statementsOfRenumbering(s, "two", 2);
+        List<String> ofSix = statementsOfRenumbering(s, "six", 6);
+
+        for (List<String> statements : List.of(ofTwo, ofSix)) {
+            for (String numbers : List.of("UPDATE id_counter", "UPDATE test_case_seq", "UPDATE project SET next_tc_no")) {
+                assertThat(statements).filteredOn(sql -> sql.startsWith(numbers)).as(numbers).hasSize(1);
+            }
+        }
+        assertThat(ofSix).hasSameSizeAs(ofTwo);
     }
 
     @Test

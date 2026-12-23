@@ -4,8 +4,10 @@ package org.veridger.database.repository;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -16,8 +18,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -96,6 +101,14 @@ public class TestCaseRepository {
             + "tc.source_path, tc.prior_id, tc.state, tc.version, tc.created_by, tc.created_at, "
             + "tc.updated_by, tc.updated_at";
 
+    private static final String UPDATE_CASE = "UPDATE test_case SET title = :title, purpose = :purpose, "
+            + "preconditions = :preconditions, inputs = :inputs, steps = :steps, expected_result = :expectedResult, "
+            + "postconditions = :postconditions, environment = :environment, priority = :priority, "
+            + "test_ref = :testRef, test_ref_hash = :testRefHash, test_ref_key = :testRefKey, framework = :framework, "
+            + "source_path = :sourcePath, state = :state, updated_by = :updatedBy, "
+            + "updated_at = :updatedAt, version = version + 1 "
+            + "WHERE id = :id AND CASE WHEN project_id = :project THEN version END = :expected";
+
     private static final int BATCH = 1000;
 
     /** The enabled links of a milestone, as the first part of the statement that reads the scope candidates. */
@@ -121,11 +134,14 @@ public class TestCaseRepository {
 
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
+    private final NamedParameterJdbcOperations namedBatch;
     private final SqlBuilder sqlBuilder;
 
-    public TestCaseRepository(JdbcClient jdbc, JdbcTemplate batchJdbc, SqlBuilder sqlBuilder) {
+    public TestCaseRepository(JdbcClient jdbc, JdbcTemplate batchJdbc, NamedParameterJdbcOperations namedBatch,
+            SqlBuilder sqlBuilder) {
         this.jdbc = jdbc;
         this.batchJdbc = batchJdbc;
+        this.namedBatch = namedBatch;
         this.sqlBuilder = sqlBuilder;
     }
 
@@ -295,35 +311,41 @@ public class TestCaseRepository {
      * makes the planner read all the cases of the project for each update while the table has no statistics of them.
      */
     public boolean updateCase(Case updated, long expectedVersion) {
+        return jdbc.sql(UPDATE_CASE).paramSource(updateValues(updated, expectedVersion)).update() == 1;
+    }
+
+    /**
+     * As {@link #updateCase} for many cases, sent together: each has the version that follows the one it was read at. Returns the
+     * cases that its project does not have at that version.
+     */
+    public List<Case> updateCases(List<Case> updated) {
+        int[] rows = namedBatch.batchUpdate(UPDATE_CASE, updated.stream()
+                .map(c -> updateValues(c, c.version() - 1L)).toArray(MapSqlParameterSource[]::new));
+        return IntStream.range(0, rows.length).filter(i -> rows[i] != 1).mapToObj(updated::get).toList();
+    }
+
+    private static MapSqlParameterSource updateValues(Case updated, long expectedVersion) {
         TestCasePriority priority = updated.priority();
-        return jdbc.sql("UPDATE test_case SET title = :title, purpose = :purpose, preconditions = :preconditions, "
-                + "inputs = :inputs, steps = :steps, expected_result = :expectedResult, "
-                + "postconditions = :postconditions, environment = :environment, priority = :priority, "
-                + "test_ref = :testRef, test_ref_hash = :testRefHash, test_ref_key = :testRefKey, framework = :framework, "
-                + "source_path = :sourcePath, state = :state, updated_by = :updatedBy, "
-                + "updated_at = :updatedAt, version = version + 1 "
-                + "WHERE id = :id AND CASE WHEN project_id = :project THEN version END = :expected")
-                .param("title", updated.title())
-                .param("purpose", updated.purpose())
-                .param("preconditions", updated.preconditions(), java.sql.Types.VARCHAR)
-                .param("inputs", updated.inputs(), java.sql.Types.VARCHAR)
-                .param("steps", updated.steps(), java.sql.Types.VARCHAR)
-                .param("expectedResult", updated.expectedResult(), java.sql.Types.VARCHAR)
-                .param("postconditions", updated.postconditions(), java.sql.Types.VARCHAR)
-                .param("environment", updated.environment(), java.sql.Types.VARCHAR)
-                .param("priority", priority == null ? null : priority.token(), java.sql.Types.VARCHAR)
-                .param("testRef", updated.testRef(), java.sql.Types.VARCHAR)
-                .param("testRefHash", updated.testRefHash(), java.sql.Types.VARCHAR)
-                .param("testRefKey", updated.testRefKey())
-                .param("framework", updated.framework(), java.sql.Types.VARCHAR)
-                .param("sourcePath", updated.sourcePath(), java.sql.Types.VARCHAR)
-                .param("state", updated.state().token())
-                .param("updatedBy", updated.updatedBy())
-                .param("updatedAt", UtcTime.toDb(updated.updatedAt()))
-                .param("id", updated.id())
-                .param("project", updated.projectId())
-                .param("expected", expectedVersion)
-                .update() == 1;
+        return new MapSqlParameterSource("title", updated.title())
+                .addValue("purpose", updated.purpose())
+                .addValue("preconditions", updated.preconditions(), Types.VARCHAR)
+                .addValue("inputs", updated.inputs(), Types.VARCHAR)
+                .addValue("steps", updated.steps(), Types.VARCHAR)
+                .addValue("expectedResult", updated.expectedResult(), Types.VARCHAR)
+                .addValue("postconditions", updated.postconditions(), Types.VARCHAR)
+                .addValue("environment", updated.environment(), Types.VARCHAR)
+                .addValue("priority", priority == null ? null : priority.token(), Types.VARCHAR)
+                .addValue("testRef", updated.testRef(), Types.VARCHAR)
+                .addValue("testRefHash", updated.testRefHash(), Types.VARCHAR)
+                .addValue("testRefKey", updated.testRefKey())
+                .addValue("framework", updated.framework(), Types.VARCHAR)
+                .addValue("sourcePath", updated.sourcePath(), Types.VARCHAR)
+                .addValue("state", updated.state().token())
+                .addValue("updatedBy", updated.updatedBy())
+                .addValue("updatedAt", UtcTime.toDb(updated.updatedAt()))
+                .addValue("id", updated.id())
+                .addValue("project", updated.projectId())
+                .addValue("expected", expectedVersion);
     }
 
     // ---- milestone links
@@ -477,27 +499,27 @@ public class TestCaseRepository {
                 .param("milestone", milestoneId).update();
     }
 
-    /** Unlinks one case from one milestone; returns true if a row was deleted. */
-    public boolean unlinkCase(String project, String caseId, String milestoneId) {
-        return jdbc.sql("DELETE FROM test_case_milestone WHERE project_id = :project AND case_id = :case "
-                + "AND milestone_id = :milestone")
-                .param("project", project).param("case", caseId).param("milestone", milestoneId).update() == 1;
+    /** Unlinks cases from one milestone; returns how many of them were linked. */
+    public int unlinkCases(String project, String milestoneId, Collection<String> caseIds) {
+        int unlinked = 0;
+        for (List<String> chunk : InLists.chunks(caseIds)) {
+            unlinked += jdbc.sql("DELETE FROM test_case_milestone WHERE project_id = :project AND milestone_id = :milestone "
+                    + "AND case_id IN (:ids)")
+                    .param("project", project).param("milestone", milestoneId).param("ids", chunk).update();
+        }
+        return unlinked;
     }
 
     // ---- aliases
 
     /** Records rename aliases that do not already exist for {@code (project, old_case_id)}; returns newly inserted count. */
     public int insertAliases(String project, List<Alias> aliases, String recordedBy, Instant recordedAt) {
-        SqlBuilder.InsertUnlessKey insert = sqlBuilder.generateInsertUnlessKey("test_case_alias", ALIAS_COLUMNS, ALIAS_KEY);
-        int inserted = 0;
-        for (Alias a : aliases) {
-            if (insert.insert(jdbc, statement -> statement.param("project_id", project)
-                    .param("old_case_id", a.oldCaseId()).param("new_case_id", a.newCaseId())
-                    .param("recorded_by", recordedBy).param("recorded_at", UtcTime.toDb(recordedAt)))) {
-                inserted++;
-            }
-        }
-        return inserted;
+        String insert = sqlBuilder.generateInsertUnlessKey("test_case_alias", ALIAS_COLUMNS, ALIAS_KEY).sql();
+        int[] inserted = namedBatch.batchUpdate(insert, aliases.stream()
+                .map(a -> new MapSqlParameterSource("project_id", project).addValue("old_case_id", a.oldCaseId())
+                        .addValue("new_case_id", a.newCaseId()).addValue("recorded_by", recordedBy)
+                        .addValue("recorded_at", UtcTime.toDb(recordedAt))).toArray(MapSqlParameterSource[]::new));
+        return (int) Arrays.stream(inserted).filter(rows -> rows == 1).count();
     }
 
     /** Latest rename target of each old case id, where one exists. */

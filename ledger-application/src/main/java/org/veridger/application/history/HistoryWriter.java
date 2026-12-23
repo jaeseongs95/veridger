@@ -6,7 +6,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.write.WriteContext;
@@ -161,24 +160,26 @@ public class HistoryWriter {
         }
         long firstId = ids.reserveRange(Counter.HISTORY, items.size());
         long[] assigned = new long[items.size()];
+        List<HistoryEntry> inserted = new ArrayList<>(items.size());
         List<HistoryMilestones.Written> written = new ArrayList<>(items.size());
         for (int i = 0; i < items.size(); i++) {
             BatchItem item = items.get(i);
             Instant at = clock.instant();
-            assigned[i] = insertRow(firstId + i, at, item.context(), item.entry());
+            assigned[i] = firstId + i;
+            inserted.add(row(assigned[i], at, item.context(), item.entry()));
             written.add(new HistoryMilestones.Written(assigned[i], at, item));
         }
+        history.insertAll(inserted);
         milestones.append(written);
         return assigned;
     }
 
-    private long insertRow(long id, Instant at, WriteContext context, Entry entry) {
-        HistoryEntry row = new HistoryEntry(id, at, context.author(), context.login(),
+    private HistoryEntry row(long id, Instant at, WriteContext context, Entry entry) {
+        return new HistoryEntry(id, at, context.author(), context.login(),
                 ActorAssurance.DECLARED, entry.entity(), entry.entityId(), entry.op(), entry.fromState(),
                 entry.toState(), json.write(entry.changes()),
                 entry.before() == null ? null : json.write(entry.before()), context.reason().text(),
                 entry.evidence().uri(), entry.evidence().sha256(), entry.correctsId(), context.operationKey(), null,
                 entry.attachmentId(), entry.ownerKey(), entry.projectId());
-        return Objects.requireNonNull(history.insert(row).id());
     }
 }

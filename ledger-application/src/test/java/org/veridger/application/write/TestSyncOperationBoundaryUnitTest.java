@@ -218,7 +218,7 @@ class TestSyncOperationBoundaryUnitTest {
         verify(history).append(any(), any());
         verify(caseRepo, never()).insertCases(any());
         verify(caseRepo, never()).updateCase(any(), anyLong());
-        verify(caseRepo, never()).unlinkCase(anyString(), anyString(), anyString());
+        verify(caseRepo, never()).unlinkCases(anyString(), anyString(), any());
     }
 
     @Test

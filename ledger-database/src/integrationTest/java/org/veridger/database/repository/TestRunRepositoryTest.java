@@ -347,8 +347,8 @@ class TestRunRepositoryTest {
         applied(1, source, 1, List.of(result(1, TestOutcome.PASS)));
         List<Map<String, @Nullable Object>> leftOver = stateOf(cases.get(1));
         ctx.txVoid(() -> {
-            ctx.bean(TestCaseRepository.class).unlinkCase(project, cases.get(0), milestone);
-            ctx.bean(TestCaseRepository.class).unlinkCase(project, cases.get(1), milestone);
+            ctx.bean(TestCaseRepository.class).unlinkCases(project, milestone, List.of(cases.get(0)));
+            ctx.bean(TestCaseRepository.class).unlinkCases(project, milestone, List.of(cases.get(1)));
         });
 
         applied(2, source, 2, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL), result(2, TestOutcome.PASS)));
@@ -387,7 +387,7 @@ class TestRunRepositoryTest {
         published(1, milestone, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL), result(2, TestOutcome.SKIP)));
         published(2, later, List.of(result(0, TestOutcome.PASS)));
 
-        ctx.txVoid(() -> runs.deleteCaseState(project, milestone, cases.getFirst()));
+        ctx.txVoid(() -> runs.deleteCaseStates(project, milestone, List.of(cases.getFirst())));
         assertThat(runs.countedStates(project, milestone)).containsOnlyKeys(cases.get(1), cases.get(2));
         assertThat(runs.countedStates(project, later)).containsOnlyKeys(cases.get(0));
     }

@@ -459,8 +459,8 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                     }
                 }
             }
-            testCases.unlinkCase(project.value(), kase.id(), ms.id());
-            testRuns.deleteCaseState(project.value(), ms.id(), kase.id());
+            testCases.unlinkCases(project.value(), ms.id(), List.of(kase.id()));
+            testRuns.deleteCaseStates(project.value(), ms.id(), List.of(kase.id()));
             testWaivers.expireStandingOfCase(project.value(), ms.id(), kase.id(), ctx.author().value(), now,
                     "unlinked from milestone");
             testScopes.removeCaseFromMilestone(project.value(), ms.id(), kase.id());

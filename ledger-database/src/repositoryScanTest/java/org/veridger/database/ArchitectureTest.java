@@ -182,8 +182,8 @@ class ArchitectureTest {
     @DisplayName("ARC-011: the history repository can insert and read, nothing else")
     void historyIsInsertAndReadOnly() {
         assertThat(Stream.of(HistoryRepository.class.getMethods()).map(Method::getName).collect(
-                java.util.stream.Collectors.toSet())).containsExactlyInAnyOrder("insert", "findById", "findByIdIn",
-                "findByEntityAndEntityIdOrderById");
+                java.util.stream.Collectors.toSet())).containsExactlyInAnyOrder("insert", "insertAll", "findById",
+                "findByIdIn", "findByEntityAndEntityIdOrderById");
         assertThat(HistoryRepository.class.getInterfaces()).extracting(Class::getSimpleName)
                 .containsExactlyInAnyOrder("Repository", "Insertable");
     }
@@ -194,7 +194,7 @@ class ArchitectureTest {
     void receiptsAreInsertAndReadByTheAuthorAndKeyOnly() {
         Class<?> receipts = org.veridger.database.repository.ReceiptRepository.class;
         assertThat(Stream.of(receipts.getMethods()).map(Method::getName).collect(java.util.stream.Collectors.toSet()))
-                .containsExactlyInAnyOrder("insert", "findByAuthorIdAndOperationKey");
+                .containsExactlyInAnyOrder("insert", "insertAll", "findByAuthorIdAndOperationKey");
         assertThat(receipts.getInterfaces()).extracting(Class::getSimpleName)
                 .containsExactlyInAnyOrder("Repository", "Insertable");
     }

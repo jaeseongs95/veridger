@@ -505,11 +505,13 @@ public class TestRunRepository {
         ps.setObject(first + 4, when);
     }
 
-    /** Deletes the latest-state row of a case when it is unlinked from a milestone. */
-    public void deleteCaseState(String project, String milestone, String caseId) {
-        jdbc.sql("DELETE FROM test_case_state WHERE project_id = :project AND milestone_id = :milestone "
-                + "AND case_id = :case")
-                .param("project", project).param("milestone", milestone).param("case", caseId).update();
+    /** Deletes the latest-state rows of cases that are unlinked from a milestone. */
+    public void deleteCaseStates(String project, String milestone, Collection<String> caseIds) {
+        for (List<String> chunk : InLists.chunks(caseIds)) {
+            jdbc.sql("DELETE FROM test_case_state WHERE project_id = :project AND milestone_id = :milestone "
+                    + "AND case_id IN (:ids)")
+                    .param("project", project).param("milestone", milestone).param("ids", chunk).update();
+        }
     }
 
     /** The counts of the results of a run by outcome, and how many passed only on a retry. */

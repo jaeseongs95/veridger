@@ -369,7 +369,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                     long seq = summaries.get(lm.milestoneId()).publishSeq();
                     cases.updateMilestoneLink(project.value(), caseId, lm.milestoneId(), lm.disabled(), seq,
                             ctx.author().value(), now);
-                    runs.deleteCaseState(project.value(), lm.milestoneId(), caseId);
+                    runs.deleteCaseStates(project.value(), lm.milestoneId(), List.of(caseId));
                     waivers.expireStandingOfCase(project.value(), lm.milestoneId(), caseId, ctx.author().value(), now,
                             "test case reactivated");
                 }
