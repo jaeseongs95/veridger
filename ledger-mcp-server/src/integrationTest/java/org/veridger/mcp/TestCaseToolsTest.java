@@ -375,10 +375,8 @@ class TestCaseToolsTest {
 
         session.ok("ledger_test_case_save", call(Scenario.AUTHOR, "project_id", project, "id", single,
                 "expected_version", 0L, "priority", ""), WriteOutputs.TestCaseSaved.class);
-        Map<String, Object> batchCall = call(Scenario.AUTHOR, "ops", List.of(Map.of("op", "test_case_save",
-                "project_id", project, "id", batched, "expected_version", 0L, "priority", "", "reason", Scenario.REASON)));
-        batchCall.remove("reason");
-        session.ok("ledger_batch", batchCall, JsonNode.class);
+        session.ok("ledger_batch", batchOf(Map.of("op", "test_case_save", "project_id", project, "id", batched,
+                "expected_version", 0L, "priority", "", "reason", Scenario.REASON)), JsonNode.class);
 
         assertThat(priorityOf(session, project, single)).isNull();
         assertThat(priorityOf(session, project, batched)).isNull();
@@ -387,6 +385,45 @@ class TestCaseToolsTest {
                 "id", single, "expected_version", 1L, "priority", "P9"));
         assertThat(unknown.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(unknown.issues()).extracting(ToolError.Issue::path).containsExactly("priority");
+    }
+
+    @Test
+    @DisplayName("an edit without tags keeps the tags of a case and an empty list of tags clears them, in ledger_test_case_save and in "
+            + "ledger_batch")
+    void anEmptyListOfTagsClearsThemOnEdit(McpSession session, Scenario scenario) {
+        String project = scenario.projectId();
+        enableTests(scenario);
+        TestCaseCalls.tags(session, project, "SMOKE");
+        String single = TestCaseCalls.create(session, project, "UNIT", "Saved alone", "tags", List.of("SMOKE"));
+        String batched = TestCaseCalls.create(session, project, "UNIT", "Saved in a batch", "tags", List.of("SMOKE"));
+
+        session.ok("ledger_test_case_save", call(Scenario.AUTHOR, "project_id", project, "id", single,
+                "expected_version", 0L, "title", "Renamed alone"), WriteOutputs.TestCaseSaved.class);
+        session.ok("ledger_batch", batchOf(Map.of("op", "test_case_save", "project_id", project, "id", batched,
+                "expected_version", 0L, "title", "Renamed in a batch", "reason", Scenario.REASON)), JsonNode.class);
+        assertThat(tagsOf(session, project, single)).containsExactly("SMOKE");
+        assertThat(tagsOf(session, project, batched)).containsExactly("SMOKE");
+
+        session.ok("ledger_test_case_save", call(Scenario.AUTHOR, "project_id", project, "id", single,
+                "expected_version", 1L, "tags", List.of()), WriteOutputs.TestCaseSaved.class);
+        session.ok("ledger_batch", batchOf(Map.of("op", "test_case_save", "project_id", project, "id", batched,
+                "expected_version", 1L, "tags", List.of(), "reason", Scenario.REASON)), JsonNode.class);
+        assertThat(tagsOf(session, project, single)).isEmpty();
+        assertThat(tagsOf(session, project, batched)).isEmpty();
+    }
+
+    /** A call of {@code ledger_batch} with one operation, which carries its reason itself. */
+    private static Map<String, Object> batchOf(Map<String, Object> op) {
+        Map<String, Object> batch = call(Scenario.AUTHOR, "ops", List.of(op));
+        batch.remove("reason");
+        return batch;
+    }
+
+    /** The tags of the case as the tool answers them; the answer has no such field for a case without tags. */
+    private static List<String> tagsOf(McpSession session, String project, String id) {
+        JsonNode found = session.ok("ledger_tests", read(project, "view", "case", "id", id), JsonNode.class).path("test_case");
+        assertThat(found.path("id").asString()).isEqualTo(id);
+        return found.path("tags").valueStream().map(JsonNode::asString).toList();
     }
 
     private static String priorityCase(McpSession session, String project, String title) {
