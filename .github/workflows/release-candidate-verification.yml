@@ -94,8 +94,7 @@ jobs:
           "$python" -B -m coverage run --data-file=build/.coverage-badges --branch \
             --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py,.github/scripts/sonar_quality_criteria.py \
             -m unittest discover -s .github/scripts
-          "$python" -B -m coverage xml --data-file=build/.coverage-badges \
-            --fail-under=90 -o build/reports/coverage/sonar-badges.xml
+          "$python" -B -m coverage xml --data-file=build/.coverage-badges -o build/reports/coverage/sonar-badges.xml
 
       - name: Run SonarQube Analysis
         id: analysis

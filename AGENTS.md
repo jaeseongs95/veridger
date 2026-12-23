@@ -19,7 +19,8 @@
 - 통합을 마친 작업 브랜치와 작업 트리는 병합을 확인한 뒤 로컬과 원격에서 정리한다.
 - PR은 `main`으로 가는 릴리스·핫픽스 병합에 쓴다. PR을 검토 준비 상태로 전환하면 `repository-checks.yml`이 최신 커밋의 Ubuntu·Windows 테스트와 `release/*`·`hotfix/*` 대상 이중 OS SonarQube(`veridger-release`) 검증을 함께 실행한다. 검증을 시작한 뒤 추가 커밋을 올렸다면 PR을 초안으로 전환한 후 다시 검토 준비 상태로 전환하고, 현재 커밋의 양 OS 테스트와 SonarQube 검증을 확인한 뒤 병합한다.
 - 새 동작을 추가하거나 기존 동작을 변경하기 전에 필요한 테스트를 정한다. 정상 흐름과 영향받는 경계·실패 조건의 테스트를 구현과 함께 추가한다. 결함 수정에는 기존 코드에서 실패하고 수정 후 통과하는 회귀 테스트를 넣는다.
-- 개발 SonarQube 분석은 로컬 `develop`의 병합 커밋에서 기존 `veridger` 프로젝트로 실행한다. 품질 기준은 필수 요건이다. 전체 코드와 신규 코드 커버리지는 각각 95% 이상, 전체 코드와 신규 코드 중복 줄은 각각 1% 미만이어야 하고, 미해결 보안·신뢰성·유지관리성 이슈와 검토 대기 보안 핫스팟은 각각 0건이어야 한다. 이 기준은 `.github/scripts/sonar_quality_criteria.py`가 판정하는 기준과 같다. 분석 커밋과 두 범위의 커버리지·중복률을 함께 기록한다.
+- 릴리스를 막는 시험 조건은 목적 시험이다. 정한 목적마다 설치한 제품을 띄워 끝까지 도는 시험이 있고 모두 통과해야 한다. 이 시험은 `ledger-system-test`의 `org.veridger.system.purpose`에 있고 `check`가 실행하며, 시험이 없는 목적이 있으면 실패한다. 커버리지는 재서 보여 주기만 하고 통과를 막지 않는다. 릴리스 보고에는 목적별로 확인한 결과, 확인하지 못한 목적, 남은 위험을 적는다.
+- 개발 SonarQube 분석은 로컬 `develop`의 병합 커밋에서 기존 `veridger` 프로젝트로 실행한다. 품질 기준은 필수 요건이다. 전체 코드와 신규 코드 중복 줄은 각각 1% 미만이어야 하고, 미해결 보안·신뢰성·유지관리성 이슈와 검토 대기 보안 핫스팟은 각각 0건이어야 한다. 이 기준은 `.github/scripts/sonar_quality_criteria.py`가 판정하는 기준과 같다. 분석 커밋과 두 범위의 커버리지·중복률을 함께 기록한다.
 - 개발 분석은 분석할 커밋을 체크아웃하고 로컬 PostgreSQL 테스트 설정과 `SONAR_HOST_URL` 환경 변수를 준비한 뒤 실행한다. 로컬 SonarQube 인증은 `SONAR_TOKEN` 환경 변수 또는 저장소 밖 토큰 파일을 지정하는 Gradle 속성 `sonar.token-file`을 사용한다.
 - 공개 저장소 커밋 메시지와 브랜치 이름에는 내부 장부·감사·시험 카탈로그 추적 ID나 로컬 경로를 넣지 않는다. 로컬 커밋 시 `.github/scripts/commit_hygiene.py`를 자동 실행하려면 `git config core.hooksPath .githooks`를 설정한다.
 - `.python-version`에 지정한 버전으로 Python 가상 환경을 만들고 `python -m pip install --require-hashes -r .github/scripts/coverage-requirements.txt`를 한 번 실행한다. 분석 전에 Java와 Python 테스트 보고서를 함께 만든다.
@@ -29,7 +30,7 @@
   if ($LASTEXITCODE -ne 0) { throw '테스트 또는 JaCoCo 보고서 생성 실패' }
   python -B -m coverage run --data-file=build/.coverage-badges --branch --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py,.github/scripts/sonar_quality_criteria.py -m unittest discover -s .github/scripts
   if ($LASTEXITCODE -ne 0) { throw '배지 테스트 실패' }
-  python -B -m coverage xml --data-file=build/.coverage-badges --fail-under=90 -o build/reports/coverage/sonar-badges.xml
+  python -B -m coverage xml --data-file=build/.coverage-badges -o build/reports/coverage/sonar-badges.xml
   if ($LASTEXITCODE -ne 0) { throw 'Python 커버리지 보고서 생성 실패' }
   .\gradlew.bat --no-daemon sonar '-Dsonar.qualitygate.wait=true'
   python -B .github/scripts/sonar_quality_criteria.py --project veridger --report-task build/sonar/report-task.txt --revision (git rev-parse HEAD)
@@ -47,7 +48,7 @@
 ## 릴리스
 
 1. 이번 릴리스에 포함할 변경을 `develop`에 모은다. 태그(`vX.Y.Z`)를 생성하거나 `release-publish.yml`을 실행하기 전에 반드시 사전 독립 검수 게이트를 통과해야 한다. 반려된 작업이나 명세가 있으면 반려 근거 이슈를 대상 마일스톤에 연결해 모두 수정 산출물과 함께 해결하고 완료 재보고 뒤 독립 검수 승인(`VERIFIED`/`MET`) 또는 독립 검수가 승인한 처분을 마쳐야 하며, 작성자 자체 보고 상태(`RESOLVED`/`COMPLETED`)만으로는 릴리스를 진행할 수 없다. 직전 릴리스 라인에서 이월된 잔여 차단 이슈를 포함해 장부의 마일스톤 준비도에서 열린 차단 이슈가 0건이고 미검수 반려 항목이 0건임을 확인한다. `develop`에서 `release/vX.Y.Z`를 분기해 버전 번호, 배포·설치 설정, 릴리스 노트를 확정한다. 릴리스 노트(`docs/release-notes/<version>.md`) 또한 태그·발행 전에 공개 보안 위생과 사실 정합성에 대한 독립 검수를 통과해야 한다. MCP 도구 설명의 판본 표기는 빌드 판본을 따르므로 도구별로 판본을 고치지 않는다. 설명 검토는 SHA-256 지문 시험이 실패한 도구만 한다(`docs/mcp.ko.md`의 설명 검토 게이트).
-2. 검증할 릴리스 후보를 확정하고 `release/vX.Y.Z` 브랜치를 푸시한 뒤 `main`으로 가는 검토 준비 PR을 연다. `repository-checks.yml`이 한 번의 실행으로 그 커밋의 Ubuntu·Windows 테스트와 이중 OS 커버리지 기반 SonarQube Quality Gate를 함께 검증한다. `release-candidate-verification.yml`은 PR 전 수동 검증용 `workflow_dispatch` 전용이며 브랜치 푸시로 자동 실행되지 않으므로, 푸시와 PR 생성이 겹쳐도 같은 커밋의 검증이 중복 실행되지 않는다. 릴리스 분석은 `veridger-release` 프로젝트와 GitHub Actions 시크릿 `SONAR_RELEASE_TOKEN`, `SONAR_HOST_URL`을 사용한다. 릴리스 분석에도 개발 분석과 같은 품질 기준(전체·신규 커버리지 각 95% 이상, 전체·신규 중복 줄 각 1% 미만, 이슈와 검토 대기 보안 핫스팟 각 0건)을 필수로 적용하며, 워크플로가 `sonar_quality_criteria.py`로 판정한다.
+2. 검증할 릴리스 후보를 확정하고 `release/vX.Y.Z` 브랜치를 푸시한 뒤 `main`으로 가는 검토 준비 PR을 연다. `repository-checks.yml`이 한 번의 실행으로 그 커밋의 Ubuntu·Windows 테스트(목적 시험 포함)와 SonarQube Quality Gate를 함께 검증한다. `release-candidate-verification.yml`은 PR 전 수동 검증용 `workflow_dispatch` 전용이며 브랜치 푸시로 자동 실행되지 않으므로, 푸시와 PR 생성이 겹쳐도 같은 커밋의 검증이 중복 실행되지 않는다. 릴리스 분석은 `veridger-release` 프로젝트와 GitHub Actions 시크릿 `SONAR_RELEASE_TOKEN`, `SONAR_HOST_URL`을 사용한다. 릴리스 분석에도 개발 분석과 같은 품질 기준(전체·신규 중복 줄 각 1% 미만, 이슈와 검토 대기 보안 핫스팟 각 0건)을 필수로 적용하며, 워크플로가 `sonar_quality_criteria.py`로 판정한다.
 3. 릴리스 후보의 내용이 바뀌면 바뀐 커밋을 다시 검증한다. 릴리스 후보 검증은 저장소를 읽기만 하며 릴리스 브랜치에 커밋하지 않으므로, 검증한 커밋이 PR의 머리로 남는다.
 4. 사전 독립 검수 게이트(`VERIFIED`/`MET`, 열린 차단 이슈 0건)와 릴리스 후보 CI 검증을 모두 통과한 후보만 PR로 `main`에 병합한다. 병합 결과가 검증한 후보와 동일한지 확인하고 그 소스에서 빌드한 산출물을 태그와 함께 공개한다. 다른 변경이 섞이면 해당 소스를 다시 검증한 뒤 공개한다. 공개 직후 GitHub `publishedAt` 기준 UTC 날짜 검증(`release_notes_links.py --published-at`)과 공개된 릴리스 본문 재조회(인코딩·절단 손상 여부 확인)를 마치고, 장부 마일스톤 설명에 실제 공개 기록을 동기화하며 `main`의 변경을 `develop`에 통합한다.
 

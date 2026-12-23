@@ -33,6 +33,17 @@ no database and no other process.
 | `repositoryScanTest` | The files of the repository, read as text (sources, build files, documents) | Runs again only when the scanned files change |
 | `systemTest` | The packaged jars of the product, installed and started as processes on the test database (`ledger-system-test`); the server in a Spring context together with the built client hook, started as a process (`ledger-mcp-server`) | `ledger-system-test` runs two test classes at the same time, each with an installation of its own; `ledger-mcp-server` uses one test JVM |
 
+The tests of the purposes are the system tests in the package `org.veridger.system.purpose` of `ledger-system-test`. Each class
+shows one purpose of the product, listed in `Purpose.java`: that a session never approves its own work, that nothing is reported
+as done without evidence, that a session does only what the owner allowed and only in that project, that only a test that ran
+and passed counts as passed, that no work starts before its rules are acknowledged, and that no change can be hidden from the
+history. A test installs the product, uses only the MCP tools, the admin web and the CLI, and tries both what should work and
+the ways around it. A purpose without a test fails the build. A release is held to these tests; the code coverage is measured
+and shown, and fails nothing.
+
+The server knows only what is recorded. Work that no record names, and a second session that the same agent opens, look like
+independent work to it, and no test claims otherwise.
+
 The tests of `ledger-arch-checks` hold the test code of every module to three rules:
 
 - A test waits for a condition, never for a fixed time: it uses `Waits` of `ledger-test-platform` (`until`, `untilOrFail`,
@@ -192,16 +203,16 @@ A release or hotfix pull request from `release/**` or `hotfix/**` to `main` is v
 (while `.github/workflows/release-candidate-verification.yml` remains available for manual `workflow_dispatch` runs on `release/**` before opening a pull request, without duplicating runs on `push`). It runs
 the Ubuntu and Windows checks of the repository, analyzes the commit with SonarQube and waits for the Quality Gate, and then
 checks the processed analysis against the quality criteria of the repository with `.github/scripts/sonar_quality_criteria.py`:
-overall and new code coverage of at least 95.0%, overall and new duplicated lines below 1.0%, no open security, reliability
+overall and new duplicated lines below 1.0%, no open security, reliability
 or maintainability issue, neither in all the code nor in the new code, no security hotspot left to review (`TO_REVIEW`), and no analysis warnings (`0`). Because those measures count only what the server does not hide, the check
 also fails when anything is hidden on the server: an issue resolved by hand as accepted or false positive, a security hotspot
 marked as reviewed, or an analysis scope or issue exclusion setting that the project stores or inherits (`sonar.exclusions`,
 `sonar.inclusions`, the test, global, coverage and duplication exclusions, and `sonar.issue.ignore.*` or
 `sonar.issue.enforce.multicriteria`); it names such a setting and never prints its value. The check judges only the analysis of that run (its task,
 its commit, and no other analysis queued or running) and fails when a measure is missing or the analysis cannot be confirmed. The
-one exception is new code with nothing to measure: the new code coverage passes as not applicable when the analysis reports
-exactly 0 new lines to cover (`new_lines_to_cover`), and the new code duplication when it reports exactly 0 new lines
-(`new_lines`). The workflow only reads the repository: it never commits to the release branch, so the head of the pull
+one exception is new code with nothing to measure: the new code duplication passes as not applicable when the analysis reports
+exactly 0 new lines (`new_lines`). The coverage of all and of new code is printed and not judged; the
+[tests of the purposes](#test-suites) are what a release is held to. The workflow only reads the repository: it never commits to the release branch, so the head of the pull
 request to `main` stays the commit that was verified. The same check follows the development analysis on a local
 machine (`--project veridger --report-task build/sonar/report-task.txt`); it reads the token from `SONAR_TOKEN`, or from the
 file that the Gradle property `sonar.token-file` names when that file is given with `--token-file`, and never prints it. Like the

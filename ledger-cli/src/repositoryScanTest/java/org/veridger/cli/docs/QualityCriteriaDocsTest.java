@@ -4,51 +4,49 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
  * The quality criteria of the repository are written in three places: the contributor rules (AGENTS.md, for the development and
  * the release analysis), the development guide in both languages, and the check that judges an analysis. All of them state the
- * same figures as requirements, so a contributor who reads only one of them cannot take a lower coverage, a missing duplication
- * limit or a goal of no issues for the criteria.
+ * same figures as requirements, so a contributor who reads only one of them cannot take a missing duplication limit or a goal of
+ * no issues for the criteria. All of them hold a release to the tests of the purposes and none to a share of covered lines.
  */
 class QualityCriteriaDocsTest {
 
     private static final String SCRIPT = ".github/scripts/sonar_quality_criteria.py";
 
-    private static String constant(String name) {
-        Matcher matcher = Pattern.compile("(?m)^" + name + " = Decimal\\(\"([0-9.]+)\"\\)$").matcher(Repository.read(SCRIPT));
-        assertThat(matcher.find()).as("%s declares %s", SCRIPT, name).isTrue();
-        return matcher.group(1);
-    }
-
     @Test
-    @DisplayName("the check judges coverage from 95.0% and duplication below 1.0%, and the development guide states the same figures in both languages")
+    @DisplayName("the check judges duplication below 1.0% and only shows the coverage, and the development guide states the same in both languages")
     void theGuideStatesTheFiguresOfTheCheck() {
-        assertThat(constant("MINIMUM_COVERAGE")).isEqualTo("95.0");
-        assertThat(constant("DUPLICATION_LIMIT")).isEqualTo("1.0");
+        assertThat(Repository.read(SCRIPT)).contains("DUPLICATION_LIMIT = Decimal(\"1.0\")", "(not judged)")
+                .doesNotContain("MINIMUM_COVERAGE");
         assertThat(Repository.read("docs/development.md").replaceAll("\\s+", " "))
-                .contains("overall and new code coverage of at least 95.0%, overall and new duplicated lines below 1.0%",
-                        "no security hotspot left to review");
+                .contains("overall and new duplicated lines below 1.0%", "no security hotspot left to review",
+                        "The coverage of all and of new code is printed and not judged",
+                        "A purpose without a test fails the build. A release is held to these tests")
+                .doesNotContain("coverage of at least");
         assertThat(Repository.read("docs/development.ko.md").replaceAll("\\s+", " "))
-                .contains("전체·신규 코드 커버리지 각 95.0% 이상", "전체·신규 중복 줄 각 1.0% 미만", "보안 핫스팟 0건");
+                .contains("전체·신규 중복 줄 각 1.0% 미만", "보안 핫스팟 0건", "전체·신규 코드 커버리지는 출력만 하고 판정하지 않습니다",
+                        "시험이 없는 목적이 있으면 빌드가 실패합니다. 릴리스를 막는 것은 이 시험입니다")
+                .doesNotContain("커버리지 각 9");
     }
 
     @Test
-    @DisplayName("AGENTS.md states the same criteria as requirements for the development and the release analysis, with no lower coverage and no goal")
+    @DisplayName("AGENTS.md states the same criteria as requirements for the development and the release analysis, holds a release to the tests of the purposes and sets no coverage")
     void theContributorRulesStateTheSameRequirements() {
         String rules = Repository.read("AGENTS.md");
         String development = line(rules, "개발 SonarQube 분석은");
         String release = line(rules, "릴리스 분석은 `veridger-release`");
 
-        assertThat(development).contains("품질 기준은 필수 요건이다", "커버리지는 각각 95% 이상", "중복 줄은 각각 1% 미만",
+        assertThat(development).contains("품질 기준은 필수 요건이다", "중복 줄은 각각 1% 미만",
                 "검토 대기 보안 핫스팟은 각각 0건이어야 한다", "sonar_quality_criteria.py");
-        assertThat(release).contains("같은 품질 기준", "커버리지 각 95% 이상", "중복 줄 각 1% 미만", "핫스팟 각 0건",
+        assertThat(release).contains("같은 품질 기준", "중복 줄 각 1% 미만", "핫스팟 각 0건",
                 "필수로 적용");
-        assertThat(rules).doesNotContain("90% 이상").doesNotContain("목표로 한다");
+        assertThat(line(rules, "릴리스를 막는 시험 조건은")).contains("목적 시험이다", "시험이 없는 목적이 있으면 실패한다",
+                "커버리지는 재서 보여 주기만 하고 통과를 막지 않는다");
+        assertThat(rules).doesNotContain("% 이상").doesNotContain("fail-under").doesNotContain("목표로 한다");
     }
 
     /** The line of the text that contains the marker; a missing line fails with the marker. */

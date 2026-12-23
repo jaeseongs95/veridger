@@ -58,8 +58,15 @@ final class Owner implements AutoCloseable {
         String body = String.join("&", all.stream().map(input -> encoded(input.name()) + "=" + encoded(input.value())).toList());
         HttpResponse<String> response = exchange(HttpRequest.newBuilder(address.resolve(path)).header("Accept", "text/html")
                 .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)));
-        assertThat(response.statusCode()).as("the form %s answered:\n%s", path, response.body()).isEqualTo(302);
+        assertThat(response.statusCode()).as("the form %s answered:\n%s", path, response.body()).isIn(302, 303);
         return response.headers().firstValue("Location").orElseThrow();
+    }
+
+    /** Opens an address that sends the browser on and answers where to. */
+    String follow(String path) {
+        HttpResponse<String> response = exchange(HttpRequest.newBuilder(address.resolve(path)).header("Accept", "text/html").GET());
+        return response.headers().firstValue("Location")
+                .orElseThrow(() -> new AssertionError("the address %s answered %d".formatted(path, response.statusCode())));
     }
 
     private HttpResponse<String> exchange(HttpRequest.Builder request) {

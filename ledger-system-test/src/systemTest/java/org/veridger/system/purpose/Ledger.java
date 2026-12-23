@@ -17,9 +17,10 @@ import org.veridger.system.purpose.Owner.Input;
 /** The installation of one test class and its owner, who adds the projects and gives the sessions their grants. */
 record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
 
-    /** What a session needs to work on issues, specifications and tasks and to report the work done. */
+    /** What a session needs to work on issues, specifications, tasks and release criteria and to report the work done. */
     static final List<String> WORK = List.of("read", "issue_create", "issue_update", "spec_create", "spec_update", "task_create",
-            "task_update", "deliverable_create", "deliverable_update", "verification_record", "milestone_create", "milestone_update");
+            "task_update", "deliverable_create", "deliverable_update", "verification_record", "milestone_create", "milestone_update",
+            "criterion_create", "criterion_update");
 
     /** What a session needs to judge the work of others. */
     static final List<String> REVIEW = List.of("read", "verify");
@@ -73,6 +74,17 @@ record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
                 new Input("alias", session.author())));
         scopes.forEach(scope -> inputs.add(new Input("scopes", scope)));
         owner.send("/grants", "/grants/author", inputs);
+    }
+
+    /**
+     * Saves the permissions of the session on the project as the owner edits them: exactly these stay, until {@code end}; an empty
+     * end is none.
+     */
+    void edit(Session session, String project, List<String> scopes, String end) {
+        List<Input> inputs = new ArrayList<>(List.of(new Input("author", session.author()), new Input("project", project),
+                new Input("expiresAt", end)));
+        scopes.forEach(scope -> inputs.add(new Input("scopes", scope)));
+        owner.send("/grants", "/grants/sync", inputs);
     }
 
     @Override

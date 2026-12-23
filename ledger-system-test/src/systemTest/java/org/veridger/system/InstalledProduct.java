@@ -27,6 +27,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
@@ -40,11 +41,15 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * An installation of the packaged product for the tests of its purposes: the jars installed in the order of the guide on a schema
  * of its own, with the MCP server, the admin web and the resident hook running. A test reaches it as people and agents do: with a
- * command of the owner ({@link #cli}), a signed tool call of a session ({@link #call}) and the pages of the admin web.
+ * command of the owner ({@link #cli}), a signed tool call of a session ({@link #call}) and the pages of the admin web, where the
+ * owner may also let in a program that signs in with OAuth instead of a hook ({@link #connect}).
  *
  * <p>It gives out no way to the database: it knows the accounts only to install, and to drop the schema when it is closed.
  */
 public final class InstalledProduct implements AutoCloseable {
+
+    /** The program of the sessions that signed in with OAuth: they have a connection of their own and no hook. */
+    public static final String OAUTH = "oauth";
 
     private static final int PROCESS_SECONDS = 120;
 
@@ -58,7 +63,10 @@ public final class InstalledProduct implements AutoCloseable {
     private final int adminPort = freePort();
     private final List<Process> servers = new ArrayList<>();
     private final Map<String, Set<String>> tools = new TreeMap<>();
+    /** The connections of the sessions that signed in with OAuth, by the name of the session. */
+    private final Map<String, McpSyncClient> connections = new LinkedHashMap<>();
     private String adminToken = "";
+    private String agentToken = "";
     private boolean hookStarted;
     private final StepFact<McpSyncClient> client = new StepFact<>("the start of the MCP server");
 
@@ -88,7 +96,7 @@ public final class InstalledProduct implements AutoCloseable {
         cli(render.toArray(String[]::new));
         cli("token-generate", "ledger.mcp.token", "--copy-to=ledger.admin.agent-token");
         cli("token-generate", "ledger.admin.token");
-        String bearer = secret("mcp", "ledger.mcp.token");
+        agentToken = secret("mcp", "ledger.mcp.token");
         adminToken = secret("admin", "ledger.admin.token");
         Path driver = Path.of(System.getProperty("ledger.test.postgres-jar"));
         Path copy = Files.createDirectories(instance.etc().resolve("drivers")).resolve(driver.getFileName());
@@ -102,16 +110,20 @@ public final class InstalledProduct implements AutoCloseable {
 
         List<String> mcp = serverArguments(false, "ledger.mcp.jar");
         mcp.addAll(instance.mcpChunkArguments());
+        mcp.addAll(List.of("--ledger.mcp.oauth.enabled=true", "--ledger.mcp.oauth.public-url=" + mcpAddress(),
+                "--ledger.mcp.oauth.authorization-url=" + adminAddress() + "/oauth/authorize",
+                "--ledger.mcp.oauth.key-directory=" + InstalledInstance.slash(work.resolve("oauth-keys"))));
         List<String> admin = serverArguments(true, "ledger.admin.jar");
         admin.addAll(List.of("--server.port=" + adminPort, "--server.servlet.session.cookie.secure=false",
-                "--ledger.admin.sign-in=token"));
+                "--ledger.admin.sign-in=token", "--ledger.admin.oauth.enabled=true",
+                "--ledger.admin.oauth.mcp-resource-url=" + mcpAddress()));
         Path mcpLog = work.resolve("mcp.log");
         Path adminLog = work.resolve("admin.log");
         servers.add(JavaProcess.start(runs, appEnvironment(), mcpLog, mcp));
         servers.add(JavaProcess.start(runs, appEnvironment(), adminLog, admin));
         awaitHealthy(servers.getFirst(), mcpPort, mcpLog);
         awaitHealthy(servers.getLast(), adminPort, adminLog);
-        client.set(connect(bearer));
+        client.set(openConnection(agentToken));
         for (Tool tool : client.get().listTools().tools()) {
             JsonNode schema = mapper.valueToTree(tool.inputSchema());
             tools.put(tool.name(), Set.copyOf(schema.path("properties").propertyNames()));
@@ -132,16 +144,39 @@ public final class InstalledProduct implements AutoCloseable {
 
     /**
      * One tool call of the session {@code sessionId} of the program {@code vendor}, signed by the installed hook as the program
-     * runs it: the envelope of the answer, a refusal included.
+     * runs it, or sent over the connection of a session that signed in with OAuth: the envelope of the answer, a refusal included.
      */
     public JsonNode call(String vendor, String sessionId, String tool, Map<String, Object> input) {
+        return vendor.equals(OAUTH) ? send(Objects.requireNonNull(connections.get(sessionId), sessionId), tool, input)
+                : send(tool, signed(vendor, sessionId, tool, input));
+    }
+
+    /** The input of a tool call as the installed hook signs it for the session. */
+    public JsonNode signed(String vendor, String sessionId, String tool, Map<String, Object> input) {
         String event = mapper.writeValueAsString(Map.of("tool_name", "mcp__ledger__" + tool, "tool_input", input,
                 "session_id", sessionId));
         String signed = succeeded(hook(event, vendor));
         JsonNode sent = mapper.readTree(signed).path("hookSpecificOutput").path("updatedInput");
         assertThat(sent.isObject()).as("the hook answered %s", signed).isTrue();
-        var result = client.get().callTool(CallToolRequest.builder(tool)
-                .arguments(new JacksonMcpJsonMapper(mapper), mapper.writeValueAsString(sent)).build());
+        return sent;
+    }
+
+    /** Sends a tool call with exactly this input, signed or not, as any program on this computer can that holds the agent token. */
+    public JsonNode send(String tool, Object input) {
+        return send(client.get(), tool, input);
+    }
+
+    /** Opens the connection of the session {@code sessionId} of the program {@link #OAUTH} with the token that it was given. */
+    public void connect(String sessionId, String accessToken) {
+        McpSyncClient earlier = connections.put(sessionId, openConnection(accessToken));
+        if (earlier != null) {
+            earlier.close();
+        }
+    }
+
+    private JsonNode send(McpSyncClient connection, String tool, Object input) {
+        var result = connection.callTool(CallToolRequest.builder(tool)
+                .arguments(new JacksonMcpJsonMapper(mapper), mapper.writeValueAsString(input)).build());
         JsonNode envelope = mapper.valueToTree(result.structuredContent());
         assertThat(envelope.path("ok").isBoolean()).as("%s answered %s", tool, result.content()).isTrue();
         return envelope;
@@ -183,6 +218,11 @@ public final class InstalledProduct implements AutoCloseable {
         return URI.create("http://127.0.0.1:" + adminPort);
     }
 
+    /** The token that every agent of this computer reaches the MCP server with. */
+    public String agentToken() {
+        return agentToken;
+    }
+
     /** The token that the owner signs in to the admin web with. */
     public String adminToken() {
         return adminToken;
@@ -191,6 +231,7 @@ public final class InstalledProduct implements AutoCloseable {
     @Override
     public void close() {
         assertAll("the clean-up of the installation",
+                () -> connections.values().forEach(McpSyncClient::close),
                 () -> client.take().ifPresent(McpSyncClient::close),
                 () -> servers.reversed().forEach(JavaProcess::stop),
                 () -> {
@@ -247,7 +288,7 @@ public final class InstalledProduct implements AutoCloseable {
         return arguments;
     }
 
-    private McpSyncClient connect(String bearer) {
+    private McpSyncClient openConnection(String bearer) {
         var transport = HttpClientStreamableHttpTransport.builder("http://127.0.0.1:" + mcpPort).endpoint("/mcp")
                 .jsonMapper(new JacksonMcpJsonMapper(mapper))
                 .addHttpRequestCustomizer((request, _, _, _, _) -> request.header("Authorization", "Bearer " + bearer))

@@ -32,6 +32,16 @@ JDK 25와 Gradle 래퍼만 있으면 되며, 래퍼가 Gradle을 직접 내려�
 | `repositoryScanTest` | 텍스트로 읽는 저장소 파일(소스, 빌드 파일, 문서) | 읽는 파일이 바뀔 때만 다시 실행합니다 |
 | `systemTest` | 시험 데이터베이스 위에 설치해 프로세스로 띄운 제품의 패키지 jar(`ledger-system-test`), Spring 컨텍스트로 띄운 서버와 프로세스로 띄운 빌드된 클라이언트 훅(`ledger-mcp-server`) | `ledger-system-test`는 시험 클래스 두 개가 동시에 돌며 클래스마다 자기 설치본을 쓰고, `ledger-mcp-server`는 시험 JVM 하나를 씁니다 |
 
+목적 시험은 `ledger-system-test`의 `org.veridger.system.purpose` 패키지에 있는 시스템 시험입니다. 클래스마다 `Purpose.java`에 적은
+제품의 목적 하나를 확인합니다. 세션은 자기가 한 일을 스스로 승인할 수 없고, 증거 없이 다 했다고 보고할 수 없으며, 소유자가 허락한
+프로젝트에서 허락한 일만 할 수 있습니다. 실제로 돌려서 통과한 시험만 통과로 인정되고, 규칙을 확인하기 전에는 일을 시작할 수 없으며,
+바꾼 것을 이력에서 숨길 수 없습니다. 시험은 제품을 설치하고 MCP 도구, 관리 웹, CLI만 써서 되어야 하는 흐름과 피해 가려는 시도를 함께
+확인합니다. 시험이 없는 목적이 있으면 빌드가 실패합니다. 릴리스를 막는 것은 이 시험입니다. 코드 커버리지는 재서 보여 주기만 하고
+아무것도 막지 않습니다.
+
+서버는 기록된 것만 압니다. 어느 기록에도 남기지 않은 일과 같은 에이전트가 새로 연 세션은 서버에 독립된 일로 보이며, 이를 막는다고
+말하는 시험은 없습니다.
+
 `ledger-arch-checks`의 시험은 모든 모듈의 시험 코드가 다음 세 규칙을 지키는지 검사합니다.
 
 - 시험은 정해진 시간 대신 조건을 기다립니다. `Thread.sleep` 대신 `ledger-test-platform`의 `Waits`(`until`, `untilOrFail`,
@@ -176,15 +186,16 @@ GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGN
 `release/**` 또는 `hotfix/**`에서 `main`으로 가는 릴리스·핫픽스 풀 리퀘스트는 `.github/workflows/repository-checks.yml` 한 번의 실행으로 검증합니다
 (`.github/workflows/release-candidate-verification.yml`은 PR 전에 필요할 때 수동 `workflow_dispatch`로만 실행하며 `push` 중복 실행을 하지 않습니다). 이 워크플로는
 저장소의 Ubuntu·Windows 검사를 실행하고, 커밋을 SonarQube로 분석해 Quality Gate를 기다린 다음, 처리가 끝난 분석을
-`.github/scripts/sonar_quality_criteria.py`로 저장소의 품질 기준과 대조합니다. 기준은 전체·신규 코드 커버리지 각 95.0% 이상,
+`.github/scripts/sonar_quality_criteria.py`로 저장소의 품질 기준과 대조합니다. 기준은
 전체·신규 중복 줄 각 1.0% 미만, 그리고 전체 코드와 신규 코드 모두에서 미해결 보안·신뢰성·유지관리성 이슈 0건, 검토 대기(`TO_REVIEW`) 보안 핫스팟 0건, 분석 경고 `0`건입니다. 이 지표는 서버가
 숨기지 않은 것만 세므로, 서버에서 숨긴 것이 있어도 실패합니다. 손으로 수용(accepted)이나 오탐(false positive)으로 처리한 이슈,
 검토 완료로 표시한 보안 핫스팟, 프로젝트에 저장되었거나 상속된 분석 범위·이슈 제외 설정(`sonar.exclusions`,
 `sonar.inclusions`, 시험·전역·커버리지·중복 제외, `sonar.issue.ignore.*`, `sonar.issue.enforce.multicriteria`)이 그것입니다.
 그런 설정은 이름만 알리고 값은 출력하지 않습니다. 검사는 그
 실행의 분석(그 작업과 그 커밋이며, 대기 중이거나 처리 중인 다른 분석이 없는 것)만 판정하고, 지표가 없거나 분석을 확인할 수
-없으면 실패합니다. 예외는 측정할 것이 없는 신규 코드 하나입니다. 분석이 신규 커버 대상 줄(`new_lines_to_cover`)을 정확히 0으로
-보고하면 신규 코드 커버리지를, 신규 줄(`new_lines`)을 정확히 0으로 보고하면 신규 코드 중복을 해당 없음으로 통과시킵니다. 이 워크플로는 저장소를 읽기만 하며 릴리스 브랜치에 커밋하지
+없으면 실패합니다. 예외는 측정할 것이 없는 신규 코드 하나입니다. 분석이 신규 줄(`new_lines`)을 정확히 0으로 보고하면 신규 코드 중복을
+해당 없음으로 통과시킵니다. 전체·신규 코드 커버리지는 출력만 하고 판정하지 않습니다. 릴리스를 막는 것은
+[목적 시험](#시험-묶음)입니다. 이 워크플로는 저장소를 읽기만 하며 릴리스 브랜치에 커밋하지
 않으므로, `main`으로 가는 풀 리퀘스트의 머리는 검증한 커밋 그대로입니다. 로컬 기계의 개발 분석 뒤에도 같은 검사를
 실행합니다(`--project veridger --report-task build/sonar/report-task.txt`). 토큰은 `SONAR_TOKEN`에서 읽거나, Gradle 속성
 `sonar.token-file`이 가리키는 파일을 `--token-file`로 주면 그 파일에서 읽으며, 출력하지 않습니다. Gradle 속성과

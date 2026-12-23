@@ -166,7 +166,8 @@ record Session(InstalledProduct product, String vendor, String id, String projec
         return begin("The total of the cart is 90".getBytes(StandardCharsets.UTF_8)).path("attachmentId").asString();
     }
 
-    private JsonNode begin(byte[] bytes) {
+    /** Announces a file of these bytes; the answer has the upload that takes them. */
+    JsonNode begin(byte[] bytes) {
         return does("artifact_begin", Map.of("files", List.of(Map.of("fileName", "evidence.txt", "mediaType", "text/plain",
                 "size", bytes.length, "sha256", sha256(bytes)))));
     }
@@ -182,7 +183,7 @@ record Session(InstalledProduct product, String vendor, String id, String projec
         return all;
     }
 
-    private static String sha256(byte[] bytes) {
+    static String sha256(byte[] bytes) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
         } catch (NoSuchAlgorithmException impossible) {
