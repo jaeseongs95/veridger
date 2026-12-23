@@ -14,6 +14,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -97,7 +98,7 @@ public final class PathGuards {
         if (hasDirectionControl(raw)) {
             throw new InvalidPathException(raw, "text direction control");
         }
-        if (!raw.equals(raw.strip())) {
+        if (!Objects.equals(raw, raw.strip())) {
             throw new InvalidPathException(raw, "white space at the start or the end");
         }
         if (isUncOrDevicePrefix(raw) || OBJECT_MANAGER_PREFIX.matcher(raw).find()) {
