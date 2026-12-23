@@ -1348,6 +1348,11 @@ function readSdkUses(tokens, ctx, source) {
       around.pop();
       continue;
     }
+    if (SDK_NAMES.has(tok.value) && isCalledIndirectly(tokens, k)) {
+      source.addProblem(`${ctx.file}: ${tok.value} must be called by its name, because its calls are read in the source`,
+        tok.value === 'veridgerKind');
+      continue;
+    }
     if (tok.type !== 'ident' || !SDK_NAMES.has(tok.value) || isKeyword(tokens[k - 1], 'function')) {
       continue;
     }
@@ -1370,6 +1375,20 @@ function readSdkUses(tokens, ctx, source) {
       source.addProblem(`${ctx.file}: a call of veridgerCase must be the whole callback argument of a test, whose title is a text`);
     }
   }
+}
+
+/** Whether the name at tokens[k] is called in a way that is not read: `(0, name)(...)`, `name?.(...)` or `sdk['name'](...)`. */
+function isCalledIndirectly(tokens, k) {
+  const isCalled = (j) => isPunctuator(tokens[j], '(') || isOptionalCall(tokens, j);
+  if (tokens[k].type === 'string') {
+    return isPunctuator(tokens[k - 1], '[') && isPunctuator(tokens[k + 1], ']') && isCalled(k + 2);
+  }
+  return tokens[k].type === 'ident' && (isOptionalCall(tokens, k + 1) || (isPunctuator(tokens[k + 1], ')') && isCalled(k + 2)));
+}
+
+/** Whether `?.(` stands at tokens[j]. */
+function isOptionalCall(tokens, j) {
+  return isPunctuator(tokens[j], '?') && isPunctuator(tokens[j + 1], '.') && isPunctuator(tokens[j + 2], '(');
 }
 
 /** Whether a token in the open brackets `around` is directly in the arguments of a call of a test. */

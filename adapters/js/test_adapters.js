@@ -935,13 +935,16 @@ try {
     // calls that belong to no test with a title that can be read, and other names for the function
     const alone = /veridgerCase must be the whole callback argument of a test/;
     const renamed = /veridgerCase must keep its name/;
+    const indirect = /veridgerCase must be called by its name/;
     assertRefusals([
       [`test(title, veridgerCase('${one}', () => {}));`, alone], [`test(\`t \${n}\`, veridgerCase('${one}', () => {}));`, alone],
       [`const cb = veridgerCase('${one}', () => {});\ntest('t', cb);`, alone], [`beforeAll(veridgerCase('${one}', () => {}));`, alone],
       [`test('t', async (t) => { await t.test(title, veridgerCase('${one}', () => {})); });`, alone],
       ["import { veridgerCase as numbered } from './sdk';\ntest('t', () => {});", renamed],
       ["const { veridgerCase: numbered } = require('./sdk');\ntest('t', () => {});", renamed],
-      ["const numbered = sdk.veridgerCase;\ntest('t', () => {});", renamed]
+      ["const numbered = sdk.veridgerCase;\ntest('t', () => {});", renamed],
+      [`test('t', (0, veridgerCase)('${one}', () => {}));`, indirect], [`test('t', (0, sdk.veridgerCase)('${one}', () => {}));`, indirect],
+      [`test('t', veridgerCase?.('${one}', () => {}));`, indirect], [`test('t', sdk['veridgerCase']('${one}', () => {}));`, indirect]
     ], (source) => testsOfSource('number-places', source));
     for (const source of [
       "import { veridgerCase } from './sdk';", "const { veridgerCase, veridgerKind } = require('./sdk');",

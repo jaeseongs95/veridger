@@ -14,6 +14,7 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -207,7 +208,8 @@ class VeridgerTestExecutionListenerTest {
         @TestFactory
         @VeridgerCase("SHOP-TC-UNIT-0113")
         Stream<DynamicNode> makesTests() {
-            return Stream.of(DynamicTest.dynamicTest("first", () -> { }),
+            // the place a dynamic test names is not the method that carries the number
+            return Stream.of(DynamicTest.dynamicTest("first", URI.create("method:java.lang.String#trim"), () -> { }),
                     DynamicContainer.dynamicContainer("group", Stream.of(DynamicTest.dynamicTest("second", () -> fail("no")))));
         }
 
