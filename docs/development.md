@@ -38,8 +38,8 @@ shows one purpose of the product, listed in `Purpose.java`: that a session never
 as done without evidence, that a session does only what the owner allowed and only in that project, that only a test that ran
 and passed counts as passed, that no work starts before its rules are acknowledged, and that no change can be hidden from the
 history. A test installs the product, uses only the MCP tools, the admin web and the CLI, and tries both what should work and
-the ways around it. A purpose without a test fails the build. A release is held to these tests; the code coverage is measured
-and shown, and fails nothing.
+the ways around it. A purpose without a test fails the build. A release is held to these tests. The code coverage has only a
+floor of 80%, which the Quality Gate of the SonarQube server holds; to be above it is no reason to release.
 
 The server knows only what is recorded. Work that no record names, and a second session that the same agent opens, look like
 independent work to it, and no test claims otherwise.
@@ -211,7 +211,8 @@ marked as reviewed, or an analysis scope or issue exclusion setting that the pro
 `sonar.issue.enforce.multicriteria`); it names such a setting and never prints its value. The check judges only the analysis of that run (its task,
 its commit, and no other analysis queued or running) and fails when a measure is missing or the analysis cannot be confirmed. The
 one exception is new code with nothing to measure: the new code duplication passes as not applicable when the analysis reports
-exactly 0 new lines (`new_lines`). The coverage of all and of new code is printed and not judged; the
+exactly 0 new lines (`new_lines`). The coverage of all and of new code is printed and not judged here: its floor of 80% is a
+condition of the Quality Gate on the server, which the analysis waits for. The
 [tests of the purposes](#test-suites) are what a release is held to. The workflow only reads the repository: it never commits to the release branch, so the head of the pull
 request to `main` stays the commit that was verified. The same check follows the development analysis on a local
 machine (`--project veridger --report-task build/sonar/report-task.txt`); it reads the token from `SONAR_TOKEN`, or from the

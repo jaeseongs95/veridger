@@ -3,8 +3,9 @@
 
 The criteria are fixed here: overall and new duplicated lines below 1.0%, no open security, reliability or maintainability
 issue, neither in all the code nor in the new code, and no security hotspot left to review (status TO_REVIEW). The overall and
-the new code coverage are printed and never judged: a release is held to the tests of the purposes of the product, which the
-checks of the repository run, and not to the share of lines that ran. The measures only count what the server did not hide, so
+the new code coverage are printed and not judged here: their floor is a condition of the Quality Gate on the server, and a
+release is held to the tests of the purposes of the product, which the checks of the repository run, and not to the share of
+lines that ran. The measures only count what the server did not hide, so
 the check also requires that
 nothing was hidden on the server: no issue resolved by hand as accepted or false positive, no security hotspot marked as
 reviewed, and no analysis scope or issue exclusion setting stored for the project (its own or inherited). Only the measures of
