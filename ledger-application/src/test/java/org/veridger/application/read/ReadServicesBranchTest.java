@@ -583,7 +583,7 @@ class ReadServicesBranchTest {
         HistoryQueryRepository historyQueryRepo = mock(HistoryQueryRepository.class);
         HistoryRepository historyRepo = mock(HistoryRepository.class);
         HistoryService history = new HistoryService(historyQueryRepo, historyRepo, cursors, milestoneRepo,
-                java.time.Clock.fixed(T1, java.time.ZoneOffset.UTC));
+                mock(HistoryRedaction.class), java.time.Clock.fixed(T1, java.time.ZoneOffset.UTC));
 
         HistoryQuery noProject = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
                 null, 10, null);

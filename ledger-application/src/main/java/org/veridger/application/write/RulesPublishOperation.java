@@ -5,7 +5,7 @@ package org.veridger.application.write;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.stereotype.Component;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.receipt.ReceiptService;
@@ -61,9 +61,8 @@ public class RulesPublishOperation extends WriteOperation<RulesPublishCommand, R
     }
 
     @Override
-    protected Lookup resolve(RulesPublishCommand c) {
-        return Lookup.afterActor(() -> List.of(new Target(rows.project(ProjectId.of(c.projectId())).id(),
-                Scope.RULE_PUBLISH)));
+    protected Resolution resolve(RulesPublishCommand c) {
+        return Resolution.of(new Target(ProjectId.of(c.projectId()), Scope.RULE_PUBLISH));
     }
 
     @Override

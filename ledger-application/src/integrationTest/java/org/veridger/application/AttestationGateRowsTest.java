@@ -37,8 +37,8 @@ import org.veridger.attestation.PublicKeys;
 import org.veridger.domain.context.ToolScope;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
-import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
+import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.testing.TestOwners;
@@ -208,7 +208,7 @@ class AttestationGateRowsTest {
     }
 
     @Test
-    @DisplayName("SVC-GATE-31: when several checks fail at once the gate answers in the order signature, binding (tool, operation key, arguments), window, project, grant, and a verification through the author channel with a garbage attestation is VERIFY_NEEDS_REVIEWER_LOGIN")
+    @DisplayName("SVC-GATE-31: when several checks fail at once the gate answers in the order signature, binding (tool, operation key, arguments), window, grant, an unknown project is refused as one without a grant, and a verification through the author channel with a garbage attestation is refused for the attestation")
     void gate31_pairsOfSimultaneousFailures(Scenario s) {
         TestKeyRing keys = host(s);
         String granted = s.actorWith("issue");
@@ -252,7 +252,7 @@ class AttestationGateRowsTest {
         // valid attestation + unknown project
         String k6 = newKey();
         String valid = keys.token(granted, SAVE_TOOL, k6, DIGEST, now(s));
-        Expect.fails(() -> save(s, valid, DIGEST, createInUnknownProject(s, k6)), LookupCode.NOT_FOUND);
+        Expect.fails(() -> save(s, valid, DIGEST, createInUnknownProject(s, k6)), TrustCode.SESSION_NOT_GRANTED);
 
         // valid attestation + no grant
         String k7 = newKey();
@@ -263,7 +263,7 @@ class AttestationGateRowsTest {
         // verification through the author channel + garbage attestation
         TransitionCommand verify = s.move("issue", s.newIssue("to verify").id(), 1, "VERIFIED", Scenario.EVIDENCE);
         Expect.fails(() -> s.bean(TransitionService.class).transition("garbage", s.withEvidence("garbage", verify)),
-                TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
+                TrustCode.AUTHOR_ID_FORMAT);
 
         // none of the refused calls wrote anything (the issue of the verification case is the only one)
         assertThat(issues(s)).isEqualTo(1);
@@ -433,9 +433,11 @@ class AttestationGateRowsTest {
     void gate38_failedSaveLeavesTheTokenBoundToItsDigest(Scenario s) {
         SignedSave signed = SignedSave.create(s);
         String key = signed.key();
-        SaveCommand failing = createInUnknownProject(s, key);
+        Map<String, String> fields = s.issueFields("no such category");
+        fields.put("category", "NO_SUCH_CATEGORY");
+        SaveCommand failing = new SaveCommand(key, "issue", null, 0L, Fields.of(fields), Scenario.REASON);
 
-        Expect.fails(() -> save(s, signed.token(), SIGNED_DIGEST, failing), LookupCode.NOT_FOUND);
+        Expect.fails(() -> save(s, signed.token(), SIGNED_DIGEST, failing), ValidationCode.CODE_INVALID);
         assertThat(receipts(s, key)).isZero();
 
         signed.assertRefusedUnderAnotherDigest(s, create(s, key, "other"));
@@ -443,7 +445,7 @@ class AttestationGateRowsTest {
         assertThat(issues(s)).isZero();
 
         // the call with D is the only one that gets further: it is the same refusal of the business rule again
-        Expect.fails(() -> save(s, signed.token(), SIGNED_DIGEST, failing), LookupCode.NOT_FOUND);
+        Expect.fails(() -> save(s, signed.token(), SIGNED_DIGEST, failing), ValidationCode.CODE_INVALID);
         assertThat(receipts(s, key)).isZero();
     }
 

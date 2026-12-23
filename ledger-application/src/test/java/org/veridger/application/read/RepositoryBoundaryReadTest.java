@@ -62,7 +62,7 @@ class RepositoryBoundaryReadTest {
     void fup23_pageMetaIsTheApplicationRecord() {
         HistoryQueryRepository queries = mock(HistoryQueryRepository.class);
         HistoryService history = new HistoryService(queries, mock(HistoryRepository.class), new Cursors(),
-                mock(MilestoneRepository.class), Clock.systemUTC());
+                mock(MilestoneRepository.class), mock(HistoryRedaction.class), Clock.systemUTC());
         when(queries.pageMeta(List.of(7L, 9L))).thenReturn(new HistoryQueryRepository.PageMeta(Map.of(7L, "p1", 9L, "p2"),
                 Map.of(7L, List.of("1.0.0", "1.1.0"))));
         List<HistoryView> page = List.of(view(7L), view(9L));

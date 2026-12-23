@@ -58,8 +58,9 @@ class MilestoneBatchOperation {
         if (batch == null) {
             targets.forEach(target -> gate.requireLive(author, target));
         } else {
-            context.pinProject(rows, project);
+            // the planner pinned the project; the grant comes first, for it does not say whether the project exists
             context.authorize(gate, targets);
+            context.pinProject(rows, project);
         }
         return switch (receipts.reserve(key, ReceiptOperation.BATCH, BatchDigest.milestoneReceipt(change), author,
                 Channel.AUTHOR, MilestoneResult.class)) {

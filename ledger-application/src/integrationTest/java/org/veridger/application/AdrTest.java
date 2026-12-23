@@ -541,7 +541,8 @@ class AdrTest {
                     .isEqualTo(TrustCode.SESSION_NOT_GRANTED);
             assertThat(refused(() -> corrections.correct(Scenario.NOGRANT,
                     new CorrectCommand(Scenario.uuid(), row.id(), Scenario.REASON))))
-                    .isEqualTo(TrustCode.SESSION_NOT_GRANTED);
+                    .as("a session without any permission in the project is not told that the row exists")
+                    .isEqualTo(LookupCode.NOT_FOUND);
         }
         assertThat(s.history(HistoryEntity.ADR, created.id())).extracting(HistoryEntry::op)
                 .doesNotContain(HistoryOp.CORRECT);

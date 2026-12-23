@@ -21,7 +21,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.gate.Resolution;
-import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.Change;
 import org.veridger.application.history.HistoryWriter;
@@ -44,7 +43,9 @@ import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Criterion;
@@ -265,9 +266,9 @@ class SaveAndRowsEdgeTest {
         assertThat(s.criterion(c1.id()).projectId().value()).isEqualTo(other);
         Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", c1.id(), 2, Map.of("project_id", other))),
                 TransitionCode.NOTHING_CHANGES);
-        // Edit with unknown destination project fails NOT_FOUND
+        // Edit with an unknown destination project is refused as one without a grant
         Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", c1.id(), 2, Map.of("project_id", "nope"))),
-                LookupCode.NOT_FOUND);
+                TrustCode.SESSION_NOT_GRANTED);
         // Criterion create with blank explicit id fails REQUIRED_FOR_CRITERION
         Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("criterion", "   ", s.criterionFields("M2", "C9"))),
                 ValidationCode.VALIDATION_FAILED);
@@ -361,22 +362,18 @@ class SaveAndRowsEdgeTest {
 
         // Target resolution: found vs not found for all 4 entities
         assertThat(rows.issueTarget(items.issue(), Scope.ISSUE_UPDATE))
-                .isEqualTo(Resolution.of(new Target(project, Scope.ISSUE_UPDATE)));
+                .isEqualTo(Resolution.found(project, "issue", items.issue().value(), Scope.ISSUE_UPDATE));
         assertThat(rows.specTarget(specId, Scope.SPEC_UPDATE))
-                .isEqualTo(Resolution.of(new Target(project, Scope.SPEC_UPDATE)));
+                .isEqualTo(Resolution.found(project, "spec", specId.value(), Scope.SPEC_UPDATE));
         assertThat(rows.taskTarget(taskId, Scope.TASK_UPDATE))
-                .isEqualTo(Resolution.of(new Target(project, Scope.TASK_UPDATE)));
+                .isEqualTo(Resolution.found(project, "task", taskId.value(), Scope.TASK_UPDATE));
         assertThat(rows.criterionTarget(critId, Scope.CRITERION_UPDATE))
-                .isEqualTo(Resolution.of(new Target(project, Scope.CRITERION_UPDATE)));
+                .isEqualTo(Resolution.found(project, "criterion", critId.value(), Scope.CRITERION_UPDATE));
 
-        assertThat(rows.issueTarget(IssueId.of(s.issueId(99)), Scope.ISSUE_UPDATE))
-                .isInstanceOf(Resolution.Unresolved.class);
-        assertThat(rows.specTarget(SpecId.of(s.specId(99)), Scope.SPEC_UPDATE))
-                .isInstanceOf(Resolution.Unresolved.class);
-        assertThat(rows.taskTarget(TaskId.of(s.taskId(99)), Scope.TASK_UPDATE))
-                .isInstanceOf(Resolution.Unresolved.class);
-        assertThat(rows.criterionTarget(CriterionId.of(s.criterionId("99")), Scope.CRITERION_UPDATE))
-                .isInstanceOf(Resolution.Unresolved.class);
+        assertMissing(rows.issueTarget(IssueId.of(s.issueId(99)), Scope.ISSUE_UPDATE));
+        assertMissing(rows.specTarget(SpecId.of(s.specId(99)), Scope.SPEC_UPDATE));
+        assertMissing(rows.taskTarget(TaskId.of(s.taskId(99)), Scope.TASK_UPDATE));
+        assertMissing(rows.criterionTarget(CriterionId.of(s.criterionId("99")), Scope.CRITERION_UPDATE));
 
         // Not-found lookups on *ForWrite and direct loaders
         Expect.fails(() -> rows.project(ProjectId.of("no-such-proj")), LookupCode.NOT_FOUND);
@@ -421,5 +418,11 @@ class SaveAndRowsEdgeTest {
                 .call(() -> rows.saveCriterion(staleCrit.transitioned(org.veridger.domain.rule.CriterionState.ACTIVE)))),
                 ConflictCode.VERSION_CONFLICT);
         assertThat(critConflict.args()).containsExactly("criterion", critId.value(), "1", "2");
+    }
+
+    private static void assertMissing(Resolution resolution) {
+        assertThat(resolution.targets()).isEmpty();
+        assertThat(resolution.failure()).isInstanceOfSatisfying(LookupException.class,
+                missing -> assertThat(missing.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 }

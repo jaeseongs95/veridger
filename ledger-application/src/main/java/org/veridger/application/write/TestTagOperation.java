@@ -10,7 +10,7 @@ import java.util.Locale;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
@@ -82,8 +82,8 @@ public class TestTagOperation extends WriteOperation<TestTagCommand, TestTagResu
     }
 
     @Override
-    protected Lookup resolve(TestTagCommand c) {
-        return Lookup.afterActor(() -> List.of(new Target(rows.project(ProjectId.of(c.projectId())).id(), Scope.TEST_SYNC)));
+    protected Resolution resolve(TestTagCommand c) {
+        return Resolution.of(new Target(ProjectId.of(c.projectId()), Scope.TEST_SYNC));
     }
 
     @Override

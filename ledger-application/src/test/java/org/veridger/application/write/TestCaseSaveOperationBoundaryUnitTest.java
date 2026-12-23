@@ -82,6 +82,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
     private static final SpecId S1 = SpecId.of("DEMO-S-0001");
     private static final SpecId S2 = SpecId.of("DEMO-S-0002");
 
+    private final WriteGate gate = mock(WriteGate.class);
     private final Rows rows = mock(Rows.class);
     private final IdAllocator ids = mock(IdAllocator.class);
     private final CommonCodeRepository codes = mock(CommonCodeRepository.class);
@@ -93,9 +94,9 @@ class TestCaseSaveOperationBoundaryUnitTest {
     private final TestScopes scopes = mock(TestScopes.class);
     private final TestStandings standings = mock(TestStandings.class);
     private final HistoryWriter history = mock(HistoryWriter.class);
-    private final TestCaseSpecs specs = new TestCaseSpecs(rows, specLinks, history);
+    private final TestCaseSpecs specs = new TestCaseSpecs(gate, rows, specLinks, history);
 
-    private final TestCaseSaveOperation op = new TestCaseSaveOperation(mock(WriteGate.class), mock(ReceiptService.class), rows,
+    private final TestCaseSaveOperation op = new TestCaseSaveOperation(gate, mock(ReceiptService.class), rows,
             ids, codes, attributes, new TestMilestones(attributes, milestoneRepo), milestoneRepo, cases, specs,
             new TestTags(mock(TestTagRepository.class)), runs, mock(TestWaiverRepository.class), mock(TestMilestonePin.class),
             scopes, standings, history, CLOCK);
@@ -198,6 +199,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
         refused(create(null, null, "x".repeat(TestCaseText.MAX_ENVIRONMENT + 1), null), "environment",
                 ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(TestCaseText.MAX_ENVIRONMENT));
         when(rows.pinSpec(S2)).thenReturn(ProjectId.of("p2"));
+        when(gate.elsewhere(any(), any(), any())).thenAnswer(call -> call.getArgument(2));
         refused(create(null, null, null, List.of(S2.value())), "spec_ids", ValidationReason.TARGET_IN_OTHER_PROJECT, "p1");
     }
 

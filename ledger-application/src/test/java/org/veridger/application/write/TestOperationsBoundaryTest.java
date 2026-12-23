@@ -472,6 +472,7 @@ class TestOperationsBoundaryTest {
         // Wrong project -> TARGET_IN_OTHER_PROJECT.
         Issue otherProjIssue = mock(Issue.class);
         when(otherProjIssue.projectId()).thenReturn(ProjectId.of("P2"));
+        when(gate.elsewhere(any(), any(), any())).thenAnswer(call -> call.getArgument(2));
         when(rows.issue(IssueId.of("ACME-I-0001"))).thenReturn(otherProjIssue);
         var addCmd = op.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", "M1", null,
                 "   ", "CASE", " ACME-TC-UNIT-0001 ", null, null));

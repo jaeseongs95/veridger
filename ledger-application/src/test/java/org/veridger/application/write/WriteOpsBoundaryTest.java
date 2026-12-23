@@ -237,8 +237,9 @@ class WriteOpsBoundaryTest {
         CorrectOperation correctOp = new CorrectOperation(gate, mock(ReceiptService.class), rows, historyRows,
                 mock(HistoryWriter.class), mock(AttachmentLinks.class),
                 mock(LedgerJson.class), mock(VerificationRepository.class), mock(AdrRepository.class), FIXED_CLOCK);
-        var resolution = correctOp.resolve(new CorrectCommand("op-c", 99L, "attempted correction reason")).find().get();
-        assertThat(resolution).isInstanceOf(Resolution.Unresolved.class);
+        var resolution = correctOp.resolve(new CorrectCommand("op-c", 99L, "attempted correction reason"));
+        assertThat(resolution.failure()).isInstanceOf(ValidationException.class);
+        assertThat(resolution.found()).containsExactly(new Resolution.Found(P1, "history", "99"));
 
         // LinkOperation ISSUE_RULE with head.revNo() == 0 refuses with WORK_RULE_NOT_APPLICABLE
         WorkRuleReadRepository workRules = mock(WorkRuleReadRepository.class);

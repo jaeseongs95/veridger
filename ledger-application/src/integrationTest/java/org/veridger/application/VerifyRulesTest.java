@@ -608,6 +608,7 @@ class VerifyRulesTest {
         String p2Author = s.actorWith("issue");
         s.grant(p2Author, p2, "issue");
         String p1Only = s.actorWith("issue");
+        s.grant(p1Only, p2, "read");
 
         SaveResult source = s.newIssue("merge-src");
         var p2Fields = s.issueFields("merge-target");

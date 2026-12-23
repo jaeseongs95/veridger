@@ -31,7 +31,6 @@ import org.veridger.apptest.TestKeyRing;
 import org.veridger.domain.context.ToolScope;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
-import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
@@ -102,7 +101,7 @@ class AttestationGateTest {
     }
 
     @Test
-    @DisplayName("ungranted author is refused SESSION_NOT_GRANTED and unknown project is NOT_FOUND")
+    @DisplayName("an ungranted author and an unknown project are refused SESSION_NOT_GRANTED, and a caller that proves no author learns no more than that")
     void grantAndProjectChecksEnforced(Scenario s) {
         String granted = s.actorWith("issue");
         String ungranted = s.actorWithoutGrants();
@@ -111,13 +110,13 @@ class AttestationGateTest {
         fields.put("project_id", "no-such-project");
         SaveCommand unknownProject = new SaveCommand(operationKey, "issue", null, 0L, Fields.of(fields), Scenario.REASON);
 
-        Expect.fails(() -> s.bean(SaveService.class).save(granted, unknownProject), LookupCode.NOT_FOUND);
+        Expect.fails(() -> s.bean(SaveService.class).save(granted, unknownProject), TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> s.bean(SaveService.class).save(ungranted, create(s, operationKey, "no grant")),
                 TrustCode.SESSION_NOT_GRANTED);
 
         TransitionCommand verify = s.move("issue", s.newIssue("to verify").id(), 1, "VERIFIED", Scenario.EVIDENCE);
         Expect.fails(() -> s.bean(TransitionService.class).transition("garbage", s.withEvidence("garbage", verify)),
-                TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
+                TrustCode.AUTHOR_ID_FORMAT);
     }
 
     @Test

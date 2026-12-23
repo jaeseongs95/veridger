@@ -10,7 +10,7 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentLinks;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
@@ -108,20 +108,18 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     }
 
     @Override
-    protected Lookup resolve(RecordDeliverableCommand c) {
-        return Lookup.afterActor(() -> {
-            DeliverableTarget target = Tokens.parse("target_entity", c.targetEntity(), DeliverableTarget.values());
-            ProjectId project = switch (target) {
-                case ISSUE -> rows.issue(IssueId.of(c.targetId())).projectId();
-                case SPEC -> rows.spec(SpecId.of(c.targetId())).projectId();
-                case TASK -> rows.task(TaskId.of(c.targetId())).projectId();
-            };
-            CodeValue kind = CodeValue.of(TextRule.CODE_NAME.required(c.kind()));
-            String reference = TextRule.DELIVERABLE_REF.required(c.deliverableRef());
-            String location = TextRule.LOCATION.optional(c.location());
-            boolean exists = findDeliverable(target, c.targetId(), kind, reference, location).isPresent();
-            return targets(project, target, exists, completes(c));
-        });
+    protected Resolution resolve(RecordDeliverableCommand c) {
+        DeliverableTarget target = Tokens.parse("target_entity", c.targetEntity(), DeliverableTarget.values());
+        CodeValue kind = CodeValue.of(TextRule.CODE_NAME.required(c.kind()));
+        String reference = TextRule.DELIVERABLE_REF.required(c.deliverableRef());
+        String location = TextRule.LOCATION.optional(c.location());
+        boolean exists = findDeliverable(target, c.targetId(), kind, reference, location).isPresent();
+        Scope[] scopes = scopes(target, exists, completes(c)).toArray(Scope[]::new);
+        return switch (target) {
+            case ISSUE -> rows.issueTarget(IssueId.of(c.targetId()), scopes);
+            case SPEC -> rows.specTarget(SpecId.of(c.targetId()), scopes);
+            case TASK -> rows.taskTarget(TaskId.of(c.targetId()), scopes);
+        };
     }
 
     @Override
@@ -143,9 +141,12 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
      * of its target too, as a transition that completes it does, whether or not the target can still be completed.
      */
     static List<Target> targets(ProjectId project, DeliverableTarget target, boolean exists, boolean completes) {
-        Target deliverable = new Target(project, exists ? Scope.DELIVERABLE_EDIT : Scope.DELIVERABLE_ADD);
-        return completes ? List.of(deliverable, new Target(project, target.historyEntity().updateScope()))
-                : List.of(deliverable);
+        return scopes(target, exists, completes).stream().map(scope -> new Target(project, scope)).toList();
+    }
+
+    private static List<Scope> scopes(DeliverableTarget target, boolean exists, boolean completes) {
+        Scope deliverable = exists ? Scope.DELIVERABLE_EDIT : Scope.DELIVERABLE_ADD;
+        return completes ? List.of(deliverable, target.historyEntity().updateScope()) : List.of(deliverable);
     }
 
     @Override

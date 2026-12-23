@@ -123,11 +123,11 @@ class TransitionTest {
     }
 
     @Test
-    @DisplayName("SVC-TRN-07: a session without grants cannot verify")
+    @DisplayName("SVC-TRN-07: a session without grants cannot verify, and is not told that the issue exists")
     void trn07_noGrant(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
         Expect.fails(() -> review(s, Scenario.NOGRANT, "issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE),
-                TrustCode.SESSION_NOT_GRANTED);
+                LookupCode.NOT_FOUND);
     }
 
     @Test

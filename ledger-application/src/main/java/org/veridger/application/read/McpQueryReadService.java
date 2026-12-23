@@ -49,7 +49,7 @@ public class McpQueryReadService {
 
     public HistoryService.HistoryPage history(String actor, HistoryService.HistoryQuery query) {
         ReadGate.ReadSession session = readGate.openProjectsRead(actor, query.project());
-        return history.history(query, session.allowedProjects());
+        return history.history(query, session.allowedProjects(), readGate.allowedProjectsOf(session.author()));
     }
 
     public VerificationReadService.Detail verification(String actor, String id) {

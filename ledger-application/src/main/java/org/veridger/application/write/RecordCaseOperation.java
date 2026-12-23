@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentLinks;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
@@ -67,9 +67,8 @@ public class RecordCaseOperation extends WriteOperation<RecordCaseCommand, Recor
     }
 
     @Override
-    protected Lookup resolve(RecordCaseCommand c) {
-        return Lookup.afterActor(() -> List.of(new Target(rows.issue(IssueId.of(c.issueId())).projectId(),
-                Scope.ISSUE_UPDATE)));
+    protected Resolution resolve(RecordCaseCommand c) {
+        return rows.issueTarget(IssueId.of(c.issueId()), Scope.ISSUE_UPDATE);
     }
 
     @Override

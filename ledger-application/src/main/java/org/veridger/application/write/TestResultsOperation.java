@@ -12,7 +12,7 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
@@ -131,9 +131,8 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
     }
 
     @Override
-    protected Lookup resolve(TestResultsCommand c) {
-        return Lookup.afterActor(() -> List.of(new Target(rows.project(ProjectId.of(c.projectId())).id(),
-                Scope.TEST_UPLOAD)));
+    protected Resolution resolve(TestResultsCommand c) {
+        return Resolution.of(new Target(ProjectId.of(c.projectId()), Scope.TEST_UPLOAD));
     }
 
     @Override

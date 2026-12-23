@@ -111,6 +111,12 @@ public record HistoryKey(HistoryEntity entity, String id) {
         };
     }
 
+    /** The {@code entity_id} of the history rows of a link with {@code hidden} in the place of its far end. */
+    public static String withoutFarEnd(Link link, String hidden) {
+        String key = pair(owner(link), hidden);
+        return link instanceof IssueRelation relation ? pair(key, relation.relation().value()) : key;
+    }
+
     /** The {@code entity_id} of the history rows of an issue case; its {@code owner_key} is the issue. */
     public static String caseEntityId(String issueId, long caseId) {
         return pair(issueId, Long.toString(caseId));

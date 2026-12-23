@@ -2,7 +2,11 @@
 
 package org.veridger.application.json;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -77,6 +81,48 @@ public final class LedgerJson {
             throw unreadable(row, null);
         }
         return value;
+    }
+
+    /** The texts that the field {@code name} of a stored object holds: its own, or those of its list. */
+    public List<String> texts(JsonDocument document, String name) {
+        List<String> texts = new ArrayList<>();
+        // most rows do not have the field, and those are not parsed
+        if (document.text().contains('"' + name + '"')) {
+            fields(document).computeIfPresent(name, (_, value) -> replaced(value, text -> {
+                texts.add(text);
+                return text;
+            }));
+        }
+        return texts;
+    }
+
+    /** The stored object with the texts of the fields {@code names} replaced, each its own or those of its list. */
+    public JsonDocument replaceTexts(JsonDocument document, Collection<String> names, UnaryOperator<String> replacement) {
+        Map<String, Object> fields = fields(document);
+        names.forEach(name -> fields.computeIfPresent(name, (_, value) -> replaced(value, replacement)));
+        return write(fields);
+    }
+
+    private Map<String, Object> fields(JsonDocument document) {
+        try {
+            return mapper.readerForMapOf(Object.class).readValue(document.text());
+        } catch (JacksonException e) {
+            throw new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of(), e);
+        }
+    }
+
+    private static Object replaced(Object value, UnaryOperator<String> replacement) {
+        return switch (value) {
+            case String text -> replacement.apply(text);
+            case List<?> list -> {
+                List<@Nullable Object> items = new ArrayList<>();
+                for (Object item : list) {
+                    items.add(item instanceof String text ? replacement.apply(text) : item);
+                }
+                yield items;
+            }
+            default -> value;
+        };
     }
 
     /** What the text holds: null for no text and for the JSON text {@code null}. */

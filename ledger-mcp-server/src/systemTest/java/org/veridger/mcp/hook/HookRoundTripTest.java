@@ -137,8 +137,9 @@ class HookRoundTripTest {
         int before = Ledger.history(session, project).size();
         assertNotGranted(session, "ledger_issue_save", hookedSubagent(mapper, work, keys, "ledger_issue_save", child, root,
                 Calls.IssueSave.create(project, "written by a subagent", null)), "gemini:" + child);
-        assertNotGranted(session, "ledger_review", hookedSubagent(mapper, work, keys, "ledger_review", child, root,
-                Calls.Review.of("issue", issue.id(), issue.version(), "VERIFIED", null)), "gemini:" + child);
+        // a session without any grant on the project of a record is told that the record is not there
+        assertThat(session.failed("ledger_review", hookedSubagent(mapper, work, keys, "ledger_review", child, root,
+                Calls.Review.of("issue", issue.id(), issue.version(), "VERIFIED", null))).code()).isEqualTo("NOT_FOUND");
         assertThat(Ledger.history(session, project)).hasSize(before);
         WriteOutputs.Whoami who = session.ok("ledger_whoami",
                 hookedSubagent(mapper, work, keys, "ledger_whoami", child, root, Map.of()), WriteOutputs.Whoami.class);

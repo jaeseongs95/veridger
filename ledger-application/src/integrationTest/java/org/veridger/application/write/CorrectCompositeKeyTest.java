@@ -41,6 +41,7 @@ class CorrectCompositeKeyTest {
     private static Actors actors(Scenario s) {
         String other = s.otherProject();
         String ownOnly = s.actorWith(SCOPES);
+        s.grant(ownOnly, other, "read");
         String both = s.actorWith(SCOPES);
         s.grant(both, other, SCOPES);
         return new Actors(ownOnly, both, other);

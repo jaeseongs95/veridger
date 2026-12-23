@@ -55,7 +55,7 @@
 | `ledger_spec` | 명세 하나와 요약, 수용 기준, 상위·하위 명세, 산출물, 작업, 이슈, 기준, 최근 이력을 보여 줍니다 |
 | `ledger_task` | 작업 하나의 목적, 성공 조건, 출처, 담당, 산출물과 연결 항목을 조회합니다. 변경 이력은 `ledger_history`를 사용합니다. `ledger_issue`, `ledger_spec`, `ledger_task`는 그 항목의 검증 상태 `verification`도 함께 줍니다 |
 | `ledger_criterion` | 마일스톤 기준 하나와 마일스톤, 목표 라벨, 코드, 기준 문장, 상태, 연결된 작업·이슈·명세와 최근 변경 5건(`recent_changes`)을 보여 줍니다. `archived_version_links`는 소유자가 읽기 전용 보관 표에 복원한 12.x의 다른 버전 연결입니다(버전 이름과 ID, 마일스톤, `source`, `restored_at`. 없으면 생략) |
-| `ledger_history` | 추가 전용 이력과 영수증을 ID, ID 범위, 대상, 프로젝트, 마일스톤(`project`와 함께. 기록 당시 항목에 연결돼 있던 마일스톤으로 찾으며 그 마일스톤의 `test_run`, `test_case`, `test_scope` 이력 포함), 연산, 작성자, 기간으로 오래된 것부터 조회합니다. `at_from`이 없으면 ID 범위를 주어도 `at_to`(없으면 현재)까지 7일을 조회하고 적용한 `at_from`과 `at_to`를 응답에 돌려줍니다. `ids`와 `entity_id` 조회만 전체 이력을 읽습니다. `include_before`를 주면 `before_data`를 더합니다. 산출물·사례·연결 이력은 자체 `entity_id` 키를 가지므로(사례는 `<issue ID>\|<number>`) `project`나 `entity`로 찾습니다. 이력은 저장된 프로젝트에 속합니다. 이전 릴리스의 이력 중 업그레이드에서 프로젝트를 확실히 정할 수 없던 것은 어느 프로젝트에도 속하지 않으므로, 언제나 읽기 허용된 프로젝트로 제한되는 `ledger_history`에는 나열되지 않습니다 |
+| `ledger_history` | 추가 전용 이력과 영수증을 ID, ID 범위, 대상, 프로젝트, 마일스톤(`project`와 함께. 기록 당시 항목에 연결돼 있던 마일스톤으로 찾으며 그 마일스톤의 `test_run`, `test_case`, `test_scope` 이력 포함), 연산, 작성자, 기간으로 오래된 것부터 조회합니다. `at_from`이 없으면 ID 범위를 주어도 `at_to`(없으면 현재)까지 7일을 조회하고 적용한 `at_from`과 `at_to`를 응답에 돌려줍니다. `ids`와 `entity_id` 조회만 전체 이력을 읽습니다. `include_before`를 주면 `before_data`를 더합니다. 산출물·사례·연결 이력은 자체 `entity_id` 키를 가지므로(사례는 `<issue ID>\|<number>`) `project`나 `entity`로 찾습니다. 이력은 저장된 프로젝트에 속합니다. 이전 릴리스의 이력 중 업그레이드에서 프로젝트를 확실히 정할 수 없던 것은 어느 프로젝트에도 속하지 않으므로, 언제나 읽기 허용된 프로젝트로 제한되는 `ledger_history`에는 나열되지 않습니다. 이력은 자기 프로젝트에서 언제나 보이지만, 읽을 수 없는 프로젝트의 항목 ID(연결의 반대쪽, 병합된 이슈가 가리키는 이슈)와 읽을 수 없는 프로젝트의 ID는 `entity_id`, `changes`, `before_data`에서 모두 `(hidden)`으로 나옵니다. 사람이 쓴 글은 바꾸지 않습니다. 그런 ID가 든 키를 `entity_id`로 조회하면 없는 키와 똑같이 빈 목록이 나옵니다 |
 | `ledger_search` | 키워드 또는 `project`와 `milestone`으로 여러 유형의 항목 ID를 찾습니다. 키워드 조건은 `ANY`(기본) 또는 `ALL`입니다 |
 | `ledger_issues` | 프로젝트의 이슈를 상태, 심각도, 분류, 주의 종류, 담당, 마일스톤(`milestone`)으로 거릅니다 |
 | `ledger_specs` | 명세를 상태, 상위 ID, 우선순위, 담당, 주의 종류, `milestone`으로 거릅니다 |
@@ -268,6 +268,8 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 |---|---|
 | 생성 권한으로 기존 항목을 수정하거나 수정 권한으로 새 항목을 등록 | `SESSION_NOT_GRANTED`와 필요한 권한 |
 | `verify`만 가진 검수자가 담당자를 지정하거나 일반 작성자 상태를 변경 | `SESSION_NOT_GRANTED`와 해당 항목의 수정 권한 |
+| 세션에 활성 권한이 하나도 없는 프로젝트의 항목을 ID로 지정해 쓰기 | `NOT_FOUND`. 없는 ID일 때와 똑같습니다 |
+| 세션에 활성 권한이 하나도 없는 프로젝트를 지정해 쓰기(프로젝트가 있든 없든) | `SESSION_NOT_GRANTED` |
 | `ledger_transition`에 `VERIFIED`, `MET`, `NOT_MET`를 목표 상태로 지정 | `VALIDATION_FAILED` |
 | 작성자 연산으로 기존 검증 상태를 되돌림 | `VERIFY_NEEDS_REVIEWER_LOGIN` |
 | 작업에 참여한 세션이 해당 보고를 승인 또는 반려 | `SAME_SESSION` |
@@ -327,6 +329,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `ATTESTATION_BINDING_MISMATCH` | 토큰이 다른 도구, `operationKey` 또는 인자에 대해 서명되었습니다(`error.details.field`가 어느 쪽인지 알려 줍니다). 훅이 서명한 뒤에는 호출을 바꾸지 않습니다. |
 | `ATTESTATION_TIME_WINDOW` | 발급 시각이 서버 시각에서 `ledger.attestation.window`보다 벌어져 있습니다. 클라이언트 PC의 시계를 확인합니다. |
 | `SESSION_NOT_GRANTED` | 대상 프로젝트에서 해당 세션의 유효 권한을 확인합니다. |
+| `NOT_FOUND` | ID를 확인합니다. 세션에 활성 권한이 하나도 없는 프로젝트의 항목도 똑같이 응답하므로, `ledger_whoami`에서 권한이 있는 프로젝트도 확인합니다. |
 | `VERSION_CONFLICT` | 최신 행 버전과 달라진 내용을 확인하고 다시 시도합니다. |
 | `OPERATION_CONFLICT` | 기존 키는 원래 요청을 재시도할 때만 사용합니다. 다른 쓰기에는 새 키를 씁니다. |
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | 해당 프로젝트의 활성 `verify` 권한이 있는 세션에서 `ledger_review` 또는 `ledger_review_correct`로 검증을 지정·철회·정정합니다. `ledger_transition`, `ledger_correct`, `ledger_batch`로는 할 수 없습니다. |

@@ -223,7 +223,7 @@ class CorrectOperationEdgeTest {
                     new CorrectCommand(Scenario.uuid(), badId, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         }
 
-        // BatchService invokes prepare() execute lambda on a malformed history row (Resolution.Unresolved inside execute)
+        // BatchService invokes prepare() execute lambda on a malformed history row
         Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(new BatchOpInput.Correct(badIssue, Scenario.REASON, null))), ValidationCode.VALIDATION_FAILED);
     }

@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
@@ -131,8 +131,8 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     }
 
     @Override
-    protected Lookup resolve(TestScopeCommand c) {
-        return Lookup.afterActor(() -> List.of(new Target(rows.project(ProjectId.of(c.projectId())).id(), Scope.TEST_SCOPE)));
+    protected Resolution resolve(TestScopeCommand c) {
+        return Resolution.of(new Target(ProjectId.of(c.projectId()), Scope.TEST_SCOPE));
     }
 
     @Override
@@ -156,7 +156,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         ctx.pinProject(rows, project);
         ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SCOPE)));
         milestones.requireEnabled(project.value());
-        requireInProject(project, owner);
+        requireInProject(ctx, project, owner);
         List<TestScopeRepository.Selector> current = scopes.selectors(owner);
         TestMilestones.Milestone milestone = milestone(project.value(), owner, c, current);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
@@ -295,11 +295,14 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         };
     }
 
-    private void requireInProject(ProjectId project, TestScopeRepository.Owner owner) {
-        ProjectId of = Objects.equals(HistoryEntity.ISSUE.name(), owner.entity()) ? rows.issue(IssueId.of(owner.id())).projectId()
+    private void requireInProject(WriteContext ctx, ProjectId project, TestScopeRepository.Owner owner) {
+        boolean issue = Objects.equals(HistoryEntity.ISSUE.name(), owner.entity());
+        ProjectId of = issue ? rows.issue(IssueId.of(owner.id())).projectId()
                 : rows.task(TaskId.of(owner.id())).projectId();
         if (!Objects.equals(project, of)) {
-            throw ValidationException.invalid("id", ValidationReason.TARGET_IN_OTHER_PROJECT, project.value());
+            HistoryEntity kind = issue ? HistoryEntity.ISSUE : HistoryEntity.TASK;
+            throw gate.elsewhere(ctx.session(), new Resolution.Found(of, kind.token(), owner.id()),
+                    ValidationException.invalid("id", ValidationReason.TARGET_IN_OTHER_PROJECT, project.value()));
         }
     }
 

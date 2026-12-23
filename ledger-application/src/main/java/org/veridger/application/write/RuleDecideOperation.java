@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
@@ -88,9 +88,8 @@ public class RuleDecideOperation extends WriteOperation<RuleDecideCommand, RuleD
     }
 
     @Override
-    protected Lookup resolve(RuleDecideCommand c) {
-        return Lookup.afterActor(() -> List.of(new Target(rows.project(ProjectId.of(c.projectId())).id(),
-                Scope.RULE_PUBLISH)));
+    protected Resolution resolve(RuleDecideCommand c) {
+        return Resolution.of(new Target(ProjectId.of(c.projectId()), Scope.RULE_PUBLISH));
     }
 
     @Override
@@ -122,8 +121,9 @@ public class RuleDecideOperation extends WriteOperation<RuleDecideCommand, RuleD
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_proposal", proposalId)));
         if (!Objects.equals(initial.setCode(), projectSet.setCode())
                 || !Objects.equals(initial.projectId(), projectId.value())) {
-            throw new TrustException(TrustCode.SESSION_NOT_GRANTED,
-                    List.of(ctx.author().value(), Scope.RULE_PUBLISH.token(), projectId.value()));
+            throw gate.elsewhere(ctx.session(), new Resolution.Found(ProjectId.of(initial.projectId()), "work_rule_proposal", proposalId),
+                    new TrustException(TrustCode.SESSION_NOT_GRANTED,
+                            List.of(ctx.author().value(), Scope.RULE_PUBLISH.token(), projectId.value())));
         }
 
         boolean locked = accept ? mut.lockSetForDraft(projectSet.setCode()) : mut.lockSet(projectSet.setCode());

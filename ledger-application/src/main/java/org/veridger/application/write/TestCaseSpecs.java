@@ -9,6 +9,8 @@ import java.util.Objects;
 import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import org.veridger.application.gate.Resolution;
+import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryWriter;
@@ -35,11 +37,13 @@ public class TestCaseSpecs {
     /** The field that names the specifications of a new case. */
     static final String FIELD = "spec_ids";
 
+    private final WriteGate gate;
     private final Rows rows;
     private final TestCaseSpecRepository links;
     private final HistoryWriter history;
 
-    public TestCaseSpecs(Rows rows, TestCaseSpecRepository links, HistoryWriter history) {
+    public TestCaseSpecs(WriteGate gate, Rows rows, TestCaseSpecRepository links, HistoryWriter history) {
+        this.gate = gate;
         this.rows = rows;
         this.links = links;
         this.history = history;
@@ -67,14 +71,15 @@ public class TestCaseSpecs {
     /** Pins the specifications of a new case, each of which must be one of {@code project}. */
     void pin(WriteContext ctx, ProjectId project, List<SpecId> specs) {
         for (SpecId spec : specs) {
-            requireSameProject(project, ctx.pinSpec(rows, spec), FIELD);
+            requireSameProject(ctx, project, ctx.pinSpec(rows, spec), spec, FIELD);
         }
     }
 
     /** Refuses a specification of another project than the case. */
-    static void requireSameProject(ProjectId project, ProjectId specProject, String field) {
+    void requireSameProject(WriteContext ctx, ProjectId project, ProjectId specProject, SpecId spec, String field) {
         if (!Objects.equals(project, specProject)) {
-            throw ValidationException.invalid(field, ValidationReason.TARGET_IN_OTHER_PROJECT, project.value());
+            throw gate.elsewhere(ctx.session(), new Resolution.Found(specProject, HistoryEntity.SPEC.token(), spec.value()),
+                    ValidationException.invalid(field, ValidationReason.TARGET_IN_OTHER_PROJECT, project.value()));
         }
     }
 

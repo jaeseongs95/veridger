@@ -15,7 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
@@ -180,41 +180,38 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
     }
 
     @Override
-    protected Lookup resolve(LinkCommand c) {
-        return Lookup.afterActor(() -> switch (knownKind(c.kind())) {
-            case ISSUE_TASK -> List.of(
-                    new Target(rows.issue(IssueId.of(c.a())).projectId(), Scope.ISSUE_UPDATE),
-                    new Target(rows.task(TaskId.of(c.b())).projectId(), Scope.ISSUE_UPDATE));
-            case ISSUE_SPEC -> List.of(
-                    new Target(rows.issue(IssueId.of(c.a())).projectId(), Scope.SPEC_UPDATE),
-                    new Target(rows.spec(SpecId.of(c.b())).projectId(), Scope.SPEC_UPDATE));
-            case SPEC_TASK -> List.of(
-                    new Target(rows.spec(SpecId.of(c.a())).projectId(), Scope.SPEC_UPDATE),
-                    new Target(rows.task(TaskId.of(c.b())).projectId(), Scope.SPEC_UPDATE));
-            case CRITERION_TASK -> List.of(
-                    new Target(rows.criterion(CriterionId.of(c.a())).projectId(), Scope.CRITERION_UPDATE),
-                    new Target(rows.task(TaskId.of(c.b())).projectId(), Scope.CRITERION_UPDATE));
-            case CRITERION_ISSUE -> List.of(
-                    new Target(rows.criterion(CriterionId.of(c.a())).projectId(), Scope.CRITERION_UPDATE),
-                    new Target(rows.issue(IssueId.of(c.b())).projectId(), Scope.CRITERION_UPDATE));
-            case CRITERION_SPEC -> List.of(
-                    new Target(rows.criterion(CriterionId.of(c.a())).projectId(), Scope.CRITERION_UPDATE),
-                    new Target(rows.spec(SpecId.of(c.b())).projectId(), Scope.CRITERION_UPDATE));
-            case RELATION -> List.of(
-                    new Target(rows.issue(IssueId.of(c.a())).projectId(), Scope.ISSUE_UPDATE),
-                    new Target(rows.issue(IssueId.of(c.b())).projectId(), Scope.ISSUE_UPDATE));
+    protected Resolution resolve(LinkCommand c) {
+        return switch (knownKind(c.kind())) {
+            case ISSUE_TASK -> rows.issueTarget(IssueId.of(c.a()), Scope.ISSUE_UPDATE)
+                    .and(rows.taskTarget(TaskId.of(c.b()), Scope.ISSUE_UPDATE));
+            case ISSUE_SPEC -> rows.issueTarget(IssueId.of(c.a()), Scope.SPEC_UPDATE)
+                    .and(rows.specTarget(SpecId.of(c.b()), Scope.SPEC_UPDATE));
+            case SPEC_TASK -> rows.specTarget(SpecId.of(c.a()), Scope.SPEC_UPDATE)
+                    .and(rows.taskTarget(TaskId.of(c.b()), Scope.SPEC_UPDATE));
+            case CRITERION_TASK -> rows.criterionTarget(CriterionId.of(c.a()), Scope.CRITERION_UPDATE)
+                    .and(rows.taskTarget(TaskId.of(c.b()), Scope.CRITERION_UPDATE));
+            case CRITERION_ISSUE -> rows.criterionTarget(CriterionId.of(c.a()), Scope.CRITERION_UPDATE)
+                    .and(rows.issueTarget(IssueId.of(c.b()), Scope.CRITERION_UPDATE));
+            case CRITERION_SPEC -> rows.criterionTarget(CriterionId.of(c.a()), Scope.CRITERION_UPDATE)
+                    .and(rows.specTarget(SpecId.of(c.b()), Scope.CRITERION_UPDATE));
+            case RELATION -> rows.issueTarget(IssueId.of(c.a()), Scope.ISSUE_UPDATE)
+                    .and(rows.issueTarget(IssueId.of(c.b()), Scope.ISSUE_UPDATE));
             case ISSUE_RULE -> {
                 WorkRuleId.of(c.b());
-                yield List.of(new Target(rows.issue(IssueId.of(c.a())).projectId(), Scope.ISSUE_UPDATE));
+                yield rows.issueTarget(IssueId.of(c.a()), Scope.ISSUE_UPDATE);
             }
             case TEST_CASE_MILESTONE -> {
                 MilestoneIds.required("b", c.b());
-                yield List.of(new Target(projectOfCase(TestCaseId.of(c.a())), Scope.TEST_SYNC));
+                yield caseTarget(TestCaseId.of(c.a()));
             }
-            case TEST_CASE_SPEC -> List.of(
-                    new Target(projectOfCase(TestCaseId.of(c.a())), Scope.TEST_SYNC),
-                    new Target(rows.spec(SpecId.of(c.b())).projectId(), Scope.SPEC_UPDATE));
-        });
+            case TEST_CASE_SPEC -> caseTarget(TestCaseId.of(c.a())).and(rows.specTarget(SpecId.of(c.b()), Scope.SPEC_UPDATE));
+        };
+    }
+
+    private Resolution caseTarget(TestCaseId id) {
+        return testCases.findCase(id.value())
+                .map(kase -> Resolution.found(ProjectId.of(kase.projectId()), "test_case", id.value(), Scope.TEST_SYNC))
+                .orElseGet(() -> Resolution.failed(Rows.notFound("test_case", id.value())));
     }
 
     private ProjectId projectOfCase(TestCaseId id) {
@@ -404,7 +401,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         if (remove) {
             historyId = testCaseSpecs.unlink(ctx, project, caseId.value(), spec, consoleEvidence(ctx));
         } else {
-            TestCaseSpecs.requireSameProject(project, specProject, "b");
+            testCaseSpecs.requireSameProject(ctx, project, specProject, spec, "b");
             historyId = testCaseSpecs.link(ctx, project, caseId.value(), spec,
                     clock.instant().truncatedTo(ChronoUnit.MICROS), consoleEvidence(ctx));
         }

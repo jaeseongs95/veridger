@@ -15,7 +15,7 @@ import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentLinks;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
@@ -97,9 +97,8 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
     }
 
     @Override
-    protected Lookup resolve(RecordVerificationCommand c) {
-        return Lookup.afterActor(() -> List.of(new Target(rows.project(ProjectId.of(c.projectId())).id(),
-                Scope.VERIFICATION_REC)));
+    protected Resolution resolve(RecordVerificationCommand c) {
+        return Resolution.of(new Target(ProjectId.of(c.projectId()), Scope.VERIFICATION_REC));
     }
 
     /** One target as validated: its kind ({@code ISSUE}, {@code SPEC}, {@code TASK}) and its id. */
@@ -163,8 +162,9 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
                 default -> ctx.pinTask(rows, TaskId.of(target.id()));
             };
             if (!Objects.equals(owner, project)) {
-                throw ValidationException.invalid("targets[" + targets.indexOf(target) + "].id",
-                        ValidationReason.TARGET_IN_OTHER_PROJECT, project.value());
+                throw gate.elsewhere(ctx.session(), new Resolution.Found(owner, target.entity().token(), target.id()),
+                        ValidationException.invalid("targets[" + targets.indexOf(target) + "].id",
+                                ValidationReason.TARGET_IN_OTHER_PROJECT, project.value()));
             }
         }
         ctx.authorize(gate, List.of(new Target(project, Scope.VERIFICATION_REC)));

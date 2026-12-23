@@ -11,7 +11,7 @@ import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
@@ -40,17 +40,15 @@ import org.veridger.domain.value.ProjectId;
 public class RulesAckOperation extends WriteOperation<RulesAckCommand, RulesAckResult> {
 
     private final WriteGate gate;
-    private final Rows rows;
     private final WorkRuleReadRepository read;
     private final WorkRuleAckRepository ackRepo;
     private final HistoryWriter history;
     private final Clock clock;
 
-    public RulesAckOperation(WriteGate gate, ReceiptService receipts, Rows rows, WorkRuleReadRepository read,
+    public RulesAckOperation(WriteGate gate, ReceiptService receipts, WorkRuleReadRepository read,
             WorkRuleAckRepository ackRepo, HistoryWriter history, Clock clock) {
         super(gate, receipts, ReceiptOperation.RULES_ACK, RulesAckResult.class);
         this.gate = gate;
-        this.rows = rows;
         this.read = read;
         this.ackRepo = ackRepo;
         this.history = history;
@@ -64,15 +62,13 @@ public class RulesAckOperation extends WriteOperation<RulesAckCommand, RulesAckR
 
     @Override
     protected Optional<ProjectId> anyGrantProject(RulesAckCommand c) {
-        return Optional.of(rows.project(ProjectId.of(c.projectId())).id());
+        return Optional.of(ProjectId.of(c.projectId()));
     }
 
     @Override
-    protected Lookup resolve(RulesAckCommand c) {
-        return Lookup.afterActor(() -> {
-            rows.project(ProjectId.of(c.projectId()));
-            return List.of();
-        });
+    protected Resolution resolve(RulesAckCommand c) {
+        // any grant on the project will do (anyGrantProject)
+        return Resolution.of();
     }
 
     @Override

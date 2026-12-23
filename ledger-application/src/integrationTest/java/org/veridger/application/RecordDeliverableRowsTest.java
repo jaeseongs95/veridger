@@ -157,7 +157,7 @@ class RecordDeliverableRowsTest {
     }
 
     @Test
-    @DisplayName("SVC-FIX-14: a deliverable for an unknown issue is NOT_FOUND, and one by a session without the deliverable scope is SESSION_NOT_GRANTED; nothing is written")
+    @DisplayName("SVC-FIX-14: a deliverable for an unknown issue is NOT_FOUND, and one by a session without the deliverable scope is SESSION_NOT_GRANTED, or NOT_FOUND when it has no grant at all; nothing is written")
     void fix14_unknownTargetAndMissingGrant(Scenario s) {
         SaveResult issue = s.newIssue("granted elsewhere");
         int issueHistory = s.history(HistoryEntity.ISSUE, issue.id()).size();
@@ -168,7 +168,7 @@ class RecordDeliverableRowsTest {
                 null)), TrustCode.SESSION_NOT_GRANTED);
         String nobody = s.actorWithoutGrants();
         Expect.fails(() -> record(s, nobody, command(issue.id(), Scenario.ref('c'), null, null, null, null)),
-                TrustCode.SESSION_NOT_GRANTED);
+                LookupCode.NOT_FOUND);
 
         assertThat(deliverablesOf(s, issue.id())).isEmpty();
         assertThat(s.history(HistoryEntity.ISSUE, issue.id())).hasSize(issueHistory);

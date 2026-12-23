@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
@@ -78,9 +78,8 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
     }
 
     @Override
-    protected Lookup resolve(RuleProposeCommand c) {
-        return Lookup.afterActor(() -> List.of(new Target(rows.project(ProjectId.of(c.projectId())).id(),
-                Scope.RULE_PROPOSE)));
+    protected Resolution resolve(RuleProposeCommand c) {
+        return Resolution.of(new Target(ProjectId.of(c.projectId()), Scope.RULE_PROPOSE));
     }
 
     @Override
@@ -126,7 +125,10 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
         }
         SetRow set = read.findSet(setCode.value()).orElseThrow();
         if (set.state() != WorkRuleSetState.ACTIVE || !setAppliesToProject(set, projectId.value())) {
-            throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_NOT_APPLICABLE, setCode.value());
+            ValidationException notApplicable = ValidationException.invalid("set_code",
+                    ValidationReason.WORK_RULE_SET_NOT_APPLICABLE, setCode.value());
+            throw set.projectId() == null ? notApplicable : gate.elsewhere(ctx.session(),
+                    new Resolution.Found(ProjectId.of(set.projectId()), "work_rule_set", setCode.value()), notApplicable);
         }
 
         Long baseVerNo = null;
@@ -151,7 +153,7 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
             sourceQuote = WorkRuleText.optionalSourceQuote(c.sourceQuote());
             if (c.overridesRuleId() != null && !c.overridesRuleId().isBlank()) {
                 overridesRuleId = WorkRuleId.of(c.overridesRuleId()).value();
-                if (read.findRule(overridesRuleId).isEmpty()) {
+                if (isForeign(overridesRuleId, projectId.value())) {
                     throw ValidationException.invalid("overrides_rule_id", ValidationReason.WORK_RULE_OVERRIDE_INVALID,
                             overridesRuleId);
                 }
@@ -194,7 +196,7 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
                     overridesRuleId = latest.overridesRuleId();
                 } else if (!c.overridesRuleId().isBlank()) { // a blank value clears it: overridesRuleId stays null
                     overridesRuleId = WorkRuleId.of(c.overridesRuleId()).value();
-                    if (Objects.equals(overridesRuleId, targetRuleId) || read.findRule(overridesRuleId).isEmpty()) {
+                    if (Objects.equals(overridesRuleId, targetRuleId) || isForeign(overridesRuleId, projectId.value())) {
                         throw ValidationException.invalid("overrides_rule_id",
                                 ValidationReason.WORK_RULE_OVERRIDE_INVALID, overridesRuleId);
                     }
@@ -220,6 +222,12 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
                 HistoryOp.CREATE, changes).withProject(projectId.value()));
         return new RuleProposeResult(WriteStatus.COMMITTED, proposalId, projectId.value(), setCode.value(),
                 action.name(), historyId, ctx.author().value(), ctx.login());
+    }
+
+    /** Whether no set for the project has the rule: a rule of another project is answered as one that is not there. */
+    private boolean isForeign(String ruleId, String projectId) {
+        return read.findRule(ruleId).flatMap(rule -> read.findSet(rule.setCode()))
+                .filter(set -> setAppliesToProject(set, projectId)).isEmpty();
     }
 
     private boolean setAppliesToProject(SetRow set, String projectId) {

@@ -283,9 +283,9 @@ class TestAttentionTest {
                 """).params(nextHistId, legacyId, Scenario.AUTHOR, legacyId, s.projectId()).update();
 
         var byNew = history.history(new HistoryQuery(null, null, null, "test_case", caseA, s.projectId(), null, null,
-                null, null, null, 200, null), org.veridger.application.read.DateRange.NONE, true, null, null);
+                null, null, null, 200, null), org.veridger.application.read.DateRange.NONE, true, null);
         var byOld = history.history(new HistoryQuery(null, null, null, "test_case", legacyId, s.projectId(), null, null,
-                null, null, null, 200, null), org.veridger.application.read.DateRange.NONE, true, null, null);
+                null, null, null, 200, null), org.veridger.application.read.DateRange.NONE, true, null);
         assertThat(byNew.items()).extracting(HistoryService.HistoryView::entityId).contains(caseA, legacyId);
         assertThat(byNew.matchingCount()).isEqualTo(byNew.items().size());
         assertThat(byOld.items()).extracting(HistoryService.HistoryView::id)

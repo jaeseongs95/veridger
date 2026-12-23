@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -42,6 +43,10 @@ import org.veridger.testing.TestOwners;
  */
 @McpServerTest
 class AttestationWireTest {
+
+    /** The write tools whose case names what it writes to by the id of a record, and not by the project. */
+    private static final Set<String> NAMES_A_RECORD = Set.of("ledger_transition", "ledger_record_deliverable",
+            "ledger_record_case", "ledger_link", "ledger_correct", "ledger_review", "ledger_review_correct");
 
     private static final String WHOAMI = "ledger_whoami";
     private static final String ATTESTATION = "_hostAttestation";
@@ -117,7 +122,7 @@ class AttestationWireTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
-    @DisplayName("MCW-032: a signed but ungranted author is SESSION_NOT_GRANTED for all 14 keyed write tools and writes nothing")
+    @DisplayName("MCW-032: a signed but ungranted author is refused by every keyed write tool and writes nothing: SESSION_NOT_GRANTED where the call names the project, NOT_FOUND where it names a record by its id")
     void ungrantedAuthorIsRefused(WriteCase write, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         int before = Ledger.history(session, seed.project()).size();
@@ -126,7 +131,8 @@ class AttestationWireTest {
         CallToolResult result = session.call(write.tool(), call);
 
         assertThat(result.isError()).isTrue();
-        assertThat(session.error(result).code()).isEqualTo("SESSION_NOT_GRANTED");
+        assertThat(session.error(result).code())
+                .isEqualTo(NAMES_A_RECORD.contains(write.tool()) ? "NOT_FOUND" : "SESSION_NOT_GRANTED");
         assertThat(Ledger.history(session, seed.project())).hasSize(before);
     }
 

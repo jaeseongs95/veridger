@@ -19,7 +19,7 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.MilestoneRefs;
 import org.veridger.application.admin.MilestoneService;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
@@ -117,40 +117,31 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
     }
 
     @Override
-    protected Lookup resolve(SaveCommand c) {
-        return Lookup.afterActor(() -> targets(c));
-    }
-
-    private List<Target> targets(SaveCommand c) {
+    protected Resolution resolve(SaveCommand c) {
         HistoryEntity entity = entity(c.entity());
-        Scope scope = c.isCreate() ? entity.createScope() : entity.updateScope();
+        String project = c.mentionedProject();
+        boolean projectNamed = project != null && !project.isBlank();
         if (c.isCreate()) {
-            String project = c.mentionedProject();
-            if (project == null || project.isBlank()) {
+            if (!projectNamed) {
                 throw ValidationException.invalid("project_id", ValidationReason.REQUIRED);
             }
-            ProjectId projectId = ProjectId.of(project);
-            rows.project(projectId);
-            return List.of(new Target(projectId, scope));
+            return Resolution.of(new Target(ProjectId.of(project), entity.createScope()));
         }
         String id = c.requireId();
-        ProjectId current = switch (entity) {
-            case ISSUE -> rows.issue(IssueId.of(id)).projectId();
-            case SPEC -> rows.spec(SpecId.of(id)).projectId();
-            case TASK -> rows.task(TaskId.of(id)).projectId();
-            case CRITERION -> rows.criterion(CriterionId.of(id)).projectId();
+        Scope scope = entity.updateScope();
+        Resolution edited = switch (entity) {
+            case ISSUE -> rows.issueTarget(IssueId.of(id), scope);
+            case SPEC -> rows.specTarget(SpecId.of(id), scope);
+            case TASK -> rows.taskTarget(TaskId.of(id), scope);
+            case CRITERION -> rows.criterionTarget(CriterionId.of(id), scope);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 throw new IllegalStateException("entity() refused it");
         };
-        String moved = c.mentionedProject();
-        if (entity == HistoryEntity.ISSUE || moved == null || moved.isBlank() || Objects.equals(moved, current.value())) {
-            return List.of(new Target(current, scope));
-        }
-        ProjectId target = ProjectId.of(moved);
-        rows.project(target);
-        return List.of(new Target(current, scope), new Target(target, scope));
+        // an issue stays in its project: an edit that names one is refused for that, not for a grant in the other project
+        return entity == HistoryEntity.ISSUE || !projectNamed ? edited
+                : edited.and(Resolution.of(new Target(ProjectId.of(project), scope)));
     }
 
     private static HistoryEntity entity(String token) {
@@ -236,7 +227,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 if (f.parentId().orNull() != null) {
                     ctx.pinProject(rows, project.id());
                 }
-                validateSpecParent(specId, project.id(), f.parentId().orNull());
+                validateSpecParent(ctx, specId, project.id(), f.parentId().orNull());
                 Spec saved = inserted(() -> specs.save(Spec.create(specId, f, now)), HistoryEntity.SPEC,
                         project, specId.value(), issued);
                 ctx.markCreatedSpec(saved.id());
@@ -367,7 +358,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         return candidate;
     }
 
-    private void validateSpecParent(SpecId selfId, ProjectId projectId, @Nullable SpecId parentId) {
+    private void validateSpecParent(WriteContext ctx, SpecId selfId, ProjectId projectId, @Nullable SpecId parentId) {
         if (parentId == null) {
             return;
         }
@@ -376,7 +367,8 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         }
         Spec parent = rows.spec(parentId);
         if (!Objects.equals(parent.projectId(), projectId)) {
-            throw ValidationException.invalid("parent_id", ValidationReason.MUST_MATCH, projectId.value());
+            throw gate.elsewhere(ctx.session(), new Resolution.Found(parent.projectId(), HistoryEntity.SPEC.token(), parentId.value()),
+                    ValidationException.invalid("parent_id", ValidationReason.MUST_MATCH, projectId.value()));
         }
         Set<String> seen = new HashSet<>();
         seen.add(selfId.key());
@@ -565,7 +557,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                         || !specs.findByParentId(row.id()).isEmpty())) {
                     throw new TransitionException(TransitionCode.PROJECT_MOVE_FORBIDDEN, List.of());
                 }
-                validateSpecParent(row.id(), after.projectId(), after.parentId());
+                validateSpecParent(ctx, row.id(), after.projectId(), after.parentId());
                 beforeColumns = editors.columns(row);
                 afterColumns = editors.columns(after);
                 requireChange(mentioned, beforeColumns, afterColumns);

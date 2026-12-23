@@ -7,7 +7,6 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.gate.Resolution;
-import org.veridger.application.gate.Target;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.ProjectRepository;
@@ -73,24 +72,24 @@ public class Rows {
         return criteria.findById(id);
     }
 
-    public Resolution issueTarget(IssueId id, Scope scope) {
-        return issues.findById(id).map(row -> Resolution.of(new Target(row.projectId(), scope)))
-                .orElseGet(() -> Resolution.unresolved(notFound(HistoryEntity.ISSUE.token(), id.value())));
+    public Resolution issueTarget(IssueId id, Scope... scopes) {
+        return issues.findById(id).map(row -> Resolution.found(row.projectId(), HistoryEntity.ISSUE.token(), id.value(), scopes))
+                .orElseGet(() -> Resolution.failed(notFound(HistoryEntity.ISSUE.token(), id.value())));
     }
 
-    public Resolution specTarget(SpecId id, Scope scope) {
-        return specs.findById(id).map(row -> Resolution.of(new Target(row.projectId(), scope)))
-                .orElseGet(() -> Resolution.unresolved(notFound(HistoryEntity.SPEC.token(), id.value())));
+    public Resolution specTarget(SpecId id, Scope... scopes) {
+        return specs.findById(id).map(row -> Resolution.found(row.projectId(), HistoryEntity.SPEC.token(), id.value(), scopes))
+                .orElseGet(() -> Resolution.failed(notFound(HistoryEntity.SPEC.token(), id.value())));
     }
 
-    public Resolution taskTarget(TaskId id, Scope scope) {
-        return tasks.findById(id).map(row -> Resolution.of(new Target(row.projectId(), scope)))
-                .orElseGet(() -> Resolution.unresolved(notFound(HistoryEntity.TASK.token(), id.value())));
+    public Resolution taskTarget(TaskId id, Scope... scopes) {
+        return tasks.findById(id).map(row -> Resolution.found(row.projectId(), HistoryEntity.TASK.token(), id.value(), scopes))
+                .orElseGet(() -> Resolution.failed(notFound(HistoryEntity.TASK.token(), id.value())));
     }
 
-    public Resolution criterionTarget(CriterionId id, Scope scope) {
-        return criteria.findById(id).map(row -> Resolution.of(new Target(row.projectId(), scope)))
-                .orElseGet(() -> Resolution.unresolved(notFound(HistoryEntity.CRITERION.token(), id.value())));
+    public Resolution criterionTarget(CriterionId id, Scope... scopes) {
+        return criteria.findById(id).map(row -> Resolution.found(row.projectId(), HistoryEntity.CRITERION.token(), id.value(), scopes))
+                .orElseGet(() -> Resolution.failed(notFound(HistoryEntity.CRITERION.token(), id.value())));
     }
 
     public Project project(ProjectId id) {

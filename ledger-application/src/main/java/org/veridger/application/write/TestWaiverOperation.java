@@ -11,7 +11,7 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
@@ -72,8 +72,8 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
     }
 
     @Override
-    protected Lookup resolve(TestWaiverCommand c) {
-        return Lookup.afterActor(() -> List.of(new Target(rows.project(ProjectId.of(c.projectId())).id(), Scope.TEST_SCOPE)));
+    protected Resolution resolve(TestWaiverCommand c) {
+        return Resolution.of(new Target(ProjectId.of(c.projectId()), Scope.TEST_SCOPE));
     }
 
     @Override

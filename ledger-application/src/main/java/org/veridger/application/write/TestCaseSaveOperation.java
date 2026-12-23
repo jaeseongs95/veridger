@@ -14,7 +14,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
@@ -105,8 +105,8 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
     }
 
     @Override
-    protected Lookup resolve(TestCaseSaveCommand c) {
-        return Lookup.afterActor(() -> targets(rows.project(ProjectId.of(c.projectId())).id(), c));
+    protected Resolution resolve(TestCaseSaveCommand c) {
+        return Resolution.of(targets(ProjectId.of(c.projectId()), c).toArray(Target[]::new));
     }
 
     /** What the caller must hold: the test cases of the project, and its specifications when the case is linked to some. */

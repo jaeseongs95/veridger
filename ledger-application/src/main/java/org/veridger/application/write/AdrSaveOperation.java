@@ -14,7 +14,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
@@ -133,23 +133,16 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     }
 
     @Override
-    protected Lookup resolve(AdrSaveCommand c) {
-        return Lookup.afterActor(() -> targets(c));
-    }
-
-    private List<Target> targets(AdrSaveCommand c) {
+    protected Resolution resolve(AdrSaveCommand c) {
         if (c.isCreate()) {
             ProjectId project = requiredProject(c.projectId());
-            rows.project(project);
-            List<Target> targets = new ArrayList<>(List.of(new Target(project, Scope.ADR_CREATE)));
-            if (needsUpdateOnCreate(c)) {
-                targets.add(new Target(project, Scope.ADR_UPDATE));
-            }
-            return targets;
+            Target create = new Target(project, Scope.ADR_CREATE);
+            return needsUpdateOnCreate(c) ? Resolution.of(create, new Target(project, Scope.ADR_UPDATE)) : Resolution.of(create);
         }
         AdrId id = AdrId.of(c.id());
-        Adr row = load(id);
-        return List.of(new Target(row.projectId(), Scope.ADR_UPDATE));
+        return adrs.findById(id)
+                .map(row -> Resolution.found(row.projectId(), HistoryEntity.ADR.token(), id.value(), Scope.ADR_UPDATE))
+                .orElseGet(() -> Resolution.failed(Rows.notFound(HistoryEntity.ADR.token(), id.value())));
     }
 
     /**
@@ -404,7 +397,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         }
         AdrId by = null;
         if (in.supersededBy() != null) {
-            Adr successor = sameProject(row, in.supersededBy(), "superseded_by");
+            Adr successor = sameProject(ctx, row, in.supersededBy(), "superseded_by");
             if (successor.status() != AdrStatus.ACCEPTED) {
                 throw new TransitionException(TransitionCode.ADR_NOT_ACCEPTED,
                         List.of(successor.id().value(), successor.status().name()));
@@ -413,7 +406,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         }
         List<Adr> replaced = new ArrayList<>();
         for (AdrId other : in.supersedes()) {
-            Adr old = sameProject(row, other, "supersedes");
+            Adr old = sameProject(ctx, row, other, "supersedes");
             if (old.status() != AdrStatus.ACCEPTED) {
                 throw new TransitionException(TransitionCode.ADR_NOT_ACCEPTED,
                         List.of(old.id().value(), old.status().name()));
@@ -453,10 +446,11 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         return new Outcome(after, moved, List.copyOf(superseded), historyId, version);
     }
 
-    private Adr sameProject(Adr row, AdrId other, String path) {
+    private Adr sameProject(WriteContext ctx, Adr row, AdrId other, String path) {
         Adr found = load(other);
         if (!Objects.equals(found.projectId(), row.projectId())) {
-            throw ValidationException.invalid(path, ValidationReason.MUST_MATCH, row.projectId().value());
+            throw gate.elsewhere(ctx.session(), new Resolution.Found(found.projectId(), HistoryEntity.ADR.token(), other.value()),
+                    ValidationException.invalid(path, ValidationReason.MUST_MATCH, row.projectId().value()));
         }
         return found;
     }
@@ -493,7 +487,8 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                 case TASK -> rows.task(TaskId.of(link.id())).projectId();
             };
             if (!Objects.equals(target, row.projectId())) {
-                throw ValidationException.invalid("links", ValidationReason.MUST_MATCH, row.projectId().value());
+                throw gate.elsewhere(ctx.session(), new Resolution.Found(target, link.kind(), link.id()),
+                        ValidationException.invalid("links", ValidationReason.MUST_MATCH, row.projectId().value()));
             }
             done = adrs.link(row.id(), kind, link.id(), ctx.author().value());
         }

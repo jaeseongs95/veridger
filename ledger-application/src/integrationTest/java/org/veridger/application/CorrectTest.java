@@ -162,9 +162,8 @@ class CorrectTest {
     @DisplayName("REM-002: correcting a cross-project link, relation, criterion link, merge or chained correction requires grants on both projects")
     void rem002_crossProjectEndpointsRequireBothGrants(Scenario s) {
         String p2 = s.otherProject();
-        String p1Only = s.actorWith("issue", "spec", "task");
-        String both = s.actorWith("issue", "spec", "task");
-        s.grant(both, p2, "issue", "spec", "task");
+        String p1Only = readerOf(s, p2, "issue", "spec", "task");
+        String both = writerOf(s, p2, "issue", "spec", "task");
 
         SaveResult i1 = s.newIssue("i1");
         SaveResult sp1 = s.newSpec("sp1");
@@ -208,7 +207,24 @@ class CorrectTest {
         }
     }
 
-    /** Correcting the row needs a grant on {@code project}: {@code without} has none and is refused, {@code with} corrects it. */
+    /** A session with {@code scopes} on the project of the scenario that can only read {@code other}. */
+    private static String readerOf(Scenario s, String other, String... scopes) {
+        String actor = s.actorWith(scopes);
+        s.grant(actor, other, "read");
+        return actor;
+    }
+
+    /** A session with {@code scopes} on the project of the scenario and on {@code other}. */
+    private static String writerOf(Scenario s, String other, String... scopes) {
+        String actor = s.actorWith(scopes);
+        s.grant(actor, other, scopes);
+        return actor;
+    }
+
+    /**
+     * Correcting the row needs a grant on {@code project}: {@code without} can only read there and is refused,
+     * {@code with} corrects it.
+     */
     private static void needsAGrantOn(Scenario s, String project, String without, String with, long historyId) {
         CorrectService corrections = s.bean(CorrectService.class);
         LedgerException refusal = Expect.failure(() -> corrections.correct(without,
@@ -242,9 +258,8 @@ class CorrectTest {
     @DisplayName("F8: correcting SPEC_TASK or CRITERION_LINK whose SpecId/CriterionId and TaskId contain '|' resolves the true endpoints, even after unlink")
     void f8_compositeLinkWithPipesInIdsResolvesTrueEndpoints(Scenario s) {
         String p2 = s.otherProject();
-        String p1Only = s.actorWith("issue", "spec", "task");
-        String both = s.actorWith("issue", "spec", "task");
-        s.grant(both, p2, "issue", "spec", "task");
+        String p1Only = readerOf(s, p2, "issue", "spec", "task");
+        String both = writerOf(s, p2, "issue", "spec", "task");
 
         var sp1 = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "spec", "SP|1", 0L,
                 Fields.of(s.specFields("sp1")), Scenario.REASON));
@@ -279,9 +294,8 @@ class CorrectTest {
     @DisplayName("F7: correcting a free-text task or spec after it moved to another project requires a grant on its current project")
     void f7_movedFreeTextTaskAndSpecReauthorizedAgainstCurrentProject(Scenario s) {
         String p2 = s.otherProject();
-        String p1Only = s.actorWith("spec", "task");
-        String both = s.actorWith("spec", "task");
-        s.grant(both, p2, "spec", "task");
+        String p1Only = readerOf(s, p2, "spec", "task");
+        String both = writerOf(s, p2, "spec", "task");
 
         var freeSpec = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "spec",
                 "FREE-SPEC-" + Scenario.uuid().substring(0, 8), 0L, Fields.of(s.specFields("free spec")),

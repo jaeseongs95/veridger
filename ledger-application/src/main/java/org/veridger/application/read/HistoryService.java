@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -105,6 +106,11 @@ public class HistoryService {
             @Nullable String toState, JsonDocument changes, @Nullable JsonDocument beforeData, String reason,
             @Nullable String evidenceUri, @Nullable Long correctsId, String operationKey, @Nullable String sourceRef,
             @Nullable String attachmentId, @Nullable String ownerKey) {
+
+        private HistoryView with(HistoryRedaction.Shown ids) {
+            return new HistoryView(id, at, authorId, vendor, login, actorAssurance, entity, ids.entityId(), op, fromState, toState,
+                    ids.changes(), ids.before(), reason, evidenceUri, correctsId, operationKey, sourceRef, attachmentId, ownerKey);
+        }
     }
 
     /**
@@ -155,36 +161,42 @@ public class HistoryService {
     private final HistoryRepository rows;
     private final Cursors cursors;
     private final MilestoneRepository milestones;
+    private final HistoryRedaction redaction;
     private final Clock clock;
 
     public HistoryService(HistoryQueryRepository queries, HistoryRepository rows, Cursors cursors,
-            MilestoneRepository milestones, Clock clock) {
+            MilestoneRepository milestones, HistoryRedaction redaction, Clock clock) {
         this.queries = queries;
         this.rows = rows;
         this.cursors = cursors;
         this.milestones = milestones;
+        this.redaction = redaction;
         this.clock = clock;
     }
 
     public HistoryPage history(@Valid HistoryQuery q) {
-        return history(q, DateRange.NONE, false, null, null);
+        return history(q, DateRange.NONE, false, null, null, null);
     }
 
-    public HistoryPage history(@Valid HistoryQuery q, @Nullable Set<ProjectId> allowedProjects) {
-        return history(q, DateRange.NONE, false, null, allowedProjects);
+    /**
+     * The history as a session may read it: the rows of {@code allowedProjects}, without the ids of records and projects
+     * outside {@code readable}, all the projects that the session may read.
+     */
+    public HistoryPage history(@Valid HistoryQuery q, Set<ProjectId> allowedProjects, Set<ProjectId> readable) {
+        return history(q, DateRange.NONE, false, null, allowedProjects, readable);
     }
 
     public HistoryPage history(@Valid HistoryQuery q, DateRange range) {
-        return history(q, range, false, null, null);
+        return history(q, range, false, null, null, null);
     }
 
     public HistoryPage history(@Valid HistoryQuery q, DateRange range, boolean countMatches,
             @Nullable String milestoneOverride) {
-        return history(q, range, countMatches, milestoneOverride, null);
+        return history(q, range, countMatches, milestoneOverride, null, null);
     }
 
-    public HistoryPage history(@Valid HistoryQuery q, DateRange range, boolean countMatches,
-            @Nullable String milestoneOverride, @Nullable Set<ProjectId> allowedProjects) {
+    private HistoryPage history(HistoryQuery q, DateRange range, boolean countMatches, @Nullable String milestoneOverride,
+            @Nullable Set<ProjectId> allowedProjects, @Nullable Set<ProjectId> readable) {
         DateQuery asked = range.query();
         // @Size counts the list and does not look at its items: an item that is null is refused here, as a blank keyword of a
         // search is, and does not reach the filter (whose copy of the list refuses a null with a NullPointerException)
@@ -253,9 +265,14 @@ public class HistoryService {
             }
         }
         Set<String> exactIds = allowedEntityIds;
-        List<HistoryView> views = ids.stream().map(entries::get).filter(Objects::nonNull)
-                .filter(row -> exactIds == null || exactIds.contains(row.entityId()))
-                .map(row -> view(row, withBefore)).toList();
+        List<HistoryEntry> found = ids.stream().map(entries::get).filter(Objects::nonNull).toList();
+        List<HistoryView> views = (readable == null ? found.stream().map(row -> view(row, withBefore))
+                : forReaderOf(readable, found, withBefore))
+                .filter(view -> exactIds == null || exactIds.contains(view.entityId())).toList();
+        if (exactIds != null && views.isEmpty() && found.stream().anyMatch(row -> exactIds.contains(row.entityId()))) {
+            // the key that was asked for names a record hidden from the reader: the answer is that of a key nothing has
+            return new HistoryPage(new Page<>(List.of(), false, null, countMatches ? 0L : null), period);
+        }
         var last = positions.rows().getLast();
         String next = positions.truncated() ? cursors.encode(PageCursor.Kind.HISTORY, criteriaKey,
                 dates.sort() == null ? null : Objects.requireNonNull(last.at(), "at").toString(),
@@ -299,6 +316,11 @@ public class HistoryService {
         return row.authorId().sessionKey().vendor()
                 .map(vendor -> view(row, vendor, before))
                 .orElseGet(() -> view(row, null, before));
+    }
+
+    private Stream<HistoryView> forReaderOf(Set<ProjectId> projects, List<HistoryEntry> found, boolean withBefore) {
+        Map<Long, HistoryRedaction.Shown> shown = redaction.forReaderOf(projects, found, withBefore);
+        return found.stream().map(row -> view(row, withBefore)).map(view -> view.with(shown.get(view.id())));
     }
 
     private static HistoryView view(HistoryEntry row, @Nullable String vendor, @Nullable JsonDocument before) {

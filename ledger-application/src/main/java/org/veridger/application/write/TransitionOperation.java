@@ -10,7 +10,6 @@ import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentLinks;
-import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -132,68 +131,66 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     @Override
-    protected Lookup resolve(TransitionCommand c) {
+    protected Resolution resolve(TransitionCommand c) {
         return resolve(c, Channel.AUTHOR);
     }
 
     @Override
-    protected Lookup resolve(TransitionCommand c, Channel channel) {
-        return Lookup.verifiable(() -> Tokens.find(c.entity(), STATEFUL).map(entity -> switch (entity) {
-            case ISSUE -> IssueId.parse(c.id()).map(id -> rows.findIssue(id)
-                    .map(row -> issueTarget(row, c, channel))
-                    .orElseGet(() -> Resolution.unresolved(Rows.notFound("issue", id.value()))))
-                    .orElseGet(() -> Resolution.unresolved(IssueId.malformed()));
-            case SPEC -> SpecId.parse(c.id()).map(id -> rows.findSpec(id)
-                    .map(row -> target(entity, id.value(), row.projectId(), row.status(), c, SpecStatus.values(),
-                            channel))
-                    .orElseGet(() -> Resolution.unresolved(Rows.notFound("spec", id.value()))))
-                    .orElseGet(() -> Resolution.unresolved(SpecId.malformed()));
-            case TASK -> TaskId.parse(c.id()).map(id -> rows.findTask(id)
-                    .map(row -> target(entity, id.value(), row.projectId(), row.state(), c, TaskState.values(),
-                            channel))
-                    .orElseGet(() -> Resolution.unresolved(Rows.notFound("task", id.value()))))
-                    .orElseGet(() -> Resolution.unresolved(TaskId.malformed()));
-            case CRITERION -> CriterionId.parse(c.id()).map(id -> rows.findCriterion(id)
-                    .map(row -> target(entity, id.value(), row.projectId(), row.state(), c, CriterionState.values(),
-                            channel))
-                    .orElseGet(() -> Resolution.unresolved(Rows.notFound("criterion", id.value()))))
-                    .orElseGet(() -> Resolution.unresolved(CriterionId.malformed()));
+    protected Resolution resolve(TransitionCommand c, Channel channel) {
+        return switch (Tokens.parse("entity", c.entity(), STATEFUL)) {
+            case ISSUE -> {
+                IssueId id = IssueId.of(c.id());
+                IssueStatus to = Tokens.parse("to", c.to(), IssueStatus.values());
+                Resolution issue = rows.findIssue(id).map(row -> target(HistoryEntity.ISSUE, id.value(), row.projectId(),
+                        row.status(), to, channel)).orElseGet(() -> missing(HistoryEntity.ISSUE, id.value()));
+                yield mergeTarget(to, c).map(target -> issue.and(rows.issueTarget(target, Scope.ISSUE_UPDATE))).orElse(issue);
+            }
+            case SPEC -> {
+                SpecId id = SpecId.of(c.id());
+                SpecStatus to = Tokens.parse("to", c.to(), SpecStatus.values());
+                yield rows.findSpec(id).map(row -> target(HistoryEntity.SPEC, id.value(), row.projectId(), row.status(), to,
+                        channel)).orElseGet(() -> missing(HistoryEntity.SPEC, id.value()));
+            }
+            case TASK -> {
+                TaskId id = TaskId.of(c.id());
+                TaskState to = Tokens.parse("to", c.to(), TaskState.values());
+                yield rows.findTask(id).map(row -> target(HistoryEntity.TASK, id.value(), row.projectId(), row.state(), to,
+                        channel)).orElseGet(() -> missing(HistoryEntity.TASK, id.value()));
+            }
+            case CRITERION -> {
+                CriterionId id = CriterionId.of(c.id());
+                CriterionState to = Tokens.parse("to", c.to(), CriterionState.values());
+                yield rows.findCriterion(id).map(row -> target(HistoryEntity.CRITERION, id.value(), row.projectId(),
+                        row.state(), to, channel)).orElseGet(() -> missing(HistoryEntity.CRITERION, id.value()));
+            }
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK,
                     VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 throw new IllegalStateException("STATEFUL has no such entity");
-        }).orElseGet(() -> Resolution.unresolved(Tokens.unknown("entity", c.entity(), STATEFUL))));
+        };
     }
 
-    private Resolution issueTarget(Issue row, TransitionCommand c, Channel channel) {
-        return Tokens.find(c.to(), IssueStatus.values()).<Resolution>map(to -> {
-            List<Target> own = authorizationTargets(HistoryEntity.ISSUE, row.projectId(), row.status(), to, channel,
-                    isReversal(channel, HistoryEntity.ISSUE, row.id().value(), row.status(), to));
-            return new Resolution.Resolved(withMergeTarget(own, to, c));
-        }).orElseGet(() -> Resolution.unresolved(Tokens.unknown("to", c.to(), IssueStatus.values())));
+    private static Resolution missing(HistoryEntity entity, String id) {
+        return Resolution.failed(Rows.notFound(entity.token(), id));
+    }
+
+    private Resolution target(HistoryEntity entity, String id, ProjectId project, LifecycleState from, LifecycleState to,
+            Channel channel) {
+        return Resolution.found(project, entity.token(), id, authorizationTargets(entity, project, from, to, channel,
+                isReversal(channel, entity, id, from, to)).stream().map(Target::scope).toArray(Scope[]::new));
+    }
+
+    /** The issue that a merge names; none for any other move, whose rules refuse the field. */
+    private static Optional<IssueId> mergeTarget(LifecycleState to, TransitionCommand c) {
+        return Optional.ofNullable(c.mergedInto()).filter(text -> to == IssueStatus.MERGED && !text.isBlank()).map(IssueId::of);
     }
 
     private List<Target> withMergeTarget(List<Target> own, LifecycleState to, TransitionCommand c) {
-        if (to != IssueStatus.MERGED) {
-            return own;
-        }
         List<Target> targets = new ArrayList<>(own);
-        mergeTargetProject(c).ifPresent(project -> targets.add(new Target(project, Scope.ISSUE_UPDATE)));
+        mergeTarget(to, c).flatMap(rows::findIssue)
+                .ifPresent(issue -> targets.add(new Target(issue.projectId(), Scope.ISSUE_UPDATE)));
         return targets;
-    }
-
-    private Optional<ProjectId> mergeTargetProject(TransitionCommand c) {
-        return Optional.ofNullable(c.mergedInto()).filter(text -> !text.isBlank()).flatMap(IssueId::parse)
-                .flatMap(rows::findIssue).map(Issue::projectId);
-    }
-
-    private <S extends Enum<S> & LifecycleState> Resolution target(HistoryEntity entity, String entityId,
-            ProjectId project, S from, TransitionCommand c, S[] states, Channel channel) {
-        return Tokens.find(c.to(), states)
-                .<Resolution>map(to -> new Resolution.Resolved(authorizationTargets(entity, project, from, to, channel,
-                        isReversal(channel, entity, entityId, from, to))))
-                .orElseGet(() -> Resolution.unresolved(Tokens.unknown("to", c.to(), states)));
     }
 
     /**

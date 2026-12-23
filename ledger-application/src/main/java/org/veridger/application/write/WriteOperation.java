@@ -9,7 +9,7 @@ import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.gate.GateSession;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.receipt.ReceiptService;
@@ -49,10 +49,13 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
         this.resultType = resultType;
     }
 
-    /** The projects and scopes the request needs, and when the gate looks them up (see {@link Lookup}). */
-    protected abstract Lookup resolve(C command);
+    /**
+     * What the request touches; the gate asks once its author is proven. Ids and tokens are checked for their form before
+     * anything is looked up, so that a request that is refused for its form says nothing about the records it names.
+     */
+    protected abstract Resolution resolve(C command);
 
-    protected Lookup resolve(C command, Channel channel) {
+    protected Resolution resolve(C command, Channel channel) {
         return resolve(command);
     }
 
@@ -103,7 +106,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
     final R run(@Nullable String actor, String boundOperationKey, Channel channel, C command,
             @Nullable BatchBuffer batch) {
         AtomicReference<ReceiptService.@Nullable LoadedReceipt> preloadedReceipt = new AtomicReference<>();
-        GateSession session = gate.open(actor, boundOperationKey, channel, resolve(command, channel),
+        GateSession session = gate.open(actor, boundOperationKey, channel, () -> resolve(command, channel),
                 (author, now) -> {
                     ReceiptService.LoadedReceipt found = receipts.find(author, command.operationKey());
                     preloadedReceipt.set(found);

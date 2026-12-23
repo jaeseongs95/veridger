@@ -284,10 +284,10 @@ class SaveTest {
     }
 
     @Test
-    @DisplayName("SVC-SAV-15: an unknown project on create")
+    @DisplayName("SVC-SAV-15: a create in an unknown project is refused as one in a project without a grant")
     void sav15_unknownProject(Scenario s) {
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null,
-                with(s.issueFields("i"), "project_id", "nowhere"))), LookupCode.NOT_FOUND);
+                with(s.issueFields("i"), "project_id", "nowhere"))), TrustCode.SESSION_NOT_GRANTED);
     }
 
     @ParameterizedTest

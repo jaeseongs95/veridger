@@ -146,7 +146,7 @@ class WriteScenarioTest {
 
     @Test
     @Order(5)
-    @DisplayName("MCW-025 step 05: the author session cannot self-verify, and a session without the grant cannot verify")
+    @DisplayName("MCW-025 step 05: the author session cannot self-verify, and a session without any grant is not told that the issue exists")
     void theAuthorAndTheUngrantedCannotVerify() {
         ToolError author = session.failed("ledger_review",
                 Calls.Review.of("issue", issue, 3, "VERIFIED", Scenario.AUTHOR));
@@ -154,7 +154,7 @@ class WriteScenarioTest {
                 Calls.Review.of("issue", issue, 3, "VERIFIED", Scenario.NOGRANT));
 
         assertThat(author.code()).isEqualTo("SAME_SESSION");
-        assertThat(ungranted.code()).isEqualTo("SESSION_NOT_GRANTED");
+        assertThat(ungranted.code()).isEqualTo("NOT_FOUND");
     }
 
     @Test

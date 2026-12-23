@@ -34,7 +34,6 @@ import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
-import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.IssueCase;
@@ -93,10 +92,10 @@ class CaseTest {
     }
 
     @Test
-    @DisplayName("SVC-CAS-04/05: missing grant and unknown issue")
+    @DisplayName("SVC-CAS-04/05: an issue that is not there and one of a project without any grant are answered alike")
     void cas04_05_authAndNotFound(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.fails(() -> record(s, Scenario.NOGRANT, observeSeen(i.id())), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> record(s, Scenario.NOGRANT, observeSeen(i.id())), LookupCode.NOT_FOUND);
         Expect.fails(() -> record(s, Scenario.AUTHOR, observeSeen(s.issueId(9))), LookupCode.NOT_FOUND);
     }
 

@@ -358,7 +358,7 @@ class GateTest {
 
     static Stream<Grants> movedTaskGrants() {
         return Stream.of(new Grants("only the source project", List.of("source"), TrustCode.SESSION_NOT_GRANTED),
-                new Grants("only the target project", List.of("target"), TrustCode.SESSION_NOT_GRANTED),
+                new Grants("only the target project, so that the task is hidden", List.of("target"), LookupCode.NOT_FOUND),
                 new Grants("both projects", List.of("source", "target"), null));
     }
 
@@ -378,7 +378,7 @@ class GateTest {
     }
 
     static Stream<Grants> relationGrants() {
-        return Stream.of(new Grants("only the first project", List.of("source"), TrustCode.SESSION_NOT_GRANTED),
+        return Stream.of(new Grants("only the first project, so that the second issue is hidden", List.of("source"), LookupCode.NOT_FOUND),
                 new Grants("both projects", List.of("source", "target"), null));
     }
 
@@ -702,6 +702,7 @@ class GateTest {
         var lacking = java.util.Map.of("the first project only", other, "the second project only", s.projectId());
         for (Grants grants : cases) {
             String actor = newActor("lk");
+            projects.values().forEach(project -> s.grant(actor, project, "read"));
             grants.on().forEach(label -> s.grant(actor, projects.get(label), kind.scope().token()));
             Optional<ErrorCode> outcome = Expect.outcome(() -> s.bean(LinkService.class).link(actor,
                     link(kind.kind(), ends, null)));
@@ -744,6 +745,7 @@ class GateTest {
         var linked = s.bean(LinkService.class).link(Scenario.AUTHOR, link(kind.kind(), ends, null));
         String firstOnly = newActor("ul");
         s.grant(firstOnly, s.projectId(), kind.scope().token());
+        s.grant(firstOnly, other, "read");
         LedgerException e = Expect.failure(() -> s.bean(LinkService.class).link(firstOnly,
                 link(kind.kind(), ends, true)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(e.details()).containsEntry("project", List.of(other)).containsEntry("scope",
@@ -770,11 +772,13 @@ class GateTest {
                         null, into);
         String firstOnly = newActor("mg");
         s.grant(firstOnly, s.projectId(), "issue");
+        s.grant(firstOnly, other, "read");
         LedgerException e = Expect.failure(() -> s.bean(TransitionService.class).transition(firstOnly,
                 s.withEvidence(firstOnly, merge.apply(source.id(), target.id()))), TrustCode.SESSION_NOT_GRANTED);
         assertThat(e.details()).containsEntry("project", List.of(other)).containsEntry("scope", List.of("issue_update"));
         String secondOnly = newActor("mg");
         s.grant(secondOnly, other, "issue");
+        s.grant(secondOnly, s.projectId(), "read");
         e = Expect.failure(() -> s.bean(TransitionService.class).transition(secondOnly,
                 s.withEvidence(secondOnly, merge.apply(source.id(), target.id()))), TrustCode.SESSION_NOT_GRANTED);
         assertThat(e.details()).containsEntry("project", List.of(s.projectId()));

@@ -51,6 +51,7 @@ import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
@@ -345,6 +346,7 @@ class RaceTest {
         String mover = s.actorWith("issue", "task");
         s.grant(mover, p2, "issue", "task");
         String p1Only = s.actorWith("issue", "task");
+        s.grant(p1Only, p2, "read");
         SaveResult i = s.newIssue("i1");
         SaveResult t = s.bean(SaveService.class).save(mover,
                 s.create("task", "FREE-LINK-" + Scenario.uuid().substring(0, 8), s.taskFields("t1")));
@@ -551,6 +553,7 @@ class RaceTest {
         String p2 = s.otherProject();
         String mover = s.actorWith("spec");
         s.grant(mover, p2, "spec");
+        s.grant(Scenario.AUTHOR, p2, "read");
 
         // Case 1: move A(P1->P2) held uncommitted while Tx2 creates child B(P1, parent=A) and Tx3 edits C(P1, parent=A)
         SaveResult a1 = s.bean(SaveService.class).save(mover, s.create("spec",
@@ -712,6 +715,9 @@ class RaceTest {
                             .as("round %d must never fail with DB deadlock (40P01) or raw exception", idx)
                             .isInstanceOf(LedgerException.class);
                     ErrorCode code = ((LedgerException) outcome.failure()).code();
+                    if (outcome == outcomes.get(1) && code == LookupCode.NOT_FOUND) {
+                        continue; // the session that lost every grant is not told that the records exist
+                    }
                     assertThat(code).isIn(ConflictCode.VERSION_CONFLICT, ConflictCode.CONCURRENT_MODIFICATION,
                             TransitionCode.NOTHING_CHANGES, TrustCode.SESSION_NOT_GRANTED);
                 }
@@ -804,6 +810,9 @@ class RaceTest {
                             .as("round %d must never fail with DB deadlock (40P01) or raw exception", round)
                             .isInstanceOf(LedgerException.class);
                     ErrorCode code = ((LedgerException) outcome.failure()).code();
+                    if (outcome == outcomes.getFirst() && code == LookupCode.NOT_FOUND) {
+                        continue; // the session that lost every grant is not told that the records exist
+                    }
                     assertThat(code).isIn(TrustCode.SESSION_NOT_GRANTED, ConflictCode.DUPLICATE_KEY,
                             ConflictCode.VERSION_CONFLICT, ConflictCode.CONCURRENT_MODIFICATION);
                 }

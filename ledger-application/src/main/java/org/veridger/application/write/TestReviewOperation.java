@@ -11,7 +11,7 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
@@ -90,9 +90,11 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     @Override
-    protected Lookup resolve(TransitionCommand c) {
+    protected Resolution resolve(TransitionCommand c) {
         Decision d = decision(c);
-        return Lookup.afterActor(() -> List.of(new Target(project(d), Scope.TEST_REVIEW)));
+        return waivers.find(d.id())
+                .map(waiver -> Resolution.found(ProjectId.of(waiver.projectId()), WAIVER, d.id(), Scope.TEST_REVIEW))
+                .orElseGet(() -> Resolution.failed(Rows.notFound(WAIVER, d.id())));
     }
 
     @Override
