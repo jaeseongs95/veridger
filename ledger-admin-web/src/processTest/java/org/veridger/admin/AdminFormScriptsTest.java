@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.support.DevToolsBrowser;
+import org.veridger.admin.support.StaticAssets;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The scripts of the forms and of the attention card in a real browser engine, on small pages of the test (no server, no
+ * database): a request that fails leaves the card as it was, a form is sent only with something to send, and a dialog leaves
+ * its form and the focus as it found them.
+ */
+@VeridgerKind("CLI")
+class AdminFormScriptsTest {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private static final String BEFORE = """
+            "use strict";
+            window.t = { errors: [] };
+            window.addEventListener("error", (e) => window.t.errors.push(String(e.message)));
+            window.addEventListener("unhandledrejection", (e) => window.t.errors.push(String(e.reason)));
+            window.t.gridsReady = () => document.documentElement.dataset.vgGridsReady === "false"
+              ? new Promise((done) => document.addEventListener("veridger:grids-ready", done, { once: true }))
+              : Promise.resolve();
+            window.t.until = async (met) => { while (!met()) { await new Promise((done) => setTimeout(done, 10)); } };
+            window.t.answer = (data) => ({ ok: true, status: 200, redirected: false,
+              headers: new Headers({ "content-type": "application/json" }), json: async () => data });
+            """;
+
+    private static final String ATTENTION = """
+            <main id="main"><h1>Overview</h1>
+            <div id="navigation-status" data-load-failed="Could not load it." hidden></div>
+            <section id="attention" data-attention-api="api/attention" data-attention-project="p1"
+                     data-row-count-pattern="{0} records">
+              <span id="attention-row-count">1 records</span>
+              <a href="#attention" data-attention-chip data-attention-kind="OPEN_NO_OWNER">No owner</a>
+              <a href="#attention" data-attention-chip data-attention-kind="TASK_UNKNOWN">Unknown</a>
+              <div id="attention-filter-toolbar" hidden><strong id="attention-filter-label"></strong>
+                <a id="attention-filter-reset" href="#attention">All</a><a id="attention-filter-open-list" href="#">List</a></div>
+              <div id="attention-table-wrap" class="table-wrap">
+                <table class="attention-table"><thead><tr><th>Kind</th><th>Title</th><th>ID</th><th>Entity</th><th>Owner</th>
+                  <th>Updated</th></tr></thead>
+                  <tbody><tr><td>First</td><td>First title</td><td>I-1</td><td>Issue</td><td>-</td><td>-</td></tr></tbody></table>
+              </div>
+            </section></main>
+            """;
+    /** What the reader sees of the card: the rows, the mark of the chips, the toolbar, the address and the errors. */
+    private static final String CARD = """
+            const section = document.getElementById("attention");
+            const chips = [...section.querySelectorAll("[data-attention-chip]")];
+            const wrap = document.getElementById("attention-table-wrap");
+            const grid = () => Tabulator.findTable(wrap.querySelector(".veridger-grid"))[0];
+            const items = (id) => [{ kind: "K", kindLabel: "Kind", title: id + " title", id, entity: "issue", entityLabel: "Issue",
+              href: "/issues/" + id }];
+            const settled = () => window.t.until(() => !wrap.hasAttribute("aria-busy"));
+            const card = () => ({ text: wrap.textContent, count: document.getElementById("attention-row-count").textContent,
+              current: chips.filter((chip) => chip.getAttribute("aria-current") === "true").map((chip) => chip.dataset.attentionKind),
+              toolbar: !document.getElementById("attention-filter-toolbar").hidden,
+              kind: new URL(window.location.href).searchParams.get("attentionKind"),
+              alerts: [...document.querySelectorAll('[role="alert"], .toast')].filter((el) => !el.hidden)
+                .map((el) => el.textContent.trim()).filter(Boolean) });
+            """;
+
+    @TempDir
+    private Path work;
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "the grid refuses the rows | grid().replaceData = () => Promise.reject(new Error(\"refused\"));",
+        "something else aborts the request | window.fetch = () => Promise.reject(new DOMException(\"gone\", \"AbortError\"));",
+        "the server fails | window.fetch = async () => ({ ok: false, status: 500, headers: new Headers() });"
+    })
+    @DisplayName("when the rows of an attention kind cannot be shown, the rows, the marked chip, the toolbar and the address stay "
+            + "as they were and the reader is told once")
+    void aFailedAttentionKindLeavesTheCardAsItWas(String cause, String fault) throws Exception {
+        JsonNode result = run(ATTENTION, CARD + """
+                window.fetch = async () => window.t.answer({ kind: "OPEN_NO_OWNER", kindLabel: "No owner", items: items("I-2") });
+                await window.t.gridsReady();
+                chips[0].click();
+                await settled();
+                const before = card();
+                window.fetch = async () => window.t.answer({ kind: "TASK_UNKNOWN", kindLabel: "Unknown", items: items("I-3") });
+                %s
+                chips[1].click();
+                await settled();
+                return { before, after: card() };
+                """.formatted(fault));
+
+        assertThat(texts(result.at("/before/current"))).as(cause).containsExactly("OPEN_NO_OWNER");
+        assertThat(result.at("/before/text").asString()).contains("I-2");
+        assertThat(texts(result.at("/after/alerts"))).as(cause).containsExactly("Could not load it.");
+        for (String part : List.of("text", "count", "current", "toolbar", "kind")) {
+            assertThat(result.at("/after/" + part)).as("%s: %s", cause, part).isEqualTo(result.at("/before/" + part));
+        }
+    }
+
+    @Test
+    @DisplayName("the chip and the address follow an attention kind only once the grid has taken its rows, and a kind that a later "
+            + "click replaced raises no error")
+    void theCardFollowsTheRowsOfTheGrid() throws Exception {
+        JsonNode result = run(ATTENTION, CARD + """
+                await window.t.gridsReady();
+                const asked = [];
+                window.fetch = (url, { signal }) => {
+                  asked.push(new URL(url, window.location.href).searchParams.get("kind"));
+                  return asked.length > 1
+                    ? Promise.resolve(window.t.answer({ kind: "TASK_UNKNOWN", kindLabel: "Unknown", items: items("I-3") }))
+                    : new Promise((_, refuse) => signal.addEventListener("abort", () => refuse(signal.reason)));
+                };
+                const take = grid().replaceData.bind(grid());
+                let release;
+                grid().replaceData = (rows) => new Promise((done) => { release = () => done(take(rows)); });
+                chips[0].click();
+                chips[1].click();
+                await window.t.until(() => release);
+                const waiting = card();
+                release();
+                await settled();
+                return { asked, waiting, after: card() };
+                """);
+
+        assertThat(texts(result.get("asked"))).containsExactly("OPEN_NO_OWNER", "TASK_UNKNOWN");
+        assertThat(result.at("/waiting/current")).as("the chips before the grid has the rows").isEmpty();
+        assertThat(result.at("/waiting/kind").isNull()).isTrue();
+        assertThat(texts(result.at("/after/current"))).containsExactly("TASK_UNKNOWN");
+        assertThat(result.at("/after/kind").asString()).isEqualTo("TASK_UNKNOWN");
+        assertThat(result.at("/after/text").asString()).contains("I-3");
+        assertThat(result.at("/after/alerts")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("the rule enforcement note names the hook version of the page and the authors to wait for, follows the choice, and "
+            + "without a version keeps the sentence of the server")
+    void theRuleEnforcementNoteNamesNoMissingVersion() throws Exception {
+        String field = """
+                <dialog id="%s" class="modal-dialog" data-verify-required="%s" data-unacked-count="3"><form><div data-project-attributes>
+                  <div data-attr-name="rules_enforce"><select><option value="NONE">None</option>
+                    <option value="ACK">Ack</option><option value="CHECK">Check</option></select>
+                    <div data-rules-enforce-info data-msg-pattern="Hook {0}, waiting {1}" %s hidden>
+                      <p data-rules-enforce-summary>From the server</p><p data-rules-check-guard hidden>Guard</p></div>
+                  </div></div></form></dialog>
+                """;
+        JsonNode result = run("<main id=\"main\"><h1>Projects</h1>" + field.formatted("full", "true", "data-min-hook=\"18.0.0\"")
+                + field.formatted("unversioned", "true", "") + field.formatted("unverified", "false", "data-min-hook=\"18.0.0\"")
+                + "</main>", """
+                const shown = {};
+                for (const dialog of document.querySelectorAll("dialog[data-verify-required]")) {
+                  const select = dialog.querySelector("select");
+                  for (const choice of ["NONE", "ACK", "CHECK"]) {
+                    select.value = choice;
+                    select.dispatchEvent(new Event("change", { bubbles: true }));
+                    const note = dialog.querySelector("[data-rules-enforce-info]");
+                    shown[dialog.id + choice] = [select.value, note.hidden ? "hidden"
+                      : note.querySelector("[data-rules-enforce-summary]").textContent,
+                      note.querySelector("[data-rules-check-guard]").hidden ? "" : "guard"].join("|");
+                  }
+                }
+                return shown;
+                """);
+
+        assertThat(result.get("fullNONE").asString()).isEqualTo("NONE|hidden|");
+        assertThat(result.get("fullACK").asString()).isEqualTo("ACK|Hook 18.0.0, waiting 3|");
+        assertThat(result.get("fullCHECK").asString()).isEqualTo("CHECK|Hook 18.0.0, waiting 3|");
+        assertThat(result.get("unversionedACK").asString()).isEqualTo("ACK|From the server|");
+        assertThat(result.get("unverifiedCHECK").asString()).as("without verification records CHECK cannot be chosen")
+                .isEqualTo("NONE|Hook 18.0.0, waiting 3|guard");
+    }
+
+    @Test
+    @DisplayName("revoking selected connections asks for its confirmation only while a connection is selected")
+    void revokingAsksOnlyWithASelection() throws Exception {
+        JsonNode result = run("""
+                <main id="main"><h1>OAuth</h1>
+                <form id="oauth-revoke-selected-form" method="post" action="revoke" data-confirm-title="Revoke?"
+                      data-confirm-body="Sure?" data-confirm-submit="Revoke"><button type="submit">Revoke selected</button></form>
+                <div class="table-wrap"><table><thead><tr><th>Select</th><th>Connection</th></tr></thead>
+                  <tbody><tr><td><input type="checkbox" name="familyIds" value="f1" form="oauth-revoke-selected-form"></td>
+                    <td>One</td></tr></tbody></table></div>
+                <dialog id="modal-confirm-action" class="modal-dialog"><h2 id="modal-confirm-action-title"></h2><p id="modal-confirm-action-body"></p>
+                  <button type="button" data-modal-close data-confirm-cancel>Cancel</button>
+                  <button type="button" data-confirm-accept>Confirm</button></dialog></main>
+                """, """
+                await window.t.gridsReady();
+                const button = document.querySelector("#oauth-revoke-selected-form button");
+                const dialog = document.getElementById("modal-confirm-action");
+                const box = document.querySelector('input[name="familyIds"]');
+                const press = () => { button.click(); const opened = dialog.open; dialog.close(); return opened; };
+                const none = press();
+                box.click();
+                const one = press();
+                box.click();
+                return { none, one, again: press() };
+                """);
+
+        assertThat(result.get("none").asBoolean()).as("nothing selected").isFalse();
+        assertThat(result.get("one").asBoolean()).as("one selected").isTrue();
+        assertThat(result.get("again").asBoolean()).as("the selection taken back").isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"cancel button", "escape"})
+    @DisplayName("a dialog that the page opened by itself gives the focus to the button that opens it when it is closed, and its "
+            + "form goes back to what the page sent")
+    void aClosedDialogResetsItsFormAndReturnsTheFocus(String way) throws Exception {
+        JsonNode result = run("""
+                <main id="main"><h1>Case</h1><button type="button" id="open" data-modal-open="modal-edit">Edit</button>
+                <dialog id="modal-edit" class="modal-dialog" data-reset-on-close data-open-on-load="true"><form method="post" action="edit">
+                  <input id="title" name="title" value="From the server">
+                  <button type="button" id="cancel" data-modal-close>Cancel</button></form></dialog></main>
+                """, """
+                const dialog = document.getElementById("modal-edit");
+                const title = document.getElementById("title");
+                const opened = dialog.open;
+                title.value = "Typed";
+                if (%s) { document.getElementById("cancel").click(); } else { dialog.requestClose(); }
+                await window.t.until(() => document.activeElement.id === "open");
+                return { opened, open: dialog.open, title: title.value, focus: document.activeElement.id };
+                """.formatted("cancel button".equals(way)));
+
+        assertThat(result.get("opened").asBoolean()).as("opened with the page").isTrue();
+        assertThat(result.get("open").asBoolean()).isFalse();
+        assertThat(result.get("title").asString()).isEqualTo("From the server");
+        assertThat(result.get("focus").asString()).isEqualTo("open");
+    }
+
+    @Test
+    @DisplayName("the carry-over dialog starts from a milestone other than its target, and keeps a source that already differs")
+    void theCarryOverStartsFromAnotherMilestone() throws Exception {
+        JsonNode result = run("""
+                <main id="main"><h1>Waivers</h1><button type="button" id="open" data-modal-open="modal-tests-carry-over">Carry</button>
+                <dialog id="modal-tests-carry-over" class="modal-dialog"><form>
+                  <select id="carry-from-ms"><option>m1</option><option>m2</option><option>m3</option></select>
+                  <select id="carry-to-ms"><option>m1</option><option>m2</option><option>m3</option></select>
+                  <button type="button" data-modal-close>Cancel</button></form></dialog></main>
+                """, """
+                const from = document.getElementById("carry-from-ms");
+                const open = () => {
+                  document.getElementById("open").click();
+                  document.querySelector("[data-modal-close]").click();
+                  return from.value;
+                };
+                const same = open();
+                from.value = "m3";
+                return { same, differs: open() };
+                """);
+
+        assertThat(result.get("same").asString()).isEqualTo("m2");
+        assertThat(result.get("differs").asString()).isEqualTo("m3");
+    }
+
+    @Test
+    @DisplayName("a form that keeps the scroll position tells its result in a toast, where the reader is")
+    void aFormThatKeepsThePositionTellsItsResultInAToast() throws Exception {
+        JsonNode result = run("""
+                <div id="navigation-status" data-write-failed="Failed." hidden></div><div class="global-alerts"></div>
+                <main id="main"><h1>Waivers</h1><form id="decide" method="post" action="page.html" data-spa-preserve-scroll>
+                  <button type="submit">Approve</button></form></main>
+                """, """
+                const next = document.documentElement.outerHTML.replace('<div class="global-alerts">',
+                  '<div class="global-alerts"><p class="alert alert-success" role="status">Waiver approved.</p>');
+                window.fetch = async () => ({ ok: true, status: 200, redirected: true, url: window.location.href,
+                  headers: new Headers({ "content-type": "text/html" }), text: async () => next });
+                document.querySelector("#decide button").click();
+                await window.t.until(() => document.querySelector(".global-alerts .alert-success"));
+                return { toast: document.getElementById("ui-toast").textContent.trim() };
+                """);
+
+        assertThat(result.get("toast").asString()).isEqualTo("Waiver approved.");
+    }
+
+    /** Opens a page with {@code body} and answers what {@code scenario} returns, in a browser that keeps the time of the clock. */
+    private JsonNode run(String body, String scenario) throws Exception {
+        Path dir = Files.createTempDirectory(work, "page");
+        StaticAssets.copy(dir, List.of(StaticAssets.GRIDS, StaticAssets.MODULES), StaticAssets.STYLES);
+        Files.writeString(dir.resolve("before.js"), BEFORE, StandardCharsets.UTF_8);
+        Path page = dir.resolve("page.html");
+        Files.writeString(page, """
+                <!DOCTYPE html>
+                <html lang="en"><head><meta charset="utf-8"><title>Test</title><script src="before.js"></script></head><body>
+                <div id="ui-toast" popover="manual"></div>
+                %s
+                <script src="js/vendor/tabulator.min.js" defer></script>
+                <script type="module" src="js/admin/main.js"></script>
+                </body></html>
+                """.formatted(body), StandardCharsets.UTF_8);
+        try (DevToolsBrowser browser = DevToolsBrowser.startForFiles(dir, 1280, 900)) {
+            browser.open(page.toUri().toString());
+            JsonNode result = JSON.readTree(browser.evaluate("(async () => {" + scenario + "})().then((shown) => JSON.stringify("
+                    + "Object.assign({ errors: window.t.errors }, shown)))").asString());
+            assertThat(texts(result.get("errors"))).as("errors of the scripts").isEmpty();
+            return result;
+        }
+    }
+
+    private static List<String> texts(JsonNode array) {
+        List<String> values = new ArrayList<>();
+        array.forEach(node -> values.add(node.asString()));
+        return values;
+    }
+}

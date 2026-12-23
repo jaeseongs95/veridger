@@ -105,6 +105,24 @@ class RefusedInputsTest {
     }
 
     @Test
+    @DisplayName("a refused form is told once and in words: a code with an unknown state is marked at the state, the lifetimes of "
+            + "the tokens raise one alert, and revoking without a selected connection asks for one")
+    void aRefusedFormIsToldOnceAndInWords() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+
+        assertThat(RefusedInput.of(refused(owner, "/codes", "/codes", Form.of("group", "ISSUE_CATEGORY", "code", "REFUSED",
+                "nameKo", "거절", "sortOrder", "1", "state", "NOPE"), status().isBadRequest())))
+                .extracting(RefusedInput::id).containsExactly("state");
+        String lifetimes = refused(owner, "/oauth", "/oauth/token-policy", Form.of("accessTokenTtl", "6h",
+                "refreshTokenTtl", "6h"), status().isBadRequest());
+        assertThat(RefusedInput.of(lifetimes)).isNotEmpty();
+        assertThat(lifetimes).doesNotContainPattern("class=\"field-error\"[^>]*role=\"alert\"")
+                .containsOnlyOnce("<div class=\"alert-title\">Could not save the form</div>");
+        assertThat(refused(owner, "/oauth", "/oauth/grants/revoke-selected", Form.of("returnTo", "/oauth?tab=connections"),
+                status().isBadRequest())).contains("Select at least one connection to revoke.").doesNotContain("family_ids");
+    }
+
+    @Test
     @DisplayName("the dialogs of the grants page mark the input to change: an alias of spaces, an expiry that is no time, a preset "
             + "without a name and one whose name is taken")
     void theGrantDialogsMarkTheirInputs() throws Exception {

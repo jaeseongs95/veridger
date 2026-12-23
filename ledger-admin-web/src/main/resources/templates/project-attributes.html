@@ -228,10 +228,14 @@
           </div>
           <div class="form-field">
             <label for="attr-def-state" th:text="#{common.state}">State</label>
-            <select id="attr-def-state" name="state">
+            <select id="attr-def-state" name="state"
+                   th:aria-describedby="${attrErrors != null and #maps.containsKey(attrErrors, 'state')} ? 'attr-def-state-error'"
+                   th:aria-invalid="${attrErrors != null and #maps.containsKey(attrErrors, 'state')} ? 'true'">
               <option th:each="s : ${states}" th:value="${s.token()}" th:text="${@labels.codeState(s.token())}"
                       th:selected="${attrForm != null and attrForm.state() == s.token()}">Active</option>
             </select>
+            <p th:if="${attrErrors != null and #maps.containsKey(attrErrors, 'state')}" id="attr-def-state-error" class="field-error"
+               th:text="${attrErrors['state']}">Not valid.</p>
           </div>
         </div>
         <div class="modal-footer">

@@ -17,9 +17,9 @@
   </div>
 
   <ol th:if="${enrolling}" class="stepper" th:attr="aria-label=#{passkeys.add}">
-    <li class="step-done"><span class="step-num">1</span><span th:text="#{passkeys.step1}">One-time code verified</span></li>
-    <li th:class="${registered} ? 'step-done' : 'step-active'"><span class="step-num">2</span><span th:text="#{passkeys.step2}">Register passkey</span></li>
-    <li th:class="${registered} ? 'step-active' : ''"><span class="step-num">3</span><span th:text="#{passkeys.step3}">Sign in to console</span></li>
+    <li class="step-done"><span class="step-num">1</span><span th:text="#{passkeys.step1}">One-time code verified</span><span class="sr-only" th:text="#{passkeys.stepDone}">Done</span></li>
+    <li th:class="${registered} ? 'step-done' : 'step-active'" th:attr="aria-current=${registered} ? null : 'step'"><span class="step-num">2</span><span th:text="#{passkeys.step2}">Register passkey</span><span th:if="${registered}" class="sr-only" th:text="#{passkeys.stepDone}">Done</span></li>
+    <li th:class="${registered} ? 'step-active' : ''" th:attr="aria-current=${registered} ? 'step' : null"><span class="step-num">3</span><span th:text="#{passkeys.step3}">Sign in to console</span></li>
   </ol>
 
   <p th:if="${enrolling and !registered and registrationOpen}" class="alert alert-info" role="status" th:text="#{passkeys.enrollingIntro}">

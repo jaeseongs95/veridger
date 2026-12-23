@@ -29,6 +29,7 @@ function connectStatusPoll(updateCard, signal) {
   if (initialState !== "STAGING" && initialState !== "PENDING") { return; }
   const statusUrl = updateCard.dataset.updateStatusUrl;
   const progressText = updateCard.querySelector("[data-update-progress] p");
+  const waitingText = progressText?.textContent ?? "";
   const pollAbort = new AbortController();
   let timerId = 0;
   let pollFailures = 0;
@@ -44,11 +45,12 @@ function connectStatusPoll(updateCard, signal) {
       window.location.reload();
     }
   };
-  const backOff = () => {
+  const tell = (text) => {
+    if (progressText && text && progressText.textContent !== text) { progressText.textContent = text; }
+  };
+  const backOff = (text) => {
     pollFailures = Math.min(pollFailures + 1, 4);
-    if (progressText && updateCard.dataset.updateRestarting) {
-      progressText.textContent = updateCard.dataset.updateRestarting;
-    }
+    tell(text);
     return Math.min(POLL_MS * Math.pow(2, pollFailures - 1), POLL_MAX_MS);
   };
   const schedule = (delay) => {
@@ -69,19 +71,22 @@ function connectStatusPoll(updateCard, signal) {
       let delay = POLL_MS;
       if (res.ok) {
         pollFailures = 0;
+        tell(waitingText);
         const snap = await res.json();
         if (snap.state !== initialState || (snap.currentVersion && snap.currentVersion !== initialVersion)) {
           triggerReload(snap);
           return;
         }
-      } else if (res.status >= 500) {
-        delay = backOff();
+      } else {
+        console.warn("The update status was refused; backing off", res.status);
+        delay = backOff(res.status >= 500 ? updateCard.dataset.updateRestarting
+          : (updateCard.dataset.updatePollFailed || "").replace("{0}", String(res.status)));
       }
       schedule(delay);
     } catch (err) {
       if (pollAbort.signal.aborted) { return; }
       console.warn("Update status poll failed; backing off", err);
-      schedule(backOff());
+      schedule(backOff(updateCard.dataset.updateRestarting));
     }
   };
   timerId = window.setTimeout(poll, POLL_MS);

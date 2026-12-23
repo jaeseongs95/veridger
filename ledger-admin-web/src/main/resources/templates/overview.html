@@ -286,7 +286,7 @@
                 <span class="cell-label" th:text="#{col.title}">Title</span>
                 <a th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:title="${item.title()}"><th:block th:replace="~{fragments :: linkTextPreview(${item.title()}, 96)}"></th:block></a>
               </td>
-              <td class="cell-id col-p2" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">ID</a></td>
+              <td class="cell-id col-p2" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a class="code" th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">ID</a></td>
               <td class="cell-nowrap col-p2" role="cell"><span class="cell-label" th:text="#{col.entity}">Entity</span><span class="badge" th:text="${@labels.entity(item.entity())}">Issue</span></td>
               <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{common.owner}">Owner</span><span th:text="${item.owner() != null} ? ${@sessionNames.label(item.owner())} : #{common.noneValue}">owner</span></td>
               <td class="cell-time col-p3" role="cell">

@@ -105,7 +105,7 @@ import { formatLocalTimes } from "./local-time.js";
  * @property {boolean} destroyed
  * @property {boolean} needsRedraw
  * @property {(function(Object): boolean)|null} pendingFilter
- * @property {AttentionItem[]|null} pendingAttentionItems
+ * @property {Promise<void>} buildSettled resolves once the grid is built, or its page was left before that
  * @property {(function(): void)|null} settleBuild
  * @property {function(): void} enhanceSortableHeaders
  * @property {HTMLElement|null} sortNote
@@ -998,13 +998,15 @@ function upgradeTable(tableEl) {
     destroyed: false,
     needsRedraw: false,
     pendingFilter: null,
-    pendingAttentionItems: null,
+    buildSettled: Promise.resolve(),
     settleBuild: null,
     enhanceSortableHeaders: () => {},
     sortNote: null,
     sortStatus: null
   };
   setLayout(record, columnLayout(record, hostWidth(record)));
+  let endOfBuild = () => {};
+  record.buildSettled = new Promise((resolve) => { endOfBuild = resolve; });
 
   const tabulator = new Tabulator(host, {
     data: rowsData,
@@ -1122,6 +1124,7 @@ function upgradeTable(tableEl) {
   record.settleBuild = () => {
     if (builtSettled) { return; }
     builtSettled = true;
+    endOfBuild();
     pendingBuilds = Math.max(0, pendingBuilds - 1);
     resolveReadyIfIdle();
   };
@@ -1159,11 +1162,6 @@ function upgradeTable(tableEl) {
     record.enhanceSortableHeaders();
     ensureSortScopeNotice();
     syncGridAria(host);
-    if (record.pendingAttentionItems !== null) {
-      const queuedItems = record.pendingAttentionItems;
-      record.pendingAttentionItems = null;
-      replaceAttentionRows(record.wrap, queuedItems);
-    }
     if (record.pendingFilter) {
       const pred = record.pendingFilter;
       record.pendingFilter = null;
@@ -1232,7 +1230,6 @@ function destroyAll() {
   instances.forEach((record) => {
     record.destroyed = true;
     record.pendingFilter = null;
-    record.pendingAttentionItems = null;
     if (record.built && !record.tabulator.destroyed) {
       record.tabulator.destroy();
     }
@@ -1369,22 +1366,20 @@ function buildAttentionRowData(item, includeProject) {
   return row;
 }
 
-/** Replaces the rows of the attention grid in {@code wrapEl} with {@code items}; false when there is no such grid. */
-export function replaceAttentionRows(wrapEl, items) {
+/**
+ * Replaces the rows of the attention grid in {@code wrapEl} with {@code items}. The answer comes once the grid has taken the
+ * rows: true, or false when there is no such grid (any more). A grid that refuses the rows rejects.
+ */
+export async function replaceAttentionRows(wrapEl, items) {
   const record = byWrap.get(wrapEl);
   if (!record) { return false; }
-  if (!record.built) {
-    record.pendingAttentionItems = items || [];
-    record.total = record.pendingAttentionItems.length;
-    return true;
-  }
+  await record.buildSettled;
+  if (record.destroyed) { return false; }
   const includeProject = record.showProjectCol;
   const mapped = (items || []).map((item) => buildAttentionRowData(item, includeProject));
+  await record.tabulator.replaceData(mapped);
   record.rowsData = mapped;
   record.total = mapped.length;
-  record.tabulator.replaceData(mapped).catch((fault) => {
-    console.error("Failed to show the new rows of the attention grid", fault);
-  });
   formatLocalTimes(record.host);
   return true;
 }

@@ -60,8 +60,16 @@ final class MarkdownText extends AbstractVisitor {
     }
 
     private String visible() {
-        String text = out.toString();
-        return VisibleText.hasVisibleGlyph(text) ? VisibleText.collapseInvisibleRuns(text) : "";
+        return seen(out.toString());
+    }
+
+    /**
+     * What a reader sees of {@code text}, on one line. The parser has decoded the entities by now, so a character that no field
+     * of the ledger may hold can be in it; it is dropped, as it shows nothing.
+     */
+    private static String seen(String text) {
+        String shown = VisibleText.clipped(VisibleText.collapseInvisibleRuns(text), false, Integer.MAX_VALUE);
+        return shown == null ? "" : VisibleText.collapseInvisibleRuns(shown);
     }
 
     private void block(Node node) {
@@ -118,7 +126,7 @@ final class MarkdownText extends AbstractVisitor {
     public void visit(Image image) {
         int before = out.length();
         visitChildren(image);
-        if (!VisibleText.hasVisibleGlyph(out.substring(before)) && image.getTitle() != null) {
+        if (seen(out.substring(before)).isEmpty() && image.getTitle() != null) {
             out.append(image.getTitle());
         }
     }

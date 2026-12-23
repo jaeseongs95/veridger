@@ -408,7 +408,7 @@
                 <input th:if="${live}" type="checkbox" name="familyIds" th:value="${f.familyId()}"
                        form="oauth-revoke-selected-form" aria-label="Select this connection"
                        th:attr="aria-label=#{oauth.families.selectRow(${f.familyId()})}">
-                <a th:href="@{/grants(q=${f.authorId().value()},session=${f.authorId().value()})}"><code th:text="${sessionLabel}">oauth:123</code></a>
+                <a class="code" th:href="@{/grants(q=${f.authorId().value()},session=${f.authorId().value()})}"><code th:text="${sessionLabel}">oauth:123</code></a>
               </span>
             </td>
             <td class="col-p1" role="cell">
@@ -654,7 +654,7 @@
                  th:attr="aria-invalid=${fieldErrors != null and fieldErrors.containsKey('accessTokenTtl') ? 'true' : null},aria-describedby=${fieldErrors != null and fieldErrors.containsKey('accessTokenTtl') ? 'oauth-access-ttl-error oauth-access-ttl-hint' : 'oauth-access-ttl-hint'}">
           <p id="oauth-access-ttl-hint" class="hint" th:text="#{oauth.tokenPolicy.accessHint(${tokenPolicyAccessRange})}">Allowed: 1m – 24h (e.g. 15m, 6h)</p>
           <p th:if="${fieldErrors != null and fieldErrors.containsKey('accessTokenTtl')}"
-             id="oauth-access-ttl-error" class="field-error" role="alert"
+             id="oauth-access-ttl-error" class="field-error"
              th:text="${fieldErrors.get('accessTokenTtl')}">Invalid access token TTL</p>
         </div>
         <div class="form-field">
@@ -664,7 +664,7 @@
                  th:attr="aria-invalid=${fieldErrors != null and fieldErrors.containsKey('refreshTokenTtl') ? 'true' : null},aria-describedby=${fieldErrors != null and fieldErrors.containsKey('refreshTokenTtl') ? 'oauth-refresh-ttl-error oauth-refresh-ttl-hint' : 'oauth-refresh-ttl-hint'}">
           <p id="oauth-refresh-ttl-hint" class="hint" th:text="#{oauth.tokenPolicy.refreshHint(${tokenPolicyRefreshRange})}">Allowed: 5m – 365d, longer than access token TTL (e.g. 30d)</p>
           <p th:if="${fieldErrors != null and fieldErrors.containsKey('refreshTokenTtl')}"
-             id="oauth-refresh-ttl-error" class="field-error" role="alert"
+             id="oauth-refresh-ttl-error" class="field-error"
              th:text="${fieldErrors.get('refreshTokenTtl')}">Invalid refresh token TTL</p>
         </div>
       </div>

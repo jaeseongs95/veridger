@@ -16,8 +16,9 @@ spring:
           max-age: 1h
           cache-private: true
   # A deployment reads the registration of the JDBC driver and the secrets through spring.config.import, set by the
-  # service unit (for example optional:file:/etc/veridger/jdbc-driver.yaml, optional:configtree:/etc/veridger/secrets/common/ and
-  # optional:configtree:/etc/veridger/secrets/admin/: the admin web imports the secrets of its own use and of both services only).
+  # service unit (for example optional:file:/etc/veridger/driver-state/jdbc-driver.yaml,
+  # optional:configtree:/etc/veridger/secrets/common/ and optional:configtree:/etc/veridger/secrets/admin/:
+  # the admin web imports the secrets of its own use and of both services only).
 server:
   # The admin web listens on 127.0.0.1 only: LoopbackOnly sets the address in code, so there is no setting for it. Reaching it from
   # another machine is a reverse proxy of the operator on this host.

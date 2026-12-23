@@ -48,6 +48,7 @@ public class ProjectAttributesController {
             Map.entry("val_type", "type"), Map.entry("code_group", "codeGroup"), Map.entry("multi_use", "multi"),
             Map.entry("main_use", "main"), Map.entry("max_count", "maxCount"), Map.entry("show_when", "showWhen"),
             Map.entry("default_val", "defaultValue"), Map.entry("name_ko", "nameKo"), Map.entry("name_en", "nameEn"),
+            Map.entry("state", "state"),
             Map.entry(AdminHttpExceptionAdvice.TAKEN_VALUE, "name"));
 
     private final ProjectAttributeScreens screens;

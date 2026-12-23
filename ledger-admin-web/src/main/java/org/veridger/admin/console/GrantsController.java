@@ -18,8 +18,11 @@ import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.admin.GrantService.SyncCommand;
 import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.domain.value.OwnerIdentity;
+import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.servlet.ModelAndView;
@@ -120,6 +123,15 @@ public class GrantsController {
         this.grants = grants;
         this.grantPages = grantPages;
         this.pages = pages;
+    }
+
+    /**
+     * The service takes null as "keep the expiry and the note", so one that the owner emptied must not become null here as it
+     * does in the other forms: the change would be left out and reported as nothing to save.
+     */
+    @InitBinder("syncForm")
+    void keepEmptyTexts(WebDataBinder binder) {
+        binder.registerCustomEditor(String.class, new StringTrimmerEditor(false));
     }
 
     @GetMapping("/grants")

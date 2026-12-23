@@ -757,8 +757,8 @@
     /* every link fits a window of 930px, the height a maximized browser leaves on a screen of 1080px, and stays on one line
        with the wide default font of a Linux desktop */
     .sidebar-nav {
-      padding: 6px var(--space-2);
-      gap: 12px;
+      padding: 3px var(--space-2);
+      gap: 14px;
     }
 
     .nav-group-label {

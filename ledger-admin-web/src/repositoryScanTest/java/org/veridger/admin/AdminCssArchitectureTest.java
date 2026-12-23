@@ -82,7 +82,7 @@ class AdminCssArchitectureTest {
             + "snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen")
             .split(" "));
     private static final Pattern COLOR_LITERAL = Pattern.compile(
-            "#[0-9a-fA-F]{3,8}\\b|(?<![\\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|device-cmyk)\\(",
+            "#[0-9a-fA-F]{3,8}\\b|(?<![\\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|device-cmyk)\\(",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern RULE = Pattern.compile("([^{};]+)\\{([^{}]*)}");
     private static final Pattern TEXT_COLOR = Pattern.compile("(?:^|;)\\s*color\\s*:\\s*var\\((--[a-z0-9-]+)\\)");
@@ -270,40 +270,28 @@ class AdminCssArchitectureTest {
     @Test
     @DisplayName("all light and dark design token pairs satisfy WCAG 2.2 AA contrast (>= 4.5:1 text, >= 3.0:1 UI)")
     void lightAndDarkTokenContrastMeetsWcagAa() throws IOException {
-        String tokens = stripComments(read(CSS_DIR.resolve("tokens.css")));
-        Map<String, String> light = parseBlockTokens(tokens, ":root {");
-        Map<String, String> dark = new LinkedHashMap<>(light);
-        dark.putAll(parseBlockTokens(tokens, ":root[data-theme=\"dark\"] {"));
-
         List<String> failures = new ArrayList<>();
-        verifyThemeContrast("light", light, failures);
-        verifyThemeContrast("dark", dark, failures);
+        tokensOfThemes().forEach((theme, tokens) -> verifyThemeContrast(theme, tokens, failures));
         assertThat(failures).isEmpty();
     }
 
     @Test
     @DisplayName("every rule that sets both a text color and a background sets a pair of at least 4.5:1, light and dark")
     void everyRuleSetsAReadablePair() throws IOException {
-        String tokens = stripComments(read(CSS_DIR.resolve("tokens.css")));
-        Map<String, String> light = parseBlockTokens(tokens, ":root {");
-        Map<String, String> dark = new LinkedHashMap<>(light);
-        dark.putAll(parseBlockTokens(tokens, ":root[data-theme=\"dark\"] {"));
-        Map<String, Rgb> lightColors = resolvedColors(light);
-        Map<String, Rgb> darkColors = resolvedColors(dark);
-
+        Map<String, Map<String, String>> themes = tokensOfThemes();
         List<String> failures = new ArrayList<>();
         int pairs = 0;
         for (String name : LAYER_FILES) {
             for (Rule rule : rules(stripComments(read(CSS_DIR.resolve(name))))) {
                 Matcher text = TEXT_COLOR.matcher(rule.body());
                 Matcher background = BACKGROUND.matcher(rule.body());
-                if (!text.find() || !background.find() || !lightColors.containsKey(background.group(1))) {
+                if (!text.find() || !background.find() || !isColor(themes.get("light").getOrDefault(background.group(1), ""))) {
                     continue;
                 }
                 pairs++;
                 List<String[]> pair = List.<String[]>of(new String[]{text.group(1), background.group(1)});
-                checkContrast("light " + rule.selector(), "text", 4.5, pair, lightColors, failures);
-                checkContrast("dark " + rule.selector(), "text", 4.5, pair, darkColors, failures);
+                themes.forEach((theme, tokens) ->
+                        checkContrast(theme + " " + rule.selector(), "text", 4.5, pair, tokens, failures));
             }
         }
         assertThat(pairs).as("rules with a text color and a background").isGreaterThan(30);
@@ -598,7 +586,8 @@ class AdminCssArchitectureTest {
     @DisplayName("the check for colors of their own finds every way to write one, and no property name, token or system color")
     void theColorCheckKnowsEveryNotation() {
         for (String value : List.of("#fff", "WHITE", "rgb(1 2 3)", "oklch(70% 0.1 200)", "lab(50% 0 0)", "hwb(0 0% 0%)",
-                "color(display-p3 1 0 0)", "1px solid red", "color-mix(in srgb, var(--accent), black)")) {
+                "color(display-p3 1 0 0)", "1px solid red", "color-mix(in srgb, var(--accent), black)",
+                "color-mix(in srgb, var(--accent), var(--bg-surface))")) {
             assertThat(colorLiterals(".a { border: " + value + "; }")).as(value).hasSize(1);
         }
         assertThat(colorLiterals(".white { white-space: nowrap; color: var(--white); background: transparent; "
@@ -640,7 +629,8 @@ class AdminCssArchitectureTest {
     @DisplayName("a style for the current item of a class (aria-current, the forced-colors one included) names the value "
             + "the templates give that class: a style for \"page\" on items marked \"true\" never applies")
     void currentItemStylesNameTheValueTheTemplatesUse() throws IOException {
-        Pattern currentStyle = Pattern.compile("\\.([a-zA-Z0-9_-]+)\\[aria-current=\"([a-z]+)\"]");
+        Pattern currentStyle = Pattern.compile("(\\.[a-zA-Z0-9_-]+|:is\\([^()]*\\))\\[aria-current=\"([a-z]+)\"]");
+        Pattern lastClass = Pattern.compile("\\.([a-zA-Z0-9_-]+)\\s*(?=[,)]|$)");
         Pattern tag = Pattern.compile("<[a-z]+\\b[^>]*>", Pattern.DOTALL);
         List<String> templateTags = new ArrayList<>();
         try (Stream<Path> templates = Files.list(TEMPLATES_DIR)) {
@@ -651,7 +641,8 @@ class AdminCssArchitectureTest {
         Set<String> styles = new TreeSet<>();
         for (String name : LAYER_FILES) {
             currentStyle.matcher(stripComments(read(CSS_DIR.resolve(name)))).results()
-                    .forEach(found -> styles.add(found.group(1) + "=" + found.group(2)));
+                    .forEach(found -> lastClass.matcher(found.group(1)).results()
+                            .forEach(cls -> styles.add(cls.group(1) + "=" + found.group(2))));
         }
         assertThat(styles).as("styles of current items").contains("count-pill=true", "tab-btn=page");
         List<String> neverApplied = new ArrayList<>();
@@ -680,8 +671,6 @@ class AdminCssArchitectureTest {
     }
 
     private static void verifyThemeContrast(String theme, Map<String, String> tokens, List<String> failures) {
-        Map<String, Rgb> resolved = resolvedColors(tokens);
-
         List<String[]> textPairs = List.of(
                 new String[]{"--text-primary", "--bg-canvas"},
                 new String[]{"--text-primary", "--bg-surface"},
@@ -716,7 +705,7 @@ class AdminCssArchitectureTest {
                 new String[]{"--text-on-accent-soft", "--accent-soft"},
                 new String[]{"--text-inverse", "--success-border"});
 
-        checkContrast(theme, "text", 4.5, textPairs, resolved, failures);
+        checkContrast(theme, "text", 4.5, textPairs, tokens, failures);
 
         List<String[]> uiPairs = List.of(
                 new String[]{"--border-control", "--bg-surface"},
@@ -730,35 +719,41 @@ class AdminCssArchitectureTest {
                 new String[]{"--neutral-border", "--bg-surface"},
                 new String[]{"--toggle-thumb", "--toggle-track-off"},
                 new String[]{"--toggle-thumb-on", "--accent"},
-                new String[]{"--toggle-track-off", "--bg-surface"});
+                new String[]{"--toggle-track-off", "--bg-surface"},
+                new String[]{"--toggle-track-off", "--bg-surface-subtle"},
+                new String[]{"--toggle-track-off", "--bg-surface-hover"});
 
-        checkContrast(theme, "UI", 3.0, uiPairs, resolved, failures);
+        checkContrast(theme, "UI", 3.0, uiPairs, tokens, failures);
     }
 
-    /** The tokens that are colors, a translucent one as it looks on the surface of the page. */
-    private static Map<String, Rgb> resolvedColors(Map<String, String> tokens) {
-        Rgb surface = parseRgb(tokens.get("--bg-surface"), new Rgb(255, 255, 255));
-        Map<String, Rgb> resolved = new HashMap<>();
-        tokens.forEach((name, value) -> {
-            if (value.startsWith("#") || value.startsWith("rgb")) {
-                resolved.put(name, parseRgb(value, surface));
-            }
-        });
-        return resolved;
+    /** The tokens of the light and of the dark theme, which takes over those it does not change. */
+    private static Map<String, Map<String, String>> tokensOfThemes() throws IOException {
+        String tokens = stripComments(read(CSS_DIR.resolve("tokens.css")));
+        Map<String, String> light = parseBlockTokens(tokens, ":root {");
+        Map<String, String> dark = new LinkedHashMap<>(light);
+        dark.putAll(parseBlockTokens(tokens, ":root[data-theme=\"dark\"] {"));
+        return Map.of("light", light, "dark", dark);
     }
 
-    /** Adds a failure for each pair (foreground token, background token) whose contrast is below {@code minimum}. */
+    private static boolean isColor(String value) {
+        return value.startsWith("#") || value.startsWith("rgb");
+    }
+
+    /**
+     * Adds a failure for each pair (foreground token, background token) whose contrast is below {@code minimum}. A translucent
+     * background is taken on each of the surfaces it can lie on: a card, a shaded box and a row under the pointer.
+     */
     private static void checkContrast(String theme, String kind, double minimum, List<String[]> pairs,
-            Map<String, Rgb> resolved, List<String> failures) {
+            Map<String, String> tokens, List<String> failures) {
         for (String[] pair : pairs) {
-            Rgb fg = resolved.get(pair[0]);
-            Rgb bg = resolved.get(pair[1]);
-            assertThat(fg).as(theme + " missing token " + pair[0]).isNotNull();
-            assertThat(bg).as(theme + " missing token " + pair[1]).isNotNull();
-            double ratio = contrastRatio(fg, bg);
-            if (ratio < minimum) {
-                failures.add(String.format(Locale.ROOT, "%s %s contrast %s on %s = %.2f (< %.1f)",
-                        theme, kind, pair[0], pair[1], ratio, minimum));
+            for (String under : List.of("--bg-surface", "--bg-surface-subtle", "--bg-surface-hover")) {
+                assertThat(tokens).as(theme + " tokens").containsKeys(pair[0], pair[1], under);
+                Rgb bg = parseRgb(tokens.get(pair[1]), parseRgb(tokens.get(under), new Rgb(255, 255, 255)));
+                double ratio = contrastRatio(parseRgb(tokens.get(pair[0]), bg), bg);
+                if (ratio < minimum) {
+                    failures.add(String.format(Locale.ROOT, "%s %s contrast %s on %s over %s = %.2f (< %.1f)",
+                            theme, kind, pair[0], pair[1], under, ratio, minimum));
+                }
             }
         }
     }

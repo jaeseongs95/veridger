@@ -83,7 +83,7 @@
           <dt th:text="#{rules.publish.byteUsage}">Max canonical bytes</dt>
           <dd class="num" th:text="${togglePreview.maxObservedBytes()} + ' / 65536 B'">0 / 65536 B</dd>
         </dl>
-        <p th:if="${togglePreview.limitExceeded()}" class="alert alert-danger" role="alert"
+        <p th:if="${togglePreview.limitExceeded()}" class="alert alert-danger"
            th:text="#{rules.publish.limitExceeded(${#strings.listJoin(togglePreview.exceededProjects(), ', ')})}">
           Limit exceeded on projects.
         </p>

@@ -279,6 +279,30 @@ class GrantsUxTest {
     }
 
     @Test
+    @DisplayName("POST /grants/sync with an emptied expiry removes the expiry and keeps the note, with an emptied note or one of "
+            + "spaces removes the note and keeps the expiry, and says that it saved")
+    void syncRemovesAnEmptiedExpiryOrNote() throws Exception {
+        Seeded project = seeds.project();
+        Browser browser = Browser.signedIn(mvc);
+        String expiry = "2099-12-31T00:00:00Z";
+        for (String[] sent : new String[][] {{"", "kept"}, {expiry, ""}, {expiry, "   "}}) {
+            String session = author("sync-remove");
+            browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
+                    project.project(), "scopes", "issue_create", "expiresAt", expiry, "note", "kept"),
+                    browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
+
+            browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(),
+                    "scopes", "issue_create", "expiresAt", sent[0], "note", sent[1]), browser.csrfOf("/grants")))
+                    .andExpect(status().is3xxRedirection()).andExpect(flash().attribute("flashKey", "flash.grantSynced"));
+
+            assertThat(grants.live(session)).singleElement().satisfies(grant -> {
+                assertThat(grant.expiresAt()).isEqualTo(sent[0].isEmpty() ? null : Instant.parse(expiry));
+                assertThat(grant.note()).isEqualTo(sent[1].isBlank() ? null : "kept");
+            });
+        }
+    }
+
+    @Test
     void takingAwayOnePermissionKeepsTheOtherWithItsMetadata() throws Exception {
         Seeded project = seeds.project();
         String session = author("split");

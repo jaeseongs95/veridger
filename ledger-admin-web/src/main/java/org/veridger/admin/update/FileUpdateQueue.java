@@ -27,6 +27,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.files.NewFile;
+import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 
@@ -48,10 +49,13 @@ public final class FileUpdateQueue implements UpdateQueue {
     /** The host updater may run as another account: a file has the mode that the umask of this process leaves. */
     private static final NewFile READABLE = NewFile.of(NewFileMode.WORLD_READABLE_AS_MASKED);
 
+    /** The directory as it was set: a step back over a link in it is only seen before the path is normalized. */
+    private final Path configured;
     private final Path directory;
 
     public FileUpdateQueue(LedgerAdminProperties properties) {
-        this.directory = properties.update().directory().toAbsolutePath().normalize();
+        this.configured = properties.update().directory().toAbsolutePath();
+        this.directory = configured.normalize();
     }
 
     /**
@@ -75,7 +79,8 @@ public final class FileUpdateQueue implements UpdateQueue {
             if (!exists(directory)) {
                 return UpdateStatus.idle();
             }
-            if (notPlainDirectory(directory) || hasLinkOrReparseAncestor(directory)) {
+            PathGuards.requireNoLinkAncestors(configured);
+            if (notPlainDirectory(directory)) {
                 LOG.warn("refusing update directory {} that is not a plain directory", directory.getFileName());
                 return UpdateStatus.unknown();
             }
@@ -167,10 +172,10 @@ public final class FileUpdateQueue implements UpdateQueue {
     }
 
     private Path ensurePlainUpdateDirectory() throws IOException {
-        rejectAncestorLinks(directory);
+        rejectAncestorLinks();
         rejectLinkOrReparse(directory);
         Files.createDirectories(directory);
-        rejectAncestorLinks(directory);
+        rejectAncestorLinks();
         if (notPlainDirectory(directory)) {
             throw new IOException("update directory is not a real directory");
         }
@@ -231,38 +236,19 @@ public final class FileUpdateQueue implements UpdateQueue {
         }
     }
 
-    private static boolean hasLinkOrReparseAncestor(Path path) throws IOException {
-        for (Path cursor = path.getParent(); cursor != null; cursor = cursor.getParent()) {
-            if (isLinkOrReparse(cursor)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static void rejectAncestorLinks(Path path) throws IOException {
-        if (hasLinkOrReparseAncestor(path)) {
-            throw new IOException("refusing symbolic link or reparse point ancestor for update directory");
-        }
-    }
-
-    private static boolean isLinkOrReparse(Path path) throws IOException {
+    private void rejectAncestorLinks() throws IOException {
         try {
-            BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class,
-                    LinkOption.NOFOLLOW_LINKS);
-            return attributes.isSymbolicLink() || attributes.isOther();
-        } catch (NoSuchFileException missing) {
-            return false;
+            PathGuards.requireNoLinkAncestors(configured);
+        } catch (PathGuards.LinkException link) {
+            throw new IOException("refusing symbolic link or reparse point ancestor for update directory", link);
         }
     }
 
     /** Whether {@code path} is anything but a plain directory: missing, a link, a reparse point or not a directory. */
     private static boolean notPlainDirectory(Path path) throws IOException {
         try {
-            BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class,
-                    LinkOption.NOFOLLOW_LINKS);
-            return !attributes.isDirectory() || attributes.isSymbolicLink() || attributes.isOther();
-        } catch (NoSuchFileException missing) {
+            return !PathGuards.requireNotLink(path).isDirectory();
+        } catch (NoSuchFileException | PathGuards.LinkException refused) {
             return true;
         }
     }
@@ -273,13 +259,18 @@ public final class FileUpdateQueue implements UpdateQueue {
      * @throws NoSuchFileException when nothing is at {@code path}
      */
     private static boolean notPlainRegularFile(Path path) throws IOException {
-        BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-        return !attributes.isRegularFile() || attributes.isSymbolicLink() || attributes.isOther();
+        try {
+            return !PathGuards.requireNotLink(path).isRegularFile();
+        } catch (PathGuards.LinkException link) {
+            return true;
+        }
     }
 
     private static void rejectLinkOrReparse(Path path) throws IOException {
-        if (isLinkOrReparse(path)) {
-            throw new IOException("refusing symbolic link or reparse point in update directory: " + path.getFileName());
+        try {
+            PathGuards.readPlainIfPresent(path);
+        } catch (PathGuards.LinkException link) {
+            throw new IOException("refusing symbolic link or reparse point in update directory: " + path.getFileName(), link);
         }
     }
 

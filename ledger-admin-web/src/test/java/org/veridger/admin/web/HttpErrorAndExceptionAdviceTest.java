@@ -46,6 +46,7 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
 /**
@@ -61,6 +62,11 @@ class HttpErrorAndExceptionAdviceTest {
         StaticMessageSource messages = new StaticMessageSource();
         messages.addMessage("form.error.summary", Locale.ENGLISH, "Check the highlighted fields.");
         messages.addMessage("form.error.code.REQUIRED", Locale.ENGLISH, "Enter a code.");
+        messages.addMessage("form.error.REQUIRED", Locale.ENGLISH, "Enter a value.");
+        messages.addMessage("form.error.family_ids.REQUIRED", Locale.ENGLISH, "Select a connection.");
+        messages.addMessage("form.error.sentValue", Locale.ENGLISH, "Load the page again ({0}).");
+        messages.addMessage("projects.attributes", Locale.ENGLISH, "Attributes");
+        messages.addMessage("col.title", Locale.ENGLISH, "Title");
         messages.addMessage("error.DUPLICATE_KEY", Locale.ENGLISH, "{0} is taken.");
         AdminProblems problems = new AdminProblems(messages, () -> FIXED_TRACE);
         AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
@@ -288,7 +294,8 @@ class HttpErrorAndExceptionAdviceTest {
         ModelAndView unmappedPathView = (ModelAndView) advice.ledger(
                 ValidationException.invalid("otherField", ValidationReason.REQUIRED), unmappedPathReq);
         assertThat(unmappedPathView.getViewName()).isEqualTo("projects");
-        assertThat(unmappedPathView.getModel()).doesNotContainKey("fieldErrors");
+        assertThat(unmappedPathView.getModel()).doesNotContainKey("fieldErrors")
+                .containsEntry("formErrorDetail", "Load the page again (Enter a value.).");
 
         // a value that is taken marks the input that the form names for it, and only that conflict does
         MockHttpServletRequest takenReq = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
@@ -319,6 +326,32 @@ class HttpErrorAndExceptionAdviceTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(HttpHeaders.ACCEPT, accept);
         return request;
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "title | Title: Enter a value.",
+        "attributes.kind | Attributes (kind): Enter a value.",
+        "family_ids | Select a connection.",
+        "version | Load the page again (Enter a value.)."
+    })
+    @DisplayName("a failed input that the page does not mark is told in the alert of the form by its label or a sentence of its "
+            + "own, never by its wire path, next to the inputs that the page marks")
+    void anUnmarkedInputIsToldInTheAlert(String path, String told) {
+        AdminHttpExceptionAdvice advice = advice();
+        MockHttpServletRequest unmarked = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
+        AdminHttpExceptionAdvice.recoverHtml(unmarked, "projects", Map::of);
+        assertThat(((ModelAndView) advice.ledger(ValidationException.invalid(path, ValidationReason.REQUIRED), unmarked))
+                .getModel()).doesNotContainKey("fieldErrors").containsEntry("formErrorDetail", told);
+
+        MockHttpServletRequest mixed = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
+        AdminHttpExceptionAdvice.recoverHtml(mixed, "projects", Map::of, Map.of("code", "projectCode"));
+        List<ValidationIssue> issues = List.of(new ValidationIssue("code", ValidationReason.REQUIRED, List.of()),
+                new ValidationIssue(path, ValidationReason.REQUIRED, List.of()));
+        assertThat(((ModelAndView) advice.ledger(new ValidationException(ValidationCode.VALIDATION_FAILED, List.of("code"),
+                issues, Map.of()), mixed)).getModel())
+                .containsEntry("fieldErrors", Map.of("projectCode", "Enter a code."))
+                .containsEntry("formErrorDetail", "Check the highlighted fields. " + told);
     }
 
     private static void assertPage(@Nullable Object answer, HttpStatus status) {

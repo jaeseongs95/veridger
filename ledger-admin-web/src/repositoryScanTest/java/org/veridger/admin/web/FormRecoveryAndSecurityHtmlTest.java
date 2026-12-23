@@ -11,13 +11,23 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.attoparser.ParseException;
+import org.attoparser.config.ParseConfiguration;
+import org.attoparser.dom.DOMMarkupParser;
+import org.attoparser.dom.Element;
+import org.attoparser.dom.INestableNode;
+import org.attoparser.dom.INode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -38,9 +48,8 @@ class FormRecoveryAndSecurityHtmlTest {
     /** The main action of the page of a refusal when it leads to the sign-in, and when it leads to the start page. */
     private static final String SIGN_IN_ACTION = "<a class=\"button\" href=\"/login\">";
     private static final String START_ACTION = "<a class=\"button\" href=\"/\">";
-    private static final Pattern JS_COMMENT = Pattern.compile("/\\*(?s:.*?)\\*/|(?m)(?<![:\"'])//.*$");
-    private static final Pattern CATCH = Pattern.compile("\\bcatch\\s*[({]");
-    private static final Pattern CAUGHT_NAME = Pattern.compile("catch\\s*\\(+\\s*(\\w+)\\s*\\)");
+    private static final Pattern DESTRUCTIVE = Pattern.compile("revoke|retire|prune|clear|delete|revert", Pattern.CASE_INSENSITIVE);
+    private static final List<String> CONFIRMATION = List.of("data-confirm-title", "data-confirm-body", "data-confirm-submit");
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5808")
     @Test
@@ -137,27 +146,58 @@ class FormRecoveryAndSecurityHtmlTest {
         List<String> swallowed = new ArrayList<>();
         int caught = 0;
         for (Path script : scripts) {
-            String src = Files.readString(script, StandardCharsets.UTF_8);
-            caught += (int) CATCH.matcher(src).results().count();
-            silentCatches(src).forEach(body -> swallowed.add(jsDir.relativize(script) + ": " + body));
+            ScriptSource src = new ScriptSource(Files.readString(script, StandardCharsets.UTF_8));
+            caught += src.catches();
+            src.silentCatches().forEach(body -> swallowed.add(jsDir.relativize(script) + ": " + body));
         }
         assertThat(caught).as("catch blocks found").isGreaterThan(10);
         assertThat(swallowed).isEmpty();
     }
 
-    @Test
-    @DisplayName("the check for swallowed failures finds an empty catch, one without the failure, one that only tells the "
-            + "reader, and one whose log is a comment; it accepts a log and a throw")
-    void theCatchCheckKnowsASwallowedFailure() {
-        for (String handler : List.of("", "/* console.error(e) */", "\n  // throw e;\n  show();\n",
-                " if (e.name === \"AbortError\") { return; } reportFailure(undefined); ")) {
-            assertThat(silentCatches("try { a(); } catch (e) {" + handler + "}")).as(handler).hasSize(1);
-        }
-        for (String silent : List.of("try { a(); } catch { console.error(\"failed\"); }", "load().catch((e) => { show(e); });")) {
-            assertThat(silentCatches(silent)).as(silent).hasSize(1);
-        }
-        assertThat(silentCatches("try { a(); } catch (e) { if (e.stale) { return; } console.error(\"failed\", e); }")).isEmpty();
-        assertThat(silentCatches("try { a(); } catch (e) { if (e instanceof URIError) { return b; } throw e; }")).isEmpty();
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "try { a(); } catch (e) {" + "}",
+            "try { a(); } catch (e) { /* console.error(e) */ }",
+            "try { a(); } catch (e) {\n  // throw e;\n  show();\n}",
+            "try { a(); } catch { console.error('failed'); }",
+            "try { a(); } catch (e) { if (e) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (e.stale) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (e instanceof Error) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (e.name === 'AbortError') { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (busy) { console.error('failed', e); } }",
+            "try { a(); } catch (e) { show('throw away'); }",
+            "try { a(); } catch (e) { return; console.error('failed', e); }",
+            "try { a(); } catch (e) { console.error('failed e'); }",
+            "try { a(); } catch (e) { console.error(`failed e`); }",
+            "try { a(); } catch (e) { console.error('failed', o.e); }",
+            "try { a(); } catch ({ message }) { console.error('failed', message); }",
+            "const r = /a\\/\\/b/; try { a(); } catch (e) {" + "}",
+            "const open = '/*'; try { a(); } catch (e) {" + "} const close = '*/';",
+            "const text = `${b(`}`)}`; try { a(); } catch (e) { show(e); }",
+            "load().catch(() => null);",
+            "load().catch(e => null);",
+            "load().catch((e) => { show(e); });"})
+    @DisplayName("a failure is swallowed when a way through its handler neither logs the failure itself nor throws, whatever the "
+            + "texts and comments around it look like")
+    void theCatchCheckFindsASwallowedFailure(String script) {
+        assertThat(new ScriptSource(script).silentCatches()).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "try { a(); } catch (e) { console.error('failed', e); }",
+            "try { a(); } catch (e) { const brace = '}'; console.error('failed', e); }",
+            "try { a(); } catch (e) { console.warn(`failed ${b}`, e); show(); }",
+            "try { a(); } catch (e) { if (b) { console.error('one', e); } else { throw e; } }",
+            "try { a(); } catch (e) { if (e instanceof URIError) { return b; } throw e; }",
+            "try { a(); } catch (e) { if (!(e instanceof SyntaxError)) { throw e; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (call.signal.aborted && e?.name === 'AbortError') { return; } console.error('failed', e); }",
+            "load().catch((e) => console.error('failed', e));",
+            "load().catch(e => { throw e; });",
+            "const word = 'catch (e) {" + "}';"})
+    @DisplayName("a failure is told when every way through its handler logs it or throws, or names the one failure it expects")
+    void theCatchCheckAcceptsAToldFailure(String script) {
+        assertThat(new ScriptSource(script).silentCatches()).isEmpty();
     }
 
     @Test
@@ -193,71 +233,148 @@ class FormRecoveryAndSecurityHtmlTest {
         List<String> held = new ArrayList<>();
         try (Stream<Path> files = Files.list(Path.of("src/main/resources/static/js/admin"))) {
             for (Path script : files.filter(path -> path.toString().endsWith(".js")).sorted().toList()) {
-                String src = JS_COMMENT.matcher(Files.readString(script, StandardCharsets.UTF_8)).replaceAll("");
+                String src = new ScriptSource(Files.readString(script, StandardCharsets.UTF_8)).withoutComments();
                 version.matcher(src).results().forEach(found -> held.add(script.getFileName() + ": " + found.group()));
             }
         }
         assertThat(held).isEmpty();
     }
 
-    /** The catch blocks of {@code script} (of a try, or of a promise) that neither log nor throw what they caught. */
-    private static List<String> silentCatches(String script) {
-        String src = JS_COMMENT.matcher(script).replaceAll("");
-        List<String> silent = new ArrayList<>();
-        Matcher found = CATCH.matcher(src);
-        while (found.find()) {
-            int open = src.indexOf('{', found.start());
-            int end = open;
-            int depth = 0;
-            do {
-                char c = src.charAt(end++);
-                depth += c == '{' ? 1 : c == '}' ? -1 : 0;
-            } while (depth > 0 && end < src.length());
-            String head = src.substring(found.start(), open);
-            String body = src.substring(open, end);
-            Matcher named = CAUGHT_NAME.matcher(head);
-            boolean told = named.find() && Pattern.compile("console\\.(?:error|warn)\\((?:\"[^\"]*\"|`[^`]*`|[^;\"`])*\\b"
-                    + named.group(1) + "\\b|\\bthrow\\b").matcher(body).find();
-            if (!told) {
-                silent.add((head + body).replaceAll("\\s+", " "));
-            }
-        }
-        return silent;
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5811")
     @Test
     @DisplayName("every form that revokes, retires, prunes, clears, deletes or reverts something, or whose button is a danger "
             + "button, asks first: in the confirmation dialog, in a dialog of its own, or for a reason to be typed")
-    void destructiveFormsCarryConfirmationMetadata() throws IOException {
-        Path tplDir = Path.of("src/main/resources/templates");
-        Pattern form = Pattern.compile("(<form\\b(?:[^>\"]|\"[^\"]*\")*>)(.*?)</form>", Pattern.DOTALL);
-        Pattern destructiveAction = Pattern.compile(
-                "th:action=\"[^\"]*(?:revoke|retire|prune|clear|delete|revert)", Pattern.CASE_INSENSITIVE);
-        Pattern dangerButton = Pattern.compile("<button\\b(?:[^>\"]|\"[^\"]*\")*\\bclass=\"[^\"]*\\bdanger\\b");
+    void destructiveFormsCarryConfirmationMetadata() throws Exception {
         List<String> unasked = new ArrayList<>();
-        int confirmed = 0;
-        try (Stream<Path> files = Files.list(tplDir)) {
+        int destructive = 0;
+        try (Stream<Path> files = Files.list(Path.of("src/main/resources/templates"))) {
             for (Path tpl : files.filter(path -> path.toString().endsWith(".html")).sorted().toList()) {
                 String html = Files.readString(tpl, StandardCharsets.UTF_8);
-                Matcher found = form.matcher(html);
-                while (found.find()) {
-                    String tag = found.group(1);
-                    String before = html.substring(0, found.start());
-                    boolean inDialog = before.lastIndexOf("<dialog") > before.lastIndexOf("</dialog>");
-                    boolean asks = tag.contains("data-confirm-title=") && tag.contains("data-confirm-body=")
-                            && tag.contains("data-confirm-submit=");
-                    boolean typed = found.group(2).contains("minlength=");
-                    boolean destructive = destructiveAction.matcher(tag).find() || dangerButton.matcher(found.group(2)).find();
-                    confirmed += asks ? 1 : 0;
-                    if (destructive && !asks && !inDialog && !typed) {
-                        unasked.add(tpl.getFileName() + ": " + tag.replaceAll("\\s+", " "));
+                destructive += destructiveForms(elements(html)).size();
+                unasked(html).forEach(form -> unasked.add(tpl.getFileName() + ": " + form));
+            }
+        }
+        assertThat(destructive).as("forms that destroy something").isGreaterThanOrEqualTo(20);
+        assertThat(unasked).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "<form action='/keys/retire'><button>Go</button></form>",
+            "<form th:action='@{/keys/retire}'><button>Go</button></form>",
+            "<form action='/keys'><button formaction='/keys/delete'>Go</button></form>",
+            "<form action='/keys'><button th:formaction='@{/keys/delete}'>Go</button></form>",
+            "<form action='/keys'><button class='secondary danger-outline'>Go</button></form>",
+            "<form id='f' action='/keys'></form><button form='f' class='danger'>Go</button>",
+            "<form action='/keys/retire'><input name='reason' required minlength='1'><button>Go</button></form>",
+            "<form action='/keys/retire'><input name='label' required minlength='10'><button>Go</button></form>",
+            "<form action='/keys/retire'><input name='reason' minlength='10'><button>Go</button></form>",
+            "<form action='/keys/retire' data-confirm-title='Sure?'><button>Go</button></form>",
+            "<form action='/keys/retire'><!-- data-confirm-title= data-confirm-body= data-confirm-submit= --><button>Go</button></form>",
+            "<dialog><form action='/keys/retire'><button type='button' data-modal-close>No</button><button>Go</button></form></dialog>"})
+    @DisplayName("a form that destroys something without asking is found, wherever its address and its button stand")
+    void theConfirmationCheckFindsAFormThatDoesNotAsk(String html) throws Exception {
+        assertThat(unasked(html)).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "<form action='/keys'><button>Save</button></form>",
+            "<form action='/keys/retire' data-confirm-title='a' data-confirm-body='b' data-confirm-submit='c'><button>Go</button></form>",
+            "<form action='/keys/retire' th:attr='data-confirm-title=#{a},data-confirm-body=#{b},data-confirm-submit=#{c}'></form>",
+            "<form action='/keys/retire'><input name='reason' required minlength='10'><button>Go</button></form>",
+            "<dialog><form action='/keys/retire' data-confirm-form><button>Go</button></form></dialog>",
+            "<dialog><button data-modal-close data-initial-focus>No</button><form action='/keys/retire'></form></dialog>"})
+    @DisplayName("a form asks first with the confirmation dialog, with a dialog that opens on its cancel button or wants a name "
+            + "typed, or with a reason of some length")
+    void theConfirmationCheckAcceptsAFormThatAsks(String html) throws Exception {
+        assertThat(unasked(html)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("one error is one alert: the sentence next to an input is described by the input and the note of a refused "
+            + "limit by its preview, and neither is an alert beside the alert of the form")
+    void aFieldErrorIsNoAlertOfItsOwn() throws Exception {
+        List<String> twice = new ArrayList<>();
+        int sentences = 0;
+        try (Stream<Path> files = Files.list(Path.of("src/main/resources/templates"))) {
+            for (Path tpl : files.filter(path -> path.toString().endsWith(".html")).sorted().toList()) {
+                for (Element element : elements(Files.readString(tpl, StandardCharsets.UTF_8))) {
+                    boolean note = Objects.requireNonNullElse(element.getAttributeValue("th:if"), "").contains("limitExceeded()");
+                    if (note || "field-error".equals(element.getAttributeValue("class"))) {
+                        sentences++;
+                        if ("alert".equals(element.getAttributeValue("role"))) {
+                            twice.add(tpl.getFileName() + ": " + element.getAttributeMap());
+                        }
                     }
                 }
             }
         }
-        assertThat(confirmed).as("forms with the confirmation dialog").isGreaterThanOrEqualTo(12);
-        assertThat(unasked).isEmpty();
+        assertThat(sentences).as("sentences next to an input").isGreaterThan(30);
+        assertThat(twice).isEmpty();
+    }
+
+    private static List<Element> destructiveForms(List<Element> all) {
+        return all.stream().filter(element -> named(element, "form")).filter(form -> {
+            List<Element> submits = all.stream().filter(element -> named(element, "button")
+                    && !"button".equals(element.getAttributeValue("type"))
+                    && (inside(element, form) || element.hasAttribute("form")
+                    && Objects.equals(element.getAttributeValue("form"), form.getAttributeValue("id")))).toList();
+            return destroys(form, "action") || submits.stream().anyMatch(button -> destroys(button, "formaction")
+                    || Arrays.stream(Objects.requireNonNullElse(button.getAttributeValue("class"), "").split("\\s+"))
+                            .anyMatch(name -> name.startsWith("danger")));
+        }).toList();
+    }
+
+    /** The forms of a page that destroy something and send it without a question. */
+    private static List<String> unasked(String html) throws ParseException {
+        List<Element> all = elements(html);
+        List<String> unasked = new ArrayList<>();
+        for (Element form : destructiveForms(all)) {
+            boolean confirmed = CONFIRMATION.stream().allMatch(name -> form.hasAttribute(name)
+                    || Objects.requireNonNullElse(form.getAttributeValue("th:attr"), "").contains(name + "="));
+            boolean typed = all.stream().anyMatch(field -> inside(field, form)
+                    && "reason".equals(field.getAttributeValue("name")) && field.hasAttribute("required")
+                    && field.hasAttribute("minlength") && Integer.parseInt(field.getAttributeValue("minlength")) >= 10);
+            boolean dialog = all.stream().anyMatch(element -> named(element, "dialog") && inside(form, element)
+                    && (form.hasAttribute("data-confirm-form") || all.stream().anyMatch(button -> inside(button, element)
+                    && button.hasAttribute("data-modal-close") && button.hasAttribute("data-initial-focus"))));
+            if (!confirmed && !typed && !dialog) {
+                unasked.add("form " + form.getAttributeMap());
+            }
+        }
+        return unasked;
+    }
+
+    private static boolean destroys(Element element, String attribute) {
+        return Stream.of(attribute, "th:" + attribute).map(element::getAttributeValue)
+                .anyMatch(address -> address != null && DESTRUCTIVE.matcher(address).find());
+    }
+
+    private static boolean named(Element element, String name) {
+        return name.equalsIgnoreCase(element.getElementName());
+    }
+
+    private static boolean inside(INode node, Element ancestor) {
+        for (INode at = node.getParent(); at != null; at = at.getParent()) {
+            if (at == ancestor) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<Element> elements(String html) throws ParseException {
+        List<Element> found = new ArrayList<>();
+        collect(new DOMMarkupParser(ParseConfiguration.htmlConfiguration()).parse(html), found);
+        return found;
+    }
+
+    private static void collect(INestableNode parent, List<Element> found) {
+        for (Element child : parent.getChildrenOfType(Element.class)) {
+            found.add(child);
+            collect(child, found);
+        }
     }
 
     @Test

@@ -357,6 +357,16 @@
     border-color: var(--accent);
   }
 
+  /* A field that cannot be changed now: a shaded ground and, where colors are gone, a dashed edge. Its value is still read,
+     so it is not faded as a browser does it. */
+  :is(input, select, textarea):disabled,
+  :is(input, textarea)[readonly] {
+    border-style: dashed;
+    background: var(--bg-surface-subtle);
+    color: var(--text-secondary);
+    opacity: 1;
+  }
+
   .field-error {
     margin-block: var(--space-1) 0;
     font-size: var(--text-sm);
@@ -2792,7 +2802,7 @@
       background: var(--accent-border);
     }
 
-    .veridger-grid .tabulator-row:hover {
+    .veridger-grid .tabulator-row:not([data-vg-selected]):hover {
       background: var(--bg-surface-hover);
     }
 
@@ -3116,14 +3126,14 @@
       background: HighlightText;
     }
 
+    /* every link has the color of a link here, so the chosen one is filled */
     .filter-pill[aria-pressed="true"],
     .count-pill[aria-current="true"],
-    .tab-btn[aria-current="page"],
-    .view-switch [aria-current="page"],
-    .version-kinds [aria-current="page"] {
-      outline: 2px solid Highlight;
-      outline-offset: -2px;
+    :is(.tab-btn, .view-switch .button, .version-kinds .button)[aria-current="page"] {
+      forced-color-adjust: none;
       border-color: Highlight;
+      background: Highlight;
+      color: HighlightText;
     }
 
     .veridger-grid .tabulator-row[data-vg-selected] {

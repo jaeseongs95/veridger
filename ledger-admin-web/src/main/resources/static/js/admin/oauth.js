@@ -87,6 +87,17 @@ export function connectOAuth(signal) {
     }, { signal });
     if (!document.querySelector("dialog[open]")) { secretPanel.querySelector("h2")?.focus({ preventScroll: true }); }
   }
+  // Nothing selected, nothing to revoke: the button opens its confirmation only once a connection is selected. The rows may
+  // still move into their grid when the page is connected, so the choice is read again once the grids are ready.
+  const revokeSelected = document.getElementById("oauth-revoke-selected-form");
+  if (revokeSelected) {
+    const syncSelected = () => {
+      revokeSelected.querySelector('button[type="submit"]').disabled = !new FormData(revokeSelected).has("familyIds");
+    };
+    document.addEventListener("change", syncSelected, { signal });
+    document.addEventListener("veridger:grids-ready", syncSelected, { signal });
+    syncSelected();
+  }
   const completeLink = document.getElementById("oauth-complete-link");
   if (completeLink && completeLink.href) {
     window.location.replace(completeLink.href);
