@@ -278,7 +278,9 @@ public class OAuthTokenRepository {
     }
 
     public boolean revokeFamily(String familyId, Instant revokedAt, String revokedBy, OAuthRevocationReason reason) {
-        return jdbc.sql("UPDATE oauth_token_family SET revoked_at = :at, revoked_by = :by, "
+        // the end is never before the beginning: the clock may have been set back in between
+        return jdbc.sql("UPDATE oauth_token_family SET revoked_at = CASE WHEN created_at > :at THEN created_at ELSE :at END, "
+                + "revoked_by = :by, "
                 + "revocation_reason = :reason WHERE family_id = :id AND revoked_at IS NULL")
                 .param("at", UtcTime.toDb(revokedAt))
                 .param("by", revokedBy)

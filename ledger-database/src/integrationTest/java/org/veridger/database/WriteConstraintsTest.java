@@ -46,6 +46,7 @@ import org.veridger.database.repository.CriterionVersionArchiveRepository.Source
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.GrantPresetRepository;
 import org.veridger.database.repository.HistoryRepository;
+import org.veridger.database.repository.HostKeyRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.LinkRepository;
@@ -56,12 +57,14 @@ import org.veridger.database.repository.OAuthClientRepository.ClientRow;
 import org.veridger.database.repository.OAuthKeyRequestRepository;
 import org.veridger.database.repository.OAuthPendingConsentRepository;
 import org.veridger.database.repository.OAuthSettingRepository;
+import org.veridger.database.repository.OAuthSigningKeyRepository;
 import org.veridger.database.repository.OAuthTokenPolicyRepository;
 import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.database.repository.PasskeyRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SessionGrantRepository;
+import org.veridger.database.repository.SessionKeyRepository;
 import org.veridger.database.repository.SessionTokenRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TestCaseRepository;
@@ -79,6 +82,7 @@ import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.model.AttachmentStorage;
@@ -90,15 +94,18 @@ import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.model.HistoryEntry;
+import org.veridger.domain.model.HostKey;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueRelation;
 import org.veridger.domain.model.OAuthKeyRequest;
 import org.veridger.domain.model.OAuthPendingConsent;
+import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrValue;
 import org.veridger.domain.model.SessionGrant;
+import org.veridger.domain.model.SessionPublicKey;
 import org.veridger.domain.model.SessionToken;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.UploadStaging;
@@ -116,6 +123,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthKeyState;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.rule.OidcTrustState;
@@ -261,7 +269,7 @@ class WriteConstraintsTest {
     }
 
     static Stream<Wrong> wrongWrites() {
-        return Stream.of(aggregates(), records(), administration(), tests(), invisibleTexts(), workRules()).flatMap(List::stream);
+        return Stream.of(aggregates(), records(), administration(), endsBeforeTheBeginning().map(EndBefore::write).toList(), tests(), invisibleTexts(), workRules()).flatMap(List::stream);
     }
 
     /** What Spring Data writes. */
@@ -435,6 +443,41 @@ class WriteConstraintsTest {
                         r -> r.insert(new CiExchangeToken("x", "t", "p", SHA, CiExchangeToken.UPLOAD_ONLY, "s", null, null, T, T, null))));
     }
 
+    /** A row that ends before it begins, and the name of the time it begins at. */
+    record EndBefore(Wrong write, String beginning) {
+        @Override
+        public String toString() {
+            return write.rule();
+        }
+    }
+
+    static Stream<EndBefore> endsBeforeTheBeginning() {
+        return Stream.of(
+                new EndBefore(wrong("grant: revoked before it was given", "revoked_at", SessionGrantRepository.class,
+                        r -> r.insert(new SessionGrant(1L, AuthorId.OWNER, PROJECT, Scope.READ, AuthorId.OWNER, T, null, EARLIER, null,
+                                null, SessionGrant.revokedKey(1)))), "granted_at"),
+                new EndBefore(wrong("session token: revoked before it was issued", "revoked_at", SessionTokenRepository.class,
+                        r -> r.insert(new SessionToken(1L, AuthorId.OWNER, SHA, "x", AuthorId.OWNER, T, null, EARLIER, null, null))),
+                        "issued_at"),
+                new EndBefore(wrong("session key: closed before it was registered", "revoked_at", SessionKeyRepository.class,
+                        r -> r.insert(new SessionPublicKey(1L, AuthorId.OWNER, "k", SHA, AuthorId.OWNER, T, EARLIER, null,
+                                SessionPublicKey.closedKey(1), SessionPublicKey.closedKey(1)))), "registered_at"),
+                new EndBefore(wrong("host key: closed before it was registered", "revoked_at", HostKeyRepository.class,
+                        r -> r.insert(new HostKey(1L, "pc", "k", SHA, "user:owner", T, EARLIER, null, HostKey.closedKey(1),
+                                HostKey.closedKey(1)))), "registered_at"),
+                new EndBefore(wrong("signing key: retired before it was made", "retired_at", OAuthSigningKeyRepository.class,
+                        r -> r.insert(new OAuthSigningKey("k", "k", OAuthKeyState.RETIRED, T, EARLIER))), "created_at"),
+                new EndBefore(wrong("client: revoked before it was made", "revoked_at", OAuthClientRepository.class,
+                        r -> r.insert(new ClientRow("c", null, "x", JsonDocument.of("[]"), OAuthRegistrationKind.MANUAL,
+                                OAuthClientAuthMethod.NONE, T, "user:owner", EARLIER, "user:owner"))), "created_at"),
+                new EndBefore(wrong("CI token: revoked before it was made", "revoked_at", CiTokenRepository.class,
+                        r -> r.insert(new CiToken("t", "p", null, "x", "vdu_x", SHA, CiToken.UPLOAD_SCOPE, "user:owner", T,
+                                T.plusSeconds(1), null, EARLIER, "user:owner"))), "created_at"),
+                new EndBefore(wrong("CI exchange: revoked before it was made", "revoked_at", CiExchangeTokenRepository.class,
+                        r -> r.insert(new CiExchangeToken("x", "t", "p", SHA, CiExchangeToken.UPLOAD_ONLY, "s", null, null, T,
+                                T.plusSeconds(1), EARLIER))), "created_at"));
+    }
+
     private static Wrong value(String rule, String path, String key, @Nullable CodeValue code, @Nullable String text,
             int main) {
         return wrong(rule, path, ProjectAttrRepository.class, r -> r.replace("p", "kind",
@@ -535,7 +578,9 @@ class WriteConstraintsTest {
                             testCaseWrong("test case: kind" + shown, "kind_code", testCase(text, 1, 1, "x", "x", null, "k", 0)),
                             testCaseWrong("test case: title" + shown, "title", testCase("FUN", 1, 1, text, "x", null, "k", 0)),
                             testCaseWrong("test case: purpose" + shown, "purpose",
-                                    testCase("FUN", 1, 1, "x", text, null, "k", 0)));
+                                    testCase("FUN", 1, 1, "x", text, null, "k", 0)),
+                            testCaseWrong("test case: reference key" + shown, "test_ref_key",
+                                    testCase("FUN", 1, 1, "x", "x", null, text, 0)));
                 }).toList();
     }
 
@@ -608,6 +653,49 @@ class WriteConstraintsTest {
         assertThat(refused).as("refused by a constraint").isNotNull();
         assertThat(refused.issues()).extracting(ValidationIssue::path).contains(wrong.path());
         assertThat(ctx.spy().statements()).as("no statement ran").isEmpty();
+    }
+
+    @DisplayName("a row that ends before it begins is refused with the reason that it must not be before its beginning")
+    @ParameterizedTest
+    @MethodSource("endsBeforeTheBeginning")
+    void anEndBeforeTheBeginningSaysSo(EndBefore wrong) {
+        ValidationException refused = catchThrowableOfType(ValidationException.class,
+                () -> ctx.txVoid(() -> LedgerTestContext.asVoid(AuthorId.OWNER, () -> wrong.write().write().accept(ctx))));
+
+        assertThat(refused.issues()).containsExactly(new ValidationIssue(wrong.write().path(), ValidationReason.MUST_NOT_BE_BEFORE,
+                List.of(wrong.beginning()), List.of()));
+    }
+
+    @DisplayName("a text of a test case with a character that its field may not hold is refused with that character, also between "
+            + "visible ones; a line break and a tab are refused in a field of one line and kept in the purpose")
+    @Test
+    void aForbiddenCharacterInATextIsNamed() {
+        for (int cp : new int[] {0x0000, 0x000D, 0x200B, 0x202E, 0xD800, 0xE000}) {
+            String mixed = "a" + Character.toString(cp) + "b";
+            assertRefused(testCase("FUN", 1, 1, "x", mixed, null, "k", 0), "purpose", cp);
+        }
+        for (int cp : new int[] {0x0000, '\n', '\t', 0x200B, 0x202E}) {
+            String mixed = "a" + Character.toString(cp) + "b";
+            assertRefused(testCase(mixed, 1, 1, "x", "x", null, "k", 0), "kind_code", cp);
+            assertRefused(testCase("FUN", 1, 1, mixed, "x", null, "k", 0), "title", cp);
+            assertRefused(testCase("FUN", 1, 1, "x", "x", null, mixed, 0), "test_ref_key", cp);
+        }
+        assertThat(refusal(testCase("FUN", 1, 1, "x", "x", null, " ", 0)).issues())
+                .containsExactly(new ValidationIssue("test_ref_key", ValidationReason.REQUIRED, List.of()));
+        assertThat(ctx.bean(Validator.class).validate(
+                testCase("FUN", 1, 1, "a title", "first line\n\tsecond line", null, "manual:P-TC-FUN-0001", 0))).isEmpty();
+    }
+
+    private void assertRefused(TestCaseRepository.Case wrong, String path, int cp) {
+        assertThat(refusal(wrong).issues()).containsExactly(new ValidationIssue(path, ValidationReason.CONTAINS_CONTROL_CHAR,
+                List.of("U+%04X".formatted(cp))));
+    }
+
+    private ValidationException refusal(TestCaseRepository.Case wrong) {
+        ValidationException refused = catchThrowableOfType(ValidationException.class,
+                () -> ctx.bean(TestCaseRepository.class).insertCases(List.of(wrong)));
+        assertThat(refused).as("refused by a constraint").isNotNull();
+        return refused;
     }
 
     @DisplayName("every repository method that has a constraint is run by the method validation, and every record with a constraint is validated where it is passed")

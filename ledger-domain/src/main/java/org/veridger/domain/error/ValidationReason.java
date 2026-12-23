@@ -133,6 +133,8 @@ public enum ValidationReason {
     LISTED_TWICE("reason.LISTED_TWICE"),
     /** A time that lies after the time the server records it. */
     MUST_NOT_BE_IN_FUTURE("reason.MUST_NOT_BE_IN_FUTURE"),
+    /** {0} = the time that this time may equal but not precede. */
+    MUST_NOT_BE_BEFORE("reason.MUST_NOT_BE_BEFORE"),
     /** A duration string that is not a positive integer with unit s, m, h, or d (e.g. 15m, 6h, 30d). */
     MUST_BE_DURATION("reason.MUST_BE_DURATION"),
     /** {0} = the field or value this value must strictly exceed. */

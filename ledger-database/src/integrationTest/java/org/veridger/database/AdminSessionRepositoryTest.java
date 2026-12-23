@@ -157,6 +157,19 @@ class AdminSessionRepositoryTest {
         assertThat(repo.findLiveFamilies(START.plusSeconds(210))).isEmpty();
     }
 
+    @Test
+    @DisplayName("a session family that is revoked after the clock was set back is revoked, at the time it was made")
+    void aFamilyIsRevokedAlthoughTheClockWentBack() {
+        String family = UUID.randomUUID().toString();
+        ctx.txVoid(() -> repo.insertFamily(new FamilyRow(family, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
+                "Chrome / Windows", Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), null, null, null)));
+
+        assertThat(ctx.tx(() -> repo.revokeFamily(family, START.minusSeconds(1), "passkey:owner",
+                AdminSessionRevocationReason.LOGOUT))).isTrue();
+
+        assertThat(repo.findFamily(family).orElseThrow().revokedAt()).isEqualTo(START);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0446")
     @Test
     @DisplayName("LKO-08 the lock of an unrotated token answers true and leaves it unrotated; after its rotation and for an unknown token the lock answers false")

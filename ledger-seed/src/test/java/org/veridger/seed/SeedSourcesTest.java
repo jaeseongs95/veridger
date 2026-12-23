@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -106,7 +107,19 @@ class SeedSourcesTest {
         assertThatThrownBy(() -> codes(HEADER + "\n" + tooLong)).isInstanceOf(SeedUnavailableException.class)
                 .hasMessageContaining("longer than 200");
         assertThat(defaults("instance-name=" + astral.repeat(200))).containsEntry("instance-name", astral.repeat(200));
-        assertThat(defaults("instance-name=e\u0301")).containsEntry("instance-name", "e\u0301");
+    }
+
+    @Test
+    @DisplayName("the texts of the seed are read in Unicode NFC, as the ledger stores its texts, and their lengths are counted after it")
+    void textsAreReadInNfc() {
+        String apart = Normalizer.normalize("가", Normalizer.Form.NFD);
+        assertThat(apart).hasSize(2);
+        assertThat(defaults("instance-name=" + apart.repeat(200))).containsEntry("instance-name", "가".repeat(200));
+        String line = String.join("\t", "AAA", apart.repeat(200), "e\u0301", apart, "e\u0301".repeat(500));
+        assertThat(codes(HEADER + "\n" + line)).containsExactly(new SeedCode("ISSUE_CATEGORY", "AAA", "가".repeat(200),
+                "é", "가", "é".repeat(500), 10, "ACTIVE"));
+        assertThatThrownBy(() -> defaults("instance-name=" + apart.repeat(201)))
+                .isInstanceOf(SeedUnavailableException.class).hasMessageContaining("longer than 200");
     }
 
     @ParameterizedTest

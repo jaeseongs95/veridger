@@ -75,7 +75,7 @@ class SessionGrantTest {
                     "revoked:7");
             SessionToken token = new SessionToken(7L, SESSION, "hash", "prefix", AuthorId.OWNER, NOW, null, revoked, null, null);
             ValidationReason[] expected = revoked.equals(NOW) ? new ValidationReason[0]
-                    : new ValidationReason[] {ValidationReason.MUST_BE_AFTER_GRANT_TIME};
+                    : new ValidationReason[] {ValidationReason.MUST_NOT_BE_BEFORE};
 
             assertThat(grant.inconsistencies()).extracting(ValidationIssue::reason).containsExactly(expected);
             assertThat(token.inconsistencies()).extracting(ValidationIssue::reason).containsExactly(expected);

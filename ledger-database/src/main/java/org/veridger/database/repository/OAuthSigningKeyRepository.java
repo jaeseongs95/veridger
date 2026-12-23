@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -11,12 +12,14 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.rule.OAuthKeyState;
 
 /** Plain ANSI SQL persistence for {@code oauth_signing_key} public key metadata. */
 @Repository
+@Validated
 public class OAuthSigningKeyRepository {
 
     private static final String COLUMNS = "key_id, public_key, key_state, created_at, retired_at";
@@ -27,7 +30,7 @@ public class OAuthSigningKeyRepository {
         this.jdbc = jdbc;
     }
 
-    public void insert(OAuthSigningKey key) {
+    public void insert(@Valid OAuthSigningKey key) {
         jdbc.sql("INSERT INTO oauth_signing_key (" + COLUMNS + ") VALUES (:keyId, :publicKey, :state, :createdAt, :retiredAt)")
                 .param("keyId", key.keyId())
                 .param("publicKey", key.publicKey())

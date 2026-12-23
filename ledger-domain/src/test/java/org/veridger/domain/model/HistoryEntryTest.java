@@ -3,8 +3,11 @@
 package org.veridger.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import java.util.UUID;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,6 +16,9 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.DomainFixtures;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.HistoryEntity;
@@ -147,5 +153,44 @@ class HistoryEntryTest {
         Expect.assertInvalid(() -> projectEntry("  "));
         Expect.assertInvalid(() -> projectEntry("p".repeat(HistoryEntry.MAX_PROJECT_ID_LENGTH + 1)));
         assertThat(ownedEntry("S1").projectId()).isNull();
+    }
+
+    private static HistoryEntry textEntry(String entityId, String ownerKey, String projectId, String reason) {
+        return new HistoryEntry(null, DomainFixtures.NOW, AuthorId.of("claude:me"), Channel.AUTHOR.login(),
+                ActorAssurance.DECLARED, HistoryEntity.ISSUE, entityId, HistoryOp.CREATE, null, null, null, null,
+                reason, null, null, null, REQUEST, null, null, ownerKey, projectId);
+    }
+
+    @Test
+    @DisplayName("a history row with a control or format character in a text can be read and not written, and the character is named")
+    void aForbiddenCharacterIsRefusedWhereTheRowIsWritten() {
+        assertThat(Expect.brokenRules(textEntry("E2E-I-0001", "S1", "p", REASON + "\n\tsecond line"))).isEmpty();
+        String bad = "x\u202E";
+        HistoryEntry stored = textEntry(bad, bad, bad, REASON + "\u202E");
+        assertThat(stored.entityId()).isEqualTo(bad);
+        assertThat(Expect.brokenRules(stored)).containsExactly(controlChar("entity_id", "U+202E"),
+                controlChar("owner_key", "U+202E"), controlChar("project_id", "U+202E"), controlChar("reason", "U+202E"));
+        assertThat(Expect.brokenRules(textEntry("a\nb", "S1", "p", REASON))).containsExactly(controlChar("entity_id", "U+000A"));
+    }
+
+    @Test
+    @DisplayName("a history row that cannot be read for its text names the control or format character in it before any other reason")
+    void anUnreadableTextNamesItsForbiddenCharacter() {
+        assertRefused(() -> textEntry("\t", "S1", "p", REASON), controlChar("entity_id", "U+0009"));
+        assertRefused(() -> textEntry("E2E-I-0001", "\t", "p", REASON), controlChar("owner_key", "U+0009"));
+        assertRefused(() -> textEntry("E2E-I-0001", "S1", "\t", REASON), controlChar("project_id", "U+0009"));
+        assertRefused(() -> textEntry("E2E-I-0001", "S1", "p", "\u000B"), controlChar("reason", "U+000B"));
+        assertRefused(() -> textEntry("E2E-I-0001", "S1", "p", "a\u202Eb"), controlChar("reason", "U+202E"));
+        assertRefused(() -> textEntry("E2E-I-0001", "S1", "p", " "),
+                new ValidationIssue("reason", ValidationReason.REQUIRED, List.of()));
+    }
+
+    private static ValidationIssue controlChar(String path, String character) {
+        return new ValidationIssue(path, ValidationReason.CONTAINS_CONTROL_CHAR, List.of(character));
+    }
+
+    private static void assertRefused(ThrowingCallable call, ValidationIssue issue) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(ValidationException.class,
+                refused -> assertThat(refused.issues()).containsExactly(issue));
     }
 }

@@ -34,8 +34,9 @@ import org.veridger.domain.value.VisibleText;
 /**
  * One row of the append-only history. {@code changes} is the diff of the changed fields, {@code beforeData} the
  * full row as it was just before an EDIT, TRANSITION or UNLINK (absent for every other operation and for imported
- * rows). The record is immutable. The lengths are checked on construction and the rules between its values, which are Jakarta
- * constraints, when the row is written: the table itself has no CHECK.
+ * rows). The record is immutable. The lengths are checked on construction, and when the row is written also the rules between its
+ * values and the characters of its texts, which are Jakarta constraints: the table itself has no CHECK, and a stored row that is
+ * older than the rule on the characters stays readable.
  */
 @Table("history")
 public record HistoryEntry(@Id @Nullable Long id, @Column("occurred_at") Instant at, ActorId authorId, String login,
@@ -102,18 +103,20 @@ public record HistoryEntry(@Id @Nullable Long id, @Column("occurred_at") Instant
             @Nullable Long correctsId, @Nullable OperationKey operationKey, @Nullable String sourceRef,
             @Nullable String attachmentId, @Nullable String ownerKey, @Nullable String projectId) {
         JsonDocument resolvedChanges = changes == null ? JsonDocument.EMPTY_OBJECT : changes;
-        require(beforeData == null || OPS_WITH_BEFORE_DATA.contains(op), "before_data",
-                ValidationReason.EXISTS_ONLY_FOR, OPS_WITH_BEFORE_DATA_TEXT);
-        require(VisibleText.hasVisibleGlyph(entityId)
-                && entityId.codePointCount(0, entityId.length()) <= MAX_ENTITY_ID_LENGTH, "entity_id",
-                ValidationReason.MUST_BE_CHARS_RANGE, "1", Integer.toString(MAX_ENTITY_ID_LENGTH));
-        require(ownerKey == null || (VisibleText.hasVisibleGlyph(ownerKey)
-                && ownerKey.codePointCount(0, ownerKey.length()) <= MAX_ENTITY_ID_LENGTH), "owner_key",
-                ValidationReason.MUST_BE_CHARS_RANGE, "1", Integer.toString(MAX_ENTITY_ID_LENGTH));
-        require(projectId == null || (VisibleText.hasVisibleGlyph(projectId)
-                && projectId.codePointCount(0, projectId.length()) <= MAX_PROJECT_ID_LENGTH), "project_id",
-                ValidationReason.MUST_BE_CHARS_RANGE, "1", Integer.toString(MAX_PROJECT_ID_LENGTH));
-        require(VisibleText.hasVisibleGlyph(reason), "reason", ValidationReason.REQUIRED);
+        String resolvedEntityId = Objects.requireNonNullElse(entityId, "");
+        if (beforeData != null && !OPS_WITH_BEFORE_DATA.contains(op)) {
+            throw ValidationException.invalid("before_data", ValidationReason.EXISTS_ONLY_FOR, OPS_WITH_BEFORE_DATA_TEXT);
+        }
+        requireId(resolvedEntityId, "entity_id", MAX_ENTITY_ID_LENGTH);
+        if (ownerKey != null) {
+            requireId(ownerKey, "owner_key", MAX_ENTITY_ID_LENGTH);
+        }
+        if (projectId != null) {
+            requireId(projectId, "project_id", MAX_PROJECT_ID_LENGTH);
+        }
+        if (!VisibleText.hasVisibleGlyph(reason)) {
+            throw refused("reason", reason, true, ValidationReason.REQUIRED);
+        }
         if (sourceRef == null) {
             Reason.requireStoredLength(reason);
         }
@@ -123,7 +126,7 @@ public record HistoryEntry(@Id @Nullable Long id, @Column("occurred_at") Instant
         this.login = login;
         this.actorAssurance = actorAssurance;
         this.entity = entity;
-        this.entityId = entityId;
+        this.entityId = resolvedEntityId;
         this.op = op;
         this.fromState = fromState;
         this.toState = toState;
@@ -153,6 +156,10 @@ public record HistoryEntry(@Id @Nullable Long id, @Column("occurred_at") Instant
                 .when(sourceRef == null && op == HistoryOp.TRANSITION && LifecycleState.isVerification(entity, toState)
                         && !Objects.equals(Channel.REVIEWER.login(), login), "login",
                         ValidationReason.VERIFICATION_NEEDS_REVIEWER_CHANNEL)
+                .whenDisallowed(entityId, false, "entity_id")
+                .whenDisallowed(ownerKey, false, "owner_key")
+                .whenDisallowed(projectId, false, "project_id")
+                .whenDisallowed(reason, true, "reason")
                 .list();
     }
 
@@ -165,9 +172,17 @@ public record HistoryEntry(@Id @Nullable Long id, @Column("occurred_at") Instant
                             || LifecycleState.isReviewReversal(fromState, toState))));
     }
 
-    private static void require(boolean condition, String path, ValidationReason reason, String... reasonArgs) {
-        if (!condition) {
-            throw ValidationException.invalid(path, reason, reasonArgs);
+    private static void requireId(String id, String path, int max) {
+        if (!VisibleText.hasVisibleGlyph(id) || id.codePointCount(0, id.length()) > max) {
+            throw refused(path, id, false, ValidationReason.MUST_BE_CHARS_RANGE, "1", Integer.toString(max));
         }
+    }
+
+    /** The failure of a text that cannot be a row: the character it may not hold when there is one, else {@code reason}. */
+    private static ValidationException refused(String path, @Nullable String text, boolean multiLine, ValidationReason reason,
+            String... reasonArgs) {
+        int bad = text == null ? -1 : VisibleText.firstDisallowed(text, multiLine);
+        return bad < 0 ? ValidationException.invalid(path, reason, reasonArgs)
+                : ValidationException.invalid(path, ValidationReason.CONTAINS_CONTROL_CHAR, VisibleText.codePointName(bad));
     }
 }

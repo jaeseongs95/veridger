@@ -174,6 +174,26 @@ class CiAndOAuthRepositoryBoundaryTest {
         assertThat(ctx.tx(() -> ciTokens.revoke(ctId, START.plusSeconds(25), "owner"))).isFalse();
     }
 
+    @Test
+    @DisplayName("an exchange token that is revoked after the clock was set back is revoked, at the time it was made")
+    void anExchangeTokenIsRevokedAlthoughTheClockWentBack() {
+        ProjectId pid = createProject("BACK");
+        String policyId = "tp_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        String id = "cx_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        ctx.txVoid(() -> {
+            trusts.insert(new PolicyRow(policyId, pid.value(), "Set back", "https://idp-" + policyId + ".example", "veridger:demo",
+                    "repo:acme/*", JsonDocument.of("[]"), 0, 0, null, null, OidcTrustState.ACTIVE, 0L, "owner", START, "owner", START));
+            exchanges.insert(new CiExchangeToken(id, policyId, pid.value(), Sha256.ofText(id).hex(), CiExchangeToken.UPLOAD_ONLY,
+                    "sub", null, null, START, START.plusSeconds(30), null));
+        });
+
+        assertThat(ctx.tx(() -> exchanges.revokeByTrustId(policyId, START.minusSeconds(1)))).isEqualTo(1);
+
+        assertThat(exchanges.findById(id).orElseThrow().revokedAt()).isEqualTo(START);
+        // the other test of the exchange tokens counts the expired rows of the whole table
+        assertThat(ctx.tx(() -> exchanges.pruneExpired(START.plusSeconds(60), 10))).isEqualTo(1);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0367")
     @Test
     @DisplayName("OAuthTokenRepository, OAuthPendingConsentRepository, and OAuthClientRepository cover project filters, zero-batch guards, and revoked-DCR immediate pruning")
