@@ -15,16 +15,24 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.AdminSessionRevocationReason;
 import org.veridger.domain.rule.AdminSignInMethod;
+import org.veridger.domain.validation.Between;
 
 /**
  * Plain ANSI SQL persistence for admin-web persistent session policy, active/revoked session families, and single-use
  * hashed refresh tokens.
  */
 @Repository
+@Validated
 public class AdminSessionRepository {
+
+    /** The shortest session of the console, in minutes. */
+    public static final long MIN_TTL_MINUTES = 15;
+    /** The longest one (30 days). */
+    public static final long MAX_TTL_MINUTES = 43_200;
 
     public record PolicyRow(int ttlMinutes, @Nullable String updatedBy, @Nullable Instant updatedAt) {
     }
@@ -71,7 +79,8 @@ public class AdminSessionRepository {
                 .single();
     }
 
-    public void updatePolicy(int ttlMinutes, @Nullable String updatedBy, @Nullable Instant updatedAt) {
+    public void updatePolicy(@Between(min = MIN_TTL_MINUTES, max = MAX_TTL_MINUTES, path = "ttlValue") long ttlMinutes,
+            @Nullable String updatedBy, @Nullable Instant updatedAt) {
         jdbc.sql("UPDATE admin_session_policy SET ttl_minutes = :ttl, updated_by = :by, updated_at = :at WHERE id = 1")
                 .param("ttl", ttlMinutes).param("by", updatedBy).param("at", UtcTime.toDb(updatedAt)).update();
     }
@@ -81,7 +90,9 @@ public class AdminSessionRepository {
      * decides a race of two changes (a change that commits first makes the other update no row). Returns whether the row
      * changed.
      */
-    public boolean updatePolicyIf(int expectedTtlMinutes, int ttlMinutes, String updatedBy, Instant updatedAt) {
+    public boolean updatePolicyIf(int expectedTtlMinutes,
+            @Between(min = MIN_TTL_MINUTES, max = MAX_TTL_MINUTES, path = "ttlValue") long ttlMinutes, String updatedBy,
+            Instant updatedAt) {
         return jdbc.sql("UPDATE admin_session_policy SET ttl_minutes = :ttl, updated_by = :by, updated_at = :at "
                 + "WHERE id = 1 AND ttl_minutes = :expected")
                 .param("ttl", ttlMinutes).param("by", updatedBy).param("at", UtcTime.toDb(updatedAt))

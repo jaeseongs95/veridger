@@ -220,7 +220,7 @@ class PasskeyServiceTest {
     }
 
     @Test
-    @DisplayName("PSK-SVC-08: too long a label, credential id or key is refused and stores nothing; a blank label is passkey")
+    @DisplayName("PSK-SVC-08: too long a label, credential id or key or a negative signature count is refused and stores nothing; a blank label is passkey")
     void svc08_limits(Scenario s) {
         PasskeyService service = s.bean(PasskeyService.class);
         reset(s);
@@ -232,6 +232,8 @@ class PasskeyServiceTest {
         Expect.refused(() -> service.save(new NewPasskey("c".repeat(OwnerPasskey.CREDENTIAL_ID_MAX_LENGTH + 1), USER,
                 base.publicKey(), 0, 1, 0, 0, "", base.attestationObject(), "x"), WEB), "credentialId",
                 ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(OwnerPasskey.CREDENTIAL_ID_MAX_LENGTH));
+        Expect.refused(() -> service.save(new NewPasskey(base.credentialId(), USER, base.publicKey(), -1, 1, 0, 0, "",
+                base.attestationObject(), "x"), WEB), "signature_count", ValidationReason.MUST_NOT_BE_NEGATIVE);
         assertThat(service.live()).isEmpty();
 
         service.save(new NewPasskey(base.credentialId(), USER, base.publicKey(), 0, 1, 0, 0, "", base.attestationObject(), "  "),

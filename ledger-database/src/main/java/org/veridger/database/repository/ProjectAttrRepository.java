@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -24,6 +25,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.ProjectId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * The attributes of projects: their definitions ({@code project_attr_def}) and the values of each project ({@code project_attr}).
@@ -32,6 +34,7 @@ import org.springframework.stereotype.Repository;
  * version of the project.
  */
 @Repository
+@Validated
 public class ProjectAttrRepository {
 
     private static final String DEF_COLUMNS = "attr_name, name_ko, name_en, val_type, code_group, multi_use, main_use, "
@@ -55,7 +58,7 @@ public class ProjectAttrRepository {
                 .param("name", name).query((rs, _) -> readDef(rs)).optional();
     }
 
-    public void insertDefinition(ProjectAttrDef def) {
+    public void insertDefinition(@Valid ProjectAttrDef def) {
         defParams(jdbc.sql("INSERT INTO project_attr_def (" + DEF_COLUMNS + ") VALUES (:name, :nameKo, :nameEn, :type, "
                 + ":codeGroup, :multi, :main, :required, :system, :maxCount, :defaultValue, :showWhen, :sortOrder, :state, "
                 + "0, :createdBy, :createdAt)"), def)
@@ -68,7 +71,7 @@ public class ProjectAttrRepository {
      * Changes a definition and raises its version, but only while the row still has {@code expectedVersion}. False when another
      * change got there first (or the definition does not exist): nothing was written. The name, creator and creation time stay.
      */
-    public boolean updateDefinition(ProjectAttrDef def, long expectedVersion) {
+    public boolean updateDefinition(@Valid ProjectAttrDef def, long expectedVersion) {
         return defParams(jdbc.sql("UPDATE project_attr_def SET name_ko = :nameKo, name_en = :nameEn, val_type = :type, "
                 + "code_group = :codeGroup, multi_use = :multi, main_use = :main, required_flag = :required, "
                 + "system_flag = :system, max_count = :maxCount, default_val = :defaultValue, show_when = :showWhen, "
@@ -179,7 +182,8 @@ public class ProjectAttrRepository {
     }
 
     /** Replaces the values of one attribute of a project with {@code values} (none removes them). */
-    public void replace(String projectId, String attr, Collection<ProjectAttrValue> values, ActorId actor, Instant at) {
+    public void replace(String projectId, String attr, Collection<@Valid ProjectAttrValue> values, ActorId actor,
+            Instant at) {
         jdbc.sql("DELETE FROM project_attr WHERE project_id = :project AND attr_name = :attr")
                 .param("project", projectId).param("attr", attr).update();
         for (ProjectAttrValue value : values) {

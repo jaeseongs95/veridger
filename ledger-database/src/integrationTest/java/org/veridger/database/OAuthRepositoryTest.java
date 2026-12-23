@@ -162,6 +162,34 @@ class OAuthRepositoryTest {
     }
 
     @Test
+    @DisplayName("a signing key that is retired after the clock was set back is retired, at the time it was made")
+    void aKeyIsRetiredAlthoughTheClockWentBack() {
+        String kid = UUID.randomUUID().toString().replace("-", "");
+        ctx.txVoid(() -> signingKeys.insert(new OAuthSigningKey(kid,
+                "MCowBQYDK2VwAyEAb2sj2aOS6oB3cJZE5jcZO8BmfMJoX1qwJsXzxaczA1o=", OAuthKeyState.ACTIVE, START, null)));
+
+        assertThat(ctx.tx(() -> signingKeys.transitionState(kid, OAuthKeyState.ACTIVE, OAuthKeyState.VERIFY_ONLY, null)))
+                .isTrue();
+        assertThat(signingKeys.findByKeyId(kid).orElseThrow().retiredAt()).as("not retired yet").isNull();
+        assertThat(ctx.tx(() -> signingKeys.transitionState(kid, OAuthKeyState.VERIFY_ONLY, OAuthKeyState.RETIRED,
+                START.minusSeconds(1)))).isTrue();
+
+        assertThat(signingKeys.findByKeyId(kid).orElseThrow().retiredAt()).isEqualTo(START);
+    }
+
+    @Test
+    @DisplayName("a client that is revoked after the clock was set back is revoked, at the time it was made")
+    void aClientIsRevokedAlthoughTheClockWentBack() {
+        String clientId = "cid-" + UUID.randomUUID();
+        ctx.txVoid(() -> clients.insert(new ClientRow(clientId, null, "Set back", JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
+                OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null)));
+
+        assertThat(ctx.tx(() -> clients.revoke(clientId, START.minusSeconds(1), "passkey:owner"))).isTrue();
+
+        assertThat(clients.findByClientId(clientId).orElseThrow().revokedAt()).isEqualTo(START);
+    }
+
+    @Test
     @DisplayName("MSC-05: capFamilyExpiry brings the expiry of a family forward to an earlier instant, never extends it, and leaves other families as they are")
     void capFamilyExpiryOnlyShortens() {
         String clientId = "cid-" + UUID.randomUUID();

@@ -4,11 +4,11 @@ package org.veridger.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
@@ -47,8 +47,8 @@ class ProjectTest {
         assertThat(restored.isActive()).isTrue();
         assertThat(restored.nextIssueNo()).isEqualTo(3);
         for (int other : new int[] {-1, 2}) {
-            ValidationIssue issue = catchThrowableOfType(ValidationException.class, () -> new Project(ProjectId.of("p1"), ProjectCode.of("WEB"),
-                    "Web", null, 0, 0, 0, other, 0, null)).issues().getFirst();
+            ValidationIssue issue = Expect.brokenRules(new Project(ProjectId.of("p1"), ProjectCode.of("WEB"),
+                    "Web", null, 0, 0, 0, other, 0, null)).getFirst();
             assertThat(issue.path()).isEqualTo("active");
             assertThat(issue.reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
         }

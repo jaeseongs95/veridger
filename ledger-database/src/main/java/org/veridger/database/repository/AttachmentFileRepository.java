@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -17,9 +18,11 @@ import org.veridger.domain.value.Sha256;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 
 /** Immutable file entries within a kept attachment bundle in {@code attachment_file}. */
 @Repository
+@Validated
 public class AttachmentFileRepository {
 
     private static final RowMapper<AttachmentFile> MAPPER = (rs, _) -> new AttachmentFile(
@@ -36,7 +39,7 @@ public class AttachmentFileRepository {
         this.jdbc = jdbc;
     }
 
-    public void insert(AttachmentFile file) {
+    public void insert(@Valid AttachmentFile file) {
         jdbc.sql("INSERT INTO attachment_file (attachment_id, seq, file_name, media_type, size_bytes, content_sha256) "
                 + "VALUES (?, ?, ?, ?, ?, ?)")
                 .param(file.attachmentId())

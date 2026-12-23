@@ -29,6 +29,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.workrule.RulesRevision;
 
 /**
  * Signed acknowledgement of a project's current work-rule revision ({@code ledger_rules_ack}).
@@ -109,8 +110,8 @@ public class RulesAckOperation extends WriteOperation<RulesAckCommand, RulesAckR
 
         gate.authorizeAnyOnProject(ctx.author(), projectId);
         Instant now = clock.instant();
-        boolean inserted = ackRepo.insertAckIfAbsent(projectId.value(), ctx.author().value(), head.revNo(),
-                head.sha256(), now);
+        boolean inserted = ackRepo.insertAckIfAbsent(projectId.value(), ctx.author().value(),
+                new RulesRevision(head.revNo(), head.sha256()), now);
         Long historyId = null;
         if (inserted) {
             String entityId = projectId.value() + "|" + ctx.author().value() + "|" + head.revNo();

@@ -2,9 +2,10 @@
 
 package org.veridger.domain.model;
 
+import java.util.List;
 import java.util.Objects;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.LinkKind;
@@ -18,6 +19,9 @@ import org.springframework.data.annotation.CreatedBy;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.InsertOnlyProperty;
 import org.springframework.data.relational.core.mapping.Table;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 
 /**
  * Link between a milestone criterion and exactly one target entity: a task, an issue, or a spec
@@ -26,15 +30,18 @@ import org.springframework.data.relational.core.mapping.Table;
 @Table("criterion_link")
 public record CriterionLink(@Id String linkKey, CriterionId criterionId, @Nullable TaskId taskId,
         @Nullable IssueId issueId, @Nullable SpecId specId, @CreatedBy @InsertOnlyProperty @Nullable ActorId createdBy)
-        implements Link {
+        implements Link, SelfConsistent {
 
     public CriterionLink {
         Objects.requireNonNull(criterionId);
-        int set = (taskId != null ? 1 : 0) + (issueId != null ? 1 : 0) + (specId != null ? 1 : 0);
-        if (set != 1) {
-            throw ValidationException.invalid("target", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "task_id",
-                    "issue_id / spec_id");
-        }
+    }
+
+    @Override
+    public List<ValidationIssue> inconsistencies() {
+        return new Inconsistencies()
+                .when(Stream.of(taskId, issueId, specId).filter(Objects::nonNull).count() != 1, "target",
+                        ValidationReason.MUST_BE_EXACTLY_ONE_OF, "task_id", "issue_id / spec_id")
+                .list();
     }
 
     public static CriterionLink toTask(CriterionId criterionId, TaskId taskId) {

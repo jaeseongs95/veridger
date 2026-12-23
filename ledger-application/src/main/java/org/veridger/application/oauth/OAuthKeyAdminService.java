@@ -106,13 +106,14 @@ public class OAuthKeyAdminService {
             case ACTIVE -> throw ValidationException.invalid("key_id", ValidationReason.OAUTH_KEY_ACTIVE);
             case VERIFY_ONLY -> audit.recordFirst(actor, OwnerAction.OAUTH_KEY_RETIRED, key.keyId(), () -> {
                 ids.next(Counter.OAUTH_SIGNING_KEY);
-                Instant now = clock.instant();
-                if (!signingKeys.transitionState(key.keyId(), OAuthKeyState.VERIFY_ONLY, OAuthKeyState.RETIRED, now)) {
+                if (!signingKeys.transitionState(key.keyId(), OAuthKeyState.VERIFY_ONLY, OAuthKeyState.RETIRED,
+                        clock.instant())) {
                     // the transaction rolls back, so the audit row whose number was taken is not written either
                     throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
                             List.of("oauth_signing_key", key.keyId()));
                 }
-                return new Retired(key.keyId(), RetireOutcome.RETIRED, now);
+                return new Retired(key.keyId(), RetireOutcome.RETIRED,
+                        signingKeys.findByKeyId(key.keyId()).map(OAuthSigningKey::retiredAt).orElseThrow());
             }, done -> "retired_at=" + done.retiredAt());
         };
     }

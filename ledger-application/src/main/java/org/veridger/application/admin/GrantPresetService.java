@@ -166,7 +166,6 @@ public class GrantPresetService {
         for (String token : rawScopes) {
             parsed.add(Tokens.parse("scopes", token, assignable));
         }
-        GrantPreset.checkExpiryDays(defaultExpiryDays);
         String nameKey = GrantPreset.normalizeNameKey(name);
         if (nameKey.codePointCount(0, nameKey.length()) > GrantPreset.NAME_KEY_MAX) {
             throw ValidationException.invalid("name", ValidationReason.MUST_BE_AT_MOST_CHARS,

@@ -149,9 +149,6 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
             attachments.requireOwnedBy(attachment, ctx.author());
         }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        if (performedAt != null && performedAt.isAfter(now)) {
-            throw ValidationException.invalid("performed_at", ValidationReason.MUST_NOT_BE_IN_FUTURE);
-        }
         ctx.pinProject(rows, project);
         Project row = rows.project(project);
         for (TargetRef target : lockOrder(targets)) {

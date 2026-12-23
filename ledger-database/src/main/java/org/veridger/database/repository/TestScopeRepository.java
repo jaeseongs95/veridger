@@ -2,6 +2,8 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -19,6 +21,7 @@ import org.veridger.domain.rule.TestSelectorMode;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * The test scopes of the issues and tasks: the selectors that an author writes and the membership that they give among the
@@ -27,10 +30,11 @@ import org.springframework.stereotype.Repository;
  * repository it joins the transaction of its caller and opens none; the callers hold the row of the project.
  */
 @Repository
+@Validated
 public class TestScopeRepository {
 
     /** One selector of a scope. */
-    public record Selector(String projectId, String ownerEntity, String ownerId, int selectorNo, String milestoneId,
+    public record Selector(String projectId, String ownerEntity, String ownerId, @Positive int selectorNo, String milestoneId,
             TestSelectorMode mode, TestPatternKind kind, String pattern, String createdBy, Instant createdAt) {
     }
 
@@ -94,7 +98,7 @@ public class TestScopeRepository {
                 .query((rs, _) -> selectorRow(rs)).list());
     }
 
-    public void insertSelector(Selector s) {
+    public void insertSelector(@Valid Selector s) {
         jdbc.sql("INSERT INTO test_selector (" + SELECTOR_COLUMNS + ") VALUES (:project, :entity, :owner, :no, :milestone, "
                 + ":mode, :kind, :pattern, :by, :at)")
                 .param("project", s.projectId()).param("entity", s.ownerEntity()).param("owner", s.ownerId())

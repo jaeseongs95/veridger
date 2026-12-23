@@ -2,6 +2,8 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -18,6 +20,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 
 /**
@@ -26,10 +29,11 @@ import org.veridger.database.time.UtcTime;
  * joins the transaction of its caller and opens none; the callers hold the row of the project.
  */
 @Repository
+@Validated
 public class LinkedTestRepository {
 
     /** The method that checks a case, as the sync of its suite gave it. */
-    public record LinkedTest(String caseId, String suite, String testName, @Nullable String framework,
+    public record LinkedTest(String caseId, @NotEmpty String suite, @NotEmpty String testName, @Nullable String framework,
             @Nullable String sourcePath, boolean disabled) {
     }
 
@@ -76,7 +80,7 @@ public class LinkedTestRepository {
      * The cases among {@code wanted} that another suite has given another method. The same method in another suite is no conflict:
      * the test moved to this suite. Neither is another method of the same suite, which the sync replaces.
      */
-    public List<Conflict> conflicts(String project, String suite, Collection<LinkedTest> wanted) {
+    public List<Conflict> conflicts(String project, String suite, Collection<@Valid LinkedTest> wanted) {
         Map<String, LinkedTest> held = ofCases(project, wanted.stream().map(LinkedTest::caseId).toList());
         List<Conflict> out = new ArrayList<>();
         for (LinkedTest test : wanted) {
@@ -95,7 +99,7 @@ public class LinkedTestRepository {
      *
      * @return the cases that kept another method; when there is one, the caller refuses the sync and rolls back
      */
-    public List<Conflict> replaceSuite(String project, String suite, Collection<LinkedTest> tests, String syncedBy,
+    public List<Conflict> replaceSuite(String project, String suite, Collection<@Valid LinkedTest> tests, String syncedBy,
             Instant syncedAt) {
         jdbc.sql("DELETE FROM test_case_test WHERE project_id = :project AND suite = :suite")
                 .param("project", project).param("suite", suite).update();

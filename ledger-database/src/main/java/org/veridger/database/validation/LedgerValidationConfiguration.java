@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.application.validation;
+package org.veridger.database.validation;
 
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
@@ -13,22 +13,30 @@ import org.aopalliance.intercept.MethodInterceptor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
 import org.springframework.boot.validation.beanvalidation.MethodValidationExcludeFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.validation.beanvalidation.MethodValidationInterceptor;
 import org.springframework.validation.beanvalidation.MethodValidationPostProcessor;
 
 /**
- * Method validation of the services: a service class is {@code @Validated}, its input records carry Jakarta
- * Validation constraints and its parameters are {@code @Valid}. A violation leaves this module as the domain's
+ * Method validation of the repositories and the services: the class is {@code @Validated}, the records carry Jakarta Validation
+ * constraints and the parameters are {@code @Valid} or carry a constraint themselves. The schema has no CHECK, so the constraints
+ * of what a repository writes are what keeps a wrong value out of the database; the aggregates that Spring Data writes are
+ * validated by {@link AggregateValidation}. It is part of the JDBC configuration, so there is no context with the repositories and
+ * without it. A violation is raised as the domain's
  * {@link org.veridger.domain.error.ValidationException}; the translation is the {@link ViolationTranslator}. The
  * advice runs before the transaction of the service is opened, so an invalid request touches no connection. Spring
  * Boot's own post processor backs off because this one is a bean of the same type; the {@link Validator} still comes
- * from Boot's validation auto-configuration.
+ * from Boot's validation auto-configuration, which is imported here for a context that does not auto-configure everything.
  */
 @Configuration(proxyBeanMethods = false)
+@Import(AggregateValidation.class)
+@ImportAutoConfiguration(ValidationAutoConfiguration.class)
 public class LedgerValidationConfiguration {
 
     /**

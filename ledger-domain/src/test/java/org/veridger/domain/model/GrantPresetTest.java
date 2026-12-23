@@ -11,6 +11,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
@@ -89,9 +90,9 @@ class GrantPresetTest {
         assertThat(GrantPreset.normalizeNameKey(cyrillicA + "dmin")).isEqualTo(cyrillicA + "dmin").isNotEqualTo("admin");
     }
 
-    private static ValidationIssue refusal(String name, String description, Integer expiryDays) {
+    private static ValidationIssue refusal(String name, String description) {
         return catchThrowableOfType(ValidationException.class,
-                () -> new GrantPreset("p", name, description, List.of(Scope.READ), expiryDays, 1L, T0, T0)).issues().getFirst();
+                () -> new GrantPreset("p", name, description, List.of(Scope.READ), 1, 1L, T0, T0)).issues().getFirst();
     }
 
     @Test
@@ -101,13 +102,13 @@ class GrantPresetTest {
         assertThat(preset.name()).isEqualTo("Réviewer");
         assertThat(preset.description()).isNull();
 
-        assertThat(refusal(Character.toString(0x3164), "d", 1).reason()).isEqualTo(ValidationReason.REQUIRED);
-        assertThat(refusal("\u202Ename", "d", 1).reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-        assertThat(refusal("n".repeat(81), "d", 1).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
-        assertThat(refusal("name", "a\tb", 1).path()).isEqualTo("description");
-        assertThat(refusal("name", "d".repeat(241), 1).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+        assertThat(refusal(Character.toString(0x3164), "d").reason()).isEqualTo(ValidationReason.REQUIRED);
+        assertThat(refusal("\u202Ename", "d").reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        assertThat(refusal("n".repeat(81), "d").reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+        assertThat(refusal("name", "a\tb").path()).isEqualTo("description");
+        assertThat(refusal("name", "d".repeat(241)).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
         for (int days : new int[] {0, 3651}) {
-            ValidationIssue issue = refusal("name", "d", days);
+            ValidationIssue issue = Expect.brokenRules(new GrantPreset("p", "name", "d", List.of(Scope.READ), days, 1L, T0, T0)).getFirst();
             assertThat(issue.path()).isEqualTo("defaultExpiryDays");
             assertThat(issue.reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
             assertThat(issue.reasonArgs()).containsExactly("1", "3650");

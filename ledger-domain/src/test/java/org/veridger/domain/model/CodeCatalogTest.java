@@ -58,7 +58,7 @@ class CodeCatalogTest {
                 .contains(CodeDirection.GIVEN);
         assertThat(kinds.directionOf(CodeValue.of("unknown_kind"))).isEmpty();
         assertThat(Tokens.allowed(CodeDirection.values())).containsExactly("GIVEN", "CANONICAL");
-        Expect.assertInvalid(() -> new CommonCode(CodeGroup.ISSUE_CATEGORY, CodeValue.of("UI"), "ui", null, null, null, 1,
+        Expect.assertNotStorable(new CommonCode(CodeGroup.ISSUE_CATEGORY, CodeValue.of("UI"), "ui", null, null, null, 1,
                 CodeState.ACTIVE, CodeDirection.GIVEN, AuthorId.OWNER));
         assertThat(new CommonCode(CodeGroup.ISSUE_CATEGORY, CodeValue.of("UI"), "ui", null, null, null, 1,
                 CodeState.ACTIVE, CodeDirection.CANONICAL, AuthorId.OWNER).direction())

@@ -184,6 +184,20 @@ class VerificationToolsTest {
     }
 
     @Test
+    @DisplayName("a check that was performed in the future is refused with VALIDATION_FAILED on performed_at, and no record is written: the constraint of the stored record is the only rule that refuses it")
+    void aCheckInTheFutureIsRefused(McpSession session, Scenario scenario) {
+        String issue = issue(session, scenario, "checked tomorrow");
+
+        ToolError refused = session.failed("ledger_record_verification",
+                recordArgs(scenario, "issue", issue, "PASS", "PASS").with("performed_at", "2999-01-01T00:00:00Z"));
+
+        assertThat(refused.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(refused.issues()).extracting(ToolError.Issue::path).containsExactly("performed_at");
+        assertThat(session.ok("ledger_verifications", Args.of().with("project", scenario.projectId()),
+                VerificationOutputs.Page.class).items()).isEmpty();
+    }
+
+    @Test
     @DisplayName("verification tools publish JSON Schema enums on closed sets and reject invalid nested @Choice values")
     void closedSetEnumsAndNestedChoiceValidation(McpSession session, Scenario scenario) {
         SchemaView recordSchema = SchemaView.of(session.mapper(), session.tool("ledger_record_verification").inputSchema());

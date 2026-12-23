@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
@@ -158,12 +160,14 @@ class AliasProjectKeysMigrationTest {
 
     @Test
     @DisplayName("a ledger without such rows is upgraded with its rows, and the database then refuses an alias to a case of another project and a blank text")
-    void theUpgradedDatabaseRefusesTheRowsItself() {
+    void theUpgradedDatabaseRefusesTheRowsItself(@TempDir Path files) {
+        SchemaMigrator toTheFile = SchemaFiles.migrator(owner, jdbc.sql("SELECT current_schema()").query(String.class).single(),
+                SchemaFiles.shippedUpTo(files, 59).toUri().toString(), T0);
         alias("a", "a-1", "a-2");
         testCase("a", 3, "UNIT", "\u00A0한글\u00A0", "\uD83D\uDE00");
         List<List<String>> before = state();
 
-        assertThat(migrator.migrate()).startsWith(59);
+        assertThat(toTheFile.migrate()).containsExactly(59);
 
         assertThat(state().subList(0, 2)).isEqualTo(before.subList(0, 2));
         alias("b", "b-1", "b-2");

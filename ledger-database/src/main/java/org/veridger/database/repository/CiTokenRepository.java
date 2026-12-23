@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -11,11 +12,13 @@ import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.CiToken;
 
 /** Plain ANSI SQL persistence for project-scoped CI upload tokens ({@code test_ci_token}). */
 @Repository
+@Validated
 public class CiTokenRepository {
 
     private static final String COLUMNS = "id, project_id, milestone_id, label, token_prefix, token_hash, "
@@ -29,7 +32,7 @@ public class CiTokenRepository {
         this.sql = sql;
     }
 
-    public void insert(CiToken token) {
+    public void insert(@Valid CiToken token) {
         jdbc.sql("INSERT INTO test_ci_token (" + COLUMNS + ") VALUES (:id, :projectId, :milestoneId, :label, "
                 + ":tokenPrefix, :tokenHash, :allowedScope, :createdBy, :createdAt, :expiresAt, :lastUsedAt, "
                 + ":revokedAt, :revokedBy)")

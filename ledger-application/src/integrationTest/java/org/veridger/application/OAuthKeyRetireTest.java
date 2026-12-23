@@ -191,6 +191,23 @@ class OAuthKeyRetireTest {
     }
 
     @Test
+    @DisplayName("a key that is retired after the clock was set back is retired at the time it was made, and the answer and the audit row name that time")
+    void aRetirementAfterTheClockWentBack(Scenario s, @TempDir Path first, @TempDir Path second) {
+        TestClock clock = s.bean(TestClock.class);
+        OAuthSigningKey old = OAuthFlows.installKey(s, first);
+        OAuthFlows.installKey(s, second);
+        clock.set(old.createdAt().minusSeconds(1));
+
+        Retired retired = s.bean(OAuthKeyAdminService.class).retire(old.keyId(), OAuthFlows.OWNER);
+
+        assertThat(retired).isEqualTo(new Retired(old.keyId(), RetireOutcome.RETIRED, old.createdAt()));
+        assertThat(s.bean(OAuthSigningKeyRepository.class).findByKeyId(old.keyId()).orElseThrow().retiredAt())
+                .isEqualTo(old.createdAt());
+        assertThat(s.ctx().jdbc().sql("SELECT detail FROM owner_audit WHERE subject = :kid AND operation = 'OAUTH_KEY_RETIRED'")
+                .param("kid", old.keyId()).query(String.class).single()).isEqualTo("retired_at=" + old.createdAt());
+    }
+
+    @Test
     @DisplayName("OAP-20: a retirement writes one owner audit row; the active key, an unknown key and a key retired before write none")
     void retirementIsAuditedOnce(Scenario s, @TempDir Path first, @TempDir Path second) {
         TestClock clock = s.bean(TestClock.class);

@@ -1,20 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.application.validation;
+package org.veridger.database.validation;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ElementKind;
 import jakarta.validation.Path;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import java.io.Serial;
+import java.lang.annotation.Annotation;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.StreamSupport;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.validation.Between;
+import org.veridger.domain.validation.Consistent;
+import org.veridger.domain.validation.SelfConsistent;
 import tools.jackson.databind.PropertyNamingStrategies;
 
 /**
@@ -32,7 +42,17 @@ public final class ViolationTranslator {
     private static final Map<ValidationReason, List<String>> REASON_ATTRIBUTES = Map.of(
             ValidationReason.MUST_BE_AT_MOST_CHARS, List.of("max"),
             ValidationReason.MUST_HOLD_ITEMS, List.of("min", "max"),
-            ValidationReason.MUST_BE_CHARS_RANGE, List.of("min", "max"));
+            ValidationReason.MUST_BE_CHARS_RANGE, List.of("min", "max"),
+            ValidationReason.OUT_OF_RANGE, List.of("min", "max"),
+            ValidationReason.MUST_MATCH, List.of("regexp"));
+
+    /** The reasons of the standard constraints that are written without a message. */
+    private static final Map<Class<? extends Annotation>, ValidationReason> STANDARD_REASONS = Map.of(
+            NotBlank.class, ValidationReason.REQUIRED,
+            NotEmpty.class, ValidationReason.REQUIRED,
+            Positive.class, ValidationReason.MUST_BE_POSITIVE,
+            PositiveOrZero.class, ValidationReason.MUST_NOT_BE_NEGATIVE,
+            Pattern.class, ValidationReason.MUST_MATCH);
 
     /** The snake case of the wire names is Jackson's own: the same rule that writes and reads the JSON of the ledger. */
     private static final class WireNames extends PropertyNamingStrategies.SnakeCaseStrategy {
@@ -83,17 +103,31 @@ public final class ViolationTranslator {
      */
     public ValidationException translate(Set<? extends ConstraintViolation<?>> violations, @Nullable Throwable cause) {
         List<ValidationIssue> issues = violations.stream()
-                .map(violation -> {
-                    ValidationReason reason = ValidationReason.ofTemplate(violation.getMessageTemplate());
-                    return new ValidationIssue(path(violation.getPropertyPath()), reason,
-                            reasonArgs(reason, violation));
-                })
+                .flatMap(violation -> issues(violation).stream())
                 .distinct()
                 .sorted(Comparator.comparing(ValidationIssue::path).thenComparing(ValidationIssue::reason))
                 .toList();
         ValidationIssue first = issues.getFirst();
         return new ValidationException(ValidationCode.VALIDATION_FAILED, List.of(first.path()), issues, Map.of(),
                 cause);
+    }
+
+    /** The issues of a violation: those that a {@link SelfConsistent} record names, or the one of a constraint of a single value. */
+    private List<ValidationIssue> issues(ConstraintViolation<?> violation) {
+        if (violation.getConstraintDescriptor().getAnnotation() instanceof Consistent
+                && violation.getLeafBean() instanceof SelfConsistent bean) {
+            return bean.inconsistencies().stream().map(issue -> pathPrefix.isEmpty() ? issue
+                    : new ValidationIssue(pathPrefix + '.' + issue.path(), issue.reason(), issue.reasonArgs(), issue.allowed()))
+                    .toList();
+        }
+        ValidationReason reason = reason(violation);
+        return List.of(new ValidationIssue(path(violation), reason, reasonArgs(reason, violation)));
+    }
+
+    private static ValidationReason reason(ConstraintViolation<?> violation) {
+        ValidationReason standard = STANDARD_REASONS.get(violation.getConstraintDescriptor().getAnnotation().annotationType());
+        boolean ownMessage = violation.getMessageTemplate().startsWith("{reason.");
+        return standard == null || ownMessage ? ValidationReason.ofTemplate(violation.getMessageTemplate()) : standard;
     }
 
     /** The arguments of a reason: the constraint attributes its pattern names, in the order of its placeholders. */
@@ -103,11 +137,21 @@ public final class ViolationTranslator {
                 .map(name -> String.valueOf(attributes.get(name))).toList();
     }
 
-    /** The wire name of a property path: the property nodes only, in snake case ({@code maxRows} is max_rows). */
-    private String path(Path propertyPath) {
+    /**
+     * The path that the constraint names, or the wire name of the property path: the property nodes only, in snake case
+     * ({@code maxRows} is max_rows). The constraint of a parameter that is a single value has no property, so its path is the name
+     * of the parameter.
+     */
+    private String path(ConstraintViolation<?> violation) {
+        if (violation.getConstraintDescriptor().getAnnotation() instanceof Between range && !range.path().isEmpty()) {
+            return range.path();
+        }
+        List<Path.Node> nodes = StreamSupport.stream(violation.getPropertyPath().spliterator(), false).toList();
+        ElementKind named = nodes.stream().anyMatch(node -> node.getKind() == ElementKind.PROPERTY) ? ElementKind.PROPERTY
+                : ElementKind.PARAMETER;
         StringBuilder wire = new StringBuilder(pathPrefix);
-        for (Path.Node node : propertyPath) {
-            if (node.getKind() == ElementKind.PROPERTY && node.getName() != null) {
+        for (Path.Node node : nodes) {
+            if (node.getKind() == named && node.getName() != null) {
                 if (!wire.isEmpty()) {
                     wire.append('.');
                 }

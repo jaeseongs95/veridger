@@ -68,7 +68,7 @@ class TextRuleTest {
         }
         Expect.assertInvalid(() -> Evidence.of("https://x", "b".repeat(63)));
         // check_result requires check_ref
-        Expect.assertInvalid(() -> Deliverable.record(1L, DeliverableTarget.ISSUE, "E2E-I-0001", CodeValue.of("CODE_PATCH"),
+        Expect.assertNotStorable(Deliverable.record(1L, DeliverableTarget.ISSUE, "E2E-I-0001", CodeValue.of("CODE_PATCH"),
                 "ref-1", null, "summary", "  ", CheckResult.PASSED, null, null, AuthorId.OWNER, DomainFixtures.NOW));
     }
 

@@ -3,14 +3,17 @@
 package org.veridger.domain.model;
 
 import java.time.Instant;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.PersistenceCreator;
 import org.springframework.data.relational.core.mapping.Column;
 import org.springframework.data.relational.core.mapping.Table;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Scope;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
@@ -23,19 +26,24 @@ import org.veridger.domain.value.TextRule;
 @Table("session_grant")
 public record SessionGrant(@Id Long id, AuthorId authorId, ProjectId projectId, @Column("grant_scope") Scope scope,
         AuthorId grantedBy, Instant grantedAt, @Nullable Instant expiresAt, @Nullable Instant revokedAt,
-        @Nullable Instant lastUsedAt, @Nullable String note, String activeKey, long sessionNo) {
+        @Nullable Instant lastUsedAt, @Nullable String note, String activeKey, long sessionNo) implements SelfConsistent {
 
     @PersistenceCreator
     public SessionGrant {
-        if (expiresAt != null && !expiresAt.isAfter(grantedAt)) {
-            throw ValidationException.invalid("expires_at", ValidationReason.MUST_BE_AFTER_GRANT_TIME);
-        }
     }
 
     public SessionGrant(Long id, AuthorId authorId, ProjectId projectId, Scope scope, AuthorId grantedBy,
             Instant grantedAt, @Nullable Instant expiresAt, @Nullable Instant revokedAt, @Nullable Instant lastUsedAt,
             @Nullable String note, String activeKey) {
         this(id, authorId, projectId, scope, grantedBy, grantedAt, expiresAt, revokedAt, lastUsedAt, note, activeKey, 1);
+    }
+
+    @Override
+    public List<ValidationIssue> inconsistencies() {
+        return new Inconsistencies()
+                .when(expiresAt != null && !expiresAt.isAfter(grantedAt), "expires_at",
+                        ValidationReason.MUST_BE_AFTER_GRANT_TIME)
+                .list();
     }
 
     public static String liveKey(AuthorId author, ProjectId project, Scope scope) {

@@ -68,6 +68,7 @@ import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
 import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.mcp.support.TestMcpProperties;
@@ -546,7 +547,7 @@ class BoundedTransportSessionRecoveryTest {
                 enabledEndpointPolicy);
         restartedWithPolicy.setSessionFactory(mockFactory());
         assertThat(sendPost(restartedWithPolicy, signedId, NOTIFICATION, caller).statusCode().value()).isEqualTo(202);
-        verify(tokenService).isFamilyLive("fam-live", OAuthTokenPolicyService.MAX_ACCESS_TTL);
+        verify(tokenService).isFamilyLive("fam-live", OAuthTokenLifetimes.MAX_ACCESS);
         verifyNoMoreInteractions(tokenService);
 
         // With OAuth off in the settings no family is live: the recovery is refused without asking the token service

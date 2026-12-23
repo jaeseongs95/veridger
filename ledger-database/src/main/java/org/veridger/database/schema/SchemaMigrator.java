@@ -212,8 +212,33 @@ public class SchemaMigrator {
         }
     }
 
-    /** The same for the history table: when the creation fails it is looked for once; found means go on, else the failure. */
+    /** The history table in the form of this release, before the first attempt claims a row of it. */
     private void ensureTable() {
+        createMissingTable();
+        dropOutcomeCheck();
+    }
+
+    /**
+     * The check of the outcome that an earlier release made is dropped here and not in a schema file: the runners claim their
+     * attempts in this table, so a file that altered it would do so inside an attempt, and two runners would wait for each other.
+     * When the statement fails the check is looked for once: gone means that another runner dropped it.
+     */
+    private void dropOutcomeCheck() {
+        if (!repository.hasOutcomeCheck()) {
+            return;
+        }
+        try {
+            repository.dropOutcomeCheck();
+        } catch (DataAccessException e) {
+            if (repository.hasOutcomeCheck()) {
+                throw e;
+            }
+            LOG.info("the check of schema_history was dropped by another migration process at the same time", e);
+        }
+    }
+
+    /** The same as for the schema: when the creation fails the table is looked for once; found means go on, else the failure. */
+    private void createMissingTable() {
         if (repository.tableExists()) {
             return;
         }

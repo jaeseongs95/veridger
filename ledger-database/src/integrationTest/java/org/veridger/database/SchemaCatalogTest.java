@@ -26,16 +26,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
-import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Project;
-import org.veridger.domain.model.Task;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-/** REPO-001 to REPO-003, REPO-005, SCH-012, SCH-016 to SCH-018 and the catalog half of ANSI-004 / ANSI-014. */
+/** REPO-001, REPO-002, REPO-005, SCH-012, SCH-016 to SCH-018 and the catalog half of ANSI-004 / ANSI-014. */
 @DatabaseTest
 class SchemaCatalogTest {
 
@@ -202,7 +199,16 @@ class SchemaCatalogTest {
         assertThat(columns()).noneMatch(c -> c.type() == Types.BOOLEAN || c.type() == Types.BIT);
     }
 
-    /** The enum-valued columns of REPO-002 are text; their closed value sets come from the Java enums (V58, {@link EnumValueListSourceTest}), not from CHECK constraints. */
+    /** The application checks the values that it writes: the constraints of the records and of the parameters of the repositories. */
+    @DisplayName("the schema has no CHECK")
+    @Test
+    void theSchemaHasNoCheck() {
+        assertThat(jdbc.sql("SELECT c.conname FROM pg_constraint c WHERE c.contype = 'c' "
+                + "AND c.connamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())")
+                .query(String.class).list()).isEmpty();
+    }
+
+    /** The enum-valued columns of REPO-002 are text; their closed value sets come from the Java enums. */
     @DisplayName("REPO-002: an enum column is text")
     @ParameterizedTest
     @CsvSource({"common_code.state", "deliverable.origin", "request_receipt.operation"})
@@ -211,45 +217,6 @@ class SchemaCatalogTest {
         String name = column.substring(column.indexOf('.') + 1);
         assertThat(columns()).filteredOn(c -> Objects.equals(c.table(), table) && Objects.equals(c.name(), name)).singleElement()
                 .satisfies(c -> assertThat(c.type()).isEqualTo(Types.VARCHAR));
-    }
-
-    /**
-     * SQL that breaks a rule of the schema and must be refused with SQLState class 23; {@code :x} names the rows seeded for the
-     * test. The value lists of the enumerated columns are not such rules: their one source is the Java enums (V58,
-     * {@link EnumValueListSourceTest}).
-     */
-    private enum BrokenRule {
-        // V4: only a relation kind can be GIVEN
-        NON_RELATION_GIVEN("INSERT INTO common_code (code_group, code, name_ko, name_en, sort_order, state, direction, created_by) "
-                + "VALUES ('ISSUE_SEVERITY', 'zz', 'a', 'a', 1, 'ACTIVE', 'GIVEN', 'user:owner')"),
-        SELF_RELATION("INSERT INTO issue_relation (a, b, kind, created_by) VALUES (:issue, :issue, 'blocks', 'user:owner')"),
-        // the check of schema_history stays (the runners coordinate on that table; V58 leaves it)
-        SCHEMA_HISTORY_OUTCOME("INSERT INTO schema_history (version, attempt, script, digest, applied_at, outcome) VALUES (99, 1, "
-                + "'V99__x.sql', :digest, TIMESTAMP '2026-11-05 10:00:00', 'MAYBE')");
-
-        private final String sql;
-
-        BrokenRule(String sql) {
-            this.sql = sql;
-        }
-    }
-
-    @DisplayName("REPO-003 / SCH-035: a row that breaks a rule of the schema is refused with sql state class23")
-    @ParameterizedTest
-    @EnumSource(BrokenRule.class)
-    void repo003_aRowThatBreaksARuleIsRefusedWithSqlStateClass23(BrokenRule rule) {
-        Seed seed = new Seed(ctx);
-        Project project = seed.project();
-        Issue issue = seed.issue(project, 1, "check me", LedgerTestContext.START);
-        var spec = seed.spec(project, 1, "check spec", LedgerTestContext.START);
-        Task task = seed.task(project, 1, "check task");
-        Criterion criterion = seed.criterion(project, project.code().value() + "-C-1", "1.0", "C1");
-        Throwable thrown = catchThrowable(() -> jdbc.sql(rule.sql).param("project", project.id().value())
-                .param("issue", issue.id().value()).param("spec", spec.id().value())
-                .param("task", task.id().value()).param("criterion", criterion.id().value())
-                .param("digest", "a".repeat(64)).update());
-        assertThat(thrown).isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(sqlState(thrown)).startsWith("23");
     }
 
     private static String sqlState(Throwable e) {
@@ -314,10 +281,10 @@ class SchemaCatalogTest {
                 .containsExactly("author_id", "operation_key");
     }
 
-    /** RUN-010, RUN-016: the key is (version, attempt); the outcome is SUCCEEDED or FAILED and nothing else. */
-    @DisplayName("SCH-012 / RUN-016: the history key and the outcome check")
+    /** RUN-010, RUN-016: the key is (version, attempt). */
+    @DisplayName("SCH-012 / RUN-016: an attempt is recorded once")
     @Test
-    void run016_theHistoryKeyAndTheOutcomeCheck() {
+    void run016_anAttemptIsRecordedOnce() {
         String insert = "INSERT INTO schema_history (version, attempt, script, digest, applied_at, outcome) VALUES "
                 + "(98, :attempt, 'V98__x.sql', :digest, TIMESTAMP '2026-11-05 10:00:00', :outcome)";
         String digest = "a".repeat(64);
@@ -328,12 +295,6 @@ class SchemaCatalogTest {
             assertThat(catchThrowable(() -> jdbc.sql(insert).param("attempt", 2).param("digest", digest)
                     .param("outcome", "FAILED").update())).as("the same (version, attempt)")
                     .isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
-            for (String outcome : List.of("SUCCESS", "MAYBE", "succeeded", "")) {
-                Throwable refused = catchThrowable(() -> jdbc.sql(insert).param("attempt", 3).param("digest", digest)
-                        .param("outcome", outcome).update());
-                assertThat(refused).as("outcome '%s'", outcome).isInstanceOf(DataIntegrityViolationException.class);
-                assertThat(sqlState(refused)).startsWith("23");
-            }
             assertThat(jdbc.sql("SELECT attempt FROM schema_history WHERE version = 98 ORDER BY attempt")
                     .query(Integer.class).list()).containsExactly(1, 2);
         } finally {
@@ -420,19 +381,17 @@ class SchemaCatalogTest {
      * code hash are unique, no column is a boolean or a BLOB) and lets the owner's audit trail carry the four passkey operations.
      */
     @Test
-    @DisplayName("PSK-DB-01 (SCH-038): the passkey tables of V7 key a credential by its id, refuse a flag of 2 and a second revocation or code hash, hold no BLOB, binary or boolean column, and the owner audit takes the four passkey operations")
+    @DisplayName("PSK-DB-01 (SCH-038): the passkey tables of V7 key a credential by its id, refuse a second revocation or code hash, hold no BLOB, binary or boolean column, and the owner audit takes the four passkey operations")
     void sch038_thePasskeyTablesAndTheirAuditOperations() {
         String credential = "cred-" + java.util.UUID.randomUUID();
         String insert = "INSERT INTO owner_passkey (credential_id, user_id, public_key, signature_count, uv_initialized, "
                 + "backup_eligible, backup_state, attestation_object, label, fingerprint, registered_by, registered_at) "
-                + "VALUES (:id, 'u', 'AAAA', 0, 1, :flag, 0, 'BBBB', 'k', '0000-0000-0000-0000', 'cli:owner', "
+                + "VALUES (:id, 'u', 'AAAA', 0, 1, 0, 0, 'BBBB', 'k', '0000-0000-0000-0000', 'cli:owner', "
                 + "TIMESTAMP '2026-11-15 10:00:00')";
-        jdbc.sql(insert).param("id", credential).param("flag", 0).update();
+        jdbc.sql(insert).param("id", credential).update();
 
         assertThat(sqlState(org.assertj.core.api.Assertions.catchThrowable(
-                () -> jdbc.sql(insert).param("id", credential).param("flag", 0).update()))).startsWith("23");
-        assertThat(sqlState(org.assertj.core.api.Assertions.catchThrowable(
-                () -> jdbc.sql(insert).param("id", credential + "-b").param("flag", 2).update()))).startsWith("23");
+                () -> jdbc.sql(insert).param("id", credential).update()))).startsWith("23");
         assertThat(columns()).filteredOn(c -> c.table().startsWith("owner_passkey"))
                 .noneMatch(c -> c.type() == Types.BLOB || c.type() == Types.BINARY || c.type() == Types.VARBINARY
                         || c.type() == Types.LONGVARBINARY || c.type() == Types.BOOLEAN || c.type() == Types.BIT);
@@ -597,16 +556,10 @@ class SchemaCatalogTest {
     }
 
     @Test
-    @DisplayName("admin session policy defaults to 1440 minutes (1 day), rejects TTL outside 15..43200, and allows the 4 session audit actions and SIGN_IN_CHANGED (FUP-11)")
+    @DisplayName("admin session policy defaults to 1440 minutes (1 day) and allows the 4 session audit actions and SIGN_IN_CHANGED (FUP-11)")
     void adminSessionSchemaConstraintsHold() {
         assertThat(jdbc.sql("SELECT ttl_minutes FROM admin_session_policy WHERE id = 1").query(Integer.class).single())
                 .isEqualTo(1440);
-        for (int badTtl : List.of(14, 43201)) {
-            Throwable refused = catchThrowable(() -> jdbc
-                    .sql("UPDATE admin_session_policy SET ttl_minutes = :ttl WHERE id = 1").param("ttl", badTtl).update());
-            assertThat(refused).isInstanceOf(DataIntegrityViolationException.class);
-            assertThat(sqlState(refused)).startsWith("23");
-        }
         long auditId = 920_000L;
         for (String op : List.of("SESSION_POLICY_SET", "SESSION_REVOKED", "SESSION_REVOKED_ALL",
                 "SESSION_COMPROMISE", "SIGN_IN_CHANGED")) {
@@ -617,19 +570,8 @@ class SchemaCatalogTest {
     }
 
     @Test
-    @DisplayName("OAuth 2.1 tables enforce the client secret invariants and allow the 6 OAuth audit actions")
-    void oauthServerSchemaConstraintsHold() {
-        String clientInsert = "INSERT INTO oauth_client (client_id, secret_hash, client_name, redirect_uris_json, "
-                + "reg_kind, auth_method, created_at, created_by) VALUES (:cid, :secret, 'Test', '[]', :kind, :method, "
-                + "TIMESTAMP '2026-12-05 10:00:00', 'passkey:owner')";
-        // Public client must not carry a secret hash; confidential client must carry one
-        assertThat(sqlState(catchThrowable(() -> jdbc.sql(clientInsert)
-                .param("cid", "cli-bad-none").param("secret", "a".repeat(64)).param("kind", "DCR")
-                .param("method", "NONE").update()))).startsWith("23");
-        assertThat(sqlState(catchThrowable(() -> jdbc.sql(clientInsert)
-                .param("cid", "cli-bad-post").param("secret", null).param("kind", "MANUAL")
-                .param("method", "CLIENT_SECRET_POST").update()))).startsWith("23");
-
+    @DisplayName("OAuth 2.1 tables allow the 6 OAuth audit actions")
+    void theOwnerAuditTakesTheOAuthActions() {
         long auditId = 930_000L;
         for (String op : List.of("OAUTH_CLIENT_ADDED", "OAUTH_CLIENT_EDITED", "OAUTH_CLIENT_REVOKED",
                 "OAUTH_GRANT_ISSUED", "OAUTH_GRANT_REVOKED", "OAUTH_KEY_RETIRED")) {

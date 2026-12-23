@@ -28,6 +28,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
@@ -67,6 +68,7 @@ import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.TaskId;
+import org.veridger.domain.workrule.RulesRevision;
 import org.veridger.domain.workrule.WorkRuleLevel;
 import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleRole;
@@ -224,8 +226,8 @@ class DatabaseAuditRegressionTest {
             waivers.insert(new TestWaiverRepository.Waiver(currWaiverId, pid, msId, caseId,
                     TestWaiverKind.FAIL, "current waiver", TestWaiverState.REQUESTED, Seed.ALICE.value(),
                     T0.plusSeconds(40), null, null, null, 0));
-            assertThat(waivers.decide(currWaiverId, 0L, TestWaiverState.APPROVED, AuthorId.OWNER.value(),
-                    T0.plusSeconds(41), "approved")).isTrue();
+            assertThat(waivers.decide(currWaiverId, 0L, new TestWaiverRepository.Decision(TestWaiverState.APPROVED,
+                    AuthorId.OWNER.value(), T0.plusSeconds(41), "approved"))).isTrue();
         });
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
                 .isEmpty();
@@ -626,16 +628,16 @@ class DatabaseAuditRegressionTest {
 
         ctx.txVoid(() -> {
             wrWrite.insertNamespace(setCode, WorkRuleSetKind.SHARED);
-            wrWrite.insertSet(setCode, WorkRuleSetKind.SHARED, null, "Shared Set", false);
+            wrWrite.insertSharedSet(setCode, "Shared Set");
             wrWrite.insertSetLink(p1.id().value(), setCode, 1);
             wrWrite.insertSetLink(p2.id().value(), setCode, 1);
             wrWrite.insertRule(ruleId, setCode, 1, WorkRuleSetState.ACTIVE);
-            wrWrite.insertRuleVer(ruleId, 1, WorkRuleLevel.MUST, WorkRuleRole.AUTHOR, "PROCESS", null, null, null, 1,
-                    List.of(WorkRulePhase.BEFORE_COMPLETE), "Title", "Body", AuthorId.OWNER.value(), T0);
+            wrWrite.insertRuleVer(new RuleVerRow(ruleId, setCode, 1, WorkRuleLevel.MUST, WorkRuleRole.AUTHOR, "PROCESS",
+                    null, null, null, 1, List.of(WorkRulePhase.BEFORE_COMPLETE), "Title", "Body", AuthorId.OWNER.value(), T0));
             wrWrite.insertSetRev(setCode, 1, Sha256.ofText("s1").hex(), AuthorId.OWNER.value(), T0, "init", false);
             wrWrite.insertSetRev(setCode, 2, Sha256.ofText("s2").hex(), AuthorId.OWNER.value(), T0.plusSeconds(1),
                     "update", false);
-            wrAck.insertAckIfAbsent(p1.id().value(), Seed.ALICE.value(), 1, Sha256.ofText("h1").hex(), T0);
+            wrAck.insertAckIfAbsent(p1.id().value(), Seed.ALICE.value(), new RulesRevision(1, Sha256.ofText("h1").hex()), T0);
 
             grants.insert(SessionGrant.issue(ids.next(Counter.SESSION_GRANT), Seed.ALICE, p1.id(), Scope.READ,
                     AuthorId.OWNER, T0, null, null));

@@ -146,7 +146,7 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
             }
         }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        if (!waivers.decide(w.id(), w.version(), to, ctx.author().value(), now, d.reason())) {
+        if (!waivers.decide(w.id(), w.version(), new TestWaiverRepository.Decision(to, ctx.author().value(), now, d.reason()))) {
             long current = waivers.find(w.id()).map(TestWaiverRepository.Waiver::version).orElse(-1L);
             throw Rows.versionConflict(WAIVER, w.id(), d.expectedVersion(), current);
         }

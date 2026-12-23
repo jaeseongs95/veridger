@@ -9,7 +9,9 @@ import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.domain.DomainFixtures;
+import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
@@ -53,9 +55,8 @@ class SessionGrantTest {
     @DisplayName("a grant ends after it was given: at the same time or before is refused, a second later is kept")
     void aGrantEndsAfterItWasGiven() {
         for (Instant end : new Instant[] {NOW, NOW.minusSeconds(1)}) {
-            assertThatThrownBy(() -> SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, end, null))
-                    .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
-                            .isEqualTo(ValidationReason.MUST_BE_AFTER_GRANT_TIME));
+            assertThat(Expect.brokenRules(SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, end, null)))
+                    .extracting(ValidationIssue::reason).containsExactly(ValidationReason.MUST_BE_AFTER_GRANT_TIME);
         }
         assertThat(SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, NOW.plusSeconds(1), null).expiresAt())
                 .isEqualTo(NOW.plusSeconds(1));

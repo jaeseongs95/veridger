@@ -14,11 +14,12 @@ import org.springframework.stereotype.Component;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
-import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
 import org.veridger.application.oauth.OAuthTokenPolicyService.EffectiveTokenPolicy;
+import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.application.oauth.OAuthUriPolicy;
 import org.veridger.domain.rule.OAuthOperationalState;
+import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.mcp.config.LedgerMcpProperties;
 
 /**
@@ -72,7 +73,7 @@ public class OAuthEndpointPolicy {
         this.defaultAccessTokenTtl = oauth.accessTokenTtl();
         this.defaultRefreshTokenTtl = oauth.refreshTokenTtl();
         this.existingTokenRetentionWindow = maxDuration(this.defaultAccessTokenTtl,
-                OAuthTokenPolicyService.MAX_ACCESS_TTL);
+                OAuthTokenLifetimes.MAX_ACCESS);
         if (!this.enabled) {
             this.issuer = "";
             this.resourceUri = "";

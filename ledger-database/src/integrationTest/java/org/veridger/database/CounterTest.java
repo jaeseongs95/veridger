@@ -6,9 +6,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.UUID;
-import java.lang.reflect.Proxy;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -23,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.HistoryRepository;
@@ -48,7 +49,6 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.ProjectCode;
-import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** REPO-009 to REPO-014 and REPO-035: counters hand out unique numbers without gaps and without deadlocks. */
 @DatabaseTest
@@ -414,7 +414,6 @@ class CounterTest {
         assertThat(ctx.tx(() -> ids.nextTestCaseKindNos(project, "E2E", 1))).isEqualTo(1);
         assertThat(ctx.tx(() -> ids.nextTestCaseKindNos(other, "UNIT", 4))).isEqualTo(1);
         assertThat(ctx.tx(() -> ids.nextTestCaseKindNos(other, "UNIT", 1))).isEqualTo(5);
-        assertThatThrownBy(() -> ids.nextTestCaseKindNos(project, "UNIT", 0)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @DisplayName("the test case numbers of a project are taken in ranges without a gap")
@@ -433,7 +432,6 @@ class CounterTest {
 
         assertThat(ctx.tx(() -> ids.reserveRange(Counter.OWNER_AUDIT, 5))).isEqualTo(last + 1);
         assertThat(ctx.tx(() -> ids.next(Counter.OWNER_AUDIT))).isEqualTo(last + 6);
-        assertThatThrownBy(() -> ids.reserveRange(Counter.OWNER_AUDIT, 0)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @DisplayName("raising a counter moves it up to the value asked for and never down")

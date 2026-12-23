@@ -19,6 +19,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthSetting;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.value.DurationText;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OwnerIdentity;
 
@@ -150,12 +151,17 @@ public class OAuthSettingService {
             Duration parsed = OAuthTokenPolicyService.parseDuration("prune_retention", command.pruneRetentionText());
             if (parsed.compareTo(OAuthPruneService.MIN_RETENTION) < 0) {
                 throw ValidationException.invalid("prune_retention", ValidationReason.OUT_OF_RANGE,
-                        OAuthTokenPolicyService.formatDuration(OAuthPruneService.MIN_RETENTION),
-                        OAuthTokenPolicyService.formatDuration(ceiling.pruneRetention()));
+                        DurationText.format(OAuthPruneService.MIN_RETENTION),
+                        DurationText.format(ceiling.pruneRetention()));
             }
             if (parsed.compareTo(ceiling.pruneRetention()) > 0) {
                 throw ValidationException.invalid("prune_retention", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG,
-                        OAuthTokenPolicyService.formatDuration(ceiling.pruneRetention()));
+                        DurationText.format(ceiling.pruneRetention()));
+            }
+            // local.yaml may name a longer time than the column holds
+            if (parsed.toSeconds() > Integer.MAX_VALUE) {
+                throw ValidationException.invalid("prune_retention", ValidationReason.OUT_OF_RANGE,
+                        DurationText.format(OAuthPruneService.MIN_RETENTION), DurationText.format(Duration.ofSeconds(Integer.MAX_VALUE)));
             }
             pruneSec = Math.toIntExact(parsed.toSeconds());
         }

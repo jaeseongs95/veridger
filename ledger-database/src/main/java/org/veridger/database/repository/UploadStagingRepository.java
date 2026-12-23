@@ -2,6 +2,8 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.PositiveOrZero;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -21,9 +23,11 @@ import org.veridger.domain.value.StorageKey;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 
 /** Staging rows of file uploads in progress (and finished rows waiting for the reaper). */
 @Repository
+@Validated
 public class UploadStagingRepository {
 
     private static final String COLUMNS = "id, attachment_id, seq, owner, operation_key, file_name, media_type, "
@@ -93,7 +97,7 @@ public class UploadStagingRepository {
     }
 
     /** Replaces both counters (the correction of the attachment check); call after {@link #lockQuotaGate()}. */
-    public void setQuotaCounters(QuotaCounters counters) {
+    public void setQuotaCounters(@Valid QuotaCounters counters) {
         requireGateRow(jdbc.sql("UPDATE upload_quota_gate SET staging_bytes = ?, kept_bytes = ? WHERE id = 1")
                 .param(counters.stagingBytes()).param(counters.keptBytes()).update());
     }
@@ -111,7 +115,7 @@ public class UploadStagingRepository {
     }
 
     /** The bytes held by open uploads and by kept files, as the gate counts them. */
-    public record QuotaCounters(long stagingBytes, long keptBytes) {
+    public record QuotaCounters(@PositiveOrZero long stagingBytes, @PositiveOrZero long keptBytes) {
     }
 
     public int manifestLimitKiB() {
@@ -122,7 +126,7 @@ public class UploadStagingRepository {
         jdbc.sql("UPDATE upload_quota_gate SET manifest_limit_kib = ? WHERE id = 1").param(limit).update();
     }
 
-    public void insert(UploadStaging row) {
+    public void insert(@Valid UploadStaging row) {
         Sha256 lastChunkSha256 = row.lastChunkSha256();
         jdbc.sql("INSERT INTO upload_staging (id, attachment_id, seq, owner, operation_key, file_name, media_type, "
                 + "declared_size, declared_sha256, received_bytes, stored_bytes, next_sequence, last_chunk_sha256, "
@@ -179,8 +183,8 @@ public class UploadStagingRepository {
     }
 
     /** Conditional advance of one staging upload row (design 4.4 step 4). */
-    public boolean advance(String id, long expectedSequence, long storedBytes, long receivedBytes, Sha256 chunkSha256,
-            Instant newExpiresAt, Instant updatedAt) {
+    public boolean advance(String id, @PositiveOrZero long expectedSequence, @PositiveOrZero long storedBytes,
+            @PositiveOrZero long receivedBytes, Sha256 chunkSha256, Instant newExpiresAt, Instant updatedAt) {
         int rows = jdbc.sql("UPDATE upload_staging SET stored_bytes = ?, received_bytes = ?, next_sequence = ?, "
                 + "last_chunk_sha256 = ?, expires_at = ?, updated_at = ? "
                 + "WHERE id = ? AND state = ? AND next_sequence = ?")
@@ -208,7 +212,7 @@ public class UploadStagingRepository {
     }
 
     /** Marks one open upload row as COMPLETED on finish. */
-    public boolean complete(String id, long finalStoredBytes, Instant updatedAt) {
+    public boolean complete(String id, @PositiveOrZero long finalStoredBytes, Instant updatedAt) {
         int rows = jdbc.sql("UPDATE upload_staging SET state = ?, stored_bytes = ?, updated_at = ? "
                 + "WHERE id = ? AND state = ?")
                 .param(UploadState.COMPLETED.name())

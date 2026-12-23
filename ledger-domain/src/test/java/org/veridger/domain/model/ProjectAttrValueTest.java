@@ -3,11 +3,11 @@
 package org.veridger.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.domain.Expect;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.value.CodeValue;
 
@@ -17,20 +17,13 @@ class ProjectAttrValueTest {
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.model.ProjectAttributesDomainBoundaryTest.projectAttrValueRejectsMixedCodeTextAndInvalidMainFlag()")
     void projectAttrValueRejectsMixedCodeTextAndInvalidMainFlag() {
-        assertThatThrownBy(() -> new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, null, "text", 0))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ProjectAttrValue("kind", "WEB", null, CodeValue.of("WEB"), null, 0))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ProjectAttrValue("kind", "WEB", null, null, null, 0))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "both", 0))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), null, 2))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), null, -1))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ProjectAttrValue("memo", ProjectAttrValue.SINGLE, null, null, "txt", 1))
-                .isInstanceOf(IllegalArgumentException.class);
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, null, "text", 0));
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", null, CodeValue.of("WEB"), null, 0));
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", null, null, null, 0));
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "both", 0));
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), null, 2));
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), null, -1));
+        Expect.assertNotStorable(new ProjectAttrValue("memo", ProjectAttrValue.SINGLE, null, null, "txt", 1));
     }
 
     @Test
@@ -49,13 +42,10 @@ class ProjectAttrValueTest {
         assertThat(text.key()).isEqualTo(ProjectAttrValue.SINGLE);
         assertThat(main.display()).isEqualTo("WEB");
         assertThat(text.display()).isEqualTo("x");
-        assertThatThrownBy(() -> new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, null, null, 0))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ProjectAttrValue("kind", "WEB", null, CodeValue.of("WEB"), null, 0)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ProjectAttrValue("kind", "-", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "x", 0))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ProjectAttrValue("memo", "-", null, null, "x", 1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), null, 2))
-                .isInstanceOf(IllegalArgumentException.class);
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, null, null, 0));
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", null, CodeValue.of("WEB"), null, 0));
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "-", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "x", 0));
+        Expect.assertNotStorable(new ProjectAttrValue("memo", "-", null, null, "x", 1));
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), null, 2));
     }
 }

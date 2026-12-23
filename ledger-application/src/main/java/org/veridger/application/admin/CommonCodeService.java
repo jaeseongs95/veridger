@@ -26,7 +26,6 @@ import org.veridger.domain.rule.CodeAttributeSlot;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
-import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
@@ -208,10 +207,6 @@ public class CommonCodeService {
             OwnerIdentity actor) {
         if (group.closed()) {
             throw ValidationException.invalid("code", ValidationReason.CLOSED_CODE_GROUP, group.name());
-        }
-        // the token of a structural link is never looked up as a relation kind, so a code of that name could not be used
-        if (group == CodeGroup.RELATION_KIND && LinkKind.ofToken(code.value()) != LinkKind.RELATION) {
-            throw ValidationException.invalid("code", ValidationReason.RESERVED_LINK_TOKEN, code.value());
         }
         int sort = command.sortOrder() != null ? command.sortOrder() : DEFAULT_SORT_ORDER;
         CommonCode created = new CommonCode(group, code, command.nameKo(), command.nameEn(), command.descriptionKo(),

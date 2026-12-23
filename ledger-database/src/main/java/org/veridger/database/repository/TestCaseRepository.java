@@ -2,6 +2,11 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -25,11 +30,16 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 
 /**
  * Project-owned catalog of test cases ({@code test_case}), their multi-milestone linkage ({@code test_case_milestone}),
@@ -37,21 +47,30 @@ import org.veridger.domain.rule.TestPatternKind;
  * write callers hold the project row lock so per-project operations serialize cleanly.
  */
 @Repository
+@Validated
 public class TestCaseRepository {
 
     /** One test case of a project's catalog. */
-    public record Case(String id, String projectId, String kindCode, long kindSeq, long caseNo, String title,
-            String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
+    public record Case(String id, String projectId, @NotBlank String kindCode, @Positive long kindSeq,
+            @Positive long caseNo, @NotBlank String title, @NotBlank String purpose, @Nullable String preconditions,
+            @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable TestCasePriority priority, @Nullable String testRef, @Nullable String testRefHash,
-            String testRefKey, @Nullable String framework, @Nullable String sourcePath, @Nullable String priorId,
-            TestCaseState state, long version, String createdBy, Instant createdAt,
-            String updatedBy, Instant updatedAt) {
+            @NotEmpty String testRefKey, @Nullable String framework, @Nullable String sourcePath, @Nullable String priorId,
+            TestCaseState state, @PositiveOrZero long version, String createdBy, Instant createdAt,
+            String updatedBy, Instant updatedAt) implements SelfConsistent {
+
+        @Override
+        public List<ValidationIssue> inconsistencies() {
+            return new Inconsistencies()
+                    .when((testRef == null) != (testRefHash == null), "test_ref_hash", ValidationReason.REQUIRED_WHEN_SET, "test_ref")
+                    .list();
+        }
     }
 
     /** A case's membership in a milestone. */
-    public record MilestoneLink(String projectId, String caseId, String milestoneId, boolean disabled, long linkedSeq,
-            String linkedBy, Instant linkedAt) {
+    public record MilestoneLink(String projectId, String caseId, String milestoneId, boolean disabled,
+            @PositiveOrZero long linkedSeq, String linkedBy, Instant linkedAt) {
     }
 
     /** What the rules of a test scope see of a case beside its tags ({@link TestTagRepository}). */
@@ -270,7 +289,7 @@ public class TestCaseRepository {
      * Adds new test cases to the catalog, {@value #BATCH} rows per batch. A large addition refreshes the planner statistics
      * of the table ({@link PlannerStatistics}), as the reads of the same transaction choose their plans by them.
      */
-    public void insertCases(List<Case> cases) {
+    public void insertCases(List<@Valid Case> cases) {
         String sql = "INSERT INTO test_case (" + CASE_COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
                 + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         batchJdbc.batchUpdate(sql, cases, BATCH, (ps, c) -> {
@@ -310,7 +329,7 @@ public class TestCaseRepository {
      * row is looked up by its id alone and the project is a condition on its version: as a condition of its own, the project
      * makes the planner read all the cases of the project for each update while the table has no statistics of them.
      */
-    public boolean updateCase(Case updated, long expectedVersion) {
+    public boolean updateCase(@Valid Case updated, long expectedVersion) {
         return jdbc.sql(UPDATE_CASE).paramSource(updateValues(updated, expectedVersion)).update() == 1;
     }
 
@@ -318,7 +337,7 @@ public class TestCaseRepository {
      * As {@link #updateCase} for many cases, sent together: each has the version that follows the one it was read at. Returns the
      * cases that its project does not have at that version.
      */
-    public List<Case> updateCases(List<Case> updated) {
+    public List<Case> updateCases(List<@Valid Case> updated) {
         int[] rows = namedBatch.batchUpdate(UPDATE_CASE, updated.stream()
                 .map(c -> updateValues(c, c.version() - 1L)).toArray(MapSqlParameterSource[]::new));
         return IntStream.range(0, rows.length).filter(i -> rows[i] != 1).mapToObj(updated::get).toList();
@@ -474,7 +493,7 @@ public class TestCaseRepository {
     }
 
     /** Inserts new case-milestone links in batches; a large insertion refreshes the planner statistics of the table. */
-    public void linkCases(List<MilestoneLink> links) {
+    public void linkCases(List<@Valid MilestoneLink> links) {
         batchJdbc.batchUpdate("INSERT INTO test_case_milestone (project_id, case_id, milestone_id, disabled_flag, "
                 + "linked_seq, linked_by, linked_at) VALUES (?, ?, ?, ?, ?, ?, ?)", links, BATCH, (ps, l) -> {
                     ps.setString(1, l.projectId());
@@ -490,7 +509,7 @@ public class TestCaseRepository {
 
     /** Updates disabled flag and {@code linked_seq} on an existing case-milestone link. */
     public void updateMilestoneLink(String project, String caseId, String milestoneId, boolean disabled,
-            long linkedSeq, String linkedBy, Instant linkedAt) {
+            @PositiveOrZero long linkedSeq, String linkedBy, Instant linkedAt) {
         jdbc.sql("UPDATE test_case_milestone SET disabled_flag = :disabled, linked_seq = :seq, "
                 + "linked_by = :by, linked_at = :at WHERE project_id = :project AND case_id = :case "
                 + "AND milestone_id = :milestone")

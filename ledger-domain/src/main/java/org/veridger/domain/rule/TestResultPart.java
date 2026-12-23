@@ -2,6 +2,7 @@
 
 package org.veridger.domain.rule;
 
+import jakarta.validation.constraints.PositiveOrZero;
 import java.util.Comparator;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
@@ -16,7 +17,7 @@ import org.veridger.domain.value.Sha256;
  * @param durationMs how long the part took, when the file tells it
  */
 public record TestResultPart(@Nullable String variant, @Nullable String name, TestOutcome outcome, boolean flaky,
-        @Nullable Long durationMs, @Nullable String message) {
+        @PositiveOrZero @Nullable Long durationMs, @Nullable String message) {
 
     /** The gravest part first, then by variant and by name: the order in which the parts of a case are kept and shown. */
     static final Comparator<TestResultPart> GRAVEST_FIRST = Comparator.comparing(TestResultPart::grade).reversed()

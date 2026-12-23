@@ -2,6 +2,8 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -16,10 +18,15 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 
 /**
  * The read-only archive of the 12.x links of a release criterion to a version other than its own milestone
@@ -30,6 +37,7 @@ import org.veridger.domain.rule.OwnerAction;
  * same row at once, and the primary key refuses a caller that did not.
  */
 @Repository
+@Validated
 public class CriterionVersionArchiveRepository {
 
     /** Where an archived link came from: the copy of the database before the upgrade, or a history row. */
@@ -43,8 +51,17 @@ public class CriterionVersionArchiveRepository {
     }
 
     /** One row of the archive. {@code versionId} is null when the source did not record it; {@code historyId} for a history source. */
-    public record Archived(String projectId, String criterionId, String versionName, @Nullable String versionId,
-            String milestoneId, SourceKind source, @Nullable Long historyId, Instant restoredAt, String restoredBy) {
+    public record Archived(String projectId, String criterionId, @NotEmpty String versionName,
+            @Nullable String versionId, String milestoneId, SourceKind source, @Nullable Long historyId, Instant restoredAt,
+            String restoredBy) implements SelfConsistent {
+
+        @Override
+        public List<ValidationIssue> inconsistencies() {
+            return new Inconsistencies()
+                    .when((source == SourceKind.BACKUP) == (historyId != null), "history_id", ValidationReason.SET_EXACTLY_FOR,
+                            "HISTORY_KEEP, HISTORY")
+                    .list();
+        }
     }
 
     /** One history row of a criterion that linked it to or unlinked it from a version: the changes are the JSON text of the row. */
@@ -111,7 +128,7 @@ public class CriterionVersionArchiveRepository {
     }
 
     /** Inserts a row; the caller pinned the project and found no row of its key ({@link #exists}). */
-    public void insert(Archived row) {
+    public void insert(@Valid Archived row) {
         jdbc.sql("INSERT INTO criterion_version_link (" + COLUMNS + ") VALUES (:project, :criterion, :name, :versionId, "
                 + ":milestone, :source, :history, :at, :by)")
                 .param("project", row.projectId())

@@ -211,9 +211,8 @@ public class SchemaHistoryRepository {
     }
 
     /**
-     * Creates the history table: the columns, the key (version, attempt) and the check of {@code outcome}. Unlike the value lists
-     * of the ledger tables (V58), this check stays: the runners coordinate on this table, so a migration that altered it would
-     * deadlock two runners that migrate at the same time, and its two values are fixed by the protocol of an attempt.
+     * Creates the history table: the columns and the key (version, attempt). The values of {@code outcome} are those of
+     * {@link Outcome}, the one type that is written.
      */
     public void createTable() {
         jdbc.sql("CREATE TABLE schema_history ("
@@ -223,8 +222,24 @@ public class SchemaHistoryRepository {
                 + "digest CHAR(64) NOT NULL, "
                 + "applied_at TIMESTAMP NOT NULL, "
                 + "outcome VARCHAR(10) NOT NULL, "
-                + "CONSTRAINT pk_schema_history PRIMARY KEY (version, attempt), "
-                + "CONSTRAINT ck_schema_history_outcome CHECK (outcome IN ('SUCCEEDED', 'FAILED')))").update();
+                + "CONSTRAINT pk_schema_history PRIMARY KEY (version, attempt))").update();
+    }
+
+    /** Whether the table still has the check of {@code outcome} that the releases before 18 created it with. */
+    public boolean hasOutcomeCheck() {
+        return jdbc.sql("SELECT COUNT(*) FROM information_schema.table_constraints WHERE table_schema = current_schema() "
+                + "AND table_name = 'schema_history' AND constraint_name = 'ck_schema_history_outcome'")
+                .query(Long.class).single() > 0;
+    }
+
+    /**
+     * Drops the check of {@code outcome}, as a statement of its own and never inside an attempt: an attempt has inserted its row,
+     * and two attempts that both hold a row lock of this table and then alter it wait for each other.
+     *
+     * @throws org.springframework.dao.DataAccessException also when another runner has dropped it in the meantime
+     */
+    public void dropOutcomeCheck() {
+        jdbc.sql("ALTER TABLE schema_history DROP CONSTRAINT ck_schema_history_outcome").update();
     }
 
     /**

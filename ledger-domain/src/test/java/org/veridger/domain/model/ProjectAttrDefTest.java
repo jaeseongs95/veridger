@@ -13,6 +13,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
@@ -31,20 +32,15 @@ class ProjectAttrDefTest {
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.model.ProjectAttributesDomainBoundaryTest.projectAttrDefRejectsInvalidFlagsTypeCombinationsMaxCountAndShowWhen()")
     void projectAttrDefRejectsInvalidFlagsTypeCombinationsMaxCountAndShowWhen() {
-        assertThatThrownBy(() -> new ProjectAttrDef("x", "엑스", "X", AttributeFormat.TEXT, null,
-                2, 0, 0, 0, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.OUT_OF_RANGE));
-        assertThatThrownBy(() -> new ProjectAttrDef("x", "엑스", "X", AttributeFormat.TEXT, null,
-                0, -1, 0, 0, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> new ProjectAttrDef("x", "엑스", "X", AttributeFormat.TEXT, null,
-                0, 0, 2, 0, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> new ProjectAttrDef("x", "엑스", "X", AttributeFormat.TEXT, null,
-                0, 0, 0, -1, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))
-                .isInstanceOf(ValidationException.class);
+        assertThat(Expect.brokenRules(new ProjectAttrDef("x", "엑스", "X", AttributeFormat.TEXT, null,
+                2, 0, 0, 0, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))).extracting(ValidationIssue::reason)
+                .contains(ValidationReason.OUT_OF_RANGE);
+        Expect.assertNotStorable(new ProjectAttrDef("x", "엑스", "X", AttributeFormat.TEXT, null,
+                0, -1, 0, 0, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW));
+        Expect.assertNotStorable(new ProjectAttrDef("x", "엑스", "X", AttributeFormat.TEXT, null,
+                0, 0, 2, 0, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW));
+        Expect.assertNotStorable(new ProjectAttrDef("x", "엑스", "X", AttributeFormat.TEXT, null,
+                0, 0, 0, -1, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW));
 
         // Blank English name falls back to Korean name; explicit English name is preserved.
         ProjectAttrDef blankEn = ProjectAttrDef.of("note", "메모", "   ", AttributeFormat.TEXT, null,
@@ -61,40 +57,29 @@ class ProjectAttrDefTest {
         assertThat(nullEn.showWhen()).isEqualTo("test_cases");
 
         // CODE without codeGroup and non-CODE with codeGroup are both rejected.
-        assertThatThrownBy(() -> ProjectAttrDef.of("bad_code", "잘못", "Bad", AttributeFormat.CODE, null,
-                false, false, false, false, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.EXISTS_ONLY_FOR));
-        assertThatThrownBy(() -> ProjectAttrDef.of("bad_text", "잘못", "Bad", AttributeFormat.TEXT, CodeGroup.PROJECT_KIND,
-                false, false, false, false, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.EXISTS_ONLY_FOR));
+        assertThat(Expect.brokenRules(ProjectAttrDef.of("bad_code", "잘못", "Bad", AttributeFormat.CODE, null,
+                false, false, false, false, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))).extracting(ValidationIssue::reason)
+                .contains(ValidationReason.EXISTS_ONLY_FOR);
+        assertThat(Expect.brokenRules(ProjectAttrDef.of("bad_text", "잘못", "Bad", AttributeFormat.TEXT, CodeGroup.PROJECT_KIND,
+                false, false, false, false, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))).extracting(ValidationIssue::reason)
+                .contains(ValidationReason.EXISTS_ONLY_FOR);
 
         // multi requires CODE; main requires multi.
-        assertThatThrownBy(() -> ProjectAttrDef.of("bad_multi", "다중", "Multi", AttributeFormat.TEXT, null,
-                true, false, false, false, 3, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.EXISTS_ONLY_FOR));
-        assertThatThrownBy(() -> ProjectAttrDef.of("bad_main", "대표", "Main", AttributeFormat.CODE, CodeGroup.PROJECT_KIND,
-                false, true, false, false, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.REQUIRED_WHEN_SET));
+        assertThat(Expect.brokenRules(ProjectAttrDef.of("bad_multi", "다중", "Multi", AttributeFormat.TEXT, null,
+                true, false, false, false, 3, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))).extracting(ValidationIssue::reason)
+                .contains(ValidationReason.EXISTS_ONLY_FOR);
+        assertThat(Expect.brokenRules(ProjectAttrDef.of("bad_main", "대표", "Main", AttributeFormat.CODE, CodeGroup.PROJECT_KIND,
+                false, true, false, false, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))).extracting(ValidationIssue::reason)
+                .contains(ValidationReason.REQUIRED_WHEN_SET);
 
         // maxCount bounds [1, 50] on multi CODE attributes.
-        assertThatThrownBy(() -> ProjectAttrDef.of("low_max", "최소", "Low", AttributeFormat.CODE, CodeGroup.PROJECT_KIND,
-                true, false, false, false, 0, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.OUT_OF_RANGE));
-        assertThatThrownBy(() -> ProjectAttrDef.of("high_max", "최대", "High", AttributeFormat.CODE, CodeGroup.PROJECT_KIND,
-                true, false, false, false, ProjectAttrDef.MAX_COUNT_LIMIT + 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.OUT_OF_RANGE));
+        assertThat(Expect.brokenRules(ProjectAttrDef.of("low_max", "최소", "Low", AttributeFormat.CODE, CodeGroup.PROJECT_KIND,
+                true, false, false, false, 0, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))).extracting(ValidationIssue::reason)
+                .contains(ValidationReason.OUT_OF_RANGE);
+        assertThat(Expect.brokenRules(ProjectAttrDef.of("high_max", "최대", "High", AttributeFormat.CODE, CodeGroup.PROJECT_KIND,
+                true, false, false, false, ProjectAttrDef.MAX_COUNT_LIMIT + 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR,
+                NOW))).extracting(ValidationIssue::reason)
+                .contains(ValidationReason.OUT_OF_RANGE);
 
         // showWhen cannot reference the attribute itself.
         assertThatThrownBy(() -> ProjectAttrDef.of("self_ref", "자기참조", "Self", AttributeFormat.FLAG, null,
@@ -174,19 +159,21 @@ class ProjectAttrDefTest {
         assertThat(def("kind", AttributeFormat.CODE, CodeGroup.PROJECT_KIND, true, false, false, false, 50, null, null).maxCount()).isEqualTo(50);
         assertThat(def("kind", AttributeFormat.CODE, CodeGroup.PROJECT_KIND, true, false, false, false, 1, null, null).maxCount()).isEqualTo(1);
         for (int outside : new int[] {0, 51}) {
-            ValidationIssue issue = refusal(() -> def("kind", AttributeFormat.CODE, CodeGroup.PROJECT_KIND, true, false, false, false, outside,
-                    null, null));
+            ValidationIssue issue = Expect.brokenRules(def("kind", AttributeFormat.CODE, CodeGroup.PROJECT_KIND, true, false, false,
+                    false, outside, null, null)).getFirst();
             assertThat(issue.path()).isEqualTo("max_count");
             assertThat(issue.reasonArgs()).containsExactly("1", "50");
         }
-        assertThat(refusal(() -> def("memo", AttributeFormat.TEXT, null, true, false, false, false, 2, null, null)).path())
-                .isEqualTo("multi_use");
+        assertThat(Expect.brokenRules(def("memo", AttributeFormat.TEXT, null, true, false, false, false, 2, null, null)))
+                .extracting(ValidationIssue::path).containsExactly("multi_use");
         assertThat(refusal(() -> def("memo", AttributeFormat.TEXT, null, false, false, false, false, 1, "memo", null)).reason())
                 .isEqualTo(ValidationReason.MUST_DIFFER_FROM);
         assertThat(def("memo", AttributeFormat.TEXT, null, false, false, false, false, 1, " kind ", null).showWhen()).isEqualTo("kind");
-        assertThat(refusal(() -> new ProjectAttrDef("memo", "메모", null, AttributeFormat.TEXT, null, 2, 0, 0, 0, 1, null, null, 1, null, 1,
-                AUTHOR, NOW)).path()).isEqualTo("multi_use");
-        assertThat(refusal(() -> new ProjectAttrDef("memo", "메모", null, AttributeFormat.TEXT, null, 0, 0, 0, -1, 1, null, null, 1, null, 1,
-                AUTHOR, NOW)).path()).isEqualTo("system_flag");
+        assertThat(Expect.brokenRules(new ProjectAttrDef("memo", "메모", null, AttributeFormat.TEXT, null, 2, 0, 0, 0, 1, null,
+                null, 1, null, 1,
+                AUTHOR, NOW))).extracting(ValidationIssue::path).contains("multi_use");
+        assertThat(Expect.brokenRules(new ProjectAttrDef("memo", "메모", null, AttributeFormat.TEXT, null, 0, 0, 0, -1, 1, null,
+                null, 1, null, 1,
+                AUTHOR, NOW))).extracting(ValidationIssue::path).contains("system_flag");
     }
 }

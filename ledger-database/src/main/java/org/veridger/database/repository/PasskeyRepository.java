@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -12,6 +13,7 @@ import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.domain.model.PasskeyUser;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * The passkeys of the owner and the owner as the user entity of WebAuthn, as plain ANSI statements. The credential
@@ -21,6 +23,7 @@ import org.springframework.stereotype.Repository;
  * database ({@code IdentifierComparison}).
  */
 @Repository
+@Validated
 public class PasskeyRepository {
 
     private static final String COLUMNS = "p.credential_id, p.user_id, p.public_key, "
@@ -39,7 +42,7 @@ public class PasskeyRepository {
     }
 
     /** Inserts a new passkey row along with its initial monotonic counter row. */
-    public void insert(OwnerPasskey passkey) {
+    public void insert(@Valid OwnerPasskey passkey) {
         jdbc.sql("INSERT INTO owner_passkey (credential_id, user_id, public_key, signature_count, uv_initialized, "
                 + "backup_eligible, backup_state, transports, attestation_object, label, fingerprint, registered_by, "
                 + "registered_at) VALUES (:id, :user, :key, :count, :uv, :eligible, :state, :transports, :attestation, "

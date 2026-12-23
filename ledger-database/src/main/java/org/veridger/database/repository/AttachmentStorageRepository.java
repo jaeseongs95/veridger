@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -20,9 +21,11 @@ import org.veridger.domain.value.StorageKey;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 
 /** Immutable stored copy rows in {@code attachment_storage}: rev 0 on finish, incremented on each rekey. */
 @Repository
+@Validated
 public class AttachmentStorageRepository {
 
     private static final String CURRENT_FILTER = "NOT EXISTS (SELECT 1 FROM attachment_storage m "
@@ -43,7 +46,7 @@ public class AttachmentStorageRepository {
         this.jdbc = jdbc;
     }
 
-    public void insert(AttachmentStorage storage) {
+    public void insert(@Valid AttachmentStorage storage) {
         jdbc.sql("INSERT INTO attachment_storage (attachment_id, seq, rev, storage_key, key_id, created_at, storage_directory) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?)")
                 .param(storage.attachmentId())

@@ -344,7 +344,7 @@ class StatsHistoryAttentionScopeBoundaryTest {
         WorkRuleId ruleId = WorkRuleId.of("CORE-R-0001");
         ctx.txVoid(() -> {
             workRuleMut.insertNamespace("CORE", org.veridger.domain.workrule.WorkRuleSetKind.SHARED);
-            workRuleMut.insertSet("CORE", org.veridger.domain.workrule.WorkRuleSetKind.SHARED, null, "Core Rules", false);
+            workRuleMut.insertSharedSet("CORE", "Core Rules");
             workRuleMut.insertRule(ruleId.value(), "CORE", 1L, org.veridger.domain.workrule.WorkRuleSetState.ACTIVE);
         });
         IssueRuleLink link = new IssueRuleLink(issue.id(), ruleId, Seed.ALICE);
@@ -355,8 +355,6 @@ class StatsHistoryAttentionScopeBoundaryTest {
         assertThat(ctx.tx(() -> links.remove(issue.id(), ruleId))).isFalse();
 
         // IdAllocator.nextTestCaseNos validation & missing project
-        assertThatThrownBy(() -> ids.nextTestCaseNos(project.code(), 0))
-                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ctx.tx(() -> ids.nextTestCaseNos(ProjectCode.of("NOPE99"), 1)))
                 .isInstanceOf(LookupException.class)
                 .extracting(ex -> ((LookupException) ex).code())

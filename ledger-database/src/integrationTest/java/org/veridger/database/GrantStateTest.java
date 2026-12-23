@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -32,6 +33,7 @@ import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.time.UtcTime;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** REPO-015, REPO-016, REPO-020 and the grant part of SVC-TZ-03. */
@@ -138,6 +140,23 @@ class GrantStateTest {
         });
         assertThat(grants.hasLiveScopeOnProject(project.id(), Scope.VERIFY, NOW)).isFalse();
         assertThat(grants.hasLiveScopeOnProject(other.id(), Scope.VERIFY, NOW)).isTrue();
+    }
+
+    @Test
+    @DisplayName("a grant that is revoked after the clock was set back is revoked, at the time it was given, by its id and by its author")
+    void aGrantIsRevokedAlthoughTheClockWentBack() {
+        Project project = seed.project();
+        SessionGrant one = grant(project, Seed.ALICE, Scope.VERIFY, null);
+        SessionGrant ofAuthor = grant(project, Seed.BOB, Scope.VERIFY, null);
+        Instant before = GRANTED.minusSeconds(1);
+
+        assertThat(ctx.tx(() -> grants.revoke(one.id(), before))).isTrue();
+        assertThat(ctx.tx(() -> grants.revokeLive(Seed.BOB, project.id(), null, before))).isEqualTo(1);
+
+        assertThat(grants.hasLiveScopeOnProject(project.id(), Scope.VERIFY, NOW)).isFalse();
+        assertThat(JdbcClient.create(ctx.pool()).sql("SELECT revoked_at FROM session_grant WHERE id IN (:ids)")
+                .param("ids", List.of(one.id(), ofAuthor.id())).query((rs, _) -> UtcTime.read(rs, "revoked_at")).list())
+                .containsExactly(GRANTED, GRANTED);
     }
 
     @Test

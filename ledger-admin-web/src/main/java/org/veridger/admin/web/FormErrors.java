@@ -8,7 +8,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.veridger.application.validation.ViolationTranslator;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -17,6 +16,7 @@ import org.veridger.domain.value.Token;
 import org.springframework.stereotype.Component;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
+import org.veridger.database.validation.ViolationTranslator;
 
 /**
  * Turns what the binding of a form found wrong (a constraint of the form record that is violated, a field that cannot be

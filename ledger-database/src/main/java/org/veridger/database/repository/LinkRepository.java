@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -27,12 +28,14 @@ import org.veridger.domain.value.TaskId;
 import org.veridger.domain.workrule.WorkRuleId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * The five link tables ({@code issue_task}, {@code issue_spec}, {@code spec_task}, {@code issue_relation},
  * {@code criterion_link}). Links are the only rows deleted (UNLINK; history retains {@code before_data}).
  */
 @Repository
+@Validated
 public class LinkRepository {
 
     private final JdbcClient jdbc;
@@ -94,7 +97,7 @@ public class LinkRepository {
                 .param("spec", spec.value()).param("task", task.value()).update() == 1;
     }
 
-    public boolean add(IssueRelation relation) {
+    public boolean add(@Valid IssueRelation relation) {
         return jdbc.sql("INSERT INTO issue_relation (a, b, kind, created_by) "
                 + "SELECT i.id, :b, :kind, :by FROM issue i WHERE i.id = :a "
                 + "AND NOT EXISTS (SELECT 1 FROM issue_relation x WHERE x.a = :a AND x.b = :b AND x.kind = :kind)")
@@ -105,7 +108,7 @@ public class LinkRepository {
                 .update() == 1;
     }
 
-    public boolean remove(IssueRelation relation) {
+    public boolean remove(@Valid IssueRelation relation) {
         return jdbc.sql("DELETE FROM issue_relation WHERE a = :a AND b = :b AND kind = :kind")
                 .param("a", relation.a().value()).param("b", relation.b().value())
                 .param("kind", relation.relation().value()).update() == 1;
@@ -118,7 +121,7 @@ public class LinkRepository {
     }
 
     public List<IssueRelation> relationsOf(IssueId issue) {
-        // ck_issue_relation_distinct (V4) enforces a <> b, so the two branches are strictly disjoint and each can use its own index
+        // the two ends of a relation are never the same issue (IssueRelation), so the two branches are strictly disjoint and each can use its own index
         return jdbc.sql("SELECT a, b, kind, created_by FROM ("
                 + "SELECT a, b, kind, created_by FROM issue_relation WHERE a = :i "
                 + "UNION ALL "
@@ -139,7 +142,7 @@ public class LinkRepository {
             + "SELECT :key, c.id, :target, :by FROM milestone_criterion c WHERE c.id = :criterion "
             + "AND NOT EXISTS (SELECT 1 FROM criterion_link x WHERE x.link_key = :key)";
 
-    public boolean add(CriterionLink link) {
+    public boolean add(@Valid CriterionLink link) {
         String sql;
         String target;
         if (link.taskId() != null) {
@@ -160,7 +163,7 @@ public class LinkRepository {
                 .update() == 1;
     }
 
-    public boolean remove(CriterionLink link) {
+    public boolean remove(@Valid CriterionLink link) {
         return jdbc.sql("DELETE FROM criterion_link WHERE link_key = :key").param("key", link.linkKey())
                 .update() == 1;
     }

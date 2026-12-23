@@ -2,6 +2,8 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.PositiveOrZero;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -12,19 +14,23 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.OidcTrustState;
+import org.veridger.domain.validation.Between;
 import org.veridger.domain.value.JsonDocument;
 
 /** Plain ANSI SQL persistence for vendor-neutral project CI OIDC trust policies ({@code test_oidc_trust}). */
 @Repository
+@Validated
 public class OidcTrustRepository {
 
     /** Raw database row of {@code test_oidc_trust}; claim rules JSON is parsed by the application layer. */
     public record PolicyRow(String id, String projectId, String label, String issuer, String audience,
-            String subjectPattern, JsonDocument claimRulesJson, int allowSyncFlag, int allowPrivateJwksFlag,
-            @Nullable String refClaim, @Nullable String commitClaim, OidcTrustState state, long version, String createdBy,
-            Instant createdAt, String updatedBy, Instant updatedAt) {
+            String subjectPattern, JsonDocument claimRulesJson, @Between(min = 0, max = 1) int allowSyncFlag,
+            @Between(min = 0, max = 1) int allowPrivateJwksFlag,
+            @Nullable String refClaim, @Nullable String commitClaim, OidcTrustState state,
+            @PositiveOrZero long version, String createdBy, Instant createdAt, String updatedBy, Instant updatedAt) {
     }
 
     private static final String COLUMNS = "id, project_id, label, issuer, audience, subject_pattern, "
@@ -39,7 +45,7 @@ public class OidcTrustRepository {
         this.sql = sql;
     }
 
-    public void insert(PolicyRow row) {
+    public void insert(@Valid PolicyRow row) {
         jdbc.sql("INSERT INTO test_oidc_trust (" + COLUMNS + ") VALUES (:id, :projectId, :label, :issuer, :audience, "
                 + ":subjectPattern, :claimRulesJson, :allowSync, :allowPrivateJwks, :refClaim, :commitClaim, :state, "
                 + ":version, :createdBy, :createdAt, :updatedBy, :updatedAt)")
@@ -63,7 +69,7 @@ public class OidcTrustRepository {
                 .update();
     }
 
-    public boolean update(PolicyRow row, long expectedVersion) {
+    public boolean update(@Valid PolicyRow row, long expectedVersion) {
         return jdbc.sql("UPDATE test_oidc_trust SET label = :label, issuer = :issuer, audience = :audience, "
                 + "subject_pattern = :subjectPattern, claim_rules_json = :claimRulesJson, allow_sync = :allowSync, "
                 + "allow_private_jwks = :allowPrivateJwks, ref_claim = :refClaim, commit_claim = :commitClaim, "

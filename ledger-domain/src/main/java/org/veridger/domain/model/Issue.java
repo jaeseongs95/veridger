@@ -8,7 +8,6 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.ActorId;
@@ -22,6 +21,9 @@ import org.springframework.data.annotation.ReadOnlyProperty;
 import org.springframework.data.annotation.Version;
 import org.springframework.data.relational.core.mapping.InsertOnlyProperty;
 import org.springframework.data.relational.core.mapping.Table;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 
 /**
  * An issue or defect tracked in any domain. {@code caseSeq} increments atomically without bumping {@code version}.
@@ -31,17 +33,20 @@ public record Issue(@Id IssueId id, ProjectId projectId, String title, @Nullable
         @Nullable CodeValue severity, IssueStatus status, @Nullable IssueId mergedInto, @Nullable String symptom,
         @Nullable String rootCause, @Nullable ActorId ownerActorId, @ReadOnlyProperty long caseSeq,
         @Version long version, Instant createdAt, Instant updatedAt,
-        @CreatedBy @InsertOnlyProperty @Nullable ActorId createdBy) {
+        @CreatedBy @InsertOnlyProperty @Nullable ActorId createdBy) implements SelfConsistent {
 
     public Issue {
         symptom = TextRule.emptyToNull(symptom);
         rootCause = TextRule.emptyToNull(rootCause);
-        if ((status == IssueStatus.MERGED) == (mergedInto == null)) {
-            throw ValidationException.invalid("merged_into", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS, "MERGED");
-        }
-        if (Objects.equals(id, mergedInto)) {
-            throw ValidationException.invalid("merged_into", ValidationReason.MUST_NOT_BE_THE_ISSUE_ITSELF);
-        }
+    }
+
+    @Override
+    public List<ValidationIssue> inconsistencies() {
+        return new Inconsistencies()
+                .when((status == IssueStatus.MERGED) == (mergedInto == null), "merged_into",
+                        ValidationReason.SET_EXACTLY_WHEN_STATUS_IS, "MERGED")
+                .when(Objects.equals(id, mergedInto), "merged_into", ValidationReason.MUST_NOT_BE_THE_ISSUE_ITSELF)
+                .list();
     }
 
     /** Verified issues cannot be edited by save, record_deliverable, or record_case until reopened by a reviewer. */

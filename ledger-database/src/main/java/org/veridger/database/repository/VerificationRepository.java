@@ -2,6 +2,8 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -30,6 +32,11 @@ import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.MaxRows;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 
 /**
  * The verification records of the issues, specifications and tasks: written once and never changed (the application account has
@@ -40,11 +47,18 @@ import org.springframework.stereotype.Repository;
  * {@code spec_id}, {@code TASK} is {@code task_id}; the column name is chosen from that fixed set, never from the input.
  */
 @Repository
+@Validated
 public class VerificationRepository {
 
     /** One record as it is stored. */
-    public record Stored(String id, String projectId, long verNo, VerificationVerdict verdict, String methodSummary,
-            @Nullable String environment, Instant performedAt, Instant recordedAt, String createdBy) {
+    public record Stored(String id, String projectId, @Positive long verNo, VerificationVerdict verdict, String methodSummary,
+            @Nullable String environment, Instant performedAt, Instant recordedAt, String createdBy) implements SelfConsistent {
+
+        @Override
+        public List<ValidationIssue> inconsistencies() {
+            return new Inconsistencies()
+                    .when(performedAt.isAfter(recordedAt), "performed_at", ValidationReason.MUST_NOT_BE_IN_FUTURE).list();
+        }
     }
 
     /** One target of a record: {@code ISSUE}, {@code SPEC} or {@code TASK} and its id. */
@@ -52,8 +66,14 @@ public class VerificationRepository {
     }
 
     /** One check item of a record, numbered from 1 in the order it was given, with optional work rule reference. */
-    public record Item(int no, String what, @Nullable String how, @Nullable String expected, @Nullable String actual,
-            CheckOutcome outcome, @Nullable String ruleId, @Nullable Long ruleVerNo) {
+    public record Item(@Positive int no, String what, @Nullable String how, @Nullable String expected, @Nullable String actual,
+            CheckOutcome outcome, @Nullable String ruleId, @Positive @Nullable Long ruleVerNo) implements SelfConsistent {
+
+        @Override
+        public List<ValidationIssue> inconsistencies() {
+            return new Inconsistencies()
+                    .when((ruleId == null) != (ruleVerNo == null), "rule_ver_no", ValidationReason.REQUIRED_WHEN_SET, "rule_id").list();
+        }
 
         public Item(int no, String what, @Nullable String how, @Nullable String expected, @Nullable String actual,
                 CheckOutcome outcome) {
@@ -145,7 +165,7 @@ public class VerificationRepository {
     }
 
     /** Writes a record with its targets, items and evidence attachments. */
-    public void insert(Stored record, List<Target> targets, List<Item> items, Collection<String> attachmentIds) {
+    public void insert(@Valid Stored record, List<Target> targets, List<@Valid Item> items, Collection<String> attachmentIds) {
         jdbc.sql("INSERT INTO verification (id, project_id, ver_no, verdict, method_summary, environment, performed_at, "
                 + "recorded_at, created_by) VALUES (:id, :project, :no, :verdict, :method, :environment, :performed, :recorded, "
                 + ":by)")

@@ -3,8 +3,8 @@
 package org.veridger.domain.model;
 
 import java.time.Instant;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.DeliverableOrigin;
@@ -16,6 +16,9 @@ import org.veridger.domain.value.VisibleText;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.InsertOnlyProperty;
 import org.springframework.data.relational.core.mapping.Table;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 
 /**
  * A universal work deliverable attached to an {@code ISSUE}, {@code SPEC}, or {@code TASK}, with optional
@@ -28,7 +31,7 @@ import org.springframework.data.relational.core.mapping.Table;
 public record Deliverable(@Id Long id, DeliverableTarget targetEntity, String targetId, CodeValue kind,
         String deliverableRef, @Nullable String location, @InsertOnlyProperty String locationKey, String summary,
         @Nullable String checkRef, @Nullable CheckResult checkResult, @Nullable Instant checkedAt,
-        @Nullable String attachmentId, ActorId recordedBy, Instant recordedAt, DeliverableOrigin origin) {
+        @Nullable String attachmentId, ActorId recordedBy, Instant recordedAt, DeliverableOrigin origin) implements SelfConsistent {
 
     /** Non-empty ANSI sentinel stored in {@code location_key} when {@code location} is {@code null}. */
     public static final String NO_LOCATION_KEY = "<none>";
@@ -38,9 +41,13 @@ public record Deliverable(@Id Long id, DeliverableTarget targetEntity, String ta
         locationKey = locationKeyOf(location);
         checkRef = TextRule.emptyToNull(checkRef);
         attachmentId = TextRule.emptyToNull(attachmentId);
-        if (checkResult != null && checkRef == null) {
-            throw ValidationException.invalid("check_ref", ValidationReason.REQUIRED_WHEN_SET, "check_result");
-        }
+    }
+
+    @Override
+    public List<ValidationIssue> inconsistencies() {
+        return new Inconsistencies()
+                .when(checkResult != null && checkRef == null, "check_ref", ValidationReason.REQUIRED_WHEN_SET, "check_result")
+                .list();
     }
 
     /** Derives the non-null, non-empty ANSI uniqueness key for a nullable {@code location}. */

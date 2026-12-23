@@ -4,6 +4,7 @@ package org.veridger.database.support;
 
 import com.zaxxer.hikari.HikariDataSource;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -148,6 +149,15 @@ public final class LedgerTestContext implements AutoCloseable {
 
     public TestClock clock() {
         return clock;
+    }
+
+    /** The names of all beans: for a test about every bean of the context. */
+    public List<String> beanNames() {
+        return List.of(context.getBeanDefinitionNames());
+    }
+
+    public Object bean(String name) {
+        return context.getBean(name);
     }
 
     public <T> T bean(Class<T> type) {

@@ -557,7 +557,10 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                         || !specs.findByParentId(row.id()).isEmpty())) {
                     throw new TransitionException(TransitionCode.PROJECT_MOVE_FORBIDDEN, List.of());
                 }
-                validateSpecParent(ctx, row.id(), after.projectId(), after.parentId());
+                // a specification that names itself is refused by its own rule when it is saved
+                if (!Objects.equals(after.id(), after.parentId())) {
+                    validateSpecParent(ctx, row.id(), after.projectId(), after.parentId());
+                }
                 beforeColumns = editors.columns(row);
                 afterColumns = editors.columns(after);
                 requireChange(mentioned, beforeColumns, afterColumns);

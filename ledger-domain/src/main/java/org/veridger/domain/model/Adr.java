@@ -4,10 +4,15 @@ package org.veridger.domain.model;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AdrStatus;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 import org.veridger.domain.value.AdrId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
@@ -21,7 +26,7 @@ import org.veridger.domain.value.TextRule;
 public record Adr(AdrId id, ProjectId projectId, String title, AdrStatus status, @Nullable String context,
         @Nullable String decision, @Nullable String alternatives, @Nullable String consequences,
         @Nullable Instant decidedAt, @Nullable AdrId supersededBy, @Nullable String ownerActorId,
-        @Nullable String originRef, long version, Instant createdAt, Instant updatedAt, String createdBy) {
+        @Nullable String originRef, long version, Instant createdAt, Instant updatedAt, String createdBy) implements SelfConsistent {
 
     public Adr {
         context = TextRule.emptyToNull(context);
@@ -30,6 +35,18 @@ public record Adr(AdrId id, ProjectId projectId, String title, AdrStatus status,
         consequences = TextRule.emptyToNull(consequences);
         ownerActorId = TextRule.emptyToNull(ownerActorId);
         originRef = TextRule.emptyToNull(originRef);
+    }
+
+    @Override
+    public List<ValidationIssue> inconsistencies() {
+        return new Inconsistencies()
+                .when(id.number() < 1, "id", ValidationReason.MUST_BE_POSITIVE)
+                .when((status == AdrStatus.PROPOSED) == (decidedAt != null), "decided_at", ValidationReason.EXISTS_ONLY_FOR,
+                        "a decided status")
+                .when((status == AdrStatus.SUPERSEDED) == (supersededBy == null), "superseded_by",
+                        ValidationReason.SET_EXACTLY_WHEN_STATUS_IS, AdrStatus.SUPERSEDED.name())
+                .when(Objects.equals(supersededBy, id), "superseded_by", ValidationReason.MUST_DIFFER_FROM, "id")
+                .list();
     }
 
     /** The text of a decided record is kept as it was decided: a change of it is refused. */

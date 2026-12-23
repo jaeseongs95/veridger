@@ -3,7 +3,9 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import java.time.Instant;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,6 +15,9 @@ import org.veridger.admin.app.LedgerSourceProperties;
 import org.veridger.admin.app.Ui;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.database.driver.RegisteredDriver;
+import org.veridger.database.repository.AdminSessionRepository;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
@@ -45,6 +50,17 @@ class ConsoleWiringTest {
         assertThat(context.getBeansOfType(DataSource.class)).hasSize(1);
         assertThat(context.getBeansOfType(RegisteredDriver.class)).as("the driver of the product is not opened by the test").isEmpty();
         assertThat(ui.sourceUrl()).isEqualTo(LedgerSourceProperties.PUBLIC_REPOSITORY);
+    }
+
+    @Test
+    @DisplayName("the constraints of what is stored run in the console: a session time below its minimum is refused at the repository")
+    void theConstraintsRun() {
+        AdminSessionRepository sessions = context.getBean(AdminSessionRepository.class);
+
+        ValidationException refused = catchThrowableOfType(ValidationException.class,
+                () -> sessions.updatePolicy(AdminSessionRepository.MIN_TTL_MINUTES - 1, null, Instant.EPOCH));
+
+        assertThat(refused.issues()).extracting(ValidationIssue::path).containsExactly("ttlValue");
     }
 
     private static ApplicationContextRunner runner() {

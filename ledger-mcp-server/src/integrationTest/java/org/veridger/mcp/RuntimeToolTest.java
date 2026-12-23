@@ -129,8 +129,7 @@ class RuntimeToolTest {
                     CREATE TABLE IF NOT EXISTS code_revision (
                       id INTEGER NOT NULL,
                       revision BIGINT NOT NULL,
-                      CONSTRAINT pk_code_revision PRIMARY KEY (id),
-                      CONSTRAINT ck_code_revision_id CHECK (id = 1)
+                      CONSTRAINT pk_code_revision PRIMARY KEY (id)
                     )
                     """).update();
             database.sql("INSERT INTO code_revision (id, revision) VALUES (1, :revision) ON CONFLICT (id) DO NOTHING")

@@ -67,11 +67,11 @@ class HistoryEntryTest {
     void dom024_historyEntryInvariants() {
         JsonDocument before = JsonDocument.of("{\"version\":1}");
         author(HistoryOp.TRANSITION, "RESOLVED", null, before);
-        Expect.assertInvalid(() -> author(HistoryOp.TRANSITION, null, null, before));
-        Expect.assertInvalid(() -> author(HistoryOp.EDIT, "RESOLVED", null, before));
+        Expect.assertNotStorable(author(HistoryOp.TRANSITION, null, null, before));
+        Expect.assertNotStorable(author(HistoryOp.EDIT, "RESOLVED", null, before));
         author(HistoryOp.CORRECT, null, 7L, null);
-        Expect.assertInvalid(() -> author(HistoryOp.CORRECT, null, null, null));
-        Expect.assertInvalid(() -> author(HistoryOp.EDIT, null, 7L, before));
+        Expect.assertNotStorable(author(HistoryOp.CORRECT, null, null, null));
+        Expect.assertNotStorable(author(HistoryOp.EDIT, null, 7L, before));
         for (HistoryOp op : new HistoryOp[] {HistoryOp.EDIT, HistoryOp.UNLINK}) {
             author(op, null, null, before);
         }
@@ -82,17 +82,17 @@ class HistoryEntryTest {
         Expect.assertInvalid(() -> author(HistoryOp.CORRECT, null, 7L, before));
         ActorId imported = new ImportedActorId("someone-imported");
         entry(HistoryOp.IMPORT, null, null, null, "postgres", imported, ActorAssurance.IMPORTED_LOGIN, "import:42");
-        Expect.assertInvalid(() -> entry(HistoryOp.IMPORT, null, null, null, "postgres", imported,
+        Expect.assertNotStorable(entry(HistoryOp.IMPORT, null, null, null, "postgres", imported,
                 ActorAssurance.IMPORTED_LOGIN, null));
         Expect.assertInvalid(() -> entry(HistoryOp.IMPORT, null, null, before, "postgres", imported,
                 ActorAssurance.IMPORTED_LOGIN, "import:42"));
-        Expect.assertInvalid(() -> entry(HistoryOp.EDIT, null, null, null, "ledger_author", imported,
+        Expect.assertNotStorable(entry(HistoryOp.EDIT, null, null, null, "ledger_author", imported,
                 ActorAssurance.DECLARED, null));
         Expect.assertFailsWith(ValidationCode.REASON_INVALID, () -> new HistoryEntry(null, DomainFixtures.NOW,
                 AuthorId.of("claude:me"), "ledger_author", ActorAssurance.DECLARED, HistoryEntity.ISSUE,
                 "E2E-I-0001", HistoryOp.EDIT, null, null, null, null, "short", null, null, null, REQUEST, null,
                 null));
-        Expect.assertInvalid(() -> entry(HistoryOp.TRANSITION, "VERIFIED", null, before, Channel.AUTHOR.login(),
+        Expect.assertNotStorable(entry(HistoryOp.TRANSITION, "VERIFIED", null, before, Channel.AUTHOR.login(),
                 AuthorId.of("claude:me"), ActorAssurance.DECLARED, null));
         entry(HistoryOp.TRANSITION, "VERIFIED", null, before, Channel.REVIEWER.login(), AuthorId.of("claude:me"),
                 ActorAssurance.DECLARED, null);

@@ -2,9 +2,15 @@
 
 package org.veridger.domain.model;
 
+import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.validation.Between;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 import org.veridger.domain.value.CodeValue;
 
 /**
@@ -13,7 +19,7 @@ import org.veridger.domain.value.CodeValue;
  * {@link #SINGLE}. {@code mainFlag} (1) marks the main code of an attribute that has one.
  */
 public record ProjectAttrValue(String attr, String key, @Nullable CodeGroup group, @Nullable CodeValue code,
-        @Nullable String text, int mainFlag) {
+        @Nullable String text, @Between(min = 0, max = 1) int mainFlag) implements SelfConsistent {
 
     /** The key of the value of an attribute that holds one text value. */
     public static final String SINGLE = "-";
@@ -21,12 +27,17 @@ public record ProjectAttrValue(String attr, String key, @Nullable CodeGroup grou
     public ProjectAttrValue {
         Objects.requireNonNull(attr, "attr");
         Objects.requireNonNull(key, "key");
-        if ((group == null) != (code == null) || (code == null) == (text == null)) {
-            throw new IllegalArgumentException("a value is a code or a text");
-        }
-        if (mainFlag != 0 && mainFlag != 1 || mainFlag == 1 && code == null) {
-            throw new IllegalArgumentException("only a code is main, as 0 or 1");
-        }
+    }
+
+    @Override
+    public List<ValidationIssue> inconsistencies() {
+        return new Inconsistencies()
+                .when((group == null) != (code == null) || (code == null) == (text == null), "value",
+                        ValidationReason.MUST_BE_EXACTLY_ONE_OF, "code", "text")
+                .when(!Objects.equals(key, code == null ? SINGLE : code.value()), "key", ValidationReason.MUST_MATCH,
+                        code == null ? SINGLE : code.value())
+                .when(mainFlag == 1 && code == null, "main_flag", ValidationReason.EXISTS_ONLY_FOR, "a code")
+                .list();
     }
 
     /** Whether this is the main code of its attribute. */

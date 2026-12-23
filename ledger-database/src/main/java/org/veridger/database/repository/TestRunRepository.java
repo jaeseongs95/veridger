@@ -2,6 +2,9 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -19,12 +22,17 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestResultPart;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 
 /**
  * Test runs, their results, per-milestone latest case states, and eager milestone summaries. The files of an open run that hold
@@ -34,23 +42,40 @@ import org.veridger.domain.rule.TestRunState;
  * unlinking and relinking a case never revives stale pre-relink results.
  */
 @Repository
+@Validated
 public class TestRunRepository {
 
     /** One run. */
-    public record Run(String id, String projectId, String milestoneId, long runNo, String runKey,
+    public record Run(String id, String projectId, String milestoneId, @Positive long runNo, String runKey,
             String paramsSha256, @Nullable String environment, TestRunSource source, @Nullable String ciSubject,
-            @Nullable String ciRef, @Nullable String ciCommit, int expectedShards, TestRunState state,
-            @Nullable Long publishSeq, int pass, int fail, int error, int skip, int flaky, String createdBy,
-            Instant createdAt, @Nullable Instant publishedAt, long version) {
+            @Nullable String ciRef, @Nullable String ciCommit, @Positive int expectedShards, TestRunState state,
+            @Nullable Long publishSeq, @PositiveOrZero int pass, @PositiveOrZero int fail, @PositiveOrZero int error,
+            @PositiveOrZero int skip, @PositiveOrZero int flaky, String createdBy, Instant createdAt,
+            @Nullable Instant publishedAt, @PositiveOrZero long version) implements SelfConsistent {
+
+        @Override
+        public List<ValidationIssue> inconsistencies() {
+            boolean published = state == TestRunState.PUBLISHED;
+            return new Inconsistencies()
+                    .when(published == (publishSeq == null), "publish_seq", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS, "PUBLISHED")
+                    .when(published == (publishedAt == null), "published_at", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS, "PUBLISHED")
+                    .list();
+        }
     }
 
     /** One result of a run. */
-    public record Result(String caseId, int shardNo, TestOutcome outcome, boolean flaky, int attempts,
-            @Nullable Long durationMs, @Nullable String message) {
+    public record Result(String caseId, @Positive int shardNo, TestOutcome outcome, boolean flaky,
+            @Positive int attempts, @PositiveOrZero @Nullable Long durationMs, @Nullable String message) implements SelfConsistent {
+
+        @Override
+        public List<ValidationIssue> inconsistencies() {
+            return new Inconsistencies()
+                    .when(flaky && outcome != TestOutcome.PASS, "flaky", ValidationReason.EXISTS_ONLY_FOR, "PASS").list();
+        }
     }
 
     /** The result of one case in a file of a run, with the parts that its test method gave. */
-    public record CaseResult(String caseId, TestCaseResult result) {
+    public record CaseResult(String caseId, @Valid TestCaseResult result) {
     }
 
     /** Where a case of a milestone stands: its latest published result and the publication that wrote it. */
@@ -59,8 +84,9 @@ public class TestRunRepository {
     }
 
     /** The eager 1:1 counts, publication sequence, and lock version of a milestone. */
-    public record Summary(String projectId, String milestoneId, int members, int pass, int fail,
-            int notRun, int waived, long publishSeq, long version) {
+    public record Summary(String projectId, String milestoneId, @PositiveOrZero int members, @PositiveOrZero int pass,
+            @PositiveOrZero int fail, @PositiveOrZero int notRun, @PositiveOrZero int waived, @PositiveOrZero long publishSeq,
+            @PositiveOrZero long version) {
     }
 
     /** The case of the row {@code %s} is linked to the milestone now. */
@@ -190,7 +216,7 @@ public class TestRunRepository {
     }
 
     /** Writes a run as it begins. */
-    public void insertRun(Run r) {
+    public void insertRun(@Valid Run r) {
         Instant publishedAt = r.publishedAt();
         jdbc.sql("INSERT INTO test_run (" + RUN_COLUMNS + ") VALUES (:id, :project, :milestone, :no, :key, :params, "
                 + ":environment, :source, :subject, :ref, :commitSha, :shards, :state, :seq, :pass, :fail, :error, :skip, "
@@ -208,7 +234,7 @@ public class TestRunRepository {
     }
 
     /** A recorded shard of a run: the SHA-256 of its rows and their count. */
-    public record Shard(int shardNo, String payloadSha256, int rowCount) {
+    public record Shard(@Positive int shardNo, String payloadSha256, @PositiveOrZero int rowCount) {
     }
 
     /** The recorded shards of a run, in their order. */
@@ -218,14 +244,15 @@ public class TestRunRepository {
     }
 
     /** Records a shard of a run; false when the shard was already recorded (a resend). */
-    public boolean insertShard(String runId, int shardNo, String payloadSha256, int rows, String uploadedBy, Instant at) {
+    public boolean insertShard(String runId, @Positive int shardNo, String payloadSha256, @PositiveOrZero int rows,
+            String uploadedBy, Instant at) {
         return sqlBuilder.generateInsertUnlessKey("test_run_shard", SHARD_COLUMNS, SHARD_KEY).insert(jdbc, statement -> statement
                 .param("run_id", runId).param("shard_no", shardNo).param("payload_sha256", payloadSha256)
                 .param("row_count", rows).param("uploaded_by", uploadedBy).param("created_at", UtcTime.toDb(at)));
     }
 
     /** Writes the results of a run, {@value #BATCH} rows per batch. */
-    public void insertResults(String runId, List<Result> results) {
+    public void insertResults(String runId, List<@Valid Result> results) {
         batchJdbc.batchUpdate("INSERT INTO test_result (run_id, case_id, shard_no, outcome, flaky_flag, attempts, duration_ms, "
                 + "message) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", results, BATCH, (ps, r) -> {
                     ps.setString(1, runId);
@@ -247,7 +274,7 @@ public class TestRunRepository {
      * @return false when a shard of that number was recorded already (a resend); nothing is merged then
      * @throws IllegalStateException when the run is not open
      */
-    public boolean addShard(String runId, Shard shard, List<CaseResult> results, String uploadedBy, Instant at) {
+    public boolean addShard(String runId, @Valid Shard shard, List<@Valid CaseResult> results, String uploadedBy, Instant at) {
         // the version of the run moves on with each shard, and the row stays held until the transaction ends
         int held = jdbc.sql("UPDATE test_run SET version = version + 1 WHERE id = :id AND state = :open")
                 .param("id", runId).param("open", TestRunState.OPEN.name()).update();
@@ -420,7 +447,8 @@ public class TestRunRepository {
     }
 
     /** Publishes a run guarded by optimistic version and non-PUBLISHED state. */
-    public void publish(Run read, long publishSeq, int pass, int fail, int error, int skip, int flaky, Instant at) {
+    public void publish(@Valid Run read, long publishSeq, @PositiveOrZero int pass, @PositiveOrZero int fail,
+            @PositiveOrZero int error, @PositiveOrZero int skip, @PositiveOrZero int flaky, Instant at) {
         int updated = jdbc.sql("UPDATE test_run SET state = :published, publish_seq = :seq, published_at = :at, "
                 + "pass_count = :pass, fail_count = :fail, error_count = :error, skip_count = :skip, flaky_count = :flaky, "
                 + "version = version + 1 WHERE id = :id AND version = :version AND state <> :published")
@@ -434,7 +462,8 @@ public class TestRunRepository {
     }
 
     /** Moves the state of each validated result of the run forward unless a later {@code publishSeq} already wrote it. */
-    public void applyResults(String project, String milestone, Run run, List<Result> results, long publishSeq, Instant at) {
+    public void applyResults(String project, String milestone, @Valid Run run, List<@Valid Result> results,
+            long publishSeq, Instant at) {
         Map<String, Long> current = new HashMap<>();
         for (List<String> chunk : InLists.chunks(results.stream().map(Result::caseId).toList())) {
             jdbc.sql("SELECT case_id, publish_seq FROM test_case_state WHERE project_id = :project "
@@ -543,7 +572,7 @@ public class TestRunRepository {
     }
 
     /** Moves an unpublished run to another non-PUBLISHED state, guarded by version. */
-    public boolean move(Run read, TestRunState to, int expectedShards) {
+    public boolean move(@Valid Run read, TestRunState to, @Positive int expectedShards) {
         if (to == TestRunState.PUBLISHED) {
             throw new IllegalArgumentException("a run is published by publish");
         }
@@ -555,7 +584,7 @@ public class TestRunRepository {
     }
 
     /** Reopens a refused or abandoned run with no shards. */
-    public boolean reopen(Run read, String paramsSha256, @Nullable String environment) {
+    public boolean reopen(@Valid Run read, String paramsSha256, @Nullable String environment) {
         if (read.state() != TestRunState.FAILED_IMPORT && read.state() != TestRunState.ABANDONED) {
             throw new IllegalArgumentException("only a refused or abandoned run opens again: " + read.id());
         }
@@ -572,7 +601,7 @@ public class TestRunRepository {
      * part, so a case that was unlinked mid-upload leaves no orphaned state row, and the state of a later publication stays. A run
      * of CI leaves the {@code non_ci_} columns as they are.
      */
-    public void applyRun(String project, String milestone, Run run, long publishSeq, Instant at) {
+    public void applyRun(String project, String milestone, @Valid Run run, long publishSeq, Instant at) {
         java.time.LocalDateTime when = Objects.requireNonNull(UtcTime.toDb(at));
         boolean nonCi = run.source() != TestRunSource.CI;
         jdbc.sql(updateStates(nonCi)).param("run", run.id()).param("seq", publishSeq).param("at", when)
@@ -755,7 +784,7 @@ public class TestRunRepository {
     }
 
     /** Advances {@code publish_seq} on a milestone summary under project lock; returns the newly allocated sequence. */
-    public long nextPublishSeq(Summary read) {
+    public long nextPublishSeq(@Valid Summary read) {
         long seq = read.publishSeq() + 1;
         int updated = jdbc.sql("UPDATE test_ms_summary SET publish_seq = :seq, version = version + 1 "
                 + "WHERE project_id = :project AND milestone_id = :milestone AND version = :version")
@@ -778,7 +807,7 @@ public class TestRunRepository {
     }
 
     /** Writes the recomputed counts of a milestone summary, bumping its lock version. */
-    public void putSummary(Summary s) {
+    public void putSummary(@Valid Summary s) {
         jdbc.sql(sqlBuilder.generateUpsert("test_ms_summary", SUMMARY_COLUMNS, SUMMARY_KEY, SUMMARY_UPDATED, "version"))
                 .param("project_id", s.projectId()).param("milestone_id", s.milestoneId())
                 .param("member_count", s.members()).param("pass_count", s.pass())

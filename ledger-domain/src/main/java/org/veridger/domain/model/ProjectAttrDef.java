@@ -3,14 +3,19 @@
 package org.veridger.domain.model;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.validation.Between;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.VisibleText;
@@ -26,9 +31,11 @@ import org.veridger.domain.value.VisibleText;
  * of a project that has none stored. {@code showWhen} names a FLAG attribute: the screens show this one only while that flag is on.
  */
 public record ProjectAttrDef(String name, String nameKo, String nameEn, AttributeFormat type,
-        @Nullable CodeGroup codeGroup, int multiUse, int mainUse, int requiredFlag, int systemFlag, int maxCount,
-        @Nullable String defaultValue, @Nullable String showWhen, int sortOrder, CodeState state, long version,
-        ActorId createdBy, @Nullable Instant createdAt) {
+        @Nullable CodeGroup codeGroup, @Between(min = 0, max = 1) int multiUse, @Between(min = 0, max = 1) int mainUse,
+        @Between(min = 0, max = 1) int requiredFlag, @Between(min = 0, max = 1) int systemFlag,
+        @Between(min = 1, max = ProjectAttrDef.MAX_COUNT_LIMIT) int maxCount, @Nullable String defaultValue,
+        @Nullable String showWhen, int sortOrder, CodeState state, long version, ActorId createdBy,
+        @Nullable Instant createdAt) implements SelfConsistent {
 
     /** The kinds of the project, codes of {@link CodeGroup#PROJECT_KIND}, several, one of them main. */
     public static final String KIND = "kind";
@@ -51,31 +58,11 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
             @Nullable CodeGroup codeGroup, int multiUse, int mainUse, int requiredFlag, int systemFlag, int maxCount,
             @Nullable String defaultValue, @Nullable String showWhen, int sortOrder, @Nullable CodeState state,
             long version, ActorId createdBy, @Nullable Instant createdAt) {
-        checkFlag("multi_use", multiUse);
-        checkFlag("main_use", mainUse);
-        checkFlag("required_flag", requiredFlag);
-        checkFlag("system_flag", systemFlag);
-        boolean multi = multiUse == 1;
-        boolean main = mainUse == 1;
         String checkedAttrName = checkedName("attr_name", name);
         String checkedNameKo = TextRule.ATTRIBUTE_NAME.required("name_ko", nameKo);
         String checkedNameEn = Objects.requireNonNullElse(TextRule.ATTRIBUTE_NAME.optional("name_en", nameEn),
                 checkedNameKo);
         Objects.requireNonNull(type, "type");
-        if ((type == AttributeFormat.CODE) == (codeGroup == null)) {
-            throw ValidationException.invalid("code_group", ValidationReason.EXISTS_ONLY_FOR, AttributeFormat.CODE.name());
-        }
-        if (multi && type != AttributeFormat.CODE) {
-            throw ValidationException.invalid("multi_use", ValidationReason.EXISTS_ONLY_FOR, AttributeFormat.CODE.name());
-        }
-        if (main && !multi) {
-            throw ValidationException.invalid("main_use", ValidationReason.REQUIRED_WHEN_SET, "multi_use");
-        }
-        int resolvedMaxCount = multi ? maxCount : 1;
-        if (resolvedMaxCount < 1 || resolvedMaxCount > MAX_COUNT_LIMIT) {
-            throw ValidationException.invalid("max_count", ValidationReason.OUT_OF_RANGE, "1",
-                    String.valueOf(MAX_COUNT_LIMIT));
-        }
         String resolvedDefault = type == AttributeFormat.CODE
                 ? TextRule.ATTRIBUTE_NAME.optional("default_val", defaultValue)
                 : type.normalize("default_val", TextRule.ATTRIBUTE_NAME.optional("default_val", defaultValue));
@@ -92,7 +79,7 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
         this.mainUse = mainUse;
         this.requiredFlag = requiredFlag;
         this.systemFlag = systemFlag;
-        this.maxCount = resolvedMaxCount;
+        this.maxCount = multiUse == 1 ? maxCount : 1;
         this.defaultValue = resolvedDefault;
         this.showWhen = resolvedShowWhen;
         this.sortOrder = sortOrder;
@@ -111,14 +98,19 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
                 flag(system), maxCount, defaultValue, showWhen, sortOrder, state, version, createdBy, createdAt);
     }
 
-    private static int flag(boolean on) {
-        return on ? 1 : 0;
+    @Override
+    public List<ValidationIssue> inconsistencies() {
+        return new Inconsistencies()
+                .when((type == AttributeFormat.CODE) == (codeGroup == null), "code_group", ValidationReason.EXISTS_ONLY_FOR,
+                        AttributeFormat.CODE.name())
+                .when(multiUse == 1 && type != AttributeFormat.CODE, "multi_use", ValidationReason.EXISTS_ONLY_FOR,
+                        AttributeFormat.CODE.name())
+                .when(mainUse == 1 && multiUse != 1, "main_use", ValidationReason.REQUIRED_WHEN_SET, "multi_use")
+                .list();
     }
 
-    private static void checkFlag(String field, int value) {
-        if (value != 0 && value != 1) {
-            throw ValidationException.invalid(field, ValidationReason.OUT_OF_RANGE, "0", "1");
-        }
+    private static int flag(boolean on) {
+        return on ? 1 : 0;
     }
 
     /** Whether the attribute holds several codes. */

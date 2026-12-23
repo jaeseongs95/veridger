@@ -4,25 +4,19 @@ package org.veridger.application.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.domain.error.ValidationException;
-import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CodeState;
-import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.value.OwnerIdentity;
 
 /** The codes that may be created. */
@@ -36,17 +30,6 @@ class CommonCodeServiceTest {
 
     private static CommonCodeService.CodeCommand command(String group, String code, String state) {
         return new CommonCodeService.CodeCommand(group, code, "이름", "Name", null, null, null, state);
-    }
-
-    @ParameterizedTest
-    @EnumSource(value = LinkKind.class, mode = EnumSource.Mode.EXCLUDE, names = "RELATION")
-    @DisplayName("the token of a structural link cannot become a relation kind")
-    void structuralLinkTokensAreReserved(LinkKind kind) {
-        ValidationIssue issue = catchThrowableOfType(ValidationException.class,
-                () -> service.set(command("RELATION_KIND", kind.token(), "ACTIVE"), OWNER)).issues().getFirst();
-        assertThat(issue.reason()).isEqualTo(ValidationReason.RESERVED_LINK_TOKEN);
-        assertThat(issue.reasonArgs()).containsExactly(kind.token());
-        verify(codes, never()).insert(any());
     }
 
     @Test

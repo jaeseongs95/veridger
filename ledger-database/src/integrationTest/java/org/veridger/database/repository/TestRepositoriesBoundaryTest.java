@@ -229,7 +229,8 @@ class TestRepositoriesBoundaryTest {
         });
         assertThat(waivers.waiverPage(pid, msId, TestWaiverState.REQUESTED, T0.plusSeconds(10), w2, 10))
                 .extracting(TestWaiverRepository.Waiver::id).containsExactly(w1);
-        assertThat(ctx.tx(() -> waivers.decide(w1, 99L, TestWaiverState.APPROVED, Seed.BOB.value(), T0, "stale"))).isFalse();
+        assertThat(ctx.tx(() -> waivers.decide(w1, 99L, new TestWaiverRepository.Decision(TestWaiverState.APPROVED,
+                Seed.BOB.value(), T0, "stale")))).isFalse();
 
         // TestIngestRepository (including nullable milestone_id for project-only MANIFEST_NDJSON):
         String ingId = UUID.randomUUID().toString();
@@ -256,16 +257,7 @@ class TestRepositoriesBoundaryTest {
         assertThatThrownBy(() -> ctx.txVoid(() -> ingests.markFailed(ingId, "2", T0.plusSeconds(60), 1L, "BAD")))
                 .isInstanceOf(IllegalStateException.class);
 
-        // V56 ck_test_case_text CHECK rejects empty title and purpose on INSERT and UPDATE, and domain rejects blank strings
-        var jdbc = ctx.bean(org.springframework.jdbc.core.simple.JdbcClient.class);
-        assertThatThrownBy(() -> ctx.tx(() -> jdbc.sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, "
-                + "title, purpose, test_ref_key, state, version, created_by, created_at, updated_by, updated_at) "
-                + "VALUES (?, ?, 'UNIT', 99, 99, '', 'valid purpose', 'manual:chk1', 'ACTIVE', 0, ?, ?, ?, ?)")
-                .params(code + "-TC-UNIT-0099", pid, Seed.ALICE.value(), java.sql.Timestamp.from(T0),
-                        Seed.ALICE.value(), java.sql.Timestamp.from(T0))
-                .update())).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> ctx.tx(() -> jdbc.sql("UPDATE test_case SET purpose = '' WHERE project_id = ? AND id = ?")
-                .params(pid, c1).update())).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        // The application refuses a title and a purpose that show nothing
         assertThatThrownBy(() -> org.veridger.domain.value.TestCaseText.requiredTitle("   ", "title"))
                 .isInstanceOf(org.veridger.domain.error.ValidationException.class);
         assertThatThrownBy(() -> org.veridger.domain.value.TestCaseText.requiredPurpose("\t\u00A0\n", "purpose"))
@@ -397,7 +389,8 @@ class TestRepositoriesBoundaryTest {
         ctx.txVoid(() -> {
             waivers.insert(new TestWaiverRepository.Waiver(wApproved, pid, msId, c2, TestWaiverKind.FAIL, "approved",
                     TestWaiverState.REQUESTED, Seed.ALICE.value(), T0, null, null, null, 0));
-            assertThat(waivers.decide(wApproved, 0L, TestWaiverState.APPROVED, Seed.BOB.value(), T0, "ok")).isTrue();
+            assertThat(waivers.decide(wApproved, 0L, new TestWaiverRepository.Decision(TestWaiverState.APPROVED,
+                    Seed.BOB.value(), T0, "ok"))).isTrue();
             waivers.insert(new TestWaiverRepository.Waiver(wRequested, pid, msId, c1, TestWaiverKind.NOT_RUN, "pending",
                     TestWaiverState.REQUESTED, Seed.ALICE.value(), T0, null, null, null, 0));
         });

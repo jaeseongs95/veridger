@@ -9,12 +9,15 @@ import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.OAuthOperationalState;
+import org.veridger.domain.validation.Between;
 import org.veridger.domain.value.JsonDocument;
 
 /** Plain ANSI SQL persistence for the singleton {@code oauth_setting} table. */
 @Repository
+@Validated
 public class OAuthSettingRepository {
 
     public record SettingRow(OAuthOperationalState opState, @Nullable Integer dcrEnabledFlag,
@@ -35,8 +38,9 @@ public class OAuthSettingRepository {
                 .single();
     }
 
-    public void update(OAuthOperationalState opState, @Nullable Integer dcrEnabledFlag,
-            @Nullable Integer dcrMaxClients, @Nullable Integer pruneRetentionSec,
+    public void update(OAuthOperationalState opState, @Between(min = 0, max = 1) @Nullable Integer dcrEnabledFlag,
+            @Between(min = 1, max = 10_000) @Nullable Integer dcrMaxClients,
+            @Between(min = 900, max = Integer.MAX_VALUE) @Nullable Integer pruneRetentionSec,
             @Nullable JsonDocument dcrRedirectHostsJson, @Nullable String updatedBy, @Nullable Instant updatedAt) {
         String hostsText = dcrRedirectHostsJson == null ? null : dcrRedirectHostsJson.text();
         jdbc.sql("UPDATE oauth_setting SET op_state = :opState, dcr_enabled = :dcrEnabled, "

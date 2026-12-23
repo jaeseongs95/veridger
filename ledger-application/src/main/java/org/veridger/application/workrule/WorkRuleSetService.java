@@ -40,6 +40,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
+import org.veridger.domain.workrule.RulesRevision;
 import org.veridger.domain.workrule.WorkRuleCanonical;
 import org.veridger.domain.workrule.WorkRuleSetCode;
 import org.veridger.domain.workrule.WorkRuleSetKind;
@@ -102,10 +103,10 @@ public class WorkRuleSetService {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("code " + projectCode.value()), e);
         }
         mut.lockSentinel();
-        mut.insertSet(projectCode.value(), WorkRuleSetKind.PROJECT, projectId.value(), projectCode.value(), false);
+        mut.insertProjectSet(projectCode.value(), projectId.value(), projectCode.value());
         ProjectComposition initial = planner.computeProjectComposition(projectId.value());
         if (initial.sets().isEmpty()) {
-            mut.insertHead(projectId.value(), 0L, null);
+            mut.insertHead(projectId.value(), new RulesRevision(0L, null));
             return;
         }
         planner.requireCompositionWithinLimit(initial);
@@ -116,7 +117,7 @@ public class WorkRuleSetService {
             SetSnapshot s = sets.get(pos);
             mut.insertProjectRevSet(projectId.value(), 1L, pos, s.setCode(), s.revNo(), s.sha256());
         }
-        mut.insertHead(projectId.value(), 1L, initial.sha256());
+        mut.insertHead(projectId.value(), new RulesRevision(1L, initial.sha256()));
     }
 
     /** Creates a new {@code SHARED} rule set. Code shares the namespace with project codes. */
@@ -128,7 +129,7 @@ public class WorkRuleSetService {
         } catch (DuplicateKeyException e) {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("work_rule_set " + code.value()), e);
         }
-        mut.insertSet(code.value(), WorkRuleSetKind.SHARED, null, name, false);
+        mut.insertSharedSet(code.value(), name);
         audit.record(actor, OwnerAction.RULE_SET_EDIT, code.value(), "action=add, name=" + name);
         return new RuleSetView(code.value(), WorkRuleSetKind.SHARED, null, name, false, 0L, WorkRuleSetState.ACTIVE,
                 0L, null, null, 0);
@@ -372,7 +373,7 @@ public class WorkRuleSetService {
             SetSnapshot s = sets.get(pos);
             mut.insertProjectRevSet(projectId, nextRev, pos, s.setCode(), s.revNo(), s.sha256());
         }
-        mut.updateHead(projectId, nextRev, after.sha256());
+        mut.updateHead(projectId, new RulesRevision(nextRev, after.sha256()));
         return new AffectedProjectRev(projectId, nextRev, after.sha256());
     }
 

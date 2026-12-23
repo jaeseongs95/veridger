@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -22,6 +23,7 @@ import org.veridger.domain.value.CodeValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * Common codes. Entries are inserted and updated (names, descriptions, order, state, attributes); there is no delete and the
@@ -33,6 +35,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * writes are visible to the transaction and a rollback can never poison the shared snapshot.
  */
 @Repository
+@Validated
 public class CommonCodeRepository {
 
     private static final String COLUMNS = "code_group, code, name_ko, name_en, description_ko, description_en, "
@@ -147,7 +150,7 @@ public class CommonCodeRepository {
         return bound;
     }
 
-    public void insert(CommonCode code) {
+    public void insert(@Valid CommonCode code) {
         cache.set(null);
         attributeParams(jdbc.sql("INSERT INTO common_code (" + COLUMNS + ") VALUES (:group, :code, :nameKo, :nameEn, "
                 + ":descKo, :descEn, :sortOrder, :state, :direction, :createdBy, " + ATTRIBUTE_PARAMS + ")"),
@@ -187,7 +190,7 @@ public class CommonCodeRepository {
      * there first (or the entry does not exist), and nothing was written. The key and creator stay. Whether a direction may
      * change is the service's rule (see {@code CommonCodeService}).
      */
-    public boolean update(CommonCode code, long expectedVersion) {
+    public boolean update(@Valid CommonCode code, long expectedVersion) {
         cache.set(null);
         return attributeParams(jdbc.sql("UPDATE common_code SET name_ko = :nameKo, name_en = :nameEn, "
                 + "description_ko = :descKo, description_en = :descEn, sort_order = :sortOrder, state = :state, "

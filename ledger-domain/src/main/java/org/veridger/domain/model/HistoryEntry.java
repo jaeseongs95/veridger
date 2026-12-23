@@ -4,6 +4,7 @@ package org.veridger.domain.model;
 
 import java.time.Instant;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -13,12 +14,15 @@ import org.springframework.data.annotation.PersistenceCreator;
 import org.springframework.data.relational.core.mapping.Column;
 import org.springframework.data.relational.core.mapping.Table;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.LifecycleState;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
@@ -30,7 +34,8 @@ import org.veridger.domain.value.VisibleText;
 /**
  * One row of the append-only history. {@code changes} is the diff of the changed fields, {@code beforeData} the
  * full row as it was just before an EDIT, TRANSITION or UNLINK (absent for every other operation and for imported
- * rows). The record is immutable and the invariants of the CHECK constraints of the table are enforced on construction.
+ * rows). The record is immutable. The lengths are checked on construction and the rules between its values, which are Jakarta
+ * constraints, when the row is written: the table itself has no CHECK.
  */
 @Table("history")
 public record HistoryEntry(@Id @Nullable Long id, @Column("occurred_at") Instant at, ActorId authorId, String login,
@@ -38,7 +43,7 @@ public record HistoryEntry(@Id @Nullable Long id, @Column("occurred_at") Instant
         @Nullable String toState, JsonDocument changes, @Nullable JsonDocument beforeData, String reason,
         @Nullable String evidenceUri, @Nullable Sha256 evidenceSha256, @Nullable Long correctsId,
         @Nullable OperationKey operationKey, @Nullable String sourceRef, @Nullable String attachmentId,
-        @Nullable String ownerKey, @Nullable String projectId) {
+        @Nullable String ownerKey, @Nullable String projectId) implements SelfConsistent {
 
     /** The longest {@code entity_id}, in characters (code points): the length of the column {@code history.entity_id}. */
     public static final int MAX_ENTITY_ID_LENGTH = 300;
@@ -97,12 +102,6 @@ public record HistoryEntry(@Id @Nullable Long id, @Column("occurred_at") Instant
             @Nullable Long correctsId, @Nullable OperationKey operationKey, @Nullable String sourceRef,
             @Nullable String attachmentId, @Nullable String ownerKey, @Nullable String projectId) {
         JsonDocument resolvedChanges = changes == null ? JsonDocument.EMPTY_OBJECT : changes;
-        require((op == HistoryOp.TRANSITION) == (toState != null), "to_state", ValidationReason.SET_EXACTLY_FOR,
-                "TRANSITION");
-        require((op == HistoryOp.CORRECT) == (correctsId != null), "corrects_id", ValidationReason.SET_EXACTLY_FOR,
-                "CORRECT");
-        require(!op.importedOnly() || sourceRef != null, "source_ref",
-                ValidationReason.REQUIRED_FOR_IMPORTED_OPERATIONS);
         require(beforeData == null || OPS_WITH_BEFORE_DATA.contains(op), "before_data",
                 ValidationReason.EXISTS_ONLY_FOR, OPS_WITH_BEFORE_DATA_TEXT);
         require(VisibleText.hasVisibleGlyph(entityId)
@@ -117,11 +116,6 @@ public record HistoryEntry(@Id @Nullable Long id, @Column("occurred_at") Instant
         require(VisibleText.hasVisibleGlyph(reason), "reason", ValidationReason.REQUIRED);
         if (sourceRef == null) {
             Reason.requireStoredLength(reason);
-            require(actorAssurance == ActorAssurance.DECLARED && authorId instanceof AuthorId, "actor_assurance",
-                    ValidationReason.NATIVE_ENTRY_NEEDS_DECLARED_AUTHOR);
-            require(op != HistoryOp.TRANSITION || !LifecycleState.isVerification(entity, toState)
-                    || Objects.equals(Channel.REVIEWER.login(), login), "login",
-                    ValidationReason.VERIFICATION_NEEDS_REVIEWER_CHANNEL);
         }
         this.id = id;
         this.at = at;
@@ -144,6 +138,22 @@ public record HistoryEntry(@Id @Nullable Long id, @Column("occurred_at") Instant
         this.attachmentId = attachmentId;
         this.ownerKey = ownerKey;
         this.projectId = projectId;
+    }
+
+    @Override
+    public List<ValidationIssue> inconsistencies() {
+        return new Inconsistencies()
+                .when((op == HistoryOp.TRANSITION) == (toState == null), "to_state", ValidationReason.SET_EXACTLY_FOR,
+                        "TRANSITION")
+                .when((op == HistoryOp.CORRECT) == (correctsId == null), "corrects_id", ValidationReason.SET_EXACTLY_FOR,
+                        "CORRECT")
+                .when(op.importedOnly() && sourceRef == null, "source_ref", ValidationReason.REQUIRED_FOR_IMPORTED_OPERATIONS)
+                .when(sourceRef == null && !(actorAssurance == ActorAssurance.DECLARED && authorId instanceof AuthorId),
+                        "actor_assurance", ValidationReason.NATIVE_ENTRY_NEEDS_DECLARED_AUTHOR)
+                .when(sourceRef == null && op == HistoryOp.TRANSITION && LifecycleState.isVerification(entity, toState)
+                        && !Objects.equals(Channel.REVIEWER.login(), login), "login",
+                        ValidationReason.VERIFICATION_NEEDS_REVIEWER_CHANNEL)
+                .list();
     }
 
     /** Whether this transition records a review decision or withdraws a previous decision. */

@@ -2,6 +2,8 @@
 
 package org.veridger.domain.rule;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.PositiveOrZero;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,8 +23,8 @@ import org.jspecify.annotations.Nullable;
  * @param durationMs how long the parts took in all, when the files tell it
  * @param partCount  how many parts there are, those that are not kept included
  */
-public record TestCaseResult(TestOutcome outcome, boolean flaky, int attempts, @Nullable Long durationMs,
-        @Nullable String message, int partCount, List<TestResultPart> parts) {
+public record TestCaseResult(TestOutcome outcome, boolean flaky, int attempts, @PositiveOrZero @Nullable Long durationMs,
+        @Nullable String message, int partCount, List<@Valid TestResultPart> parts) {
 
     /** The most parts of a case that are kept for one run. */
     public static final int MAX_PARTS = 200;

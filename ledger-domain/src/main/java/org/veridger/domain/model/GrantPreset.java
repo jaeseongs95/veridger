@@ -2,6 +2,7 @@
 
 package org.veridger.domain.model;
 
+import jakarta.validation.constraints.Positive;
 import java.text.Normalizer;
 import java.time.Instant;
 import java.util.EnumSet;
@@ -14,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Scope;
+import org.veridger.domain.validation.Between;
 import org.veridger.domain.value.VisibleText;
 
 /**
@@ -28,8 +30,9 @@ public record GrantPreset(
         String name,
         @Nullable String description,
         List<Scope> scopes,
+        @Between(min = GrantPreset.EXPIRY_DAYS_MIN, max = GrantPreset.EXPIRY_DAYS_MAX, path = "defaultExpiryDays")
         @Nullable Integer defaultExpiryDays,
-        long version,
+        @Positive long version,
         Instant createdAt,
         Instant updatedAt) {
 
@@ -56,7 +59,6 @@ public record GrantPreset(
         Objects.requireNonNull(updatedAt, "updatedAt");
         name = checkedName(name);
         description = checkedDescription(description);
-        checkExpiryDays(defaultExpiryDays);
         // Canonicalize order to Scope.assignable() order and deduplicate
         Set<Scope> present = scopes.isEmpty() ? EnumSet.noneOf(Scope.class) : EnumSet.copyOf(scopes);
         scopes = Scope.assignable().stream().filter(present::contains).toList();
@@ -74,14 +76,6 @@ public record GrantPreset(
     /** The description of a preset as it is stored, {@code null} when it has none. */
     public static @Nullable String checkedDescription(@Nullable String raw) {
         return VisibleText.text("description", raw, false, true, DESCRIPTION_MAX);
-    }
-
-    /** Refuses a default expiry horizon outside {@link #EXPIRY_DAYS_MIN}..{@link #EXPIRY_DAYS_MAX} days. */
-    public static void checkExpiryDays(@Nullable Integer days) {
-        if (days != null && (days < EXPIRY_DAYS_MIN || days > EXPIRY_DAYS_MAX)) {
-            throw ValidationException.invalid("defaultExpiryDays", ValidationReason.OUT_OF_RANGE,
-                    Integer.toString(EXPIRY_DAYS_MIN), Integer.toString(EXPIRY_DAYS_MAX));
-        }
     }
 
     /**

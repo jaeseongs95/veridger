@@ -200,7 +200,8 @@ class IssueStatusTest {
         Issue merged = open.transitioned(IssueStatus.MERGED, LIVE, now);
         assertThat(merged.mergedInto()).isEqualTo(LIVE);
         assertThat(merged.transitioned(IssueStatus.OPEN, null, now).mergedInto()).isNull();
-        Expect.assertInvalid(() -> open.transitioned(IssueStatus.MERGED, null, now));
-        Expect.assertInvalid(() -> merged.transitioned(IssueStatus.OPEN, LIVE, now));
+        Expect.assertNotStorable(open.transitioned(IssueStatus.MERGED, null, now));
+        Expect.assertNotStorable(open.transitioned(IssueStatus.MERGED, open.id(), now));
+        Expect.assertNotStorable(merged.transitioned(IssueStatus.OPEN, LIVE, now));
     }
 }

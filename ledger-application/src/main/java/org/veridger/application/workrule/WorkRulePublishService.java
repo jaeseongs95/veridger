@@ -30,6 +30,7 @@ import org.veridger.database.repository.WorkRuleMutationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.WorkRuleReadRepository.DraftRow;
 import org.veridger.database.repository.WorkRuleReadRepository.HeadRow;
+import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.database.repository.WorkRuleReadRepository.SetRow;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -245,9 +246,9 @@ public class WorkRulePublishService {
         // 2. Insert immutable work_rule_ver (+ phases) and advance work_rule pointers
         for (RuleEntry rule : plan.activeRules()) {
             if (rule.newVersion()) {
-                mut.insertRuleVer(rule.ruleId(), rule.verNo(), rule.level(), rule.role(), rule.kindCode(),
-                        rule.adrRef(), rule.sourceQuote(), rule.overridesRuleId(), rule.sortOrder(), rule.phases(),
-                        rule.title(), rule.body(), publishedBy, now);
+                mut.insertRuleVer(new RuleVerRow(rule.ruleId(), setCode, rule.verNo(), rule.level(), rule.role(),
+                        rule.kindCode(), rule.adrRef(), rule.sourceQuote(), rule.overridesRuleId(), rule.sortOrder(),
+                        rule.phases(), rule.title(), rule.body(), publishedBy, now));
                 if (!rule.insertRuleRow()) {
                     mut.updateRulePointer(rule.ruleId(), rule.verNo(), WorkRuleSetState.ACTIVE);
                 }

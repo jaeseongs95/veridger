@@ -62,7 +62,6 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
-import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.LedgerSession;
@@ -524,7 +523,7 @@ class AdminServicesBranchTest {
     @Test
     @DisplayName("ProjectService and Project model cover duplicate add races, active toggles, no-op edits, concurrent conflicts, and listing")
     void projectServiceAndProjectModelBranches() {
-        // Project 9-arg constructor defaults active=1; out-of-range active values are rejected
+        // Project 9-arg constructor defaults active=1
         Project defaultActive = new Project(PROJECT, ProjectCode.of("PRJ"), "Title", "Display",
                 0L, 0L, 0L, 1L, AuthorId.OWNER);
         assertThat(defaultActive.active()).isEqualTo(1);
@@ -533,16 +532,6 @@ class AdminServicesBranchTest {
         Project inactiveProject = new Project(PROJECT, ProjectCode.of("PRJ"), "Title", "Display",
                 0L, 0L, 0L, 0, 2L, AuthorId.OWNER);
         assertThat(inactiveProject.isActive()).isFalse();
-
-        for (int badActive : new int[] {-1, 2}) {
-            assertThatThrownBy(() -> new Project(PROJECT, ProjectCode.of("PRJ"), "Title", "Display",
-                    0L, 0L, 0L, badActive, 1L, AuthorId.OWNER))
-                    .isInstanceOfSatisfying(ValidationException.class, e -> {
-                        assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
-                        assertThat(e.issues().getFirst().path()).isEqualTo("active");
-                        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
-                    });
-        }
 
         ProjectRepository projects = mock(ProjectRepository.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);

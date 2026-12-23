@@ -31,8 +31,7 @@ class IssueRelationTest {
         assertThat(IssueRelation.Pair.of(two, one, CodeDirection.GIVEN)).isEqualTo(new IssueRelation.Pair(two, one));
         assertThat(IssueRelation.Pair.of(one, two, CodeDirection.GIVEN)).isEqualTo(new IssueRelation.Pair(one, two));
         for (CodeDirection direction : CodeDirection.values()) {
-            Expect.assertInvalid(() -> IssueRelation.Pair.of(one, one, direction));
-            Expect.assertInvalid(() -> IssueRelation.between(one, one, CodeValue.of("same_site"), direction, AuthorId.OWNER));
+            Expect.assertNotStorable(IssueRelation.between(one, one, CodeValue.of("same_site"), direction, AuthorId.OWNER));
         }
         IssueRelation relation = IssueRelation.between(two, one, CodeValue.of("same_site"), CodeDirection.CANONICAL,
                 AuthorId.OWNER);
@@ -60,6 +59,6 @@ class IssueRelationTest {
         assertThat(ab.b()).isEqualTo(I2);
         assertThat(ba.a()).isEqualTo(I2);
         assertThat(ba.b()).isEqualTo(I1);
-        Expect.assertInvalid(() -> IssueRelation.between(I1, I1, kind, CodeDirection.GIVEN, AuthorId.OWNER));
+        Expect.assertNotStorable(IssueRelation.between(I1, I1, kind, CodeDirection.GIVEN, AuthorId.OWNER));
     }
 }

@@ -62,7 +62,8 @@ public class HostKeyStateRepository {
 
     /** Closes one live key; false when it is already closed or does not exist. */
     public boolean close(long id, Instant now) {
-        return jdbc.sql("UPDATE host_key SET revoked_at = :now, label_key = :closed, fingerprint_key = :closed "
+        return jdbc.sql("UPDATE host_key SET revoked_at = " + EndTime.of("registered_at", ":now")
+                + ", label_key = :closed, fingerprint_key = :closed "
                 + "WHERE id = :id AND revoked_at IS NULL")
                 .param("now", UtcTime.toDb(now))
                 .param("closed", HostKey.closedKey(id))

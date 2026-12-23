@@ -68,6 +68,8 @@ import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.rule.ProvidedPreset;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.DurationText;
+import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
 
@@ -637,17 +639,17 @@ public class OAuthScreens {
                 ? tokenPolicyOverrideForm
                 : new TokenPolicyInput(
                         policyOverridden
-                                ? OAuthTokenPolicyService.formatDuration(storedAccessTtl)
-                                : OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.DEFAULT_ACCESS_TTL),
+                                ? DurationText.format(storedAccessTtl)
+                                : DurationText.format(OAuthTokenPolicyService.DEFAULT_ACCESS_TTL),
                         policyOverridden
-                                ? OAuthTokenPolicyService.formatDuration(storedRefreshTtl)
-                                : OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.DEFAULT_REFRESH_TTL));
+                                ? DurationText.format(storedRefreshTtl)
+                                : DurationText.format(OAuthTokenPolicyService.DEFAULT_REFRESH_TTL));
         model.put("tokenPolicy", storedPolicy);
         model.put("tokenPolicyForm", policyForm);
-        model.put("tokenPolicyAccessRange", OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.MIN_ACCESS_TTL)
-                + " – " + OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.MAX_ACCESS_TTL));
-        model.put("tokenPolicyRefreshRange", OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.MIN_REFRESH_TTL)
-                + " – " + OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.MAX_REFRESH_TTL));
+        model.put("tokenPolicyAccessRange", DurationText.format(OAuthTokenLifetimes.MIN_ACCESS)
+                + " – " + DurationText.format(OAuthTokenLifetimes.MAX_ACCESS));
+        model.put("tokenPolicyRefreshRange", DurationText.format(OAuthTokenLifetimes.MIN_REFRESH)
+                + " – " + DurationText.format(OAuthTokenLifetimes.MAX_REFRESH));
         putExtendedConsoleModel(model, query, settingOverrideForm, ceiling);
         return new PageModel(model, sessions);
     }
@@ -692,11 +694,11 @@ public class OAuthScreens {
                                 : Boolean.toString(storedSetting.dcrEnabledFlag() == 1),
                         storedSetting.dcrMaxClients() == null ? "" : Integer.toString(storedSetting.dcrMaxClients()),
                         storedSetting.pruneRetentionSec() == null ? ""
-                                : OAuthTokenPolicyService.formatDuration(
+                                : DurationText.format(
                                         Duration.ofSeconds(storedSetting.pruneRetentionSec())),
                         String.join("\n", storedSetting.dcrRedirectHosts()));
         model.put("settingForm", settingForm);
-        model.put("ceilingPruneRetentionText", OAuthTokenPolicyService.formatDuration(ceiling.pruneRetention()));
+        model.put("ceilingPruneRetentionText", DurationText.format(ceiling.pruneRetention()));
 
         List<OAuthSigningKey> keys = keyAdminService.listAllKeys();
         List<OAuthKeyRequest> pendingKeyReqs = keyAdminService.listPendingRequests();
@@ -705,7 +707,7 @@ public class OAuthScreens {
         model.put("pendingKeyRequests", pendingKeyReqs);
         model.put("recentKeyRequests", recentKeyReqs);
         List<OAuthKeyStore.JwkKey> jwks = keyStore.toJwks(
-                keyBootstrapService.listVerifyingKeys(OAuthTokenPolicyService.MAX_ACCESS_TTL));
+                keyBootstrapService.listVerifyingKeys(OAuthTokenLifetimes.MAX_ACCESS));
         model.put("jwksPreviewJson", json.write(Map.of("keys", jwks)).text());
 
         List<CiToken> ciTokens = ciTokenService.listAll(200);

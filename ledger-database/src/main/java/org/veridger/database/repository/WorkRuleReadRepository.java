@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.constraints.Positive;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -17,7 +18,11 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleLevel;
 import org.veridger.domain.workrule.WorkRulePhase;
@@ -47,10 +52,18 @@ public class WorkRuleReadRepository {
     public record RuleRow(String ruleId, String setCode, long verNo, WorkRuleSetState state, long version) {
     }
 
-    public record RuleVerRow(String ruleId, String setCode, long verNo, WorkRuleLevel level, WorkRuleRole role,
+    public record RuleVerRow(String ruleId, String setCode, @Positive long verNo, WorkRuleLevel level, WorkRuleRole role,
             String kindCode, @Nullable String adrRef, @Nullable String sourceQuote, @Nullable String overridesRuleId,
             int sortOrder, List<WorkRulePhase> phases, String title, String body, String createdBy,
-            Instant createdAt) {
+            Instant createdAt) implements SelfConsistent {
+
+        @Override
+        public List<ValidationIssue> inconsistencies() {
+            return new Inconsistencies()
+                    .when(Objects.equals(overridesRuleId, ruleId), "overrides_rule_id",
+                            ValidationReason.WORK_RULE_OVERRIDE_INVALID, ruleId)
+                    .list();
+        }
 
         public RuleVerRow {
             phases = List.copyOf(phases);

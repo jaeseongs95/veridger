@@ -11,6 +11,7 @@ import org.veridger.domain.value.ActorId;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.AuditorAware;
 import org.springframework.data.jdbc.core.convert.JdbcCustomConversions;
 import org.springframework.data.jdbc.core.mapping.JdbcMappingContext;
@@ -19,6 +20,7 @@ import org.springframework.data.jdbc.repository.config.EnableJdbcAuditing;
 import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories;
 import org.springframework.data.relational.RelationalManagedTypes;
 import org.springframework.data.relational.core.mapping.NamingStrategy;
+import org.veridger.database.validation.LedgerValidationConfiguration;
 
 /**
  * Spring Data JDBC for the ledger: unquoted lower-case identifiers, as in the schema files, the
@@ -28,6 +30,7 @@ import org.springframework.data.relational.core.mapping.NamingStrategy;
 @EnableJdbcRepositories(basePackageClasses = IssueRepository.class)
 @EnableJdbcAuditing(auditorAwareRef = "ledgerAuditorAware")
 @ComponentScan(basePackageClasses = IssueRepository.class)
+@Import(LedgerValidationConfiguration.class)
 public class LedgerJdbcConfiguration extends AbstractJdbcConfiguration {
 
     /**

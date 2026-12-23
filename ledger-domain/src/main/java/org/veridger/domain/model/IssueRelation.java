@@ -2,9 +2,9 @@
 
 package org.veridger.domain.model;
 
+import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.HistoryEntity;
@@ -16,6 +16,9 @@ import org.springframework.data.annotation.CreatedBy;
 import org.springframework.data.relational.core.mapping.Column;
 import org.springframework.data.relational.core.mapping.InsertOnlyProperty;
 import org.springframework.data.relational.core.mapping.Table;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 
 /**
  * A relation between two distinct issues ({@code issue_relation}). Canonical relations sort {@code a < b};
@@ -23,15 +26,19 @@ import org.springframework.data.relational.core.mapping.Table;
  */
 @Table("issue_relation")
 public record IssueRelation(IssueId a, IssueId b, @Column("kind") CodeValue relation,
-        @CreatedBy @InsertOnlyProperty @Nullable ActorId createdBy) implements Link {
+        @CreatedBy @InsertOnlyProperty @Nullable ActorId createdBy) implements Link, SelfConsistent {
 
     public IssueRelation {
         Objects.requireNonNull(a);
         Objects.requireNonNull(b);
         Objects.requireNonNull(relation);
-        if (Objects.equals(a, b)) {
-            throw ValidationException.invalid("b", ValidationReason.MUST_DIFFER_FROM, "a");
-        }
+    }
+
+    @Override
+    public List<ValidationIssue> inconsistencies() {
+        return new Inconsistencies()
+                .when(Objects.equals(a, b), "b", ValidationReason.MUST_DIFFER_FROM, "a")
+                .list();
     }
 
     public static IssueRelation between(IssueId a, IssueId b, CodeValue relation, CodeDirection direction,
@@ -58,9 +65,6 @@ public record IssueRelation(IssueId a, IssueId b, @Column("kind") CodeValue rela
         public Pair {
             Objects.requireNonNull(first);
             Objects.requireNonNull(second);
-            if (Objects.equals(first, second)) {
-                throw ValidationException.invalid("b", ValidationReason.MUST_DIFFER_FROM, "a");
-            }
         }
 
         public static Pair of(IssueId x, IssueId y, CodeDirection direction) {

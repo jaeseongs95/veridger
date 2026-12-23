@@ -86,6 +86,19 @@ class OwnerCommandsTest {
         return audit.getFirst();
     }
 
+    @Test
+    @DisplayName("code-set with a value that only a constraint of the record refuses (a relation kind with the name of a structural link) is LEDGER_REFUSED naming VALIDATION_FAILED (exit 1): the constraints run in the commands too; nothing is stored, no audit row")
+    void theConstraintsRunInTheCommands(Cli cli) {
+        Outcome result = run(cli, "code-set", "RELATION_KIND", "issue_rule", "ko-name");
+
+        assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(result.code()).contains(ErrorCode.LEDGER_REFUSED);
+        assertThat(detailOfFirstRefusal(result)).startsWith("VALIDATION_FAILED");
+        assertThat(database.jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code = 'issue_rule'").query(Integer.class).single())
+                .isZero();
+        assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).isEmpty();
+    }
+
     // CLI-005 ------------------------------------------------------------------------------------------------
 
     @Test

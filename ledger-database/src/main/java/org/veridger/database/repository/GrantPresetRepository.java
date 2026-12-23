@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -16,15 +17,18 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.rule.Scope;
+import org.veridger.domain.validation.Between;
 
 /**
  * Plain ANSI SQL persistence for owner-defined session permission presets ({@code grant_preset} and
  * {@code grant_preset_scope}).
  */
 @Repository
+@Validated
 public class GrantPresetRepository {
 
     private static final String SELECT_JOIN_PREFIX =
@@ -76,7 +80,7 @@ public class GrantPresetRepository {
                 .query(Integer.class).single() > 0;
     }
 
-    public void insert(GrantPreset preset, String nameKey) {
+    public void insert(@Valid GrantPreset preset, String nameKey) {
         jdbc.sql("INSERT INTO grant_preset (preset_id, name, name_key, description, default_expiry_days, version, "
                 + "created_at, updated_at) VALUES (:id, :name, :nameKey, :description, :expiryDays, :version, "
                 + ":createdAt, :updatedAt)")
@@ -97,6 +101,7 @@ public class GrantPresetRepository {
      * same transaction when the version matches.
      */
     public boolean update(String presetId, String name, String nameKey, @Nullable String description,
+            @Between(min = GrantPreset.EXPIRY_DAYS_MIN, max = GrantPreset.EXPIRY_DAYS_MAX, path = "defaultExpiryDays")
             @Nullable Integer defaultExpiryDays, List<Scope> scopes, long expectedVersion, Instant updatedAt) {
         int updated = jdbc.sql("UPDATE grant_preset SET name = :name, name_key = :nameKey, description = :description, "
                 + "default_expiry_days = :expiryDays, version = version + 1, updated_at = :updatedAt "

@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -14,9 +15,14 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthRegistrationKind;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 import org.veridger.domain.value.JsonDocument;
 
 /**
@@ -24,12 +30,22 @@ import org.veridger.domain.value.JsonDocument;
  * dynamically registered clients that no authorization code and no token family refers to.
  */
 @Repository
+@Validated
 public class OAuthClientRepository {
 
     /** Database row of {@code oauth_client}; {@code redirectUrisJson} is parsed/written by the application's JSON mapper. */
     public record ClientRow(String clientId, @Nullable String secretHash, @Nullable String clientName,
             JsonDocument redirectUrisJson, OAuthRegistrationKind registrationKind, OAuthClientAuthMethod authMethod,
-            Instant createdAt, String createdBy, @Nullable Instant revokedAt, @Nullable String revokedBy) {
+            Instant createdAt, String createdBy, @Nullable Instant revokedAt, @Nullable String revokedBy)
+            implements SelfConsistent {
+
+        @Override
+        public List<ValidationIssue> inconsistencies() {
+            return new Inconsistencies()
+                    .when((authMethod == OAuthClientAuthMethod.NONE) == (secretHash != null), "secret_hash",
+                            ValidationReason.SET_EXACTLY_FOR, "an authentication method with a secret")
+                    .list();
+        }
     }
 
     private static final String COLUMNS = "client_id, secret_hash, client_name, redirect_uris_json, reg_kind, "
@@ -65,7 +81,7 @@ public class OAuthClientRepository {
         this.sql = sql;
     }
 
-    public void insert(ClientRow client) {
+    public void insert(@Valid ClientRow client) {
         jdbc.sql("INSERT INTO oauth_client (" + COLUMNS + ") VALUES (:clientId, :secretHash, :clientName, "
                 + ":redirectUrisJson, :regKind, :authMethod, :createdAt, :createdBy, :revokedAt, :revokedBy)")
                 .param("clientId", client.clientId())
@@ -225,7 +241,7 @@ public class OAuthClientRepository {
     }
 
     public boolean revoke(String clientId, Instant revokedAt, String revokedBy) {
-        return jdbc.sql("UPDATE oauth_client SET revoked_at = :at, revoked_by = :by "
+        return jdbc.sql("UPDATE oauth_client SET revoked_at = " + EndTime.of("created_at", ":at") + ", revoked_by = :by "
                 + "WHERE client_id = :id AND revoked_at IS NULL")
                 .param("at", UtcTime.toDb(revokedAt))
                 .param("by", revokedBy)

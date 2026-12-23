@@ -2,6 +2,9 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -21,6 +24,11 @@ import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 
 /**
  * The uploaded files of test results and manifests ({@code test_ingest}) and the stored chunks of their bytes
@@ -29,13 +37,23 @@ import org.springframework.stereotype.Repository;
  * none.
  */
 @Repository
+@Validated
 public class TestIngestRepository {
 
     /** One uploaded file. */
     public record Ingest(String id, String projectId, @Nullable String milestoneId, @Nullable String runId,
-            String fileSha256, long byteSize, TestIngestFormat format, String parserVersion, TestIngestState state,
-            @Nullable Long errorLine, @Nullable String errorText, String createdBy, Instant createdAt,
-            Instant purgeAfter, @Nullable String targetMilestones, boolean unlinkMissing) {
+            String fileSha256, @PositiveOrZero long byteSize, TestIngestFormat format, String parserVersion,
+            TestIngestState state, @Positive @Nullable Long errorLine, @Nullable String errorText, String createdBy,
+            Instant createdAt, Instant purgeAfter, @Nullable String targetMilestones, boolean unlinkMissing)
+            implements SelfConsistent {
+
+        @Override
+        public List<ValidationIssue> inconsistencies() {
+            return new Inconsistencies()
+                    .when(format != TestIngestFormat.MANIFEST_NDJSON && milestoneId == null, "milestone_id",
+                            ValidationReason.REQUIRED_WHEN_SET, "a file of results")
+                    .list();
+        }
 
         public Ingest(String id, String projectId, @Nullable String milestoneId, @Nullable String runId,
                 String fileSha256, long byteSize, TestIngestFormat format, String parserVersion, TestIngestState state,
@@ -47,7 +65,7 @@ public class TestIngestRepository {
     }
 
     /** One stored chunk of the bytes of a file. */
-    public record Chunk(int chunkNo, String storageKey, String keyId, long byteSize, String chunkSha256) {
+    public record Chunk(@PositiveOrZero int chunkNo, String storageKey, String keyId, @PositiveOrZero long byteSize, String chunkSha256) {
     }
 
     /** What the chunks of a file hold so far: their bytes, their count and the SHA-256 of the last one. */
@@ -75,7 +93,7 @@ public class TestIngestRepository {
         this.sqlBuilder = sqlBuilder;
     }
 
-    public void insert(Ingest i) {
+    public void insert(@Valid Ingest i) {
         jdbc.sql("INSERT INTO test_ingest (" + COLUMNS + ") VALUES (:id, :project, :milestone, :run, :sha, :size, :format, "
                 + ":parser, :state, :line, :text, :by, :at, :purge, :targets, :unlink)")
                 .param("id", i.id()).param("project", i.projectId()).param("milestone", i.milestoneId(), Types.VARCHAR)
@@ -197,7 +215,7 @@ public class TestIngestRepository {
      * this request lost) while keeping the transaction usable. A collision on {@code storage_key}
      * ({@code uq_test_ingest_file_key}) still fails with a unique-key error.
      */
-    public boolean insertChunk(String ingestId, Chunk c, Instant at) {
+    public boolean insertChunk(String ingestId, @Valid Chunk c, Instant at) {
         return sqlBuilder.generateInsertUnlessKey("test_ingest_file", CHUNK_COLUMNS, CHUNK_KEY).insert(jdbc,
                 statement -> statement.param("ingest_id", ingestId).param("chunk_no", c.chunkNo())
                         .param("storage_key", c.storageKey()).param("key_id", c.keyId())
@@ -224,7 +242,7 @@ public class TestIngestRepository {
     }
 
     /** The file could not be read; only the line and a short reason are kept, never its content. */
-    public void markFailed(String id, String parserVersion, Instant purgeAfter, @Nullable Long line,
+    public void markFailed(String id, String parserVersion, Instant purgeAfter, @Positive @Nullable Long line,
             @Nullable String text) {
         requireOne(id, jdbc.sql("UPDATE test_ingest SET state = :failed, parser_version = :parser, purge_after = :purge, "
                 + "error_line = :line, error_text = :text WHERE id = :id AND state = :staged")

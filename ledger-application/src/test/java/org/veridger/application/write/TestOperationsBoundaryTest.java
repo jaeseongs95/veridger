@@ -405,7 +405,8 @@ class TestOperationsBoundaryTest {
                 TestWaiverKind.FLAKY, "r", TestWaiverState.REQUESTED, AUTHOR.value(), NOW,
                 null, null, null, 0L);
         when(waivers.find(validUuid)).thenReturn(Optional.of(requested));
-        when(waivers.decide(validUuid, 0L, TestWaiverState.WITHDRAWN, AUTHOR.value(), NOW, "cancel")).thenReturn(false);
+        when(waivers.decide(validUuid, 0L, new TestWaiverRepository.Decision(TestWaiverState.WITHDRAWN, AUTHOR.value(), NOW,
+                "cancel"))).thenReturn(false);
         assertThatThrownBy(() -> withdrawPrep.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
@@ -699,7 +700,8 @@ class TestOperationsBoundaryTest {
                 .thenReturn(Optional.of(TestCases.active("ACME-TC-UNIT-0001", "P1")));
         when(cases.findMilestoneLink("P1", "ACME-TC-UNIT-0001", "M1")).thenReturn(Optional.of(
                 new TestCaseRepository.MilestoneLink("P1", "ACME-TC-UNIT-0001", "M1", false, 0L, AUTHOR.value(), NOW)));
-        when(waivers.decide(wUuid, 0L, TestWaiverState.APPROVED, REVIEWER.value(), NOW, "ok")).thenReturn(false);
+        when(waivers.decide(wUuid, 0L, new TestWaiverRepository.Decision(TestWaiverState.APPROVED, REVIEWER.value(), NOW,
+                "ok"))).thenReturn(false);
         assertThatThrownBy(() -> waiverApprove.execute().apply(ctx(REVIEWER, Channel.REVIEWER)))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));

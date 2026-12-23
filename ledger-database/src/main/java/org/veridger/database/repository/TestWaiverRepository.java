@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -17,6 +18,11 @@ import org.veridger.domain.rule.TestWaiverKind;
 import org.veridger.domain.rule.TestWaiverState;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 
 /**
  * The waivers of single test cases: asked by an author for a case of the plan of a milestone, decided by a reviewer, taken back
@@ -24,6 +30,7 @@ import org.springframework.stereotype.Repository;
  * repository it joins the transaction of its caller and opens none; the callers hold the row of the project.
  */
 @Repository
+@Validated
 public class TestWaiverRepository {
 
     /** One waiver. */
@@ -123,6 +130,17 @@ public class TestWaiverRepository {
                 .query((rs, _) -> row(rs)).list().stream().findFirst();
     }
 
+    /** The decision about a waiver: every state but REQUESTED, which nobody has decided. */
+    public record Decision(TestWaiverState to, String by, Instant at, String reason) implements SelfConsistent {
+
+        @Override
+        public List<ValidationIssue> inconsistencies() {
+            return new Inconsistencies()
+                    .when(to == TestWaiverState.REQUESTED, "state", ValidationReason.EXISTS_ONLY_FOR, "a waiver without a decision")
+                    .list();
+        }
+    }
+
     public void insert(Waiver w) {
         jdbc.sql("INSERT INTO test_case_waiver (" + COLUMNS + ") VALUES (:id, :project, :milestone, :case, :kind, "
                 + ":reason, :state, :by, :at, NULL, NULL, NULL, 0)")
@@ -132,15 +150,12 @@ public class TestWaiverRepository {
                 .param("at", UtcTime.toDb(w.requestedAt())).update();
     }
 
-    /**
-     * Moves a waiver to {@code to}, decided by {@code by} at {@code at} with {@code reason}, if it still has the version
-     * {@code version}; whether it moved.
-     */
-    public boolean decide(String id, long version, TestWaiverState to, String by, Instant at, String reason) {
+    /** Decides a waiver if it still has the version {@code version}; whether it did. */
+    public boolean decide(String id, long version, @Valid Decision decision) {
         return jdbc.sql("UPDATE test_case_waiver SET state = :to, decided_by = :by, decided_at = :at, decide_reason = :reason, "
                 + "version = version + 1 WHERE id = :id AND version = :version")
-                .param("to", to.name()).param("by", by).param("at", UtcTime.toDb(at)).param("reason", reason)
-                .param("id", id).param("version", version).update() == 1;
+                .param("to", decision.to().name()).param("by", decision.by()).param("at", UtcTime.toDb(decision.at()))
+                .param("reason", decision.reason()).param("id", id).param("version", version).update() == 1;
     }
 
     /** Expires standing (REQUESTED or APPROVED) waivers of one case in a milestone. */

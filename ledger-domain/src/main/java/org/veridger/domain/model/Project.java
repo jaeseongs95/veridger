@@ -10,8 +10,7 @@ import org.springframework.data.annotation.ReadOnlyProperty;
 import org.springframework.data.annotation.Version;
 import org.springframework.data.relational.core.mapping.InsertOnlyProperty;
 import org.springframework.data.relational.core.mapping.Table;
-import org.veridger.domain.error.ValidationException;
-import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.validation.Between;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
@@ -22,7 +21,8 @@ import org.veridger.domain.value.TextRule;
  */
 @Table("project")
 public record Project(@Id ProjectId id, ProjectCode code, String title, String displayName, @ReadOnlyProperty long nextIssueNo,
-        @ReadOnlyProperty long nextSpecNo, @ReadOnlyProperty long nextTaskNo, int active, @Version long version,
+        @ReadOnlyProperty long nextSpecNo, @ReadOnlyProperty long nextTaskNo,
+        @Between(min = 0, max = 1) int active, @Version long version,
         @CreatedBy @InsertOnlyProperty @Nullable ActorId createdBy) {
 
     @PersistenceCreator
@@ -32,9 +32,6 @@ public record Project(@Id ProjectId id, ProjectCode code, String title, String d
         this.code = code;
         this.title = TextRule.PROJECT_TITLE.required(title);
         this.displayName = displayName == null ? code.value() : TextRule.PROJECT_NAME.required(displayName);
-        if (active != 0 && active != 1) {
-            throw ValidationException.invalid("active", ValidationReason.OUT_OF_RANGE, "0", "1");
-        }
         this.nextIssueNo = nextIssueNo;
         this.nextSpecNo = nextSpecNo;
         this.nextTaskNo = nextTaskNo;

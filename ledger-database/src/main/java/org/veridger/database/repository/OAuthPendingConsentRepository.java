@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -11,11 +12,13 @@ import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.OAuthPendingConsent;
 
 /** Plain ANSI SQL persistence for pending OAuth consent bindings ({@code oauth_pending_consent}). */
 @Repository
+@Validated
 public class OAuthPendingConsentRepository {
 
     private static final String COLUMNS = "consent_id, client_id, owner_identity, redirect_uri, client_state, "
@@ -29,7 +32,7 @@ public class OAuthPendingConsentRepository {
         this.sql = sql;
     }
 
-    public void insert(OAuthPendingConsent consent) {
+    public void insert(@Valid OAuthPendingConsent consent) {
         jdbc.sql("INSERT INTO oauth_pending_consent (" + COLUMNS + ") VALUES (:consentId, :clientId, :ownerIdentity, "
                 + ":redirectUri, :clientState, :codeChallenge, :resourceUri, :grantedScopes, :createdAt, :expiresAt, "
                 + ":consumedAt)")

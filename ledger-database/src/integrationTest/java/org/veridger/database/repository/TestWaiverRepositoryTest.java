@@ -57,7 +57,8 @@ class TestWaiverRepositoryTest {
     }
 
     private void decide(String id, TestWaiverState to) {
-        assertThat(waivers.decide(id, waivers.find(id).orElseThrow().version(), to, "user:owner", T0.plusSeconds(600), "decided"))
+        assertThat(waivers.decide(id, waivers.find(id).orElseThrow().version(), new TestWaiverRepository.Decision(to,
+                "user:owner", T0.plusSeconds(600), "decided")))
                 .isTrue();
     }
 
@@ -68,8 +69,10 @@ class TestWaiverRepositoryTest {
         Waiver asked = ask(w("w-1"), milestone, cases.getFirst(), T0);
 
         assertThat(waivers.find(w("w-1"))).contains(asked);
-        assertThat(waivers.decide(w("w-1"), 0, TestWaiverState.APPROVED, "user:owner", T0.plusSeconds(60), "known flake")).isTrue();
-        assertThat(waivers.decide(w("w-1"), 0, TestWaiverState.REJECTED, "user:owner", T0.plusSeconds(61), "late")).isFalse();
+        assertThat(waivers.decide(w("w-1"), 0, new TestWaiverRepository.Decision(TestWaiverState.APPROVED, "user:owner",
+                T0.plusSeconds(60), "known flake"))).isTrue();
+        assertThat(waivers.decide(w("w-1"), 0, new TestWaiverRepository.Decision(TestWaiverState.REJECTED, "user:owner",
+                T0.plusSeconds(61), "late"))).isFalse();
         assertThat(waivers.find(w("w-1"))).contains(new Waiver(w("w-1"), project, milestone, cases.getFirst(), TestWaiverKind.FLAKY, "flaky on CI",
                 TestWaiverState.APPROVED, "claude:alice", T0, "user:owner", T0.plusSeconds(60), "known flake", 1));
         assertThat(waivers.find(w("w-2"))).isEmpty();

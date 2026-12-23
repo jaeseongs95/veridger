@@ -2,6 +2,8 @@
 
 package org.veridger.application.write;
 
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validator;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -12,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.Resolution;
@@ -51,6 +54,10 @@ import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.springframework.stereotype.Component;
+import org.veridger.database.validation.ViolationTranslator;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 
 /**
  * Creates or changes an architecture decision record ({@code ledger_adr_save}).
@@ -81,10 +88,11 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     private final IdAllocator ids;
     private final HistoryWriter history;
     private final MilestoneRepository milestones;
+    private final Validator validator;
     private final Clock clock;
 
     public AdrSaveOperation(WriteGate gate, ReceiptService receipts, Rows rows, AdrRepository adrs, IdAllocator ids,
-            HistoryWriter history, MilestoneRepository milestones, Clock clock) {
+            HistoryWriter history, MilestoneRepository milestones, Validator validator, Clock clock) {
         super(gate, receipts, ReceiptOperation.ADR_SAVE, AdrResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -92,6 +100,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         this.ids = ids;
         this.history = history;
         this.milestones = milestones;
+        this.validator = validator;
         this.clock = clock;
     }
 
@@ -117,7 +126,18 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     private record Input(@Nullable AdrId id, @Nullable Long expectedVersion, @Nullable ProjectId project,
             @Nullable String title, Text context, Text decision, Text alternatives, Text consequences, Text owner,
             Text originRef, @Nullable AdrStatus status, List<AdrId> supersedes, @Nullable AdrId supersededBy,
-            List<LinkChange> links) {
+            List<LinkChange> links) implements SelfConsistent {
+
+        /** What the call asks for: a call that names another record but no status would else be ignored. */
+        @Override
+        public List<ValidationIssue> inconsistencies() {
+            return new Inconsistencies()
+                    .when((supersededBy == null) == (status == AdrStatus.SUPERSEDED), "superseded_by",
+                            ValidationReason.SET_EXACTLY_WHEN_STATUS_IS, AdrStatus.SUPERSEDED.name())
+                    .when(supersededBy != null && Objects.equals(supersededBy, id), "superseded_by",
+                            ValidationReason.MUST_DIFFER_FROM, "id")
+                    .list();
+        }
 
         boolean create() {
             return id == null;
@@ -164,6 +184,10 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     @Override
     protected Prepared<AdrResult> prepare(AdrSaveCommand c) {
         Input input = parse(c);
+        Set<ConstraintViolation<Input>> violations = validator.validate(input);
+        if (!violations.isEmpty()) {
+            throw new ViolationTranslator().translate(violations);
+        }
         CanonicalPayload.Fields fields = CanonicalPayload.Fields.empty()
                 .text("title", input.title())
                 .text("context", payload(input.context()))
@@ -216,13 +240,6 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         List<AdrId> supersedes = supersedes(c, id);
         AdrId supersededBy = c.supersededBy() == null || c.supersededBy().isBlank() ? null
                 : AdrId.of(c.supersededBy());
-        if ((supersededBy == null) == (status == AdrStatus.SUPERSEDED)) {
-            throw ValidationException.invalid("superseded_by", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS,
-                    AdrStatus.SUPERSEDED.name());
-        }
-        if (supersededBy != null && Objects.equals(supersededBy, id)) {
-            throw ValidationException.invalid("superseded_by", ValidationReason.MUST_DIFFER_FROM, "id");
-        }
         if (!supersedes.isEmpty() && status != null && status != AdrStatus.ACCEPTED) {
             throw ValidationException.invalid("supersedes", ValidationReason.EXISTS_ONLY_FOR,
                     "status " + AdrStatus.ACCEPTED.name());

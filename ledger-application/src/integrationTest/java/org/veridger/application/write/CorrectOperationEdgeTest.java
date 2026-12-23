@@ -196,7 +196,7 @@ class CorrectOperationEdgeTest {
                     .corrects()).isEqualTo(id);
         }
 
-        // Self-referencing CORRECT row (cycle guard in originRow, satisfies ck_history_correct & fk_history_corrects)
+        // Self-referencing CORRECT row (cycle guard in originRow, satisfies fk_history_corrects)
         long selfId = s.bean(IdAllocator.class).next(Counter.HISTORY);
         s.ctx().jdbc().sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op,

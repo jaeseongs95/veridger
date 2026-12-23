@@ -13,6 +13,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -22,10 +23,20 @@ import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
 import org.veridger.application.oauth.OAuthPruneService;
 import org.veridger.application.oauth.OAuthPruner;
+import org.veridger.application.oauth.OAuthSettingService;
+import org.veridger.application.oauth.OAuthSettingService.UpdateSettingCommand;
+import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
+import org.veridger.application.oauth.OAuthTokenPolicyService;
+import org.veridger.application.oauth.OAuthTokenPolicyService.StoredTokenPolicy;
+import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -84,5 +95,45 @@ class OAuthSettingsBoundsTest {
         assertThatThrownBy(() -> pruner.prune(OAuthPruneService.MIN_RETENTION, 1, 0))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("batchSize and maxBatches must be at least 1");
+    }
+
+    @Test
+    @DisplayName("a token policy outside its bounds, or whose refresh token does not outlive the access token, is refused with the form field and stores nothing")
+    void tokenLifetimesHaveBounds(Scenario s) {
+        OAuthTokenPolicyService policy = s.bean(OAuthTokenPolicyService.class);
+        StoredTokenPolicy before = policy.updatePolicy("2h", "14d", OWNER);
+
+        assertThat(refusal(() -> policy.updatePolicy("30s", "30d", OWNER)))
+                .isEqualTo(new ValidationIssue("accessTokenTtl", ValidationReason.OUT_OF_RANGE, List.of("1m", "1d")));
+        assertThat(refusal(() -> policy.updatePolicy("25h", "30d", OWNER)).path()).isEqualTo("accessTokenTtl");
+        assertThat(refusal(() -> policy.updatePolicy("15m", "4m", OWNER)))
+                .isEqualTo(new ValidationIssue("refreshTokenTtl", ValidationReason.OUT_OF_RANGE, List.of("5m", "365d")));
+        assertThat(refusal(() -> policy.updatePolicy("15m", "366d", OWNER)).reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
+        assertThat(refusal(() -> policy.updatePolicy("6h", "6h", OWNER)))
+                .isEqualTo(new ValidationIssue("refreshTokenTtl", ValidationReason.MUST_EXCEED, List.of("6h")));
+        assertThat(policy.currentStoredPolicy().accessTokenTtl()).isEqualTo(before.accessTokenTtl());
+        assertThat(policy.resetPolicy(OWNER).overridden()).isFalse();
+    }
+
+    @Test
+    @DisplayName("the retention of the cleanup has no upper limit but the one of local.yaml: more than a year is stored; a time that the column cannot hold is refused")
+    void retentionMayBeLongerThanAYear(Scenario s) {
+        OAuthSettingService settings = s.bean(OAuthSettingService.class);
+        YamlCeiling ceiling = new YamlCeiling(true, true, 100, Duration.ofDays(36_500));
+
+        try {
+            assertThat(settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, "366d", null), ceiling, OWNER)
+                    .pruneRetentionSec()).isEqualTo(31_622_400);
+            ValidationIssue tooLong = refusal(() -> settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null,
+                    "30000d", null), ceiling, OWNER));
+            assertThat(tooLong.path()).isEqualTo("prune_retention");
+            assertThat(tooLong.reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
+        } finally {
+            settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, null), ceiling, OWNER);
+        }
+    }
+
+    private static ValidationIssue refusal(ThrowingCallable call) {
+        return Expect.firstIssue(Expect.failure(call, ValidationCode.VALIDATION_FAILED));
     }
 }

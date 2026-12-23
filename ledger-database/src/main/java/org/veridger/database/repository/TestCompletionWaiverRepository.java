@@ -2,6 +2,8 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.PositiveOrZero;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -11,6 +13,7 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * The waivers of the test gate: an issue resolved or a task completed with {@code tests_waived_reason} while cases of its scope
@@ -18,6 +21,7 @@ import org.springframework.stereotype.Repository;
  * transaction of its caller and opens none.
  */
 @Repository
+@Validated
 public class TestCompletionWaiverRepository {
 
     /**
@@ -25,8 +29,9 @@ public class TestCompletionWaiverRepository {
      * when the scope had no milestone to count against), the reason and who gave it.
      */
     public record Waiver(long historyId, String projectId, DeliverableTarget targetEntity, String targetId, String toState,
-            @Nullable String milestoneId, int members, int notRun, int failed, int errored, int skipped,
-            int unstable, String reason, String waivedBy, Instant waivedAt) {
+            @Nullable String milestoneId, @PositiveOrZero int members, @PositiveOrZero int notRun, @PositiveOrZero int failed,
+            @PositiveOrZero int errored, @PositiveOrZero int skipped, @PositiveOrZero int unstable, String reason,
+            String waivedBy, Instant waivedAt) {
 
         /** How many cases of the scope were not met. */
         public int unmet() {
@@ -45,7 +50,7 @@ public class TestCompletionWaiverRepository {
     }
 
     /** Writes the waiver of a completion. */
-    public void insert(Waiver w) {
+    public void insert(@Valid Waiver w) {
         jdbc.sql("INSERT INTO test_completion_waiver (" + COLUMNS + ") VALUES (:history, :project, :entity, :target, "
                 + ":state, :milestone, :members, :notRun, :failed, :errored, :skipped, :unstable, :reason, :by, :at)")
                 .param("history", w.historyId()).param("project", w.projectId()).param("entity", w.targetEntity().name())

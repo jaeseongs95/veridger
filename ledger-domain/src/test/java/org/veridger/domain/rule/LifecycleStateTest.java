@@ -56,7 +56,7 @@ class LifecycleStateTest {
         assertThat(transition("VERIFIED", "OPEN", Channel.AUTHOR).involvesVerification()).isTrue();
         assertThat(transition("OPEN", "DISPUTED", Channel.AUTHOR).involvesVerification()).isFalse();
         assertThat(create().involvesVerification()).isFalse();
-        Expect.assertInvalid(() -> transition("RESOLVED", "VERIFIED", Channel.AUTHOR));
+        Expect.assertNotStorable(transition("RESOLVED", "VERIFIED", Channel.AUTHOR));
     }
 
     @Test
@@ -88,6 +88,6 @@ class LifecycleStateTest {
         assertThat(transition("OPEN", "RESOLVED", Channel.REVIEWER).involvesVerification()).isTrue();
         assertThat(transition("OPEN", "VERIFIED", Channel.REVIEWER).involvesVerification()).isTrue();
         assertThat(transition("OPEN", "RESOLVED", Channel.AUTHOR).involvesVerification()).isFalse();
-        Expect.assertInvalid(() -> transition("OPEN", "VERIFIED", Channel.AUTHOR));
+        Expect.assertNotStorable(transition("OPEN", "VERIFIED", Channel.AUTHOR));
     }
 }

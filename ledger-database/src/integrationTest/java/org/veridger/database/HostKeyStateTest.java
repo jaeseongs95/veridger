@@ -11,7 +11,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.HostKeyRepository;
@@ -115,14 +114,23 @@ class HostKeyStateTest {
     }
 
     @Test
-    @DisplayName("REPO-HK-04 the live key text of a label never equals the closed key text of a row, and a key cannot be closed before it was registered")
+    @DisplayName("REPO-HK-04 the live key text of a label never equals the closed key text of a row")
     void liveAndClosedKeysCannotCollide() {
         assertThat(HostKey.isLabel("revoked:1")).as("a colon is not part of a label").isFalse();
         HostKey key = register(newLabel(), newFingerprint());
         assertThat(key.labelKey()).isEqualTo(key.label()).isNotEqualTo(HostKey.closedKey(key.id()));
-        assertThatThrownBy(() -> ctx.tx(() -> state.close(key.id(), REGISTERED.minusSeconds(1))))
-                .isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(state.findLiveByFingerprint(key.fingerprint())).isPresent();
+    }
+
+    @Test
+    @DisplayName("REPO-HK-06 a key that is closed after the clock was set back is closed, at the time it was registered")
+    void aKeyIsClosedAlthoughTheClockWentBack() {
+        HostKey key = register(newLabel(), newFingerprint());
+
+        assertThat(ctx.tx(() -> state.close(key.id(), REGISTERED.minusSeconds(1)))).isTrue();
+
+        assertThat(state.findLiveByFingerprint(key.fingerprint())).isEmpty();
+        assertThat(state.findAll()).filteredOn(row -> row.id().equals(key.id())).singleElement()
+                .satisfies(row -> assertThat(row.revokedAt()).isEqualTo(REGISTERED));
     }
 
     @Test

@@ -41,6 +41,7 @@ import org.veridger.domain.workrule.WorkRuleId;
 import org.veridger.domain.workrule.WorkRuleLevel;
 import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleProposalId;
+import org.veridger.domain.workrule.WorkRuleProposalTarget;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetCode;
 import org.veridger.domain.workrule.WorkRuleSetKind;
@@ -211,8 +212,9 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
         long seq = mut.nextProposalNo(setCode.value());
         String proposalId = WorkRuleProposalId.of(setCode, seq).value();
         Instant now = clock.instant();
-        mut.insertProposal(proposalId, projectId.value(), setCode.value(), action, targetRuleId, baseVerNo, level, role,
-                kindCode, adrRef, sourceQuote, overridesRuleId, title, body, phases, reason, ctx.author().value(), now);
+        mut.insertProposal(proposalId, projectId.value(), setCode.value(),
+                new WorkRuleProposalTarget(action, targetRuleId, baseVerNo), level, role, kindCode, adrRef, sourceQuote,
+                overridesRuleId, title, body, phases, reason, ctx.author().value(), now);
 
         ChangeSet changes = ChangeSet.empty()
                 .with("set_code", null, setCode.value())

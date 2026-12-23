@@ -2,13 +2,17 @@
 
 package org.veridger.domain.model;
 
+import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.LinkKind;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.TextRule;
@@ -22,7 +26,7 @@ import org.veridger.domain.value.TextRule;
  */
 public record CommonCode(CodeGroup group, CodeValue code, String nameKo, String nameEn, @Nullable String descriptionKo,
         @Nullable String descriptionEn, int sortOrder, CodeState state, CodeDirection direction, ActorId createdBy,
-        CodeAttributes attributes) {
+        CodeAttributes attributes) implements SelfConsistent {
 
     /** A code without attribute values. */
     public CommonCode(CodeGroup group, CodeValue code, @Nullable String nameKo, @Nullable String nameEn,
@@ -47,10 +51,17 @@ public record CommonCode(CodeGroup group, CodeValue code, String nameKo, String 
         this.state = state;
         this.direction = direction == null ? CodeDirection.CANONICAL : direction;
         this.createdBy = createdBy;
-        if (this.direction == CodeDirection.GIVEN && group != CodeGroup.RELATION_KIND) {
-            throw ValidationException.invalid("direction", ValidationReason.EXISTS_ONLY_FOR,
-                    CodeGroup.RELATION_KIND.name());
-        }
+    }
+
+    @Override
+    public List<ValidationIssue> inconsistencies() {
+        return new Inconsistencies()
+                .when(direction == CodeDirection.GIVEN && group != CodeGroup.RELATION_KIND, "direction",
+                        ValidationReason.EXISTS_ONLY_FOR, CodeGroup.RELATION_KIND.name())
+                // the token of a structural link is never looked up as a relation kind, so a code of that name could not be used
+                .when(group == CodeGroup.RELATION_KIND && LinkKind.ofToken(code.value()) != LinkKind.RELATION, "code",
+                        ValidationReason.RESERVED_LINK_TOKEN, code.value())
+                .list();
     }
 
     public boolean active() {

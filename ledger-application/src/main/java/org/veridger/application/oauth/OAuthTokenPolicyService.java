@@ -18,6 +18,8 @@ import org.veridger.database.repository.OAuthTokenPolicyRepository.PolicyRow;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.value.DurationText;
+import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -34,10 +36,6 @@ import org.veridger.domain.value.OwnerIdentity;
 @Transactional
 public class OAuthTokenPolicyService {
 
-    public static final Duration MIN_ACCESS_TTL = Duration.ofMinutes(1);
-    public static final Duration MAX_ACCESS_TTL = Duration.ofHours(24);
-    public static final Duration MIN_REFRESH_TTL = Duration.ofMinutes(5);
-    public static final Duration MAX_REFRESH_TTL = Duration.ofDays(365);
     public static final Duration DEFAULT_ACCESS_TTL = Duration.ofMinutes(15);
     public static final Duration DEFAULT_REFRESH_TTL = Duration.ofDays(30);
 
@@ -94,26 +92,13 @@ public class OAuthTokenPolicyService {
         Objects.requireNonNull(actor, "actor must not be null");
         Duration accessTtl = parseDuration("accessTokenTtl", accessTtlText);
         Duration refreshTtl = parseDuration("refreshTokenTtl", refreshTtlText);
-        if (accessTtl.compareTo(MIN_ACCESS_TTL) < 0 || accessTtl.compareTo(MAX_ACCESS_TTL) > 0) {
-            throw ValidationException.invalid("accessTokenTtl", ValidationReason.OUT_OF_RANGE,
-                    formatDuration(MIN_ACCESS_TTL), formatDuration(MAX_ACCESS_TTL));
-        }
-        if (refreshTtl.compareTo(MIN_REFRESH_TTL) < 0 || refreshTtl.compareTo(MAX_REFRESH_TTL) > 0) {
-            throw ValidationException.invalid("refreshTokenTtl", ValidationReason.OUT_OF_RANGE,
-                    formatDuration(MIN_REFRESH_TTL), formatDuration(MAX_REFRESH_TTL));
-        }
-        if (refreshTtl.compareTo(accessTtl) <= 0) {
-            throw ValidationException.invalid("refreshTokenTtl", ValidationReason.MUST_EXCEED,
-                    formatDuration(accessTtl));
-        }
 
         // Acquire Counter.OWNER_AUDIT lock first via recordFirst so concurrent policy updates serialize before reading `before`.
-        String newLabel = formatDuration(accessTtl) + "/" + formatDuration(refreshTtl);
+        String newLabel = DurationText.format(accessTtl) + "/" + DurationText.format(refreshTtl);
         Instant now = clock.instant();
         return audit.recordFirst(actor, OwnerAction.OAUTH_TTL_SET, "oauth-token-policy", () -> {
             PolicyRow before = repository.readPolicy();
-            repository.updatePolicy(Math.toIntExact(accessTtl.getSeconds()), Math.toIntExact(refreshTtl.getSeconds()),
-                    actor.value(), now);
+            repository.updatePolicy(new OAuthTokenLifetimes(accessTtl, refreshTtl), actor.value(), now);
             return new ChangeOutcome(before, new StoredTokenPolicy(accessTtl, refreshTtl, actor.value(), now));
         }, outcome -> "old=" + formatPair(outcome.before()) + " new=" + newLabel).saved();
     }
@@ -127,7 +112,7 @@ public class OAuthTokenPolicyService {
         Instant now = clock.instant();
         return audit.recordFirst(actor, OwnerAction.OAUTH_TTL_SET, "oauth-token-policy", () -> {
             PolicyRow before = repository.readPolicy();
-            repository.updatePolicy(null, null, actor.value(), now);
+            repository.updatePolicy(null, actor.value(), now);
             return new ChangeOutcome(before, new StoredTokenPolicy(null, null, actor.value(), now));
         }, outcome -> "old=" + formatPair(outcome.before()) + " new=config-default").saved();
     }
@@ -170,22 +155,6 @@ public class OAuthTokenPolicyService {
         }
     }
 
-    /** Formats a positive whole-second duration concisely using the largest exact unit ({@code d}, {@code h}, {@code m}, {@code s}). */
-    public static String formatDuration(Duration duration) {
-        Objects.requireNonNull(duration, "duration must not be null");
-        long seconds = duration.getSeconds();
-        if (seconds > 0 && seconds % 86_400L == 0) {
-            return (seconds / 86_400L) + "d";
-        }
-        if (seconds > 0 && seconds % 3600L == 0) {
-            return (seconds / 3600L) + "h";
-        }
-        if (seconds > 0 && seconds % 60L == 0) {
-            return (seconds / 60L) + "m";
-        }
-        return seconds + "s";
-    }
-
     private static StoredTokenPolicy toStored(PolicyRow row) {
         Duration access = row.accessTtlSeconds() == null ? null : Duration.ofSeconds(row.accessTtlSeconds());
         Duration refresh = row.refreshTtlSeconds() == null ? null : Duration.ofSeconds(row.refreshTtlSeconds());
@@ -196,7 +165,7 @@ public class OAuthTokenPolicyService {
         if (row.accessTtlSeconds() == null || row.refreshTtlSeconds() == null) {
             return "config-default";
         }
-        return formatDuration(Duration.ofSeconds(row.accessTtlSeconds())) + "/"
-                + formatDuration(Duration.ofSeconds(row.refreshTtlSeconds()));
+        return DurationText.format(Duration.ofSeconds(row.accessTtlSeconds())) + "/"
+                + DurationText.format(Duration.ofSeconds(row.refreshTtlSeconds()));
     }
 }

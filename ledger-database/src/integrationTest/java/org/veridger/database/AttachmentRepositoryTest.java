@@ -25,7 +25,6 @@ import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 
 /**
@@ -146,20 +145,16 @@ class AttachmentRepositoryTest {
 
     /** (V27): the counters of the quota gate are changed by delta, replaced as a whole and refused below zero. */
     @Test
-    @DisplayName("the quota counters change by delta, move bytes from open to kept and refuse a negative value")
-    void theQuotaCountersChangeByDeltaAndStayNonNegative(LedgerTestContext ctx) {
+    @DisplayName("the quota counters change by delta, and move bytes from open to kept")
+    void theQuotaCountersChangeByDelta(LedgerTestContext ctx) {
         UploadStagingRepository uploads = ctx.bean(UploadStagingRepository.class);
         QuotaCounters start = uploads.quotaCounters();
 
         ctx.txVoid(() -> uploads.addStagingBytes(300L));
         assertThat(uploads.quotaCounters()).isEqualTo(new QuotaCounters(start.stagingBytes() + 300L, start.keptBytes()));
         ctx.txVoid(() -> uploads.moveStagingToKept(200L));
-        QuotaCounters moved = new QuotaCounters(start.stagingBytes() + 100L, start.keptBytes() + 200L);
-        assertThat(uploads.quotaCounters()).isEqualTo(moved);
-
-        assertThatThrownBy(() -> ctx.txVoid(() -> uploads.addStagingBytes(-(start.stagingBytes() + 101L))))
-                .as("a counter below zero is refused by the CHECK of the schema").isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(uploads.quotaCounters()).as("and the refused change left nothing behind").isEqualTo(moved);
+        assertThat(uploads.quotaCounters())
+                .isEqualTo(new QuotaCounters(start.stagingBytes() + 100L, start.keptBytes() + 200L));
 
         ctx.txVoid(() -> uploads.setQuotaCounters(start));
         assertThat(uploads.quotaCounters()).isEqualTo(start);

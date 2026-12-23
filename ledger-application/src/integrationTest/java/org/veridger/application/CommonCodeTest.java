@@ -45,11 +45,13 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.testing.TestOwners;
 
@@ -370,5 +372,20 @@ class CommonCodeTest {
                 .sql("SELECT detail FROM owner_audit WHERE operation = 'CODE_SET' AND subject = :subject ORDER BY id DESC LIMIT 1")
                 .param("subject", subject).query(String.class).single();
         assertThat(latestDetail).contains("attributes=atrb01").contains("affected_projects=2");
+    }
+
+    @Test
+    @DisplayName("the token of a structural link cannot become a relation kind")
+    void structuralLinkTokensAreReserved(Scenario s) {
+        CommonCodeService codes = s.bean(CommonCodeService.class);
+        for (LinkKind kind : LinkKind.values()) {
+            if (kind != LinkKind.RELATION) {
+                ValidationIssue issue = Expect.firstIssue(Expect.failure(() -> codes.set(code("RELATION_KIND", kind.token()),
+                        TestOwners.OWNER), ValidationCode.VALIDATION_FAILED));
+                assertThat(issue.path()).isEqualTo("code");
+                assertThat(issue.reason()).isEqualTo(ValidationReason.RESERVED_LINK_TOKEN);
+                assertThat(issue.reasonArgs()).containsExactly(kind.token());
+            }
+        }
     }
 }

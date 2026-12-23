@@ -142,8 +142,8 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
             throw Rows.versionConflict("test_waiver", w.id(), expectedVersion, w.version());
         }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        if (!waivers.decide(w.id(), w.version(), TestWaiverState.WITHDRAWN, ctx.author().value(), now,
-                Objects.requireNonNull(r.reason()))) {
+        if (!waivers.decide(w.id(), w.version(), new TestWaiverRepository.Decision(TestWaiverState.WITHDRAWN, ctx.author().value(), now,
+                Objects.requireNonNull(r.reason())))) {
             long current = waivers.find(w.id()).map(TestWaiverRepository.Waiver::version).orElse(-1L);
             throw Rows.versionConflict("test_waiver", w.id(), expectedVersion, current);
         }

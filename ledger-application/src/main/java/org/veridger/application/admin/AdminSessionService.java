@@ -59,9 +59,9 @@ public class AdminSessionService {
     /** Default session lifetime: 1 day (1440 minutes). */
     public static final int DEFAULT_TTL_MINUTES = 1440;
     /** Minimum allowed session lifetime: 15 minutes. */
-    public static final int MIN_TTL_MINUTES = 15;
+    public static final long MIN_TTL_MINUTES = AdminSessionRepository.MIN_TTL_MINUTES;
     /** Maximum allowed session lifetime: 30 days (43200 minutes). */
-    public static final int MAX_TTL_MINUTES = 43_200;
+    public static final long MAX_TTL_MINUTES = AdminSessionRepository.MAX_TTL_MINUTES;
     /** Short grace period for concurrent same-client requests hitting a just-rotated token. */
     public static final Duration ROTATION_GRACE = Duration.ofSeconds(5);
     /** Minimum interval between persisting {@code last_seen_at} updates on active sessions. */
@@ -187,14 +187,7 @@ public class AdminSessionService {
 
     public SessionPolicy updatePolicy(int value, @Nullable String unit, OwnerIdentity actor) {
         int multiplier = unitMultiplier(unit);
-        if (value < 1) {
-            throw invalidRange();
-        }
-        long computed = (long) value * multiplier;
-        if (computed < MIN_TTL_MINUTES || computed > MAX_TTL_MINUTES) {
-            throw invalidRange();
-        }
-        int totalMinutes = Math.toIntExact(computed);
+        long totalMinutes = (long) value * multiplier;
         // the first write: the audit counter, before the policy row and the family rows (the order of the locks above);
         // a refusal below rolls the audit row back with the rest
         audit.record(actor, OwnerAction.SESSION_POLICY_SET, "admin-session", "ttlMinutes=" + totalMinutes);
@@ -204,7 +197,7 @@ public class AdminSessionService {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("admin-session-policy", "1"));
         }
         capLiveExpiries(Duration.ofMinutes(Math.min(inForce, totalMinutes)), now);
-        return new SessionPolicy(totalMinutes, actor.value(), now);
+        return new SessionPolicy(Math.toIntExact(totalMinutes), actor.value(), now);
     }
 
     /**
@@ -536,11 +529,6 @@ public class AdminSessionService {
                 .orElseThrow(() -> ValidationException.invalid("ttlUnit", ValidationReason.UNKNOWN_VALUE,
                         AdminSessionTtlUnit.wireValues(), String.valueOf(unit)))
                 .minutes();
-    }
-
-    private static ValidationException invalidRange() {
-        return ValidationException.invalid("ttlValue", ValidationReason.OUT_OF_RANGE, String.valueOf(MIN_TTL_MINUTES),
-                String.valueOf(MAX_TTL_MINUTES));
     }
 
     private static String normalizeClientFamily(@Nullable String clientFamily) {

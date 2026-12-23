@@ -105,9 +105,6 @@ class ConstraintTest {
         assertThatThrownBy(() -> jdbc.sql("INSERT INTO criterion_link (link_key, criterion_id, task_id, created_by) "
                 + "VALUES (:key, :c, :t, 'user:owner')").param("key", link.linkKey()).param("c", c.id().value())
                 .param("t", task.id().value()).update()).isInstanceOf(DuplicateKeyException.class);
-        assertThatThrownBy(() -> jdbc.sql("INSERT INTO criterion_link (link_key, criterion_id, created_by) "
-                + "VALUES ('k', :c, 'user:owner')").param("c", c.id().value()).update())
-                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @DisplayName("REPO-022: deliverable is unique per target kind and ref")
@@ -175,9 +172,6 @@ class ConstraintTest {
                         tuple(i2.id(), i1.id(), "blocks"));
         assertThat(links.countRelations(CodeValue.of("blocks"))).isEqualTo(2);
         assertThat(links.countRelations(sameSite)).isEqualTo(1);
-        assertThatThrownBy(() -> jdbc.sql("INSERT INTO issue_relation (a, b, kind, created_by) VALUES (:a, :a, "
-                + "'x', 'user:owner')").param("a", i1.id().value()).update())
-                .as("the two ends are two different issues").isInstanceOf(DataIntegrityViolationException.class);
         assertThat(ctx.tx(() -> links.add(new IssueTaskLink(i1.id(), task.id(), BY)))).isTrue();
         assertThat(ctx.tx(() -> links.add(new IssueTaskLink(i1.id(), task.id(), BY)))).isFalse();
         assertThat(links.tasksOf(i1.id())).hasSize(1);
@@ -187,7 +181,7 @@ class ConstraintTest {
         assertThat(links.tasksOfSpec(spec.id())).containsExactly(task.id().value());
     }
 
-    private enum BrokenRow {
+    private enum OrphanRow {
         ORPHAN_TASK("INSERT INTO task (id, id_key, project_id, title, purpose, success_condition, state, version, created_at, "
                 + "updated_at, created_by) VALUES ('ORPHAN-T', 'ORPHAN-T', 'nope', 't', 'p', 's', 'PLANNED', 1, "
                 + "TIMESTAMP '2026-11-05 10:00:00', TIMESTAMP '2026-11-05 10:00:00', 'user:owner')"),
@@ -215,21 +209,19 @@ class ConstraintTest {
         ORPHAN_HISTORY_CORRECTION("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, "
                 + "reason, corrects_id, operation_key) VALUES (990003, TIMESTAMP '2026-11-05 10:00:00', "
                 + "'claude:a', 'ledger_author', 'DECLARED', 'ISSUE', 'X', 'CORRECT', '{}', "
-                + "'a reason of length', 424242, '11111111-1111-1111-1111-111111111111')"),
-        ISSUE_MERGED_WITHOUT_TARGET("UPDATE issue SET status = 'MERGED' WHERE id = :issue"),
-        ISSUE_MERGED_INTO_SELF("UPDATE issue SET merged_into = id WHERE id = :issue");
+                + "'a reason of length', 424242, '11111111-1111-1111-1111-111111111111')");
 
         private final String sql;
 
-        BrokenRow(String sql) {
+        OrphanRow(String sql) {
             this.sql = sql;
         }
     }
 
-    @DisplayName("REPO-022: a child without its parent or an impossible row is refused with class23")
+    @DisplayName("REPO-022: a child without its parent is refused with class23")
     @ParameterizedTest
-    @EnumSource(BrokenRow.class)
-    void repo022_aChildWithoutItsParentOrAnImpossibleRowIsRefusedWithClass23(BrokenRow row) {
+    @EnumSource(OrphanRow.class)
+    void repo022_aChildWithoutItsParentIsRefusedWithClass23(OrphanRow row) {
         Issue issue = seed.issue(seed.project(), 1, "host", LedgerTestContext.START);
         Throwable thrown = catchThrowable(() -> jdbc.sql(row.sql).param("issue", issue.id().value()).update());
         assertThat(thrown).isInstanceOf(DataIntegrityViolationException.class);

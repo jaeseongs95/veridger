@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -11,11 +12,13 @@ import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.CiExchangeToken;
 
 /** Plain ANSI SQL persistence for short-lived OIDC exchange tokens ({@code test_ci_exchange}). */
 @Repository
+@Validated
 public class CiExchangeTokenRepository {
 
     private static final String COLUMNS = "id, trust_id, project_id, token_hash, allowed_scopes, "
@@ -29,7 +32,7 @@ public class CiExchangeTokenRepository {
         this.sql = sql;
     }
 
-    public void insert(CiExchangeToken token) {
+    public void insert(@Valid CiExchangeToken token) {
         jdbc.sql("INSERT INTO test_ci_exchange (" + COLUMNS + ") VALUES (:id, :trustId, :projectId, :tokenHash, "
                 + ":allowedScopes, :ciSubject, :ciRef, :ciCommit, :createdAt, :expiresAt, :revokedAt)")
                 .param("id", token.id())

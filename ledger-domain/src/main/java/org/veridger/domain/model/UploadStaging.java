@@ -2,6 +2,7 @@
 
 package org.veridger.domain.model;
 
+import jakarta.validation.constraints.PositiveOrZero;
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.UploadState;
@@ -13,16 +14,16 @@ import org.veridger.domain.value.StorageKey;
 public record UploadStaging(
         String id,
         String attachmentId,
-        int seq,
+        @PositiveOrZero int seq,
         AuthorId owner,
         String operationKey,
         String fileName,
         String mediaType,
-        long declaredSize,
+        @PositiveOrZero long declaredSize,
         Sha256 declaredSha256,
-        long receivedBytes,
-        long storedBytes,
-        long nextSequence,
+        @PositiveOrZero long receivedBytes,
+        @PositiveOrZero long storedBytes,
+        @PositiveOrZero long nextSequence,
         @Nullable Sha256 lastChunkSha256,
         StorageKey storageKey,
         String keyId,

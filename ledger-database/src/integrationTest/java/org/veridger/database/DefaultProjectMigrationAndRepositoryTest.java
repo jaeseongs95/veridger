@@ -56,9 +56,7 @@ class DefaultProjectMigrationAndRepositoryTest {
         schema.allowUsage(appAccount);
         TestSchemaServices.grants(schema.dataSource()).apply(appAccount);
 
-        // Singleton CHECK (id = 1) and FK constraints
-        assertThatThrownBy(() -> ownerJdbc.sql("INSERT INTO default_project (id, project_id) VALUES (2, NULL)").update())
-                .isInstanceOf(DataIntegrityViolationException.class);
+        // The project must exist
         assertThatThrownBy(() -> ownerJdbc.sql("UPDATE default_project SET project_id = 'unknown' WHERE id = 1").update())
                 .isInstanceOf(DataIntegrityViolationException.class);
 

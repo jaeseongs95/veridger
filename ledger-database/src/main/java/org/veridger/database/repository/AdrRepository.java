@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -14,6 +15,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.rule.AdrStatus;
@@ -27,6 +29,7 @@ import org.veridger.domain.value.ProjectId;
  * joins the transaction of the service that calls it and opens none.
  */
 @Repository
+@Validated
 public class AdrRepository {
 
     /**
@@ -103,7 +106,7 @@ public class AdrRepository {
     }
 
     /** Inserts a new record (version 0). */
-    public void insert(Adr adr) {
+    public void insert(@Valid Adr adr) {
         jdbc.sql("INSERT INTO adr (" + COLUMNS + ") VALUES (:id, :project, :no, :title, :status, :context, :decision, "
                 + ":alternatives, :consequences, :decidedAt, :supersededBy, :owner, :originRef, :version, :createdAt, "
                 + ":updatedAt, :createdBy)")
@@ -132,7 +135,7 @@ public class AdrRepository {
      *
      * @return false when the row has another version now (another write came first) and nothing was written
      */
-    public boolean update(Adr after) {
+    public boolean update(@Valid Adr after) {
         return jdbc.sql("UPDATE adr SET title = :title, status = :status, context_text = :context, "
                 + "decision_text = :decision, alternatives = :alternatives, consequences = :consequences, "
                 + "decided_at = :decidedAt, superseded_by = :supersededBy, owner_actor_id = :owner, "

@@ -45,6 +45,7 @@ import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller
 import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.mcp.config.LedgerMcpProperties;
 
 @Isolated("captures the shared log of the OAuth entry point, which the other OAuth tests write to")
@@ -134,9 +135,9 @@ class OAuthEndpointPolicyDynamicTtlTest {
         TokenPolicy updated = endpointPolicy.tokenPolicy();
         assertThat(updated.accessTokenTtl()).isEqualTo(Duration.ofMinutes(1));
         assertThat(updated.refreshTokenTtl()).isEqualTo(Duration.ofMinutes(5));
-        assertThat(updated.retiredKeyLifetime()).isGreaterThanOrEqualTo(OAuthTokenPolicyService.MAX_ACCESS_TTL);
+        assertThat(updated.retiredKeyLifetime()).isGreaterThanOrEqualTo(OAuthTokenLifetimes.MAX_ACCESS);
         assertThat(endpointPolicy.existingTokenRetentionWindow())
-                .isGreaterThanOrEqualTo(OAuthTokenPolicyService.MAX_ACCESS_TTL);
+                .isGreaterThanOrEqualTo(OAuthTokenLifetimes.MAX_ACCESS);
         verify(policyService, times(2)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
     }
 

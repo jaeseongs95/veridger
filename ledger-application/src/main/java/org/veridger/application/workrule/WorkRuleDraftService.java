@@ -153,14 +153,14 @@ public class WorkRuleDraftService {
         int created = 0;
         for (RuleVerRow r : targetRules) {
             targetIds.add(r.ruleId());
-            mut.insertDraft(r.ruleId(), setCode.value(), r.ruleId(), WorkRuleDraftAction.CHANGE, r.level(), r.role(),
+            mut.insertDraft(r.ruleId(), setCode.value(), WorkRuleDraftAction.CHANGE, r.level(), r.role(),
                     r.kindCode(), r.adrRef(), r.sourceQuote(), r.overridesRuleId(), r.sortOrder(), r.title(), r.body(),
                     r.phases(), null, null);
             created++;
         }
         for (RuleVerRow cur : currentActive) {
             if (!targetIds.contains(cur.ruleId())) {
-                mut.insertDraft(cur.ruleId(), setCode.value(), cur.ruleId(), WorkRuleDraftAction.RETIRE, cur.level(),
+                mut.insertDraft(cur.ruleId(), setCode.value(), WorkRuleDraftAction.RETIRE, cur.level(),
                         cur.role(), cur.kindCode(), cur.adrRef(), cur.sourceQuote(), cur.overridesRuleId(),
                         cur.sortOrder(), cur.title(), cur.body(), cur.phases(), null, null);
                 created++;
@@ -209,7 +209,7 @@ public class WorkRuleDraftService {
         for (ParsedImportItem item : parsed) {
             long seq = mut.nextRuleNo(setCode.value());
             String ruleId = WorkRuleId.of(setCode, seq).value();
-            mut.insertDraft(ruleId, setCode.value(), null, WorkRuleDraftAction.ADD, item.level(), WorkRuleRole.ALL,
+            mut.insertDraft(ruleId, setCode.value(), WorkRuleDraftAction.ADD, item.level(), WorkRuleRole.ALL,
                     item.kindCode(), null, null, null, order, item.title(), item.body(), List.of(WorkRulePhase.GENERAL),
                     null, null);
             created.add(WorkRulePlanner.toDraftView(read.findDraft(ruleId).orElseThrow()));
@@ -293,7 +293,7 @@ public class WorkRuleDraftService {
                 long seq = mut.nextRuleNo(set.setCode());
                 String ruleId = WorkRuleId.of(WorkRuleSetCode.of(set.setCode()), seq).value();
                 int order = nextSortOrder(set.setCode());
-                mut.insertDraft(ruleId, set.setCode(), null, WorkRuleDraftAction.ADD,
+                mut.insertDraft(ruleId, set.setCode(), WorkRuleDraftAction.ADD,
                         Objects.requireNonNull(proposal.level(), "level"),
                         Objects.requireNonNull(proposal.role(), "role"),
                         Objects.requireNonNull(proposal.kindCode(), "kind_code"),
@@ -365,7 +365,7 @@ public class WorkRuleDraftService {
         if (input.ruleId() == null || input.ruleId().isBlank()) {
             long seq = mut.nextRuleNo(set.setCode());
             String ruleId = WorkRuleId.of(WorkRuleSetCode.of(set.setCode()), seq).value();
-            mut.insertDraft(ruleId, set.setCode(), null, WorkRuleDraftAction.ADD, f.level(), f.role(), f.kindCode(),
+            mut.insertDraft(ruleId, set.setCode(), WorkRuleDraftAction.ADD, f.level(), f.role(), f.kindCode(),
                     f.adrRef(), f.sourceQuote(), f.overridesRuleId(), sortOrder, f.title(), f.body(), f.phases(), null,
                     null);
             return read.findDraft(ruleId).orElseThrow();
@@ -432,8 +432,7 @@ public class WorkRuleDraftService {
             mut.updateDraft(ruleId, setCode, action, level, role, kindCode, adrRef, sourceQuote, overridesRuleId,
                     sortOrder, title, body, phases, originAuthor, originProposalId);
         } else {
-            String ref = action == WorkRuleDraftAction.ADD ? null : ruleId;
-            mut.insertDraft(ruleId, setCode, ref, action, level, role, kindCode, adrRef, sourceQuote, overridesRuleId,
+            mut.insertDraft(ruleId, setCode, action, level, role, kindCode, adrRef, sourceQuote, overridesRuleId,
                     sortOrder, title, body, phases, originAuthor, originProposalId);
         }
     }

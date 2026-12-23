@@ -33,7 +33,7 @@ class LinkTest {
         IssueRelation ba = IssueRelation.between(I2, I1, kind, CodeDirection.CANONICAL, AuthorId.OWNER);
         assertThat(ab).isEqualTo(ba);
         assertThat(ba.kind()).isEqualTo(LinkKind.RELATION);
-        Expect.assertInvalid(() -> new IssueRelation(I1, I1, kind, AuthorId.OWNER));
+        Expect.assertNotStorable(new IssueRelation(I1, I1, kind, AuthorId.OWNER));
 
         CriterionLink toTask = CriterionLink.toTask(CriterionId.of("C1"), TaskId.of("X"), AuthorId.OWNER);
         CriterionLink toIssue = CriterionLink.toIssue(CriterionId.of("C1"), IssueId.of("E2E-I-0001"), AuthorId.OWNER);
@@ -50,8 +50,8 @@ class LinkTest {
         assertThat(CriterionLink.toTask(CriterionId.of("OLD-PIPE-C"), TaskId.of("A|T"), AuthorId.OWNER).linkKey())
                 .isNotEqualTo(CriterionLink.toTask(CriterionId.of("OLD-PIPE-C|A"), TaskId.of("T"), AuthorId.OWNER)
                         .linkKey());
-        Expect.assertInvalid(() -> new CriterionLink("k", CriterionId.of("C1"), null, null, null, AuthorId.OWNER));
-        Expect.assertInvalid(() -> new CriterionLink("k", CriterionId.of("C1"), TaskId.of("T"), I1, null, AuthorId.OWNER));
-        Expect.assertInvalid(() -> new CriterionLink("k", CriterionId.of("C1"), null, I1, SpecId.of("S1"), AuthorId.OWNER));
+        Expect.assertNotStorable(new CriterionLink("k", CriterionId.of("C1"), null, null, null, AuthorId.OWNER));
+        Expect.assertNotStorable(new CriterionLink("k", CriterionId.of("C1"), TaskId.of("T"), I1, null, AuthorId.OWNER));
+        Expect.assertNotStorable(new CriterionLink("k", CriterionId.of("C1"), null, I1, SpecId.of("S1"), AuthorId.OWNER));
     }
 }
