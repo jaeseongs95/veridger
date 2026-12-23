@@ -544,14 +544,14 @@ class WriteCallTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0715")
     @Test
-    @DisplayName("MCW-019: a verification in a batch (author channel) is VERIFY_NEEDS_REVIEWER_LOGIN")
+    @DisplayName("MCW-019: a verification in a batch is refused by the schema, as in the single tool, and changes nothing")
     void batchCannotVerify(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
 
         ToolError error = session.failed("ledger_batch",
                 Calls.Batch.of(Scenario.REVIEWER, Calls.Op.transition("issue", seed.resolved(), 2, "VERIFIED")));
 
-        assertThat(error.code()).isEqualTo("VERIFY_NEEDS_REVIEWER_LOGIN");
+        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(Ledger.get(session, seed.resolved()).items()).extracting(ReadOutputs.GotItem::state)
                 .containsExactly("RESOLVED");
     }

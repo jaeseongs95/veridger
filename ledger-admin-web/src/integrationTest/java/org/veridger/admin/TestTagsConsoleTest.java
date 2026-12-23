@@ -128,7 +128,7 @@ class TestTagsConsoleTest {
         for (Refusal bad : List.of(
                 new Refusal("SMOKE", "another", 409, "tag-code", "already has a tag with this code"),
                 new Refusal("OTHER", "smoke", 409, "tag-name", "already has a tag with this name"),
-                new Refusal("other", "another", 400, "tag-code", "not in the allowed format"),
+                new Refusal("other", "another", 400, "tag-code", "must be uppercase letters, digits, or underscores"),
                 new Refusal("OTHER", " ", 400, "tag-name", "Enter a value."))) {
             String html = refused(owner, TAGS, Form.of("project", project, "code", bad.code(), "name", bad.name(),
                     "operationKey", UUID.randomUUID().toString()), csrf, bad.status());

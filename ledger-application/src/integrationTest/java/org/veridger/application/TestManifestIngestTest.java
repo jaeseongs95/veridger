@@ -325,13 +325,15 @@ class TestManifestIngestTest {
             {"format_version":3,"kind":"test","name":"org.example.shop.CartSuite$Coupons.codes()","case_kind":"UNIT","case_ids":["CODE-TC-UNIT-0006"],"framework":"junit5","path":"src/test/java/org/example/shop/CartSuite.java"}
             """;
 
-    /** What the JUnit 5 listener wrote for a run of the same class: one result for each number, with the parts of its test. */
+    /**
+     * What the JUnit 5 listener wrote for a run of the same class: one result for each number, with the parts of its test,
+     * and none for the test that is disabled in the source, which only the manifest names.
+     */
     private static final String RAN = """
             {"format_version":3,"kind":"header","tool":"veridger-junit5-adapter","tool_version":"18.0.0","suite":"acme","variant":"linux"}
             {"format_version":3,"kind":"result","case_id":"CODE-TC-UNIT-0001","outcome":"PASS","duration_ms":3,"part_count":2,"parts":[{"name":"repetition 1 of 2","outcome":"PASS","duration_ms":1},{"name":"repetition 2 of 2","outcome":"PASS","duration_ms":2}]}
             {"format_version":3,"kind":"result","case_id":"CODE-TC-UNIT-0002","outcome":"PASS","duration_ms":0}
             {"format_version":3,"kind":"result","case_id":"CODE-TC-UNIT-0003","outcome":"PASS","duration_ms":0}
-            {"format_version":3,"kind":"result","case_id":"CODE-TC-UNIT-0004","outcome":"SKIP","message":"later"}
             {"format_version":3,"kind":"result","case_id":"CODE-TC-UNIT-0005","outcome":"FAIL","duration_ms":3,"message":"expected 2 but was 3","part_count":2,"parts":[{"name":"[1] 1","outcome":"PASS","duration_ms":1},{"name":"[2] 2","outcome":"FAIL","duration_ms":2,"message":"expected 2 but was 3"}]}
             {"format_version":3,"kind":"result","case_id":"CODE-TC-UNIT-0006","outcome":"PASS","duration_ms":0}
             """;
@@ -356,11 +358,10 @@ class TestManifestIngestTest {
 
         assertThat(published.state()).isEqualTo("PUBLISHED");
         assertThat(List.of(published.pass(), published.fail(), published.error(), published.skip()))
-                .containsExactly(4, 1, 0, 1);
+                .containsExactly(4, 1, 0, 0);
         assertThat(s.ctx().jdbc().sql("SELECT substr(case_id, length(case_id) - 3) || ' ' || outcome || ' ' || part_count "
                 + "FROM test_result WHERE run_id = ?").param(published.runId()).query(String.class).list())
-                .containsExactlyInAnyOrder("0001 PASS 2", "0002 PASS 1", "0003 PASS 1", "0004 SKIP 1", "0005 FAIL 2",
-                        "0006 PASS 1");
+                .containsExactlyInAnyOrder("0001 PASS 2", "0002 PASS 1", "0003 PASS 1", "0005 FAIL 2", "0006 PASS 1");
         assertThat(s.ctx().jdbc().sql("SELECT variant || ' ' || part_name || ' ' || outcome FROM test_result_part "
                 + "WHERE run_id = ? AND case_id = ?").params(published.runId(), s.code() + "-TC-UNIT-0005")
                 .query(String.class).list()).contains("linux [2] 2 FAIL");

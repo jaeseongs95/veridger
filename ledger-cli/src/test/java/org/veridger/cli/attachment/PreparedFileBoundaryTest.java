@@ -152,6 +152,8 @@ class PreparedFileBoundaryTest {
     private static BasicFileAttributes regularAttributes(long size, FileTime modifiedTime) {
         BasicFileAttributes attributes = mock(BasicFileAttributes.class);
         when(attributes.isRegularFile()).thenReturn(true);
+        // this file system tells its files apart itself, so the kernel is not asked about a path that is a mock
+        when(attributes.fileKey()).thenReturn("the file");
         when(attributes.size()).thenReturn(size);
         when(attributes.lastModifiedTime()).thenReturn(modifiedTime);
         return attributes;

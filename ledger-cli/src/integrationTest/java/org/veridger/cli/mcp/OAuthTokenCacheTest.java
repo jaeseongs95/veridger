@@ -380,7 +380,7 @@ class OAuthTokenCacheTest {
 
         assertThatThrownBy(() -> lockExpectingFailure(cannotSettle))
                 .isInstanceOf(IOException.class).hasMessageContaining("not private");
-        assertThat(home.resolve(".veridger")).as("what was made is left for the next run to judge").isDirectory();
+        assertThat(home.resolve(".veridger")).as("what was made and stays exposed is deleted again").doesNotExist();
 
         assertThatThrownBy(() -> lockExpectingFailure(exposed))
                 .isInstanceOf(IOException.class).hasMessageContaining("outside the current account");

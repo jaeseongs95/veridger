@@ -204,6 +204,9 @@ class UpgradePathMigrationTest {
         testCase(schema.dataSource(), "LEDGER-TC-UNIT-0001", 1, "LEDGER-TC-000001", "numbered");
         testCase(schema.dataSource(), "LEDGER-TC-000002", 2, "LEDGER-TC-000002", "not numbered");
         testCase(schema.dataSource(), "LEDGER-TC-000003", 3, "LEDGER-TC-000003", "not numbered");
+        // the check as 17.0.2 made it with the table; migrate drops it before the first file of this release
+        JdbcClient.create(schema.dataSource()).sql("ALTER TABLE schema_history ADD CONSTRAINT ck_schema_history_outcome "
+                + "CHECK (outcome IN ('SUCCEEDED', 'FAILED'))").update();
         List<String> constraintsBefore = constraints(schema);
         List<String> historyBefore = history(schema.dataSource());
         List<String> tablesBefore = tables(schema.dataSource(), schema.name());

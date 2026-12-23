@@ -36,6 +36,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
+import org.veridger.admin.support.AttachmentStorageInitializer;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
@@ -102,7 +103,8 @@ import tools.jackson.databind.JsonNode;
  * v6 interactive behavior.
  */
 @VeridgerKind("INT")
-@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
+@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class,
+    AttachmentStorageInitializer.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
             AdminTestSettings.INSECURE_COOKIE, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER,
@@ -1846,7 +1848,8 @@ class ResponsiveViewportMatrixScriptTest {
             browser.open(base + path);
             auditContrastThemes(browser, path, failures);
             if (path.startsWith("/?")) {
-                browser.evaluate("document.querySelector('#sidebar .nav-list a').style = 'transition: none; color: rgb(60, 60, 60)'");
+                browser.evaluate("document.querySelector('#sidebar .nav-list a').style.color = 'rgb(60, 60, 60)'");
+                endTransitions(browser);
                 assertThat(browser.evaluate(CONTRAST_SCRIPT.formatted(quoted("light")))).as("the sidebar is checked, too")
                         .anyMatch(problem -> problem.asString().contains("fg=rgb(60,60,60)"));
             }
@@ -1875,25 +1878,33 @@ class ResponsiveViewportMatrixScriptTest {
 
     private void auditContrastThemes(DevToolsBrowser browser, String path, List<String> failures) {
         for (String theme : List.of("light", "dark")) {
-            browser.evaluate("""
-                    ((theme) => {
-                      document.documentElement.setAttribute("data-theme", theme);
-                      // the end of a transition starts that of a child that inherits the color, so none may be left
-                      const running = () => {
-                        void document.documentElement.offsetHeight;
-                        return document.getAnimations({ subtree: true }).filter((anim) => anim instanceof CSSTransition);
-                      };
-                      for (let left = running(); left.length > 0; left = running()) {
-                        left.forEach((anim) => anim.finish());
-                      }
-                      return true;
-                    })(%s)""".formatted(quoted(theme)));
-            browser.settle();
+            showTheme(browser, theme);
             for (JsonNode problem : browser.evaluate(CONTRAST_SCRIPT.formatted(quoted(theme)))) {
                 failures.add(path + ": " + problem.asString());
             }
         }
-        browser.evaluate("document.documentElement.setAttribute('data-theme', 'light')");
+        showTheme(browser, "light");
+    }
+
+    private static void showTheme(DevToolsBrowser browser, String theme) {
+        browser.evaluate("document.documentElement.setAttribute('data-theme', %s)".formatted(quoted(theme)));
+        endTransitions(browser);
+    }
+
+    /** Leaves the page with its final colors after a change of its style. */
+    private static void endTransitions(DevToolsBrowser browser) {
+        browser.evaluate("""
+                (() => {
+                  // the end of a transition starts that of a child that inherits the color, so none may be left
+                  const running = () => {
+                    void document.documentElement.offsetHeight;
+                    return document.getAnimations({ subtree: true }).filter((anim) => anim instanceof CSSTransition);
+                  };
+                  for (let left = running(); left.length > 0; left = running()) {
+                    left.forEach((anim) => anim.finish());
+                  }
+                  return true;
+                })()""");
         browser.settle();
     }
 

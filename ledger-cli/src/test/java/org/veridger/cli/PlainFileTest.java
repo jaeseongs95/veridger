@@ -65,7 +65,8 @@ class PlainFileTest {
         Files.move(other, file);
         Files.getFileAttributeView(file, BasicFileAttributeView.class).setTimes(time, time, time);
 
-        assertThat(PlainFile.inspect(file)).usingRecursiveComparison().ignoringFields("fileKey").isEqualTo(seen);
+        // Linux keeps the time of creation itself; there it differs as well
+        assertThat(PlainFile.inspect(file)).usingRecursiveComparison().ignoringFields("fileKey", "createdAt").isEqualTo(seen);
         assertThatThrownBy(() -> openAndClose(seen, file)).isInstanceOf(FileSystemException.class)
                 .hasMessageContaining("changed since it was checked");
     }
