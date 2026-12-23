@@ -25,6 +25,7 @@
 | [실전 활용 가이드](workflows.ko.md) | 다중 에이전트 협업, 독립 검수, 출시 판단 |
 | [독립 검수 지침](independent-review.ko.md) | 검수 범위, 실행 확인, 게이트, 판정, 장부 기록 |
 | [아키텍처](architecture.ko.md) | 모듈, 도메인 모델, 트랜잭션과 신뢰 경계 |
+| [인덱스](database-indexes.ko.md) | 데이터베이스 인덱스별 목적, 쿼리, 찾는 열 |
 | [MCP 레퍼런스](mcp.ko.md) | 도구별 입력·출력·오류·권한 |
 | [운영 및 장애 대응](operations.ko.md) | 설치, 마이그레이션, 백업, 복구, 장애 진단 |
 | [Docker 및 Compose](docker.ko.md) | 컨테이너 이미지를 빌드하고 Linux에서 Compose로 서버, 마이그레이션, CLI를 실행합니다. |

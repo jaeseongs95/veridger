@@ -49,21 +49,23 @@ docker run --rm --entrypoint sh veridger:18.0.0 -c 'id && ls -l /opt/veridger/li
    ```sh
    cd deploy/docker
    cp .env.example .env
-   install -d -m 0750 config config/drivers
+   install -d -m 0755 config config/drivers
    install -d -m 0700 secrets
    ```
 
+   컨테이너는 UID/GID `10001`로 실행되어 `config`를 호스트의 다른 사용자로서 읽으므로 두 디렉터리는 읽기를 열어 둡니다. 여기에는 비밀 값이 없으며, 비밀 값은 닫혀 있는 `secrets`에 둡니다.
+
    로컬에서 빌드했다면 `.env`의 `VERIDGER_IMAGE=veridger:18.0.0`를 맞추고, 배포된 이미지를 쓴다면 `ghcr.io/jaeseongs95/veridger` 다이제스트를 고정합니다. `VERIDGER_IMAGE`가 없으면 Compose가 멈춥니다. 배포 태그 `latest`와 `<major>.<minor>`는 더 새로운 릴리스로만 옮겨 가므로, 운영에서는 전체 버전과 다이제스트를 함께 고정합니다.
 
-   배포된 이미지를 쓰기 전에 이 저장소의 릴리스 워크플로가 만든 것인지 확인합니다.
+   배포된 이미지를 쓰기 전에 이 저장소의 릴리스 워크플로가 만든 것인지 확인합니다. 서명된 출처 증명은 레지스트리에 이미지와 함께 있으므로 `--bundle-from-oci`로 그곳에서 읽습니다.
 
    ```sh
-   gh attestation verify oci://ghcr.io/jaeseongs95/veridger:18.0.0 --repo jaeseongs95/veridger
+   gh attestation verify oci://ghcr.io/jaeseongs95/veridger:18.0.0 --repo jaeseongs95/veridger --bundle-from-oci
    ```
 
-2. JDBC 드라이버 JAR를 `config/drivers/`(예: `config/drivers/postgresql.jar`)에 두고 배포처가 공개한 SHA-256 다이제스트와 비교합니다.
+2. JDBC 드라이버 JAR를 `config/drivers/`(예: `config/drivers/postgresql.jar`)에 두고 배포처가 공개한 SHA-256 다이제스트와 비교합니다. 컨테이너가 읽을 수 있게 `chmod 0644 config/drivers/*.jar`를 실행합니다.
 
-3. Docker가 디렉터리 대신 일반 파일로 마운트하도록 `config/application.yaml`, `config/mcp.yaml`, `config/admin.yaml`과 빈 `config/local.yaml`을 만들고, `config/local.yaml`은 컨테이너 UID `10001`이 읽을 수 있도록 권한을 줍니다(예: `touch config/local.yaml && chmod 0644 config/local.yaml` 또는 `sudo chown root:10001 config/local.yaml && chmod 0640 config/local.yaml`). 호스트 이름, 포트, 계정은 `.env`와 역방향 프록시에 맞춥니다.
+3. Docker가 디렉터리 대신 일반 파일로 마운트하도록 `config/application.yaml`, `config/mcp.yaml`, `config/admin.yaml`과 빈 `config/local.yaml`을 만들고, 컨테이너 UID `10001`이 읽을 수 있도록 권한을 줍니다. `touch config/local.yaml`을 실행한 다음 `chmod 0644 config/*.yaml`을 실행합니다. 호스트 이름, 포트, 계정은 `.env`와 역방향 프록시에 맞춥니다.
 
    ```yaml
    # config/application.yaml
@@ -236,7 +238,7 @@ Compose에서는 호스트 자체 업데이트가 꺼져 있습니다(`LEDGER_AD
 | `migrate`, `mcp-server`, `admin-web`이 `/run/secrets/*`를 읽지 못함 | Linux 독립 실행 Docker Compose에서 호스트 비밀 파일의 소유자가 UID/GID `10001:10001`, 권한이 `0400`이고 상위 디렉터리 탐색이 가능한지 확인합니다. |
 | 컨테이너가 `ARTIFACT_KEY_MISSING`으로 멈춤 | `config/local.yaml`의 `ledger.attachments.active-key-id`와 같은 이름의 32바이트 키 파일이 `veridger-keys`에 있는지 확인합니다. |
 | MCP 서버가 `OAUTH_KEY_STORAGE_UNSAFE`로 멈춤 | `/var/lib/veridger/oauth-keys`가 심볼릭 링크가 아닌 일반 디렉터리이며 소유자 `10001:10001`, 권한 `0700`인지 확인합니다. |
-| `driver-register`가 실패하거나 드라이버 누락으로 보고됨 | JAR가 `config/drivers/`에 있고 `veridger-driver-state`가 `admin-web`과 `cli`에 읽기·쓰기로 마운트됐는지 확인합니다. |
+| `driver-register`가 실패하거나 드라이버 누락으로 보고됨 | JAR가 `config/drivers/`에 있고, `config`와 `config/drivers`의 권한이 `0755`, JAR의 권한이 `0644`이며, `veridger-driver-state`가 `admin-web`과 `cli`에 읽기·쓰기로 마운트됐는지 확인합니다. |
 | 호스트에서 `127.0.0.1:8765` 또는 `8865`에 연결되지 않음 | 두 서버가 `127.0.0.1`에만 바인딩하므로 Compose가 `network_mode: host`를 지원하는 Linux 호스트에서 실행 중인지 확인합니다. |
 | `config/local.yaml`이 디렉터리로 생성됨 | 스택을 멈추고 자동 생성된 빈 디렉터리를 지운 뒤 `touch config/local.yaml`로 일반 파일을 만들어 다시 시작합니다. |
 | 엔트리포인트가 `VERIDGER_CLI_STDIN_FILE`을 거부함 | 파일을 `/run/secrets/` 바로 아래 읽기 가능한 일반 파일(심볼릭 링크 아님)로 마운트합니다. |

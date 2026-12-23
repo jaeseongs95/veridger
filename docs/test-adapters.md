@@ -95,13 +95,13 @@ Both files are the Veridger test manifest v3: UTF-8, one JSON object on each lin
 - **Variant.** The name of the environment, when the same tests run in several, such as `ubuntu` and `windows`. It is optional and matters for results.
 - Names of suites and variants have at most 64 ASCII letters, digits, `.`, `_`, and `-`, and start with a letter or a digit.
 - **Name.** The name of a test is shown to people and tells two tests with one number apart. No test case is found by it, so a test may be renamed freely.
-- **Disabled.** A test that the source turns off has `"disabled":true`. A test that decides to skip while it runs stays active and has the outcome `SKIP`.
+- **Disabled.** A test that the source turns off has `"disabled":true` in the manifest and no line in the results, because the server refuses a file with a result for a test case that is switched off. A test that decides to skip while it runs stays active and has the outcome `SKIP`.
 - **Outcome.** The result of a test case is the worst of its parts: `ERROR`, then `FAIL`, then `PASS`; it is `SKIP` when every part was skipped. At most 200 parts are listed, failed ones first, and `part_count` is the number of all.
-- **Retries.** A test that failed and passed when it was tried again is `PASS` with `"flaky":true` and its `attempts`. A failed row of a parameterized test is no retry and stays a failure.
-- **Failures outside a test.** A failure of a hook, a class, or a file is an `ERROR` of every test with a number that it surrounds, as the part `(outside the test)`. When there is none, the adapter warns.
+- **Retries.** A test that failed and passed when it was tried again is `PASS` with `"flaky":true` and its `attempts`. A pass that a failing attempt follows is a failure. A failed row of a parameterized test is no retry and stays a failure.
+- **Failures outside a test.** A failure of a hook, a class, a file, or the `conftest.py` of a folder is an `ERROR` of every test with a number that it surrounds, as the part `(outside the test)`. When there is none, the adapter warns. When JUnit runs again in the same JVM, only a test that ran and passed there loses such an error; one that did not run keeps it.
 - **Text.** Only the first line with text of a message is kept, at most 2,000 characters (500 in a part). Stack traces and the output of tests are never written, and a ledger ID in a message becomes `[id]`.
 - **No project.** The files never name the project. You name it when you sync or upload.
-- **Writing.** A file is written beside its target first and then replaces it, so there is never half a file. Links, UNC paths, and Windows device names are refused as targets.
+- **Writing.** A file is written beside its target first and then replaces it, so there is never half a file. Links, UNC paths, and Windows device names are refused as targets, and so is a path that starts or ends with white space or a control character.
 
 The rules that all producers share are written once, as data, in `adapters/contract/manifest-vectors.json`. Every producer and the server are tested against it.
 
@@ -185,7 +185,7 @@ Both put the adapter on the class path of the test tasks. The annotations must a
 
 ### Maven
 
-`adapters/maven/veridger-profile.xml` holds two profiles to copy into the project: `veridger-tests` for the run and `veridger-discover` for the discovery. Install the adapter in the local repository first:
+`adapters/maven/veridger-profile.xml` holds the profiles to copy into the project: `veridger-tests` for the run, `veridger-discover` for the discovery, and two that Maven activates by itself for the tags of the command line. Copy all of them. Install the adapter in the local repository first:
 
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
@@ -193,16 +193,17 @@ mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
   -Dversion=18.0.0 -Dpackaging=jar
 
 mvn test -Pveridger-tests
-mvn test-compile exec:java@veridger-discover -Pveridger-tests,veridger-discover
+mvn test-compile exec:java@veridger-discover -Pveridger-discover
 ```
 
 - The profile adds the adapter as a test dependency. When the sources use the annotations, a build without the profile needs that dependency too.
 - Set the suite and the variant with `-Dveridger.suite=<name>` and `-Dveridger.variant=<name>`.
-- Filter by tag with `-Dgroups=<tags>` and `-DexcludedGroups=<tags>`. The profiles give both to Surefire and to the discovery, so the two agree. They replace `groups` and `excludedGroups` of your own Surefire configuration, also in the execution `default-test`. An execution with another id keeps its own; run the discovery once more with the same values for it.
-- `veridger-discover` adds `junit-platform-launcher` without a version. Import the JUnit BOM (`org.junit:junit-bom`), or manage the version of that artifact.
+- Filter by tag with `-Dgroups=<tags>` and `-DexcludedGroups=<tags>`. Each replaces the `groups` or `excludedGroups` of your own Surefire configuration, also in the execution `default-test`; one that you do not give leaves yours as it is. The profiles for the tags are active whenever the property is given, also in a build without `veridger-tests`.
+- The discovery reads the tags of `default-test`, so it lists what that execution runs. An execution with another id keeps its own tags. Run the discovery once more for it, with the same tags and a file of its own (`-Dveridger.manifest.out=<file>`); otherwise it replaces the first manifest.
+- The discovery uses the JUnit Platform launcher that matches the JUnit declared in the build. Maven fetches it unless the build declares it, so neither the JUnit BOM nor a version is needed.
 - The profile runs the tests in one reused JVM, so that the retries of `rerunFailingTestsCount` count as attempts of one test.
 
-The wrapper scripts `adapters/maven/veridger-maven.sh` and `adapters/maven/veridger-maven.ps1` run Maven with the settings. They delete the named files first and fail when Maven ends without writing them, so a file of an earlier run never passes for this one. They do not add the adapter; name the profile after `--`:
+The wrapper scripts `adapters/maven/veridger-maven.sh` and `adapters/maven/veridger-maven.ps1` run Maven with the settings. They delete the named files first and fail when Maven ends without writing them, so a file of an earlier run never passes for this one. A path below a link or a junction is refused, and nothing is deleted. They do not add the adapter; name the profile after `--`:
 
 ```sh
 sh adapters/maven/veridger-maven.sh \
@@ -245,6 +246,7 @@ java -cp path/to/ledger-test-adapter.jar \
 - `--mode=results` treats each file as a run of its own. A test case that failed in one file and passed in another has failed; it is not flaky.
 - Files of different suites need `--suite` for the output.
 - Files of different variants may be joined: each part then names its variant, and the header names none.
+- The values are carried over as they are; only ledger IDs in messages, paths, and framework names become `[id]`. A joined result that is longer than the server reads is refused.
 
 ## JavaScript and TypeScript
 
@@ -274,6 +276,8 @@ The reporters, the discovery, and `tests-scan` read these calls in the source of
 - A test and its subtests (`t.test`) cannot both have numbers. The subtests of a numbered test are parts of its result.
 - A test is named by the path of its file, the titles of the `describe` blocks around it, and its own title: `src/cart.test.js > Cart > adds an item`.
 - `skip`, `todo`, `xit`, `xtest`, and `xdescribe` turn a test off. In the options of `node:test`, any value written for `skip` or `todo` other than `false`, `undefined`, and an empty text does so too.
+- Any other use of the two names outside the body of a test is refused with its file and line. A computed key in the options must be one plain text, such as `['skip']`.
+- When a run failed or was interrupted although no test failed, the reporters record `ERROR` for its tests; a pass that a failing attempt follows is a failure.
 
 ### Settings
 
@@ -422,6 +426,8 @@ PYTHONPATH=adapters/pytest pytest -p veridger_pytest \
   --veridger-results=veridger/pytest-results.ndjson \
   pkg/test_cart.py
 ```
+
+With pytest-xdist the results are the same with and without `-n`, and a test that crashed its worker is recorded as `ERROR` (checked with pytest-xdist 3.9.0).
 
 Add `--collect-only` to write the manifest without running the tests.
 
