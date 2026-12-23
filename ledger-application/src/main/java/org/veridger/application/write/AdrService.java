@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.write.WriteResult.AdrResult;
@@ -34,7 +35,7 @@ public class AdrService {
         this.operation = operation;
     }
 
-    public AdrResult save(String actor, AdrSaveCommand command) {
+    public AdrResult save(@Nullable String actor, AdrSaveCommand command) {
         return operation.run(actor, Channel.AUTHOR, command);
     }
 
@@ -48,8 +49,8 @@ public class AdrService {
      *
      * @param version the version the page was rendered with: a record that changed since is refused
      */
-    public AdrResult change(OwnerIdentity owner, String operationKey, String id, Long version, String to,
-            String reason) {
+    public AdrResult change(OwnerIdentity owner, String operationKey, String id, @Nullable Long version,
+            @Nullable String to, @Nullable String reason) {
         Objects.requireNonNull(owner);
         if (to == null || to.isBlank()) {
             throw ValidationException.invalid("to", ValidationReason.REQUIRED);

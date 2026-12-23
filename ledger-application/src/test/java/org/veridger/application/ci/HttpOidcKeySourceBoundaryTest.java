@@ -9,7 +9,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.math.BigInteger;
 import java.net.Inet6Address;
@@ -26,15 +28,21 @@ import java.security.spec.ECGenParameterSpec;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
+import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
@@ -46,26 +54,30 @@ import tools.jackson.databind.json.JsonMapper;
  * ULA, and IPv4-mapped IPv6), JWK parsing (RSA >= 2048 & EC P-256), cache TTL & {@code kid}-miss cooldown, bounded
  * cache eviction, and real loopback HTTP transport checks for no-redirect and response-size caps.
  */
+@VeridgerKind("UNIT")
 class HttpOidcKeySourceBoundaryTest {
 
     private static final Instant START = Instant.parse("2026-12-10T12:00:00Z");
     private static final LedgerJson JSON = new LedgerJson(JsonMapper.builder().build());
     private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
+    private static final List<InetAddress> LOOPBACK = List.of(InetAddress.getLoopbackAddress());
+    /** A nanosecond clock that does not advance: the deadline of an exchange is never reached. */
+    private static final LongSupplier FROZEN_NANOS = () -> 0L;
 
-    private static String rsa2048Jwk;
-    private static String rsa1024Jwk;
-    private static String ecP256Jwk;
+    private static @Nullable String rsa2048Jwk;
+    private static @Nullable String rsa1024Jwk;
+    private static @Nullable String ecP256Jwk;
 
     @BeforeAll
     static void generateKeys() throws Exception {
         KeyPairGenerator rsaGen = KeyPairGenerator.getInstance("RSA");
         rsaGen.initialize(2048);
         RSAPublicKey rsa2048 = (RSAPublicKey) rsaGen.generateKeyPair().getPublic();
-        rsa2048Jwk = jwkRsa("rsa-k1", "RS256", "sig", rsa2048.getModulus(), rsa2048.getPublicExponent());
+        rsa2048Jwk = jwkRsa("rsa-k1", rsa2048.getModulus(), rsa2048.getPublicExponent());
 
         rsaGen.initialize(1024);
         RSAPublicKey rsa1024 = (RSAPublicKey) rsaGen.generateKeyPair().getPublic();
-        rsa1024Jwk = jwkRsa("rsa-weak", "RS256", "sig", rsa1024.getModulus(), rsa1024.getPublicExponent());
+        rsa1024Jwk = jwkRsa("rsa-weak", rsa1024.getModulus(), rsa1024.getPublicExponent());
 
         KeyPairGenerator ecGen = KeyPairGenerator.getInstance("EC");
         ecGen.initialize(new ECGenParameterSpec("secp256r1"));
@@ -76,8 +88,8 @@ class HttpOidcKeySourceBoundaryTest {
                 + encodeUnsigned(ecPub.getW().getAffineY()) + "\"}";
     }
 
-    private static String jwkRsa(String kid, String alg, String use, BigInteger mod, BigInteger exp) {
-        return "{\"kty\":\"RSA\",\"kid\":\"" + kid + "\",\"alg\":\"" + alg + "\",\"use\":\"" + use + "\",\"n\":\""
+    private static String jwkRsa(String kid, BigInteger mod, BigInteger exp) {
+        return "{\"kty\":\"RSA\",\"kid\":\"" + kid + "\",\"alg\":\"RS256\",\"use\":\"sig\",\"n\":\""
                 + encodeUnsigned(mod) + "\",\"e\":\"" + encodeUnsigned(exp) + "\"}";
     }
 
@@ -91,31 +103,10 @@ class HttpOidcKeySourceBoundaryTest {
         return B64.encodeToString(raw);
     }
 
-    private static final class MutableClock extends Clock {
-        private Instant current;
-
-        MutableClock(Instant start) {
-            this.current = start;
-        }
-
-        void advance(Duration delta) {
-            this.current = this.current.plus(delta);
-        }
-
-        @Override
-        public ZoneOffset getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(java.time.ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return current;
-        }
+    /** A transport that answers {@code discovery} for the discovery document and {@code jwks} for every other address. */
+    private static OidcHttpTransport documents(String discovery, String jwks) {
+        return (uri, _, _, _) -> new OidcHttpTransport.Response(200,
+                uri.getPath().endsWith("openid-configuration") ? discovery : jwks, "");
     }
 
     private static OidcTrustRepository activeTrustRepo() {
@@ -140,6 +131,7 @@ class HttpOidcKeySourceBoundaryTest {
         void call();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1616")
     @Test
     @DisplayName("Rejects unregistered, blank, non-HTTPS, and malformed issuer/JWKS URIs")
     void rejectsInvalidIssuerAndJwksUris() {
@@ -148,7 +140,7 @@ class HttpOidcKeySourceBoundaryTest {
         when(repo.hasActivePolicyForIssuer(anyString())).thenAnswer(inv -> !"https://unknown.example".equals(inv.getArgument(0)));
 
         HttpOidcKeySource source = new HttpOidcKeySource(repo, JSON, Clock.fixed(START, ZoneOffset.UTC),
-                (uri, timeout, maxBytes) -> new OidcHttpTransport.Response(200, "{}", ""), publicDns());
+                (_, _, _, _) -> new OidcHttpTransport.Response(200, "{}", ""), publicDns());
 
         assertRejected(() -> source.resolveKeys(null, "k1", false));
         assertRejected(() -> source.resolveKeys("   ", "k1", false));
@@ -163,9 +155,10 @@ class HttpOidcKeySourceBoundaryTest {
         assertRejected(() -> source.resolveKeys("https://idp.example#frag", "k1", false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6016")
     @Test
     @DisplayName("Enforces SSRF IP filtering for IPv4 private/CGNAT/link-local/reserved, IPv6 ULA, and IPv4-mapped IPv6")
-    void enforcesSsrfAddressFiltering() throws Exception {
+    void enforcesSsrfAddressFiltering() throws UnknownHostException {
         // Public addresses allowed
         assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { 8, 8, 8, 8 }))).isFalse();
         assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { 100, 63, (byte) 255, (byte) 255 }))).isFalse();
@@ -218,14 +211,32 @@ class HttpOidcKeySourceBoundaryTest {
         assertThat(HttpOidcKeySource.isNonPublicAddress(Inet6Address.getByAddress("b", mappedRfc1918B, -1))).isTrue();
         assertThat(HttpOidcKeySource.isNonPublicAddress(Inet6Address.getByAddress("c", mappedRfc1918C, -1))).isTrue();
         assertThat(HttpOidcKeySource.isNonPublicAddress(Inet6Address.getByAddress("pub", mappedPublic, -1))).isFalse();
-        assertThat(HttpOidcKeySource.isNonPublicAddress(Inet6Address.getByAddress("a1", mappedAlmost1, -1))).isFalse();
-        assertThat(HttpOidcKeySource.isNonPublicAddress(Inet6Address.getByAddress("a2", mappedAlmost2, -1))).isFalse();
+        // almost mapped is not mapped: these carry no IPv4 and lie outside global unicast (2000::/3), so they are not public
+        assertThat(HttpOidcKeySource.isNonPublicAddress(Inet6Address.getByAddress("a1", mappedAlmost1, -1))).isTrue();
+        assertThat(HttpOidcKeySource.isNonPublicAddress(Inet6Address.getByAddress("a2", mappedAlmost2, -1))).isTrue();
 
-        // DNS failures: UnknownHostException, null array, empty array, and private address rejected unless allowPrivateJwks
+        // only global unicast IPv6 is public: the IPv4 an IPv6 block carries, and every reserved block, are not reached
+        for (String reserved : List.of("64:ff9b::a00:1", "64:ff9b::808:808", "64:ff9b:1::1", "::808:808", "::a00:1",
+                "2002:a00:1::1", "2002:7f00:1::", "2001::1", "2001:0:4136:e378::1", "2001:db8::1", "2001:10::1",
+                "3fff::1", "100::1", "5f00::1", "4000::1", "e000::1")) {
+            assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByName(reserved))).as(reserved).isTrue();
+        }
+        for (String global : List.of("2001:4860:4860::8888", "2002:808:808::1", "2a00:1450:4001::1", "3ffe::1")) {
+            assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByName(global))).as(global).isFalse();
+        }
+        // the IPv4 blocks of documentation and the 6to4 relay
+        for (String reserved : List.of("192.0.2.1", "198.51.100.1", "203.0.113.1", "192.88.99.1")) {
+            assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByName(reserved))).as(reserved).isTrue();
+        }
+        for (String global : List.of("192.0.3.1", "198.51.101.1", "203.0.114.1", "192.88.98.1")) {
+            assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByName(global))).as(global).isFalse();
+        }
+
+        // DNS failures: UnknownHostException, empty array, and private address rejected unless allowPrivateJwks
         OidcTrustRepository repo = activeTrustRepo();
-        OidcHttpTransport okTransport = (uri, t, m) -> uri.getPath().endsWith("openid-configuration")
-                ? new OidcHttpTransport.Response(200, "{\"issuer\":\"https://priv.example\",\"jwks_uri\":\"https://priv.example/jwks\"}", "")
-                : new OidcHttpTransport.Response(200, "{\"keys\":[" + rsa2048Jwk + "]}", "");
+        OidcHttpTransport okTransport = documents(
+                "{\"issuer\":\"https://priv.example\",\"jwks_uri\":\"https://priv.example/jwks\"}",
+                "{\"keys\":[" + rsa2048Jwk + "]}");
 
         HttpOidcKeySource unknownHost = new HttpOidcKeySource(repo, JSON, Clock.fixed(START, ZoneOffset.UTC),
                 okTransport, host -> {
@@ -235,80 +246,77 @@ class HttpOidcKeySourceBoundaryTest {
                 .isInstanceOf(TrustException.class)
                 .hasCauseInstanceOf(UnknownHostException.class);
 
-        HttpOidcKeySource nullDns = new HttpOidcKeySource(repo, JSON, Clock.fixed(START, ZoneOffset.UTC),
-                okTransport, host -> null);
-        assertRejected(() -> nullDns.resolveKeys("https://priv.example", "rsa-k1", false));
-
         HttpOidcKeySource emptyDns = new HttpOidcKeySource(repo, JSON, Clock.fixed(START, ZoneOffset.UTC),
-                okTransport, host -> new InetAddress[0]);
+                okTransport, _ -> new InetAddress[0]);
         assertRejected(() -> emptyDns.resolveKeys("https://priv.example", "rsa-k1", false));
 
         HttpOidcKeySource privateDns = new HttpOidcKeySource(repo, JSON, Clock.fixed(START, ZoneOffset.UTC),
-                okTransport, host -> new InetAddress[] { InetAddress.getByAddress(new byte[] { 10, 1, 2, 3 }) });
+                okTransport, _ -> new InetAddress[] { InetAddress.getByAddress(new byte[] { 10, 1, 2, 3 }) });
         assertRejected(() -> privateDns.resolveKeys("https://priv.example", "rsa-k1", false));
         // Explicitly opting into allowPrivateJwks succeeds
         assertThat(privateDns.resolveKeys("https://priv.example", "rsa-k1", true)).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1618")
     @Test
     @DisplayName("Validates discovery document, exact jwks_uri host/port, transport errors, and JWK filtering")
     void validatesDiscoveryJwksAndTransportFailures() {
         OidcTrustRepository repo = activeTrustRepo();
         Clock clock = Clock.fixed(START, ZoneOffset.UTC);
 
-        // Transport returning null, non-200, null body, blank body, IOException, InterruptedException
-        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock, (u, t, m) -> null, publicDns())
+        // Transport answering non-200, null body, blank body, IOException, InterruptedException
+        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
+                (_, _, _, _) -> new OidcHttpTransport.Response(302, "", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
         assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                (u, t, m) -> new OidcHttpTransport.Response(302, "", ""), publicDns())
+                (_, _, _, _) -> new OidcHttpTransport.Response(200, null, ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
         assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                (u, t, m) -> new OidcHttpTransport.Response(200, null, ""), publicDns())
+                (_, _, _, _) -> new OidcHttpTransport.Response(200, "   ", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
-        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                (u, t, m) -> new OidcHttpTransport.Response(200, "   ", ""), publicDns())
-                .resolveKeys("https://idp.example", "k1", false));
-        assertThatThrownBy(() -> new HttpOidcKeySource(repo, JSON, clock, (u, t, m) -> {
+        assertThatThrownBy(() -> new HttpOidcKeySource(repo, JSON, clock, (_, _, _, _) -> {
             throw new IOException("connection reset");
         }, publicDns()).resolveKeys("https://idp.example", "k1", false))
                 .isInstanceOf(TrustException.class)
                 .hasCauseInstanceOf(IOException.class);
         try {
-            assertThatThrownBy(() -> new HttpOidcKeySource(repo, JSON, clock, (u, t, m) -> {
+            assertThatThrownBy(() -> new HttpOidcKeySource(repo, JSON, clock, (_, _, _, _) -> {
                 throw new InterruptedException("cancelled");
             }, publicDns()).resolveKeys("https://idp.example", "k1", false))
                     .isInstanceOf(TrustException.class)
                     .hasCauseInstanceOf(InterruptedException.class);
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
-            Thread.interrupted(); // clear interrupt flag for subsequent assertions
+            if (Thread.currentThread().isInterrupted()) {
+                assertThat(Thread.interrupted()).isTrue(); // clear interrupt flag for subsequent assertions
+            }
         }
 
         // Discovery JSON failures: malformed JSON preserves InfrastructureException cause
         assertThatThrownBy(() -> new HttpOidcKeySource(repo, JSON, clock,
-                (u, t, m) -> new OidcHttpTransport.Response(200, "{not-json", ""), publicDns())
+                (_, _, _, _) -> new OidcHttpTransport.Response(200, "{not-json", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false))
                 .isInstanceOf(TrustException.class)
                 .hasCauseInstanceOf(org.veridger.domain.error.InfrastructureException.class);
         assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                (u, t, m) -> new OidcHttpTransport.Response(200, "null", ""), publicDns())
+                (_, _, _, _) -> new OidcHttpTransport.Response(200, "null", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
         assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                (u, t, m) -> new OidcHttpTransport.Response(200, "{\"issuer\":\"https://idp.example\"}", ""), publicDns())
+                (_, _, _, _) -> new OidcHttpTransport.Response(200, "{\"issuer\":\"https://idp.example\"}", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
         assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                (u, t, m) -> new OidcHttpTransport.Response(200, "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"   \"}", ""), publicDns())
+                (_, _, _, _) -> new OidcHttpTransport.Response(200, "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"   \"}", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
         assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                (u, t, m) -> new OidcHttpTransport.Response(200,
+                (_, _, _, _) -> new OidcHttpTransport.Response(200,
                         "{\"issuer\":\"https://other.example\",\"jwks_uri\":\"https://idp.example/jwks\"}", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
         assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                (u, t, m) -> new OidcHttpTransport.Response(200,
+                (_, _, _, _) -> new OidcHttpTransport.Response(200,
                         "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"https://evil.example/jwks\"}", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
         assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                (u, t, m) -> new OidcHttpTransport.Response(200,
+                (_, _, _, _) -> new OidcHttpTransport.Response(200,
                         "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"https://idp.example:8443/jwks\"}", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
 
@@ -323,34 +331,28 @@ class HttpOidcKeySourceBoundaryTest {
                         + "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"a\"},"
                         + "{\"kty\":\"oct\",\"kid\":\"sym\"}]}")) {
             assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                    (u, t, m) -> u.getPath().endsWith("openid-configuration")
-                            ? new OidcHttpTransport.Response(200,
-                                    "{\"jwks_uri\":\"https://idp.example:443/jwks\"}", "")
-                            : new OidcHttpTransport.Response(200, badJwks, ""),
-                    publicDns()).resolveKeys("https://idp.example/", "k1", false));
+                    documents("{\"jwks_uri\":\"https://idp.example:443/jwks\"}", badJwks), publicDns())
+                    .resolveKeys("https://idp.example/", "k1", false));
         }
 
         // Valid mixed JWKS parses RSA-2048 and EC P-256 while skipping invalid entries, supports trailing slash + :443 port + blank issuer in discovery
-        String mixedJwks = "{\"keys\":[null,{\"kty\":\"RSA\",\"use\":\"enc\"}," + rsa1024Jwk + "," + rsa2048Jwk + "," + ecP256Jwk + "]}";
-        HttpOidcKeySource mixedSource = new HttpOidcKeySource(repo, JSON, clock,
-                (u, t, m) -> u.getPath().endsWith("openid-configuration")
-                        ? new OidcHttpTransport.Response(200,
-                                "{\"issuer\":\" \",\"jwks_uri\":\"https://IDP.EXAMPLE:443/jwks\"}", "")
-                        : new OidcHttpTransport.Response(200, mixedJwks, ""),
-                publicDns());
-        List<OidcKeySource.VerificationKey> keys = mixedSource.resolveKeys("https://idp.example:443/", "rsa-k1", false);
-        assertThat(keys).extracting(OidcKeySource.VerificationKey::kid).containsExactly("rsa-k1", "ec-k1");
+        OidcHttpTransport mixed = documents("{\"issuer\":\" \",\"jwks_uri\":\"https://IDP.EXAMPLE:443/jwks\"}",
+                "{\"keys\":[null,{\"kty\":\"RSA\",\"use\":\"enc\"}," + rsa1024Jwk + "," + rsa2048Jwk + "," + ecP256Jwk + "]}");
+        assertThat(new HttpOidcKeySource(repo, JSON, clock, mixed, publicDns())
+                .resolveKeys("https://idp.example:443/", "rsa-k1", false))
+                .extracting(OidcKeySource.VerificationKey::kid).containsExactly("rsa-k1", "ec-k1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1617")
     @Test
     @DisplayName("Applies Cache-Control TTLs, kid-miss 30s cooldown, blank-kid hits, and 256-issuer cache bound")
     void enforcesCacheTtlKidMissCooldownAndCacheEviction() {
         OidcTrustRepository repo = activeTrustRepo();
-        MutableClock clock = new MutableClock(START);
+        TestClock clock = new TestClock(START);
         AtomicInteger jwksFetches = new AtomicInteger();
-        AtomicReference<String> cacheControl = new AtomicReference<>("public, max-age=120");
+        AtomicReference<@Nullable String> cacheControl = new AtomicReference<>("public, max-age=120");
 
-        OidcHttpTransport transport = (uri, t, m) -> {
+        OidcHttpTransport transport = (uri, _, _, _) -> {
             String host = uri.getHost();
             if (uri.getPath().endsWith("openid-configuration")) {
                 return new OidcHttpTransport.Response(200,
@@ -379,7 +381,7 @@ class HttpOidcKeySourceBoundaryTest {
         assertThat(jwksFetches.get()).isEqualTo(2);
 
         // Test every Cache-Control variant (no-store, no-cache, max-age=0, bad max-age, no max-age, null)
-        for (String cc : new String[] { null, "  ", "no-store", "no-cache", "max-age=0", "max-age=abc", "must-revalidate" }) {
+        for (String cc : new @Nullable String[] { null, "  ", "no-store", "no-cache", "max-age=0", "max-age=abc", "must-revalidate" }) {
             cacheControl.set(cc);
             int before = jwksFetches.get();
             source.resolveKeys("https://cc-" + before + ".example", "rsa-k1", false);
@@ -391,18 +393,91 @@ class HttpOidcKeySourceBoundaryTest {
             assertThat(jwksFetches.get()).isEqualTo(shortLived ? before + 2 : before + 1);
         }
 
-        // Fill cache past MAX_CACHED_ISSUERS (256) to verify bounded cache clear without unbounded growth
+        // Fill cache past MAX_CACHED_ISSUERS (256): only the issuer fetched longest ago leaves, the others keep their keys
         cacheControl.set("max-age=3600");
         HttpOidcKeySource bounded = new HttpOidcKeySource(repo, JSON, clock, transport, publicDns());
         for (int i = 0; i < 257; i++) {
+            clock.advance(Duration.ofSeconds(1));
             bounded.resolveKeys("https://iss-" + i + ".example", "rsa-k1", false);
         }
         int beforeEvictedRefetch = jwksFetches.get();
-        // iss-0 was cleared when the 257th issuer arrived, so resolving iss-0 refetches
+        // iss-1 to iss-256 are still cached; iss-0 left when the 257th issuer arrived, so resolving iss-0 refetches
+        for (int i = 1; i < 257; i++) {
+            bounded.resolveKeys("https://iss-" + i + ".example", "rsa-k1", false);
+        }
+        assertThat(jwksFetches.get()).isEqualTo(beforeEvictedRefetch);
         bounded.resolveKeys("https://iss-0.example", "rsa-k1", false);
         assertThat(jwksFetches.get()).isEqualTo(beforeEvictedRefetch + 1);
+
+        // a full cache keeps the cooldown of a missing kid of the issuers that stay
+        clock.advance(Duration.ofSeconds(5));
+        bounded.resolveKeys("https://iss-256.example", "rotated-kid", false);
+        assertThat(jwksFetches.get()).as("iss-256 was fetched within the cooldown").isEqualTo(beforeEvictedRefetch + 1);
     }
 
+    @Test
+    @DisplayName("calls that miss the keys of one issuer at once fetch them once: the others wait for that answer")
+    void concurrentMissesOfOneIssuerFetchOnce() throws Exception {
+        AtomicInteger jwksFetches = new AtomicInteger();
+        java.util.concurrent.CountDownLatch inFetch = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        OidcHttpTransport transport = (uri, _, _, _) -> {
+            if (uri.getPath().endsWith("openid-configuration")) {
+                return new OidcHttpTransport.Response(200,
+                        "{\"issuer\":\"https://one.example\",\"jwks_uri\":\"https://one.example/jwks\"}", "");
+            }
+            jwksFetches.incrementAndGet();
+            inFetch.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            return new OidcHttpTransport.Response(200, "{\"keys\":[" + rsa2048Jwk + "]}", "max-age=3600");
+        };
+        HttpOidcKeySource source = new HttpOidcKeySource(activeTrustRepo(), JSON, Clock.fixed(START, ZoneOffset.UTC),
+                transport, publicDns());
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(8)) {
+            List<java.util.concurrent.Future<List<OidcKeySource.VerificationKey>>> calls = new java.util.ArrayList<>();
+            java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(7);
+            calls.add(pool.submit(() -> source.resolveKeys("https://one.example", "rsa-k1", false)));
+            inFetch.await();
+            List<Thread> workers = new java.util.ArrayList<>();
+            for (int i = 0; i < 7; i++) {
+                java.util.concurrent.CompletableFuture<List<OidcKeySource.VerificationKey>> future =
+                        new java.util.concurrent.CompletableFuture<>();
+                calls.add(future);
+                Thread worker = Thread.ofPlatform().daemon().start(() -> {
+                    started.countDown();
+                    try {
+                        future.complete(source.resolveKeys("https://one.example", "rsa-k1", false));
+                    } catch (Throwable failure) {
+                        future.completeExceptionally(failure);
+                    }
+                });
+                workers.add(worker);
+            }
+            // Wait deterministically until all 7 callers are parked on the single-flight lock while the first fetch is held.
+            started.await();
+            long waitDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while (workers.stream().anyMatch(w -> w.getState() != Thread.State.BLOCKED)) {
+                if (System.nanoTime() - waitDeadline > 0) {
+                    throw new AssertionError("expected all 7 concurrent callers to block on the single-flight lock");
+                }
+                Thread.onSpinWait();
+            }
+            release.countDown();
+            for (var call : calls) {
+                assertThat(call.get()).hasSize(1);
+            }
+            for (Thread worker : workers) {
+                worker.join(5_000);
+            }
+        }
+        assertThat(jwksFetches.get()).isEqualTo(1);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1615")
     @Test
     @DisplayName("defaultTransport never follows redirects, returns empty body on non-200, and enforces maxBytes cap")
     void defaultTransportEnforcesNoRedirectAndResponseSizeCap() throws Exception {
@@ -446,31 +521,212 @@ class HttpOidcKeySourceBoundaryTest {
         server.start();
         try {
             int port = server.getAddress().getPort();
-            OidcHttpTransport transport = HttpOidcKeySource.defaultTransport();
+            // the time limit of the exchange is not the subject here (readBounded's own test covers it with a fake clock): a
+            // clock that does not advance keeps a loaded machine from failing the request at its deadline
+            OidcHttpTransport transport = HttpOidcKeySource.defaultTransport(FROZEN_NANOS);
 
-            OidcHttpTransport.Response ok = transport.get(URI.create("http://127.0.0.1:" + port + "/ok"),
+            OidcHttpTransport.Response ok = transport.get(URI.create("http://127.0.0.1:" + port + "/ok"), LOOPBACK,
                     Duration.ofSeconds(5), 1024);
             assertThat(ok.statusCode()).isEqualTo(200);
             assertThat(ok.body()).isEqualTo("{\"keys\":[]}");
             assertThat(ok.cacheControl()).isEqualTo("max-age=300");
 
-            OidcHttpTransport.Response redir = transport.get(URI.create("http://127.0.0.1:" + port + "/redirect"),
+            OidcHttpTransport.Response redir = transport.get(URI.create("http://127.0.0.1:" + port + "/redirect"), LOOPBACK,
                     Duration.ofSeconds(5), 1024);
             assertThat(redir.statusCode()).isEqualTo(302);
             assertThat(redir.body()).isEmpty();
             assertThat(redirectTargetHits.get()).isZero();
 
-            OidcHttpTransport.Response exact = transport.get(URI.create("http://127.0.0.1:" + port + "/exact"),
+            OidcHttpTransport.Response exact = transport.get(URI.create("http://127.0.0.1:" + port + "/exact"), LOOPBACK,
                     Duration.ofSeconds(5), 128);
             assertThat(exact.statusCode()).isEqualTo(200);
             assertThat(exact.body()).hasSize(128);
 
-            assertThatThrownBy(() -> transport.get(URI.create("http://127.0.0.1:" + port + "/huge"),
+            assertThatThrownBy(() -> transport.get(URI.create("http://127.0.0.1:" + port + "/huge"), LOOPBACK,
                     Duration.ofSeconds(5), 128))
                     .isInstanceOf(IOException.class)
                     .hasMessageContaining("exceeded 128 bytes");
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    @DisplayName("a fetch that fails leaves nothing behind: after 300 issuers whose fetch failed no lock and no keys are kept")
+    void failedFetchesLeaveNoLock() {
+        HttpOidcKeySource source = new HttpOidcKeySource(activeTrustRepo(), JSON, Clock.fixed(START, ZoneOffset.UTC),
+                (_, _, _, _) -> {
+                    throw new IOException("connection reset");
+                }, publicDns());
+
+        for (int i = 0; i < 300; i++) {
+            String issuer = "https://down-" + i + ".example";
+            assertRejected(() -> source.resolveKeys(issuer, "rsa-k1", false));
+        }
+
+        assertThat(source.fetchesInProgress()).isZero();
+        assertThat(source.cachedIssuers()).isZero();
+    }
+
+    @Test
+    @DisplayName("issuers fetched at once do not share the last free place: the cache never holds more than 256 issuers")
+    void concurrentFetchesKeepTheCacheBound() throws Exception {
+        int callers = 32;
+        java.util.concurrent.CyclicBarrier together = new java.util.concurrent.CyclicBarrier(callers);
+        java.util.concurrent.atomic.AtomicBoolean meet = new java.util.concurrent.atomic.AtomicBoolean();
+        OidcHttpTransport transport = (uri, _, _, _) -> {
+            String host = uri.getHost();
+            if (uri.getPath().endsWith("openid-configuration")) {
+                return new OidcHttpTransport.Response(200, "{\"jwks_uri\":\"https://" + host + "/jwks\"}", "");
+            }
+            if (meet.get()) {
+                try {
+                    together.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (java.util.concurrent.BrokenBarrierException | java.util.concurrent.TimeoutException alone) {
+                    throw new IOException(alone);
+                }
+            }
+            return new OidcHttpTransport.Response(200, "{\"keys\":[" + rsa2048Jwk + "]}", "max-age=3600");
+        };
+        HttpOidcKeySource source = new HttpOidcKeySource(activeTrustRepo(), JSON, Clock.fixed(START, ZoneOffset.UTC),
+                transport, publicDns());
+        for (int i = 0; i < 255; i++) {
+            source.resolveKeys("https://kept-" + i + ".example", "rsa-k1", false);
+        }
+        meet.set(true);
+
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(callers)) {
+            List<java.util.concurrent.Future<List<OidcKeySource.VerificationKey>>> calls = new java.util.ArrayList<>();
+            for (int i = 0; i < callers; i++) {
+                String issuer = "https://new-" + i + ".example";
+                calls.add(pool.submit(() -> source.resolveKeys(issuer, "rsa-k1", false)));
+            }
+            for (var call : calls) {
+                assertThat(call.get()).hasSize(1);
+            }
+        }
+
+        assertThat(source.cachedIssuers()).isEqualTo(256);
+        assertThat(source.fetchesInProgress()).isZero();
+    }
+
+    @Test
+    @DisplayName("defaultTransport refuses a body that is not UTF-8 instead of replacing its bytes")
+    void defaultTransportRefusesABodyThatIsNotUtf8() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/keys", ex -> {
+            byte[] body = "{\"issuer\":\"é\"}".getBytes(StandardCharsets.ISO_8859_1);
+            ex.sendResponseHeaders(200, body.length);
+            try (OutputStream out = ex.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        try {
+            URI keys = URI.create("http://issuer.invalid:" + server.getAddress().getPort() + "/keys");
+            assertThatThrownBy(() -> HttpOidcKeySource.defaultTransport(FROZEN_NANOS)
+                    .get(keys, LOOPBACK, Duration.ofSeconds(5), 1024))
+                    .isInstanceOf(java.nio.charset.CharacterCodingException.class);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("defaultTransport connects to the addresses it is given and never looks the host up again: a name that no DNS "
+            + "answers reaches the server at the given address, with the name as its Host")
+    void defaultTransportConnectsToTheGivenAddressesOnly() throws Exception {
+        AtomicReference<@Nullable String> hostHeader = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/keys", ex -> {
+            hostHeader.set(ex.getRequestHeaders().getFirst("Host"));
+            byte[] body = "{\"keys\":[]}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, body.length);
+            try (OutputStream out = ex.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        try {
+            int port = server.getAddress().getPort();
+            // .invalid is reserved (RFC 2606): no resolver answers it, so only the given address can be the server reached
+            OidcHttpTransport.Response answer = HttpOidcKeySource.defaultTransport(FROZEN_NANOS).get(
+                    URI.create("http://issuer.invalid:" + port + "/keys"), LOOPBACK, Duration.ofSeconds(5), 1024);
+
+            assertThat(answer.statusCode()).isEqualTo(200);
+            assertThat(answer.body()).isEqualTo("{\"keys\":[]}");
+            assertThat(hostHeader.get()).isEqualTo("issuer.invalid:" + port);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("the time limit of defaultTransport is the time of the exchange with the issuer: a client that takes longer than the limit to build still reads the answer")
+    void theTimeLimitStartsOnceTheClientIsBuilt() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/keys", ex -> {
+            byte[] body = "{\"keys\":[]}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, body.length);
+            try (OutputStream out = ex.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        try {
+            Duration limit = Duration.ofSeconds(5);
+            AtomicLong nanos = new AtomicLong();
+            // building the client takes twice the limit on the clock of the transport
+            HttpOidcKeySource.ClientFactory slowBuild = (uri, addresses, timeout) -> {
+                nanos.addAndGet(2 * limit.toNanos());
+                return HttpOidcKeySource.client(uri, addresses, timeout);
+            };
+            OidcHttpTransport.Response answer = HttpOidcKeySource.defaultTransport(nanos::get, slowBuild).get(
+                    URI.create("http://issuer.invalid:" + server.getAddress().getPort() + "/keys"), LOOPBACK, limit, 1024);
+
+            assertThat(answer.statusCode()).isEqualTo(200);
+            assertThat(answer.body()).isEqualTo("{\"keys\":[]}");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("the pinned resolver answers only the host of its request, with the checked addresses, and refuses every other name")
+    void pinnedResolverAnswersOnlyItsHost() throws Exception {
+        HttpOidcKeySource.PinnedAddresses pinned = new HttpOidcKeySource.PinnedAddresses("idp.example.test", LOOPBACK);
+
+        assertThat(pinned.resolve("IDP.example.test")).containsExactly(InetAddress.getLoopbackAddress());
+        assertThatThrownBy(() -> pinned.resolve("other.example.test")).isInstanceOf(UnknownHostException.class)
+                .hasMessage("other.example.test");
+        assertThatThrownBy(() -> new HttpOidcKeySource.PinnedAddresses("idp.example.test", List.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("no address to connect to");
+    }
+
+    /** A body that hands out 10 bytes per read and moves {@code clock} on by {@code step} nanoseconds each time. */
+    private static InputStream slowBody(byte[] body, AtomicLong clock, long step) {
+        return new ByteArrayInputStream(body) {
+            @Override
+            public synchronized int read(byte[] b, int off, int len) {
+                clock.addAndGet(step);
+                return super.read(b, off, Math.min(len, 10));
+            }
+        };
+    }
+
+    @Test
+    @DisplayName("the body is read whole while it ends before the deadline, and refused as soon as a read lands past it")
+    void theBodyIsBoundedByTheDeadline() throws Exception {
+        byte[] body = "C".repeat(40).getBytes(StandardCharsets.UTF_8);
+
+        AtomicLong fast = new AtomicLong();
+        assertThat(HttpOidcKeySource.readBounded(slowBody(body, fast, 10), 1024, 1_000, fast::get)).isEqualTo(body);
+
+        AtomicLong slow = new AtomicLong();
+        assertThatThrownBy(() -> HttpOidcKeySource.readBounded(slowBody(body, slow, 400), 1024, 1_000, slow::get))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("did not end within its time limit");
+        assertThat(slow.get()).isEqualTo(1_200);
     }
 }

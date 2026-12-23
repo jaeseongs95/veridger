@@ -4,10 +4,14 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,11 +21,14 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.console.ApiController;
 import org.veridger.admin.security.OwnerActorResolver;
@@ -39,12 +46,13 @@ import org.veridger.domain.value.OwnerIdentity;
 /**
  * Unit tests for coarse {@link ClientFingerprint} classification and hardened {@link AdminSessionCookies} attributes.
  */
+@VeridgerKind("UNIT")
 class ClientFingerprintTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0167")
     @Test
     @DisplayName("Classifies major browsers and operating systems while tolerating minor version bumps and null/oversized UAs")
     void classifiesBrowsersAndOperatingSystemsConsistently() {
-        assertThat(ClientFingerprint.classify(null)).isEqualTo("Other / Other");
         assertThat(ClientFingerprint.classifyUserAgent(null)).isEqualTo("Other / Other");
         assertThat(ClientFingerprint.classifyUserAgent("   ")).isEqualTo("Other / Other");
 
@@ -81,6 +89,7 @@ class ClientFingerprintTest {
         assertThat(ClientFingerprint.classifyUserAgent("CustomClient/" + "x".repeat(700))).isEqualTo("Other / Other");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0164")
     @Test
     @DisplayName("RestoredOwnerAuthentication preserves immutable authorities, sign-in method, and owner identity")
     void restoredOwnerAuthenticationPreservesIdentityAndImmutability() {
@@ -94,7 +103,7 @@ class ClientFingerprintTest {
         assertThat(oidc.getDetails()).isNull();
         assertThat(oidc.isAuthenticated()).isTrue();
         oidc.setAuthenticated(false);
-        assertThatThrownBy(() -> oidc.setAuthenticated(true)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> authenticateAgain(oidc)).isInstanceOf(IllegalArgumentException.class);
 
         RestoredOwnerAuthentication token = new RestoredOwnerAuthentication(
                 OwnerIdentity.of("token:owner"), "alice", AdminSignInMethod.TOKEN);
@@ -112,6 +121,7 @@ class ClientFingerprintTest {
         assertThat(fallback.getName()).isEqualTo("owner");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0166")
     @Test
     @DisplayName("Cookies default to Secure=true, HttpOnly, SameSite=Strict, Path=/ and clear cleanly")
     void cookiesDefaultToHardenedAttributes() {
@@ -149,6 +159,28 @@ class ClientFingerprintTest {
     }
 
     @Test
+    @DisplayName("a sign-in whose session family cannot be opened fails and leaves no signed-in session and no cookie")
+    void aSignInWithoutAFamilyLeavesNoSignedInSession() {
+        AdminSessionService service = mock(AdminSessionService.class);
+        IllegalStateException refused = new IllegalStateException("no family");
+        when(service.createSession(any(), any(), any(), any())).thenThrow(refused);
+        var provider = new StaticListableBeanFactory(Map.of("sessions", service)).getBeanProvider(AdminSessionService.class);
+        AdminSessionContextRepository repo = new AdminSessionContextRepository(provider, new OwnerActorResolver(),
+                new AdminSessionCookies(new ServerProperties()),
+                new SessionSignIn(SessionSignInTest.properties(SignInMethod.PASSKEY, null, null), provider));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        var signedIn = new SecurityContextImpl(UsernamePasswordAuthenticationToken.authenticated("owner", null,
+                List.of(new SimpleGrantedAuthority("ROLE_OWNER"))));
+
+        assertThatThrownBy(() -> repo.saveContext(signedIn, request, response)).isSameAs(refused);
+
+        assertThat(repo.containsContext(request)).isFalse();
+        assertThat(response.getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0165")
+    @Test
     @DisplayName("Filter, logout handler, and context repository enforce setup-mode and context-path isolation cleanly")
     void setupModeAndContextPathBoundariesHold() throws Exception {
         StaticListableBeanFactory emptyFactory = new StaticListableBeanFactory();
@@ -162,9 +194,10 @@ class ClientFingerprintTest {
         assertThat(logoutResp.getHeader(HttpHeaders.SET_COOKIE)).contains("LEDGER_ADMIN_AUTH=").contains("Max-Age=0");
 
         // Context repository with unavailable service saves nothing persistent
-        SessionSignIn signIn = new SessionSignIn(SessionSignInTest.properties(SignInMethod.PASSKEY, null, null), () -> {
-            throw new AssertionError("a passkey sign-in asks for no salt");
-        });
+        SessionSignIn signIn = new SessionSignIn(SessionSignInTest.properties(SignInMethod.PASSKEY, null, null),
+                SessionSignInTest.sessions(() -> {
+                    throw new AssertionError("a passkey sign-in asks for no salt");
+                }));
         AdminSessionContextRepository repo = new AdminSessionContextRepository(emptyProvider, new OwnerActorResolver(),
                 cookies, signIn);
         MockHttpServletRequest req = new MockHttpServletRequest();
@@ -184,9 +217,9 @@ class ClientFingerprintTest {
         // Filter skips static/healthz/oauth2/POST-login paths even with a non-empty contextPath
         AdminSessionFilter filter = new AdminSessionFilter(emptyProvider, cookies, signIn);
         AtomicInteger chainCalls = new AtomicInteger();
-        FilterChain chain = (r, s) -> chainCalls.incrementAndGet();
+        FilterChain chain = (_, _) -> chainCalls.incrementAndGet();
         for (String[] pair : new String[][] { { "GET", "/admin/healthz" }, { "GET", "/admin/favicon.ico" }, { "GET", "/admin/favicon.svg" },
-                { "GET", "/admin/css/base.css" }, { "GET", "/admin/js/admin-ui.js" },
+                { "GET", "/admin/css/base.css" }, { "GET", "/admin/js/admin/main.js" },
                 { "GET", "/admin/oauth2/authorization/idp" }, { "GET", "/admin/login/oauth2/code/idp" },
                 { "POST", "/admin/login" } }) {
             MockHttpServletRequest assetReq = new MockHttpServletRequest(pair[0], pair[1]);
@@ -196,5 +229,10 @@ class ClientFingerprintTest {
             assertThat(assetRes.getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
         }
         assertThat(chainCalls.get()).isEqualTo(8);
+    }
+
+    /** What a caller of the framework does that marks a signed-in session as authenticated on its own. */
+    private static void authenticateAgain(Authentication signedIn) {
+        signedIn.setAuthenticated(true);
     }
 }

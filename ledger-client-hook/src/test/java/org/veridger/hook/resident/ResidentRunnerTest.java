@@ -10,6 +10,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -20,7 +21,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.ProcessAccount;
+import org.veridger.hook.HookBeans;
 import org.veridger.hook.HookCli;
 import org.veridger.hook.HookExitCode;
 import org.veridger.hookclient.AddressFile;
@@ -28,27 +32,23 @@ import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.ResidentClient;
 import org.veridger.hookclient.StateFolder;
 import org.veridger.hookclient.Wire;
+import org.veridger.testing.Waits;
 
 /** Command-line usage, error-handling, interruption, and stop-handler tests for {@link ResidentRunner}. */
+@VeridgerKind("UNIT")
 class ResidentRunnerTest {
 
     private static ResidentServer newServer() {
-        HookCli cli = new HookCli(null, null, null);
+        HookCli cli = HookBeans.cli();
         return new ResidentServer(new HookService(cli), new ResidentAccountProperties(""));
     }
 
     private static ResidentAddress waitForAddress(AddressFile file) throws IOException, InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (System.nanoTime() < deadline) {
-            var found = file.read();
-            if (found.isPresent()) {
-                return found.orElseThrow();
-            }
-            Thread.sleep(25L);
-        }
-        throw new AssertionError("resident address file was not written in time");
+        Waits.untilOrFail("the resident address file", Duration.ofSeconds(5), () -> file.read().isPresent());
+        return file.read().orElseThrow();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1870")
     @Test
     @DisplayName("ResidentRunner records exit code 2 on missing arguments, wrong count, or wrong command word")
     void recordsExitTwoOnUsageErrors(@TempDir Path dir) {
@@ -67,6 +67,7 @@ class ResidentRunnerTest {
         assertThat(wrongWord.getExitCode()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1872")
     @Test
     @DisplayName("ResidentRunner records exit code 2 when state folder path is invalid or blocked by a regular file")
     void recordsExitTwoOnInvalidPathAndIoFailure(@TempDir Path dir) throws IOException {
@@ -82,6 +83,7 @@ class ResidentRunnerTest {
         assertThat(ioFailure.getExitCode()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1871")
     @Test
     @DisplayName("ResidentRunner serves until POST /stop, rejects GET /stop with 405, and keeps exit code 0")
     void servesUntilPostStopAndRejectsGetStop(@TempDir Path home) throws Exception {
@@ -120,6 +122,7 @@ class ResidentRunnerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1869")
     @Test
     @DisplayName("ResidentRunner preserves the interrupt flag and records exit code 2 when interrupted while serving")
     void preservesInterruptFlagAndRecordsExitTwoWhenInterrupted(@TempDir Path home) throws Exception {
@@ -149,6 +152,7 @@ class ResidentRunnerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1873")
     @Test
     @DisplayName("ResidentAccountProperties returns explicit user name or falls back to process account when null or blank")
     void residentAccountPropertiesResolvesExplicitAndFallbackUserNames() {

@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{nav.rule-sets})}"></head>
+<!--/*@thymesVar id="createSetForm" type="org.veridger.application.admin.WorkRuleScreens.CreateSetForm"*/-->
+<!--/*@thymesVar id="sharedSets" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleSetView>"*/-->
+<head th:replace="~{fragments :: head(#{nav.rule-sets})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('rule-sets')}"></th:block>
 <main id="main" class="record-page">
@@ -59,7 +61,7 @@
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{common.status}">Status</span>
               <span th:class="${s.state().name() == 'ACTIVE'} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
-                    th:text="#{${'rules.setState.' + s.state().name()}}">Active</span>
+                    th:text="${@labels.ruleSetState(s.state().name())}">Active</span>
             </td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{rules.sets.scope}">Scope</span>
@@ -69,13 +71,13 @@
             <td class="num col-p3" role="cell"><span class="cell-label" th:text="#{rules.revisions.rev}">Latest rev</span><span th:text="${s.latestRevNo() != null ? s.latestRevNo() : 0}">0</span></td>
             <td class="code cell-id col-p2" role="cell">
               <span class="cell-label" th:text="#{rules.sets.code}">Code</span>
-              <a th:href="@{/rule-sets/{code}(code=${s.setCode()})}" th:text="${s.setCode()}">COMMON</a>
+              <a class="code" th:href="@{/rule-sets/{code}(code=${s.setCode()})}" th:text="${s.setCode()}">COMMON</a>
             </td>
             <td class="cell-actions col-p1" role="cell">
               <span class="cell-label" th:text="#{projects.actions}">Actions</span>
               <div class="form-actions">
                 <a class="button secondary btn-sm" th:href="@{/rule-sets/{code}(code=${s.setCode()})}"
-                   th:text="#{rules.sets.manage}">Manage</a>
+                   th:attr="aria-label=|#{rules.sets.manage}: ${s.setCode()}|" th:text="#{rules.sets.manage}">Manage</a>
                 <form th:if="${s.state().name() == 'ACTIVE' and !s.allProjects() and s.linkedProjectCount() == 0}"
                       method="post" th:action="@{/rule-sets/{code}/retire(code=${s.setCode()})}"
                       th:attr="data-confirm-title=#{confirm.ruleSetRetire.title},data-confirm-body=#{confirm.ruleSetRetire.body(${s.setCode()})},data-confirm-submit=#{confirm.ruleSetRetire.submit}">

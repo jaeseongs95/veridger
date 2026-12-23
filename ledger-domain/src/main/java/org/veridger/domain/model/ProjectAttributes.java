@@ -32,7 +32,7 @@ public record ProjectAttributes(String projectId, List<ProjectAttrDef> definitio
                 rows.add(row);
             }
         }
-        rows.sort((a, b) -> Boolean.compare(b.main(), a.main()));
+        rows.sort((a, b) -> Boolean.compare(b.isMainCode(), a.isMainCode()));
         return Collections.unmodifiableList(rows);
     }
 
@@ -45,7 +45,7 @@ public record ProjectAttributes(String projectId, List<ProjectAttrDef> definitio
     public Optional<String> value(String attr) {
         List<ProjectAttrValue> rows = storedOf(attr);
         if (!rows.isEmpty()) {
-            return Optional.ofNullable(rows.getFirst().display());
+            return Optional.of(rows.getFirst().display());
         }
         return definition(attr).map(ProjectAttrDef::defaultValue);
     }
@@ -70,6 +70,11 @@ public record ProjectAttributes(String projectId, List<ProjectAttrDef> definitio
         return testsEnabled() && flag(ProjectAttrDef.TEST_CI_GATE);
     }
 
+    /** Whether a sync that holds a test without a case number is refused: test cases and {@code test_case_id_required} are on. */
+    public boolean testCaseIdRequired() {
+        return testsEnabled() && flag(ProjectAttrDef.TEST_CASE_ID_REQUIRED);
+    }
+
     /**
      * The project's work-rule enforcement mode ({@code NONE}, {@code ACK}, {@code CHECK}). Fails closed with
      * {@code VALIDATION_FAILED} if a stored value lies outside that closed set.
@@ -80,7 +85,7 @@ public record ProjectAttributes(String projectId, List<ProjectAttrDef> definitio
 
     /** The main code of a code attribute, when it has one. */
     public Optional<String> mainCode(String attr) {
-        return storedOf(attr).stream().filter(ProjectAttrValue::main).map(ProjectAttrValue::display).findFirst();
+        return storedOf(attr).stream().filter(ProjectAttrValue::isMainCode).map(ProjectAttrValue::display).findFirst();
     }
 
     /**

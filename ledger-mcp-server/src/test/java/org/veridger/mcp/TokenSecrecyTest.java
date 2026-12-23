@@ -7,10 +7,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.mcp.config.LedgerMcpProperties;
@@ -34,18 +36,24 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.mcp.support.TestMcpProperties;
 
 /** MCC-015 and MCC-027, the parts that need no server: the comparison of the token and what prints it. */
+@VeridgerKind("UNIT")
+@Isolated("captures System.out and System.err of the JVM")
 @ExtendWith(OutputCaptureExtension.class)
 class TokenSecrecyTest {
 
     private static final String TOKEN = McpTestSettings.TOKEN;
 
     private static LedgerMcpProperties properties() {
-        return new LedgerMcpProperties(TOKEN, List.of("localhost"), List.of(), DataSize.ofKilobytes(1),
+        return TestMcpProperties.of(TOKEN, List.of("localhost"), List.of(), DataSize.ofKilobytes(1),
                 Duration.ofSeconds(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6587")
     @Test
     @DisplayName("MCC-015: the right token is accepted")
     void theRightTokenIsAccepted() {
@@ -76,6 +84,7 @@ class TokenSecrecyTest {
                 new Wrong("only the right token as a prefix", TOKEN + TOKEN));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6588")
     @ParameterizedTest(name = "{0}")
     @MethodSource("wrongTokens")
     @DisplayName("MCC-015: a token that differs, also in one character of the same length, is refused without "
@@ -122,6 +131,7 @@ class TokenSecrecyTest {
         return Stream.of(TOKEN.substring(0, 15), "abc123xyz"," ".repeat(20));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6589")
     @ParameterizedTest(name = "{0}")
     @MethodSource("unusableTokens")
     @DisplayName("MCC-027: a token that is too short or blank stops the start, names the key and prints no token")
@@ -129,7 +139,7 @@ class TokenSecrecyTest {
         new ApplicationContextRunner().withUserConfiguration(TokenConfiguration.class)
                 .withPropertyValues("ledger.mcp.token=" + token).run(context -> {
                     assertThat(context).hasFailed();
-                    String shown = everythingShownAbout(context.getStartupFailure());
+                    String shown = everythingShownAbout(Objects.requireNonNull(context.getStartupFailure()));
                     assertThat(shown).contains("ledger.mcp.token");
                     assertThat(shown).doesNotContain("Value: ").doesNotContain("\"" + token + "\"");
                     if (!token.isBlank()) {
@@ -139,6 +149,7 @@ class TokenSecrecyTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6590")
     @Test
     @DisplayName("MCC-027: a token of 16 characters starts")
     void aTokenOfTheLeastLengthStarts() {
@@ -147,6 +158,7 @@ class TokenSecrecyTest {
                 .run(context -> assertThat(context).hasNotFailed());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6591")
     @Test
     @DisplayName("MCC-015: the settings print without the token")
     void thePropertiesDoNotPrintTheToken() {

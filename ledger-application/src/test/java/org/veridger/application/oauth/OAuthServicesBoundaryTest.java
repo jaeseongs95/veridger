@@ -6,12 +6,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.failedWith;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -20,8 +20,11 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.json.LedgerJson;
@@ -54,9 +57,9 @@ import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
-import org.veridger.domain.error.InfrastructureException;
-import org.veridger.domain.error.LookupException;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthKeyRequest;
 import org.veridger.domain.model.OAuthPendingConsent;
 import org.veridger.domain.model.OAuthSetting;
@@ -77,6 +80,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@link OAuthAdminService}, {@link OAuthKeyBootstrapService}, {@link OAuthKeyAdminService}, and
  * {@link OAuthPruneService}.
  */
+@VeridgerKind("UNIT")
 class OAuthServicesBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
@@ -93,12 +97,13 @@ class OAuthServicesBoundaryTest {
         return new OwnerAuditWriter(auditRepo, ids, FIXED_CLOCK);
     }
 
-    private static AuthorizeQuery sampleQuery(String state, String challenge, String resource, String scope) {
-        return new AuthorizeQuery("oc_1", REDIRECT, "code", state, challenge, "S256", resource, scope, RESOURCE);
+    private static AuthorizeQuery sampleQuery() {
+        return new AuthorizeQuery("oc_1", REDIRECT, "code", "st1", CHALLENGE, "S256", RESOURCE, "mcp:tools", RESOURCE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1013")
     @Test
-    @DisplayName("OAuthConsentService enforces pending consent caps, lock races, field binding mismatches, and fallback constructors")
+    @DisplayName("OAuthConsentService requires every collaborator, always applies the operational state, and enforces pending consent caps, lock races and field binding mismatches")
     void oauthConsentServiceBoundaries() {
         OAuthClientRepository clients = mock(OAuthClientRepository.class);
         OAuthAuthCodeRepository authCodes = mock(OAuthAuthCodeRepository.class);
@@ -117,52 +122,57 @@ class OAuthServicesBoundaryTest {
                 NOW, ACTOR.value(), null, null);
         when(clients.findByClientId("oc_1")).thenReturn(Optional.of(liveClient));
 
-        // 11-arg constructor (pendingConsents=null, settings=null)
-        OAuthConsentService legacyCtor = new OAuthConsentService(clients, authCodes, projects, pinner, sessions,
-                sessionGrants, grantState, ids, JSON, audit, FIXED_CLOCK);
-        assertThat(legacyCtor.countLivePendingConsents()).isZero();
-        assertThat(legacyCtor.validateAuthorizeRequest(sampleQuery("st1", CHALLENGE, RESOURCE, "mcp:tools")).client()
-                .clientId()).isEqualTo("oc_1");
-        assertThatThrownBy(() -> legacyCtor.approveWithConsent(
-                new ApproveCommand(sampleQuery("st1", CHALLENGE, RESOURCE, "mcp:tools"), null, List.of(), null),
-                "ocn_1", ACTOR))
-                .isInstanceOf(ConflictException.class)
-                .extracting(e -> ((ConflictException) e).code()).isEqualTo(ConflictCode.OAUTH_CONSENT_CHANGED);
-
-        // Full constructor with settings returning blank and "null" hostsJson
+        // Full constructor with settings that hold a list of hosts and settings that hold none
         OAuthConsentService service = new OAuthConsentService(clients, authCodes, projects, pinner, sessions,
                 sessionGrants, grantState, ids, JSON, audit, FIXED_CLOCK, pending, settings);
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null,
-                JsonDocument.of("null"), null, null));
-        assertThat(service.validateAuthorizeRequest(sampleQuery("st1", CHALLENGE, RESOURCE, "mcp:tools")).client()
+                JsonDocument.of("[\"app.example.com\"]"), null, null));
+        assertThat(service.validateAuthorizeRequest(sampleQuery()).client()
                 .clientId()).isEqualTo("oc_1");
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null,
                 null, null, null));
-        assertThat(service.validateAuthorizeRequest(sampleQuery("st1", CHALLENGE, RESOURCE, "mcp:tools")).client()
+        assertThat(service.validateAuthorizeRequest(sampleQuery()).client()
                 .clientId()).isEqualTo("oc_1");
 
-        AuthorizeQuery query = sampleQuery("st1", CHALLENGE, RESOURCE, "mcp:tools");
+        AuthorizeQuery query = sampleQuery();
+
+        // the operational state is always read: OFF hides the flow, PAUSED refuses it
+        when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.OFF, null, null, null, null, null, null));
+        assertThatThrownBy(() -> service.validateAuthorizeRequest(query))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "oauth", "disabled"));
+        when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.PAUSED, null, null, null, null, null, null));
+        assertThatThrownBy(() -> service.validateAuthorizeRequest(query))
+                .satisfies(refusal("oauth", ValidationReason.OAUTH_PAUSED));
+        when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null, null, null, null));
+        assertThatThrownBy(() -> service.approveWithConsent(new ApproveCommand(query, null, List.of(), null), null, ACTOR))
+                .isInstanceOf(ConflictException.class)
+                .extracting(e -> ((ConflictException) e).code()).isEqualTo(ConflictCode.OAUTH_CONSENT_CHANGED);
 
         // createPendingConsent: global cap before lock, global/per-client cap AFTER lock, lockLive=false race
         when(pending.countLive(NOW)).thenReturn((long) OAuthConsentService.MAX_PENDING_CONSENTS_GLOBAL);
-        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR))
+                .satisfies(refusal("consent", ValidationReason.OAUTH_PAUSED));
 
         when(pending.countLive(NOW)).thenReturn(0L, (long) OAuthConsentService.MAX_PENDING_CONSENTS_GLOBAL);
         when(pending.countLiveByClient("oc_1", NOW)).thenReturn(0L);
         when(ids.next(Counter.OAUTH_AUTH_CODE)).thenReturn(10L, 11L, 12L, 13L);
-        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR))
+                .satisfies(refusal("consent", ValidationReason.OAUTH_PAUSED));
 
         when(pending.countLive(NOW)).thenReturn(0L);
         when(pending.countLiveByClient("oc_1", NOW))
                 .thenReturn(0L, (long) OAuthConsentService.MAX_PENDING_CONSENTS_PER_CLIENT);
-        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR))
+                .satisfies(refusal("consent", ValidationReason.OAUTH_PAUSED));
 
         when(pending.countLiveByClient("oc_1", NOW)).thenReturn(0L);
         when(clients.lockLive("oc_1")).thenReturn(false);
-        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR)).isInstanceOf(LookupException.class);
+        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "oauth_client", "oc_1"));
 
         // approveWithConsent: null command & consume() race inside recordFirst
-        assertThatThrownBy(() -> service.approveWithConsent(null, "ocn_1", ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.approveWithConsent(null, "ocn_1", ACTOR))
+                .satisfies(refusal("authorize", ValidationReason.REQUIRED));
         OAuthPendingConsent matching = new OAuthPendingConsent("ocn_ok", "oc_1", ACTOR.value(), REDIRECT, "st1",
                 CHALLENGE, RESOURCE, "mcp:tools", NOW, NOW.plusSeconds(600), null);
         when(pending.findByConsentId("ocn_ok")).thenReturn(Optional.of(matching));
@@ -170,13 +180,15 @@ class OAuthServicesBoundaryTest {
         when(pending.consume("ocn_ok", ACTOR.value(), NOW)).thenReturn(false);
         assertThatThrownBy(() -> service.approveWithConsent(new ApproveCommand(query, null, List.of(), null),
                 "ocn_ok", ACTOR))
-                .isInstanceOf(ConflictException.class);
+                .satisfies(failedWith(ConflictCode.OAUTH_CONSENT_CHANGED, "oauth_pending_consent"));
 
-        // denyWithConsent: lockLive=false -> LookupException, consume=false -> ConflictException
+        // denyWithConsent: lockLive=false -> NOT_FOUND, consume=false -> OAUTH_CONSENT_CHANGED
         when(clients.lockLive("oc_1")).thenReturn(false);
-        assertThatThrownBy(() -> service.denyWithConsent(query, "ocn_ok", ACTOR)).isInstanceOf(LookupException.class);
+        assertThatThrownBy(() -> service.denyWithConsent(query, "ocn_ok", ACTOR))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "oauth_client", "oc_1"));
         when(clients.lockLive("oc_1")).thenReturn(true);
-        assertThatThrownBy(() -> service.denyWithConsent(query, "ocn_ok", ACTOR)).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> service.denyWithConsent(query, "ocn_ok", ACTOR))
+                .satisfies(failedWith(ConflictCode.OAUTH_CONSENT_CHANGED, "oauth_pending_consent"));
 
         // Every single field mismatch in verifyPendingConsentMatches & ensureLiveConsentId
         List<OAuthPendingConsent> mismatchedRows = List.of(
@@ -190,7 +202,8 @@ class OAuthServicesBoundaryTest {
                 new OAuthPendingConsent("ocn_m", "oc_1", ACTOR.value(), REDIRECT, "st1", CHALLENGE, RESOURCE, "mcp:tools", NOW.minusSeconds(100), NOW.minusSeconds(1), null));
         for (OAuthPendingConsent bad : mismatchedRows) {
             when(pending.findByConsentId("ocn_m")).thenReturn(Optional.of(bad));
-            assertThatThrownBy(() -> service.denyWithConsent(query, "ocn_m", ACTOR)).isInstanceOf(ConflictException.class);
+            assertThatThrownBy(() -> service.denyWithConsent(query, "ocn_m", ACTOR))
+                    .satisfies(failedWith(ConflictCode.OAUTH_CONSENT_CHANGED, "oauth_pending_consent"));
             // ensureLiveConsentId recovers by creating a fresh consentId
             assertThat(service.ensureLiveConsentId(query, "ocn_m", ACTOR)).startsWith("ocn_");
         }
@@ -200,6 +213,7 @@ class OAuthServicesBoundaryTest {
         assertThat(service.ensureLiveConsentId(query, "  ", ACTOR)).startsWith("ocn_");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1012")
     @Test
     @DisplayName("OAuthSettingService enforces YAML ceiling clamping, validation errors, narrow-only CLI recovery, and DCR change detection")
     void oauthSettingServiceBoundaries() {
@@ -220,16 +234,18 @@ class OAuthServicesBoundaryTest {
         IdAllocator ids = mock(IdAllocator.class);
         OAuthSettingService service = new OAuthSettingService(repo, JSON, auditWriter(ids), FIXED_CLOCK);
 
-        // resolveEffective clamping: stored retention < MIN_RETENTION and > ceiling, plus blank/"null" hostsJson
+        // resolveEffective clamping: stored retention < MIN_RETENTION and > ceiling, with a stored list of hosts and with none
         YamlCeiling ceiling = new YamlCeiling(true, true, 50, Duration.ofDays(3));
-        when(repo.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, 1, 20, 60, JsonDocument.of("null"), null, null));
+        when(repo.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, 1, 20, 60,
+                JsonDocument.of("[\"app.example.com\"]"), null, null));
         EffectiveSetting minClamped = service.resolveEffective(ceiling);
         assertThat(minClamped.pruneRetention()).isEqualTo(OAuthPruneService.MIN_RETENTION);
-        assertThat(minClamped.dcrRedirectHosts()).isEmpty();
+        assertThat(minClamped.dcrRedirectHosts()).containsExactly("app.example.com");
 
         when(repo.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, 1, 20, 86400 * 10, null, null, null));
         EffectiveSetting maxClamped = service.resolveEffective(ceiling);
         assertThat(maxClamped.pruneRetention()).isEqualTo(Duration.ofDays(3));
+        assertThat(maxClamped.dcrRedirectHosts()).isEmpty();
 
         // resolveEffective with all-null stored settings (defaults) under enabled and disabled YAML ceilings
         when(repo.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null, null, null, null));
@@ -242,14 +258,15 @@ class OAuthServicesBoundaryTest {
         assertThat(disabledEff.dcrEnabled()).isFalse();
 
         // update validation boundaries
-        assertThatThrownBy(() -> service.update(null, ceiling, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.update(null, ceiling, ACTOR))
+                .satisfies(refusal("op_state", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.update(new UpdateSettingCommand(null, null, null, null, List.of()), ceiling, ACTOR))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("op_state", ValidationReason.REQUIRED));
         YamlCeiling disabledCeiling = new YamlCeiling(false, true, 50, Duration.ofDays(3));
         assertThatThrownBy(() -> service.update(new UpdateSettingCommand(OAuthOperationalState.PAUSED, true, null, null, List.of()),
-                disabledCeiling, ACTOR)).isInstanceOf(ValidationException.class);
+                disabledCeiling, ACTOR)).satisfies(refusal("dcr_enabled", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG, "false"));
         assertThatThrownBy(() -> service.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, 0, null, List.of()),
-                ceiling, ACTOR)).isInstanceOf(ValidationException.class);
+                ceiling, ACTOR)).satisfies(refusal("dcr_max_clients", ValidationReason.OUT_OF_RANGE, "1", "50"));
 
         // Blank pruneRetentionText leaves pruneSec=null
         when(repo.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null, null, null, null));
@@ -258,8 +275,10 @@ class OAuthServicesBoundaryTest {
         assertThat(saved.pruneRetentionSec()).isNull();
 
         // narrowOperationalState: null target rejected, ON rejected, PAUSED succeeds
-        assertThatThrownBy(() -> service.narrowOperationalState(null, ACTOR)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> service.narrowOperationalState(OAuthOperationalState.ON, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.narrowOperationalState(null, ACTOR))
+                .satisfies(refusal("op_state", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> service.narrowOperationalState(OAuthOperationalState.ON, ACTOR))
+                .satisfies(refusal("op_state", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG, "PAUSED"));
         assertThat(service.narrowOperationalState(OAuthOperationalState.PAUSED, ACTOR).opState())
                 .isEqualTo(OAuthOperationalState.PAUSED);
 
@@ -274,6 +293,7 @@ class OAuthServicesBoundaryTest {
         assertThat(OAuthSettingService.changesDcrSettings(base, new UpdateSettingCommand(OAuthOperationalState.ON, false, 20, null, null))).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1011")
     @Test
     @DisplayName("OAuthAdminService covers DCR host fallback, bulk revoke bounds, filtered paging cursor, and null auditQuery")
     void oauthAdminServiceBoundaries() {
@@ -284,41 +304,44 @@ class OAuthServicesBoundaryTest {
         IdAllocator ids = mock(IdAllocator.class);
         OwnerAuditWriter audit = auditWriter(ids);
 
-        // 5-arg constructor: settings=null, auditQuery=null
-        OAuthAdminService minimal = new OAuthAdminService(clients, tokens, JSON, audit, FIXED_CLOCK);
-        assertThat(minimal.auditPage(null, 20).rows()).isEmpty();
         DcrRequest loopbackReq = new DcrRequest("App", List.of(REDIRECT), List.of("authorization_code"), List.of("code"), "none");
         when(clients.countLiveDynamic()).thenReturn(0L);
-        assertThat(minimal.registerDynamicClient(loopbackReq, 10)).isInstanceOf(OAuthAdminService.DcrOutcome.Registered.class);
 
-        // Full constructor: settings with null, blank, and "null" hostsJson
+        // settings that hold no hosts and settings that hold a list of them
         OAuthAdminService full = new OAuthAdminService(clients, tokens, JSON, audit, FIXED_CLOCK, settings, auditQuery);
-        for (JsonDocument hostsDoc : new JsonDocument[] { null, JsonDocument.of("null") }) {
+        for (JsonDocument hostsDoc : new @Nullable JsonDocument[] { null, JsonDocument.of("[\"app.example.com\"]") }) {
             when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, 1, 10, null, hostsDoc, null, null));
             assertThat(full.registerDynamicClient(loopbackReq, 10)).isInstanceOf(OAuthAdminService.DcrOutcome.Registered.class);
         }
 
         // revokeSelectedFamilies validation: null, empty, only blanks, >200, partial revoke where one returns false
-        assertThatThrownBy(() -> full.revokeSelectedFamilies(null, ACTOR)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> full.revokeSelectedFamilies(List.of(), ACTOR)).isInstanceOf(ValidationException.class);
-        List<String> onlyBlanks = new ArrayList<>();
+        assertThatThrownBy(() -> full.revokeSelectedFamilies(null, ACTOR))
+                .satisfies(refusal("family_ids", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> full.revokeSelectedFamilies(List.of(), ACTOR))
+                .satisfies(refusal("family_ids", ValidationReason.REQUIRED));
+        List<@Nullable String> onlyBlanks = new ArrayList<>();
         onlyBlanks.add(null);
         onlyBlanks.add("   ");
-        assertThatThrownBy(() -> full.revokeSelectedFamilies(onlyBlanks, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> full.revokeSelectedFamilies(onlyBlanks, ACTOR))
+                .satisfies(refusal("family_ids", ValidationReason.REQUIRED));
         List<String> tooMany = new ArrayList<>();
         for (int i = 0; i <= 200; i++) {
             tooMany.add("fam_" + i);
         }
-        assertThatThrownBy(() -> full.revokeSelectedFamilies(tooMany, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> full.revokeSelectedFamilies(tooMany, ACTOR))
+                .satisfies(refusal("family_ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200"));
 
         when(tokens.revokeFamily(eq("fam_1"), any(), eq(ACTOR.value()), eq(OAuthRevocationReason.OWNER_REVOKED))).thenReturn(true);
         when(tokens.revokeFamily(eq("fam_2"), any(), eq(ACTOR.value()), eq(OAuthRevocationReason.OWNER_REVOKED))).thenReturn(false);
         assertThat(full.revokeSelectedFamilies(List.of("fam_1", "fam_2", " "), ACTOR)).isEqualTo(1);
 
         // revokeAllFamilies validation: null, blank, >400 chars
-        assertThatThrownBy(() -> full.revokeAllFamilies(null, ACTOR)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> full.revokeAllFamilies("   ", ACTOR)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> full.revokeAllFamilies("r".repeat(401), ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> full.revokeAllFamilies(null, ACTOR))
+                .satisfies(refusal("reason", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> full.revokeAllFamilies("   ", ACTOR))
+                .satisfies(refusal("reason", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> full.revokeAllFamilies("r".repeat(401), ACTOR))
+                .satisfies(refusal("reason", ValidationReason.MUST_BE_AT_MOST_CHARS, "400"));
 
         // familyPageFiltered pagination: more=true and more=false
         OAuthTokenFamily f1 = new OAuthTokenFamily("f1", "oc_1", AuthorId.of("oauth:a1"), ACTOR.value(), RESOURCE,
@@ -344,59 +367,55 @@ class OAuthServicesBoundaryTest {
         assertThat(auditPage.nextAfterId()).isEqualTo(10L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1010")
     @Test
-    @DisplayName("OAuthKeyBootstrapService, OAuthKeyAdminService, and OAuthPruneService cover fallback constructors and rotation boundaries")
+    @DisplayName("OAuthKeyBootstrapService, OAuthKeyAdminService, and OAuthPruneService cover rotation boundaries")
     void keyBootstrapAdminAndPruneBoundaries() {
         OAuthSigningKeyRepository signingKeys = mock(OAuthSigningKeyRepository.class);
         OAuthKeyRequestRepository keyRequests = mock(OAuthKeyRequestRepository.class);
         IdAllocator ids = mock(IdAllocator.class);
         when(ids.next(Counter.OAUTH_SIGNING_KEY)).thenReturn(1L, 2L, 3L, 4L);
 
-        // 3-arg OAuthKeyBootstrapService (keyRequests=null)
-        OAuthKeyBootstrapService noReqBootstrap = new OAuthKeyBootstrapService(signingKeys, ids, FIXED_CLOCK);
-        assertThat(noReqBootstrap.hasPendingRotationRequest()).isFalse();
+        OAuthKeyBootstrapService bootstrap = new OAuthKeyBootstrapService(signingKeys, keyRequests, ids, FIXED_CLOCK);
 
-        // Forced rotation promoting an existing VERIFY_ONLY key to ACTIVE when keyRequests=null
+        // Forced rotation promoting an existing VERIFY_ONLY key to ACTIVE fulfils the queued requests with it
         OAuthSigningKey activeOld = new OAuthSigningKey("k_old", "pub1", OAuthKeyState.ACTIVE, NOW.minusSeconds(100), null);
         OAuthSigningKey verifyCandidate = new OAuthSigningKey("k_v", "pub2", OAuthKeyState.VERIFY_ONLY, NOW.minusSeconds(50), null);
         when(signingKeys.findAllOrdered()).thenReturn(List.of(activeOld, verifyCandidate));
-        OAuthSigningKey promoted = noReqBootstrap.reconcileDatabase(
+        OAuthSigningKey promoted = bootstrap.reconcileDatabase(
                 List.of(new LoadedKey("k_old", "pub1"), new LoadedKey("k_v", "pub2")), "k_v");
         assertThat(promoted.keyId()).isEqualTo("k_v");
         assertThat(promoted.state()).isEqualTo(OAuthKeyState.ACTIVE);
         verify(signingKeys).transitionState("k_old", OAuthKeyState.ACTIVE, OAuthKeyState.VERIFY_ONLY, null);
         verify(signingKeys).transitionState("k_v", OAuthKeyState.VERIFY_ONLY, OAuthKeyState.ACTIVE, null);
+        verify(keyRequests).fulfillAllPending(NOW, "k_v");
 
         // Forced rotation where forcedActiveKeyId is already ACTIVE or not on disk or RETIRED
-        OAuthKeyBootstrapService withReqBootstrap = new OAuthKeyBootstrapService(signingKeys, keyRequests, ids, FIXED_CLOCK);
         when(keyRequests.findPending()).thenReturn(List.of());
-        assertThat(withReqBootstrap.hasPendingRotationRequest()).isFalse();
+        assertThat(bootstrap.hasPendingRotationRequest()).isFalse();
         when(keyRequests.findPending()).thenReturn(List.of(new OAuthKeyRequest("kr_1", ACTOR.value(), NOW, null, null, null)));
-        assertThat(withReqBootstrap.hasPendingRotationRequest()).isTrue();
+        assertThat(bootstrap.hasPendingRotationRequest()).isTrue();
 
         when(signingKeys.findAllOrdered()).thenReturn(List.of(activeOld));
-        OAuthSigningKey keptForced = withReqBootstrap.reconcileDatabase(List.of(new LoadedKey("k_old", "pub1")), "k_old");
+        OAuthSigningKey keptForced = bootstrap.reconcileDatabase(List.of(new LoadedKey("k_old", "pub1")), "k_old");
         assertThat(keptForced.keyId()).isEqualTo("k_old");
         verify(keyRequests).fulfillAllPending(NOW, "k_old");
 
         // forcedActiveKeyId not on disk -> forcingRotation=false, keeps existing active
-        OAuthSigningKey ignoredForced = withReqBootstrap.reconcileDatabase(List.of(new LoadedKey("k_old", "pub1")), "k_missing");
+        OAuthSigningKey ignoredForced = bootstrap.reconcileDatabase(List.of(new LoadedKey("k_old", "pub1")), "k_missing");
         assertThat(ignoredForced.keyId()).isEqualTo("k_old");
 
-        // forcedActiveKeyId is RETIRED -> never revived, throws InfrastructureException
+        // forcedActiveKeyId is RETIRED -> never revived, the start is refused
         OAuthSigningKey retired = new OAuthSigningKey("k_ret", "pub3", OAuthKeyState.RETIRED, NOW.minusSeconds(500), NOW.minusSeconds(10));
         when(signingKeys.findAllOrdered()).thenReturn(List.of(retired));
-        assertThatThrownBy(() -> withReqBootstrap.reconcileDatabase(List.of(new LoadedKey("k_ret", "pub3")), "k_ret"))
-                .isInstanceOf(InfrastructureException.class);
+        assertThatThrownBy(() -> bootstrap.reconcileDatabase(List.of(new LoadedKey("k_ret", "pub3")), "k_ret"))
+                .satisfies(failedWith(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "oauth signing keys on disk are all retired"));
 
-        // OAuthKeyAdminService 4-arg ctor (keyRequests=null) & requestRotation note bounds
+        // requestRotation note bounds
         OwnerAuditWriter audit = auditWriter(ids);
-        OAuthKeyAdminService noReqAdmin = new OAuthKeyAdminService(signingKeys, ids, audit, FIXED_CLOCK);
-        assertThat(noReqAdmin.listRecentRequests(10)).isEmpty();
-        assertThat(noReqAdmin.listPendingRequests()).isEmpty();
-
         OAuthKeyAdminService fullAdmin = new OAuthKeyAdminService(signingKeys, keyRequests, ids, audit, FIXED_CLOCK);
-        assertThatThrownBy(() -> fullAdmin.requestRotation("n".repeat(401), ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> fullAdmin.requestRotation("n".repeat(401), ACTOR))
+                .satisfies(refusal("note", ValidationReason.MUST_BE_AT_MOST_CHARS, "400"));
         when(keyRequests.findPending()).thenReturn(List.of());
         when(keyRequests.latestRequestedAt()).thenReturn(Optional.empty());
         assertThat(fullAdmin.requestRotation("   ", ACTOR).note()).isNull();
@@ -406,19 +425,16 @@ class OAuthServicesBoundaryTest {
         assertThat(fullAdmin.listRecentRequests(10)).isEmpty();
         assertThat(fullAdmin.listPendingRequests()).isEmpty();
 
-        // OAuthPruneService 3-arg ctor (pendingConsents=null, clock=null) & 5-arg ctor with clock=null
+        // OAuthPruneService always prunes the pending consents, against the time of its clock
         OAuthAuthCodeRepository authCodes = mock(OAuthAuthCodeRepository.class);
         OAuthTokenRepository tokens = mock(OAuthTokenRepository.class);
         OAuthClientRepository clients = mock(OAuthClientRepository.class);
         OAuthPendingConsentRepository pending = mock(OAuthPendingConsentRepository.class);
         when(tokens.pruneExpiredAndRevoked(any(), anyInt())).thenReturn(new PruneResult(0, 0));
 
-        OAuthPruneService threeArg = new OAuthPruneService(authCodes, tokens, clients);
-        threeArg.pruneCodesAndFamilies(NOW, 50);
-        verify(pending, never()).pruneExpiredOrConsumed(any(), anyInt());
-
-        OAuthPruneService nullClockPrune = new OAuthPruneService(authCodes, tokens, clients, pending, null);
-        nullClockPrune.pruneCodesAndFamilies(NOW, 50);
+        OAuthPruneService prune = new OAuthPruneService(authCodes, tokens, clients, pending, FIXED_CLOCK);
+        prune.pruneCodesAndFamilies(NOW.minusSeconds(3600), 50);
         verify(pending).pruneExpiredOrConsumed(NOW, 50);
+        verify(authCodes).pruneExpired(NOW.minusSeconds(3600), 50);
     }
 }

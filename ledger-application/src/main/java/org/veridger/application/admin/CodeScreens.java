@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.read.CatalogService;
 import org.veridger.database.repository.ProjectAttrRepository;
@@ -53,7 +54,7 @@ public class CodeScreens {
      * @param input the form as the person typed it, shown again by the page of a refusal
      * @param failure where the page of a refusal is registered
      */
-    public void set(CodeCommand command, boolean confirmReactivation, OwnerIdentity actor, Object input,
+    public void set(CodeCommand command, boolean confirmReactivation, OwnerIdentity actor, @Nullable Object input,
             FailurePage<PageModel> failure) {
         set(command, confirmReactivation, false, actor, input, failure);
     }
@@ -63,7 +64,7 @@ public class CodeScreens {
      * attribute slot of an existing code.
      */
     public void set(CodeCommand command, boolean confirmReactivation, boolean confirmImpact, OwnerIdentity actor,
-            Object input, FailurePage<PageModel> failure) {
+            @Nullable Object input, FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(model(input)));
         codes.set(command, confirmReactivation, confirmImpact, actor);
     }
@@ -89,8 +90,8 @@ public class CodeScreens {
         return fields;
     }
 
-    private Map<String, Object> model(Object form) {
-        Map<String, Object> model = new LinkedHashMap<>();
+    private Map<String, @Nullable Object> model(@Nullable Object form) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         List<CatalogService.CodeView> all = choices.allCodes();
         model.put("codes", all);
         Map<String, String> attrJson = new LinkedHashMap<>();

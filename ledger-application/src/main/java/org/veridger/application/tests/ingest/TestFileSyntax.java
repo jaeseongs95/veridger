@@ -2,7 +2,7 @@
 
 package org.veridger.application.tests.ingest;
 
-/** How a file of test results or a test manifest is written: JUnit XML or the Veridger test manifest v2 (NDJSON). */
+/** How a file of test results or a test manifest is written: JUnit XML or the Veridger test manifest v3 (NDJSON). */
 public enum TestFileSyntax {
     JUNIT_XML,
     NDJSON

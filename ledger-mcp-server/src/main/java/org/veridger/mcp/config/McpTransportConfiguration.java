@@ -3,6 +3,7 @@
 package org.veridger.mcp.config;
 
 import java.time.Duration;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStdioDisabledCondition;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
@@ -32,7 +33,8 @@ public class McpTransportConfiguration {
      * Resolves and validates the effective keep-alive interval from either Spring AI's override property or
      * {@code ledger.mcp.keep-alive-interval} (where {@link Duration#ZERO} explicitly disables keep-alive pings).
      */
-    public static Duration resolveKeepAlive(Duration streamableOverride, LedgerMcpProperties mcpProperties) {
+    public static @Nullable Duration resolveKeepAlive(@Nullable Duration streamableOverride,
+            LedgerMcpProperties mcpProperties) {
         Duration keepAlive;
         if (streamableOverride != null) {
             if (streamableOverride.isNegative() || streamableOverride.isZero()) {

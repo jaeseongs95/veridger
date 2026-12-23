@@ -11,9 +11,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -62,9 +62,11 @@ public class OidcTrustService {
     }
 
     /** Input to create or update a project OIDC trust policy. */
-    public record SavePolicyCommand(String projectId, String label, String issuer, String audience,
-            String subjectPattern, List<OidcClaimRule> claimRules, boolean allowSync, boolean allowPrivateJwks,
-            String refClaim, String commitClaim, OidcTrustState state) {
+    public record SavePolicyCommand(@Nullable String projectId, @Nullable String label, @Nullable String issuer,
+            @Nullable String audience, @Nullable String subjectPattern, @Nullable List<@Nullable OidcClaimRule> claimRules,
+            boolean allowSync,
+            boolean allowPrivateJwks, @Nullable String refClaim, @Nullable String commitClaim,
+            @Nullable OidcTrustState state) {
     }
 
     private final OidcTrustRepository trusts;
@@ -85,7 +87,7 @@ public class OidcTrustService {
         this.clock = clock;
     }
 
-    public OidcTrustPolicy create(SavePolicyCommand command, OwnerIdentity actor) {
+    public OidcTrustPolicy create(@Nullable SavePolicyCommand command, OwnerIdentity actor) {
         ValidatedPolicy validated = validate(command, true);
         ProjectId projectId = ProjectId.of(validated.projectId());
         if (!projects.existsById(projectId)) {
@@ -101,12 +103,13 @@ public class OidcTrustService {
         audit.recordFirst(actor, OwnerAction.OIDC_TRUST_SET, id + "|" + projectId.value(), () -> {
             trusts.insert(row);
             return row;
-        }, saved -> "action=created issuer=" + validated.issuer() + " allow_sync=" + validated.allowSync()
+        }, _ -> "action=created issuer=" + validated.issuer() + " allow_sync=" + validated.allowSync()
                 + " state=" + state.name());
         return toModel(row);
     }
 
-    public OidcTrustPolicy update(String policyId, SavePolicyCommand command, long expectedVersion, OwnerIdentity actor) {
+    public OidcTrustPolicy update(@Nullable String policyId, @Nullable SavePolicyCommand command, long expectedVersion,
+            OwnerIdentity actor) {
         String trimmedId = requirePolicyId(policyId);
         PolicyRow existing = trusts.findById(trimmedId)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("oidc_trust", trimmedId)));
@@ -127,12 +130,12 @@ public class OidcTrustService {
                 exchanges.revokeByTrustId(existing.id(), now);
             }
             return next;
-        }, saved -> "action=updated issuer=" + validated.issuer() + " allow_sync=" + validated.allowSync()
+        }, _ -> "action=updated issuer=" + validated.issuer() + " allow_sync=" + validated.allowSync()
                 + " state=" + nextState.name());
         return toModel(next);
     }
 
-    public OidcTrustPolicy setState(String policyId, OidcTrustState nextState, long expectedVersion,
+    public OidcTrustPolicy setState(@Nullable String policyId, @Nullable OidcTrustState nextState, long expectedVersion,
             OwnerIdentity actor) {
         String trimmedId = requirePolicyId(policyId);
         if (nextState == null) {
@@ -167,11 +170,11 @@ public class OidcTrustService {
 
     @Transactional(readOnly = true)
     public List<OidcTrustPolicy> listAll(int limit) {
-        return trusts.listAll(Math.max(1, Math.min(limit, 500))).stream().map(this::toModel).toList();
+        return trusts.listAll(Math.clamp(limit, 1, 500)).stream().map(this::toModel).toList();
     }
 
     @Transactional(readOnly = true)
-    public Optional<OidcTrustPolicy> findById(String policyId) {
+    public Optional<OidcTrustPolicy> findById(@Nullable String policyId) {
         if (policyId == null || policyId.isBlank()) {
             return Optional.empty();
         }
@@ -179,7 +182,7 @@ public class OidcTrustService {
     }
 
     /** Suggests the default audience string {@code veridger:<serverId>} from a configured server URL or fallback host. */
-    public static String defaultAudience(String publicUrl) {
+    public static String defaultAudience(@Nullable String publicUrl) {
         if (publicUrl != null && !publicUrl.isBlank()) {
             try {
                 URI uri = new URI(publicUrl.strip());
@@ -193,12 +196,12 @@ public class OidcTrustService {
         return "veridger:ledger";
     }
 
-    private record ValidatedPolicy(String projectId, String label, String issuer, String audience,
+    private record ValidatedPolicy(@Nullable String projectId, String label, String issuer, String audience,
             String subjectPattern, List<OidcClaimRule> claimRules, boolean allowSync, boolean allowPrivateJwks,
-            String refClaim, String commitClaim, OidcTrustState state) {
+            @Nullable String refClaim, @Nullable String commitClaim, @Nullable OidcTrustState state) {
     }
 
-    private static ValidatedPolicy validate(SavePolicyCommand command, boolean requireProject) {
+    private static ValidatedPolicy validate(@Nullable SavePolicyCommand command, boolean requireProject) {
         if (command == null) {
             throw ValidationException.invalid("oidc_trust", ValidationReason.REQUIRED);
         }
@@ -220,7 +223,7 @@ public class OidcTrustService {
                 command.allowPrivateJwks(), refClaim, commitClaim, command.state());
     }
 
-    private static String validateHttpsIssuer(String raw) {
+    private static String validateHttpsIssuer(@Nullable String raw) {
         String trimmed = requireText("issuer", raw, MAX_ISSUER_LENGTH);
         URI uri;
         try {
@@ -238,7 +241,7 @@ public class OidcTrustService {
         return trimmed;
     }
 
-    private static List<OidcClaimRule> validateClaimRules(List<OidcClaimRule> input) {
+    private static List<OidcClaimRule> validateClaimRules(@Nullable List<@Nullable OidcClaimRule> input) {
         if (input == null || input.isEmpty()) {
             return List.of();
         }
@@ -250,8 +253,7 @@ public class OidcTrustService {
         for (int i = 0; i < input.size(); i++) {
             OidcClaimRule rule = input.get(i);
             String path = "claim_rules[" + i + "]";
-            if (rule == null || rule.claim() == null || rule.claim().isBlank()
-                    || rule.expected() == null || rule.expected().isBlank() || rule.match() == null) {
+            if (rule == null || rule.claim().isBlank() || rule.expected().isBlank()) {
                 throw ValidationException.invalid(path, ValidationReason.CI_OIDC_CLAIM_RULE_INVALID);
             }
             String claim = rule.claim().strip();
@@ -268,7 +270,7 @@ public class OidcTrustService {
         return List.copyOf(out);
     }
 
-    private static String validateOptionalClaimName(String field, String raw) {
+    private static @Nullable String validateOptionalClaimName(String field, @Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
@@ -279,7 +281,7 @@ public class OidcTrustService {
         return trimmed;
     }
 
-    private static String requireText(String field, String raw, int maxLength) {
+    private static String requireText(String field, @Nullable String raw, int maxLength) {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid(field, ValidationReason.REQUIRED);
         }
@@ -305,7 +307,7 @@ public class OidcTrustService {
         return false;
     }
 
-    private static String requirePolicyId(String id) {
+    private static String requirePolicyId(@Nullable String id) {
         if (id == null || id.isBlank()) {
             throw ValidationException.invalid("policy_id", ValidationReason.REQUIRED);
         }

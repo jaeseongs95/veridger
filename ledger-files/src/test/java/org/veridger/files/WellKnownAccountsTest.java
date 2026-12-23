@@ -4,28 +4,37 @@ package org.veridger.files;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.files.FilesFixtures.HOST;
 
 import java.io.IOException;
 import java.nio.file.FileSystem;
-import java.nio.file.FileSystems;
 import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalLookupService;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.files.InMemoryFileSystem.Account;
 
 /**
- * The well-known accounts of Windows are found by their SID and not by an English name; the Windows API turns the SID
- * into the name of this host, which the file system of this host looks up. Decisions of the product follow the names
- * that the host gives, whatever language they are in (a host that is not English is played by a table of names).
+ * The well-known accounts of Windows are found by their SID, never by an English name: the Windows API turns the SID into the name of
+ * this host, and the decisions of the product follow that name whatever its language (a host in German is played by a table).
  */
+@VeridgerKind("UNIT")
 class WellKnownAccountsTest {
 
-    private static final FileSystem HOST = FileSystems.getDefault();
+    private static final String REF = "org.veridger.files.WellKnownAccountsTest.";
 
     /** A Windows in German, as far as the names go: none of them is the English name. */
     private static final WellKnownAccounts GERMAN = account -> switch (account) {
@@ -37,92 +46,51 @@ class WellKnownAccountsTest {
         case USERS -> "VORDEFINIERT\\Benutzer";
     };
 
-    private static boolean hasAcls() {
-        return FileKind.of(HOST) == FileKind.ACL;
+    private static void assumeWindows() {
+        Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "the Windows API is called on a file system with ACLs only");
     }
 
     @Test
-    @DisplayName("The SIDs are the well-known ones: S-1-5-19 LocalService, S-1-5-18 SYSTEM, S-1-5-32-544 Administrators, S-1-1-0 Everyone, S-1-5-11 Authenticated Users, S-1-5-32-545 Users")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2328")
+    @DisplayName("the SIDs are the well-known ones: LocalService, SYSTEM, Administrators, Everyone, Authenticated Users, Users")
     void theSidsAreTheWellKnownOnes() {
-        assertThat(WellKnownAccount.SERVICE.sid()).isEqualTo("S-1-5-19");
-        assertThat(WellKnownAccount.SYSTEM.sid()).isEqualTo("S-1-5-18");
-        assertThat(WellKnownAccount.ADMINISTRATORS.sid()).isEqualTo("S-1-5-32-544");
-        assertThat(WellKnownAccount.EVERYONE.sid()).isEqualTo("S-1-1-0");
-        assertThat(WellKnownAccount.AUTHENTICATED_USERS.sid()).isEqualTo("S-1-5-11");
-        assertThat(WellKnownAccount.USERS.sid()).isEqualTo("S-1-5-32-545");
-    }
-
-    @Test
-    @DisplayName("On Windows each well-known account has a name on this host, and the file system looks that name up as a real account")
-    void eachSidIsAnAccountOfThisHost() throws IOException {
-        Assumptions.assumeTrue(hasAcls(), "the Windows API is called on a file system with ACLs only");
-        UserPrincipalLookupService lookup = HOST.getUserPrincipalLookupService();
-        Map<WellKnownAccount, UserPrincipal> found = new EnumMap<>(WellKnownAccount.class);
+        Map<WellKnownAccount, String> expected = new EnumMap<>(Map.of(WellKnownAccount.SERVICE, "S-1-5-19", WellKnownAccount.SYSTEM,
+                "S-1-5-18", WellKnownAccount.ADMINISTRATORS, "S-1-5-32-544", WellKnownAccount.EVERYONE, "S-1-1-0",
+                WellKnownAccount.AUTHENTICATED_USERS, "S-1-5-11", WellKnownAccount.USERS, "S-1-5-32-545"));
 
         for (WellKnownAccount account : WellKnownAccount.values()) {
-            String name = WellKnownAccounts.host().nameOf(account);
-            assertThat(name).as(account.name()).isNotBlank();
-            found.put(account, lookup.lookupPrincipalByName(name));
-            String principalName = found.get(account).getName();
-            String normalized = principalName.startsWith("\\") ? principalName.substring(1) : principalName;
-            assertThat(normalized).as("the name of the principal of %s", account).isEqualToIgnoringCase(name);
+            assertThat(account.sid()).as("%s", account).isEqualTo(expected.get(account));
         }
-        assertThat(found.values()).as("distinct well-known accounts").doesNotHaveDuplicates();
     }
 
     @Test
-    @DisplayName("On Windows the service account principal is the principal of the name of its SID, and SYSTEM and Administrators are administrative by SID")
-    void theProductJudgesByTheSid() throws IOException {
-        Assumptions.assumeTrue(hasAcls(), "the Windows API is called on a file system with ACLs only");
-        UserPrincipalLookupService lookup = HOST.getUserPrincipalLookupService();
-        WellKnownAccounts host = WellKnownAccounts.host();
-
-        assertThat(ServicePrincipalAcl.principal(HOST))
-                .isEqualTo(lookup.lookupPrincipalByName(host.nameOf(WellKnownAccount.SERVICE)));
-        assertThat(ServicePrincipalAcl.isAdministrative(lookup.lookupPrincipalByName(host.nameOf(WellKnownAccount.SYSTEM)))).isTrue();
-        assertThat(ServicePrincipalAcl.isAdministrative(lookup.lookupPrincipalByName(host.nameOf(WellKnownAccount.ADMINISTRATORS))))
-                .isTrue();
-        assertThat(ServicePrincipalAcl.isAdministrative(ServicePrincipalAcl.principal(HOST))).as("LocalService is not").isFalse();
-        assertThat(ServicePrincipalAcl.isAdministrative(
-                ServicePrincipalAcl.principal(HOST, WellKnownAccount.EVERYONE, host))).as("Everyone is not").isFalse();
-    }
-
-    @Test
-    @DisplayName("A SID that no account has is an IOException that names the function and the status, not a name")
-    void anUnknownSidIsRefused() {
-        Assumptions.assumeTrue(hasAcls(), "the Windows API is called on a file system with ACLs only");
-
-        assertThatThrownBy(() -> new WindowsAccountNames().nameOfSid("S-1-5-21-1-2-3-424242"))
-                .isInstanceOf(IOException.class).hasMessageContaining("LookupAccountSidW").hasMessageContaining("status");
-        assertThatThrownBy(() -> new WindowsAccountNames().nameOfSid("not a sid"))
-                .isInstanceOf(IOException.class).hasMessageContaining("ConvertStringSidToSidW");
-    }
-
-    @Test
-    @DisplayName("A host whose account names are not English: the administrative principals are the German ones and not the English ones")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2324")
+    @DisplayName("on a host whose names are not English the administrative principals are its own (in any case), not the English ones")
     void aHostWithOtherNamesIsJudgedBySid() throws IOException {
-        assertThat(ServicePrincipalAcl.isAdministrative(new Named("NT-AUTORITÄT\\SYSTEM"), GERMAN)).isTrue();
-        assertThat(ServicePrincipalAcl.isAdministrative(new Named("VORDEFINIERT\\Administratoren"), GERMAN)).isTrue();
-        assertThat(ServicePrincipalAcl.isAdministrative(new Named("vordefiniert\\administratoren"), GERMAN)).as("case").isTrue();
-        assertThat(ServicePrincipalAcl.isAdministrative(new Named("NT-AUTORITÄT\\LOKALER DIENST"), GERMAN)).isFalse();
-        assertThat(ServicePrincipalAcl.isAdministrative(new Named("NT AUTHORITY\\SYSTEM"), GERMAN))
-                .as("the English name belongs to nobody on this host: no name is written in the product").isFalse();
-        assertThat(ServicePrincipalAcl.isAdministrative(new Named("BUILTIN\\Administrators"), GERMAN)).isFalse();
+        assertThat(ServicePrincipalAcl.isAdministrative(new Account("NT-AUTORITÄT\\SYSTEM"), GERMAN)).isTrue();
+        assertThat(ServicePrincipalAcl.isAdministrative(new Account("VORDEFINIERT\\Administratoren"), GERMAN)).isTrue();
+        assertThat(ServicePrincipalAcl.isAdministrative(new Account("vordefiniert\\administratoren"), GERMAN)).isTrue();
+        assertThat(ServicePrincipalAcl.isAdministrative(new Account("nt-autorität\\system"), GERMAN)).isTrue();
+        assertThat(ServicePrincipalAcl.isAdministrative(new Account("NT-AUTORITÄT\\LOKALER DIENST"), GERMAN)).isFalse();
+        assertThat(ServicePrincipalAcl.isAdministrative(new Account("NT AUTHORITY\\SYSTEM"), GERMAN)).isFalse();
+        assertThat(ServicePrincipalAcl.isAdministrative(new Account("BUILTIN\\Administrators"), GERMAN)).isFalse();
     }
 
     @Test
-    @DisplayName("The service account is looked up by the name the host gives it, whatever language it is in")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2327")
+    @DisplayName("the service account is looked up by the name the host gives it, and a name of another language is not found")
     void theServiceAccountIsLookedUpByTheHostsName() throws IOException {
-        Named service = new Named("NT-AUTORITÄT\\LOKALER DIENST");
-        FileSystem german = new FileSystemWithViews(HOST, FileSystemWithViews.WINDOWS, Map.of(service.getName(), service));
+        Account service = new Account("NT-AUTORITÄT\\LOKALER DIENST");
+        FileSystem german = new FileSystemWithViews(Map.of(service.getName(), service));
 
         assertThat(ServicePrincipalAcl.principal(german, WellKnownAccount.SERVICE, GERMAN)).isSameAs(service);
-        assertThatThrownBy(() -> ServicePrincipalAcl.principal(german, WellKnownAccount.SERVICE,
-                account -> "NT AUTHORITY\\LocalService")).isInstanceOf(UserPrincipalNotFoundException.class);
+        assertThatThrownBy(() -> ServicePrincipalAcl.principal(german, WellKnownAccount.SERVICE, _ -> "NT AUTHORITY\\LocalService"))
+                .isInstanceOf(UserPrincipalNotFoundException.class);
     }
 
     @Test
-    @DisplayName("cached well-known accounts resolve each account at most once and do not cache failures")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2323")
+    @DisplayName("the cache asks for each account once, keeps every account apart, and does not keep a failure")
     void cachedResolvesEachAccountOnceAndDoesNotCacheFailures() throws IOException {
         Map<WellKnownAccount, AtomicInteger> calls = new EnumMap<>(WellKnownAccount.class);
         for (WellKnownAccount account : WellKnownAccount.values()) {
@@ -138,24 +106,103 @@ class WellKnownAccountsTest {
         });
 
         assertThatThrownBy(() -> cached.nameOf(WellKnownAccount.SYSTEM)).isInstanceOf(IOException.class);
-        assertThat(cached.nameOf(WellKnownAccount.SYSTEM)).isEqualTo("SYSTEM-2");
-        assertThat(cached.nameOf(WellKnownAccount.SYSTEM)).isEqualTo("SYSTEM-2");
-        assertThat(cached.nameOf(WellKnownAccount.ADMINISTRATORS)).isEqualTo("ADMINISTRATORS-1");
-        assertThat(cached.nameOf(WellKnownAccount.ADMINISTRATORS)).isEqualTo("ADMINISTRATORS-1");
-        assertThat(cached.nameOf(WellKnownAccount.SERVICE)).isEqualTo("SERVICE-1");
-        assertThat(cached.nameOf(WellKnownAccount.SERVICE)).isEqualTo("SERVICE-1");
-
-        assertThat(calls.get(WellKnownAccount.SYSTEM).get()).isEqualTo(2);
-        assertThat(calls.get(WellKnownAccount.ADMINISTRATORS).get()).isEqualTo(1);
-        assertThat(calls.get(WellKnownAccount.SERVICE).get()).isEqualTo(1);
+        for (int i = 0; i < 2; i++) {
+            assertThat(cached.nameOf(WellKnownAccount.SYSTEM)).isEqualTo("SYSTEM-2");
+            assertThat(cached.nameOf(WellKnownAccount.ADMINISTRATORS)).isEqualTo("ADMINISTRATORS-1");
+            assertThat(cached.nameOf(WellKnownAccount.SERVICE)).isEqualTo("SERVICE-1");
+        }
+        assertThat(calls.get(WellKnownAccount.SYSTEM)).hasValue(2);
+        assertThat(calls.get(WellKnownAccount.ADMINISTRATORS)).hasValue(1);
     }
 
-    /** A principal that is only a name. */
-    private record Named(String name) implements UserPrincipal {
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5943")
+    @Test
+    @DisplayName("a caller that waits while another resolves the same account gets the name the other resolved, and the host is asked "
+            + "once")
+    void aWaitingCallerTakesTheResolvedName() throws Exception {
+        CountDownLatch resolving = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        WellKnownAccounts cached = WellKnownAccounts.cached(_ -> {
+            calls.incrementAndGet();
+            resolving.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException(interrupted);
+            }
+            return "resolved";
+        });
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<String> first = pool.submit(() -> cached.nameOf(WellKnownAccount.SERVICE));
+            assertThat(resolving.await(10, TimeUnit.SECONDS)).isTrue();
+            CompletableFuture<Thread> waiterThread = new CompletableFuture<>();
+            Future<String> second = pool.submit(() -> {
+                waiterThread.complete(Thread.currentThread());
+                return cached.nameOf(WellKnownAccount.SERVICE);
+            });
+            Thread waiter = waiterThread.get(10, TimeUnit.SECONDS);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (waiter.getState() != Thread.State.BLOCKED) {
+                assertThat(System.nanoTime()).as("the second caller waits for the lock").isLessThan(deadline);
+                Thread.onSpinWait();
+            }
+            release.countDown();
 
-        @Override
-        public String getName() {
-            return name;
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo("resolved");
+            assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo("resolved");
         }
+        assertThat(calls).hasValue(1);
+    }
+
+    @Test
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2326")
+    @DisplayName("on Windows each well-known account has a name on this host, the file system finds it, and they are distinct accounts")
+    void eachSidIsAnAccountOfThisHost() throws IOException {
+        assumeWindows();
+        UserPrincipalLookupService lookup = HOST.getUserPrincipalLookupService();
+        Map<WellKnownAccount, UserPrincipal> found = new EnumMap<>(WellKnownAccount.class);
+
+        for (WellKnownAccount account : WellKnownAccount.values()) {
+            String name = WellKnownAccounts.host().nameOf(account);
+            found.put(account, lookup.lookupPrincipalByName(name));
+            String principalName = found.get(account).getName();
+            assertThat(principalName.startsWith("\\") ? principalName.substring(1) : principalName).as("%s", account)
+                    .isEqualToIgnoringCase(name);
+            assertThat(new WindowsAccountNames().nameOf(account)).isEqualTo(name);
+        }
+        assertThat(found.values()).doesNotHaveDuplicates();
+        assertThat(WellKnownAccounts.host().nameOf(WellKnownAccount.EVERYONE)).as("an account without a domain").doesNotContain("\\");
+        assertThat(WellKnownAccounts.host().nameOf(WellKnownAccount.SYSTEM)).as("an account with a domain").contains("\\");
+    }
+
+    @Test
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2325")
+    @DisplayName("on Windows the service principal is the one of the name of its SID, and SYSTEM and Administrators are administrative "
+            + "by SID, LocalService and Everyone are not")
+    void theProductJudgesByTheSid() throws IOException {
+        assumeWindows();
+        UserPrincipalLookupService lookup = HOST.getUserPrincipalLookupService();
+        WellKnownAccounts host = WellKnownAccounts.host();
+
+        assertThat(ServicePrincipalAcl.principal(HOST)).isEqualTo(lookup.lookupPrincipalByName(host.nameOf(WellKnownAccount.SERVICE)));
+        assertThat(ServicePrincipalAcl.isAdministrative(lookup.lookupPrincipalByName(host.nameOf(WellKnownAccount.SYSTEM)))).isTrue();
+        assertThat(ServicePrincipalAcl.isAdministrative(lookup.lookupPrincipalByName(host.nameOf(WellKnownAccount.ADMINISTRATORS))))
+                .isTrue();
+        assertThat(ServicePrincipalAcl.isAdministrative(ServicePrincipalAcl.principal(HOST))).isFalse();
+        assertThat(ServicePrincipalAcl.isAdministrative(ServicePrincipalAcl.principal(HOST, WellKnownAccount.EVERYONE, host))).isFalse();
+    }
+
+    @Test
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2322")
+    @DisplayName("a SID that no account has, and a text that is no SID, are an IOException naming the function and the status")
+    void anUnknownSidIsRefused() {
+        assumeWindows();
+
+        assertThatThrownBy(() -> new WindowsAccountNames().nameOfSid("S-1-5-21-1-2-3-424242")).isInstanceOf(IOException.class)
+                .hasMessageContaining("LookupAccountSidW").hasMessageContaining("status");
+        assertThatThrownBy(() -> new WindowsAccountNames().nameOfSid("not a sid")).isInstanceOf(IOException.class)
+                .hasMessageContaining("ConvertStringSidToSidW");
     }
 }

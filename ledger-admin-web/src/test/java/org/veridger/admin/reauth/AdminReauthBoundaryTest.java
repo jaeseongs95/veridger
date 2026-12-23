@@ -4,6 +4,7 @@ package org.veridger.admin.reauth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -11,20 +12,28 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.webauthn4j.util.exception.WebAuthnException;
+import jakarta.servlet.http.HttpSession;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.FutureTask;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.core.MethodParameter;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
@@ -46,8 +55,11 @@ import org.springframework.security.web.webauthn.api.PublicKeyCredentialType;
 import org.springframework.security.web.webauthn.api.UserVerificationRequirement;
 import org.springframework.security.web.webauthn.management.RelyingPartyAuthenticationRequest;
 import org.springframework.security.web.webauthn.management.WebAuthnRelyingPartyOperations;
+import org.springframework.util.SimpleIdGenerator;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.context.request.NativeWebRequest;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.reauth.ReauthService.PasskeyAssertionBody;
@@ -57,6 +69,7 @@ import org.veridger.admin.security.AdminTokenProvider;
 import org.veridger.admin.security.LoginAttempts;
 import org.veridger.admin.security.LoginDelay;
 import org.veridger.admin.security.OwnerActorResolver;
+import org.veridger.admin.web.AdminProblems;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
@@ -68,6 +81,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * Boundary tests for {@link ReauthSession}, {@link ReauthService}, {@link ReauthController}, and
  * {@link StepUpReauthResolver} across token, passkey, and OIDC step-up re-authentication paths.
  */
+@VeridgerKind("UNIT")
 class AdminReauthBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-13T10:00:00Z");
@@ -92,30 +106,30 @@ class AdminReauthBoundaryTest {
                 SignInMethod.TOKEN,
                 new LedgerAdminProperties.Passkey("localhost", List.of("http://localhost:8081"), "Veridger"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
-                        List.of("github.com"), Path.of("/etc/veridger/update"), Duration.ofSeconds(10), "16.0.0"));
+                        List.of("github.com"), Path.of("/etc/veridger/update"), Duration.ofSeconds(10), "16.0.0", null));
     }
 
     private static LoginAttempts freshAttempts() {
         return new LoginAttempts(tokenProperties(), () -> 0L);
     }
 
-    private static AdminTokenProvider tokenProvider(LoginAttempts attempts, LoginDelay delay) {
-        return new AdminTokenProvider(tokenProperties(), attempts, delay);
+    private static AdminTokenProvider tokenProvider(LoginAttempts attempts) {
+        return new AdminTokenProvider(tokenProperties(), attempts, NO_DELAY);
     }
 
-    private static <T> ObjectProvider<T> providerOf(T instance) {
+    private static <T> ObjectProvider<T> providerOf(@Nullable T instance) {
         return new ObjectProvider<>() {
             @Override
-            public T getIfAvailable() {
+            public @Nullable T getIfAvailable() {
                 return instance;
             }
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0405")
     @Test
     @DisplayName("ReauthSession extracts sign-in methods, checks expiry/method/future bounds, and sanitizes return paths")
     void reauthSessionMethodExtractionResolveAndSafeReturnTo() {
-        assertThat(ReauthSession.methodOf(null)).isEqualTo(StepUpState.METHOD_UNKNOWN);
         assertThat(ReauthSession.methodOf(OwnerIdentity.of("passkey:cred-1"))).isEqualTo(StepUpState.METHOD_PASSKEY);
         assertThat(ReauthSession.methodOf(OwnerIdentity.of("oidc:owner@example.com"))).isEqualTo(StepUpState.METHOD_OIDC);
         assertThat(ReauthSession.methodOf(OwnerIdentity.of("token:owner"))).isEqualTo(StepUpState.METHOD_TOKEN);
@@ -134,8 +148,7 @@ class AdminReauthBoundaryTest {
         MockHttpSession session = new MockHttpSession();
         req.setSession(session);
         assertThat(ReauthSession.resolve(req, tokenActor, FIXED_CLOCK).verified()).isFalse();
-        session.setAttribute(ReauthSession.VERIFIED_AT_ATTR, NOW);
-        session.setAttribute(ReauthSession.VERIFIED_METHOD_ATTR, 12345);
+        session.setAttribute(ReauthSession.PROOF_ATTR, NOW);
         assertThat(ReauthSession.resolve(req, tokenActor, FIXED_CLOCK).verified()).isFalse();
 
         // Method mismatch (session stamped with passkey while current actor is token)
@@ -160,7 +173,7 @@ class AdminReauthBoundaryTest {
 
         // StepUpState null method normalization
         assertThat(StepUpState.unverified(null).signInMethod()).isEqualTo(StepUpState.METHOD_UNKNOWN);
-        assertThat(StepUpState.verified(null, NOW).signInMethod()).isEqualTo(StepUpState.METHOD_UNKNOWN);
+        assertThat(StepUpState.verified(null, NOW, () -> true).signInMethod()).isEqualTo(StepUpState.METHOD_UNKNOWN);
 
         // safeReturnTo rejects null, blank, overlength, open redirects, backslashes, fragments, and control chars
         assertThat(ReauthSession.safeReturnTo(null)).isEqualTo("/oauth");
@@ -175,11 +188,12 @@ class AdminReauthBoundaryTest {
         assertThat(ReauthSession.safeReturnTo(" /rules?tab=global ")).isEqualTo("/rules?tab=global");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0403")
     @Test
     @DisplayName("ReauthService.verifyToken rejects wrong method, blank/null token, and invalid credentials, and stamps valid token")
     void verifyTokenCoversAllPaths() {
         LoginAttempts attempts = freshAttempts();
-        AdminTokenProvider provider = tokenProvider(attempts, NO_DELAY);
+        AdminTokenProvider provider = tokenProvider(attempts);
         ReauthService service = new ReauthService(provider, attempts, NO_DELAY, providerOf(null), providerOf(null),
                 FIXED_CLOCK);
 
@@ -210,11 +224,12 @@ class AdminReauthBoundaryTest {
         assertThat(ReauthSession.resolve(request, tokenActor, FIXED_CLOCK).verified()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0401")
     @Test
     @DisplayName("ReauthService.passkeyOptions handles unavailable WebAuthn, null fields, and allowCredentials with transports")
     void passkeyOptionsCoversMissingOperationsAndDescriptorMapping() {
         LoginAttempts attempts = freshAttempts();
-        AdminTokenProvider provider = tokenProvider(attempts, NO_DELAY);
+        AdminTokenProvider provider = tokenProvider(attempts);
         OwnerIdentity passkeyActor = OwnerIdentity.of("passkey:cred-1");
         MockHttpServletRequest request = new MockHttpServletRequest();
 
@@ -257,26 +272,24 @@ class AdminReauthBoundaryTest {
         assertThat(body.allowCredentials().get(0).transports()).isEmpty();
         assertThat(body.allowCredentials().get(1).transports()).containsExactly("internal");
 
-        // Minimal options: null allowCredentials, null timeout, null userVerification -> defaults apply
-        PublicKeyCredentialRequestOptions minimalOptions = mock(PublicKeyCredentialRequestOptions.class);
-        when(minimalOptions.getChallenge()).thenReturn(new Bytes(new byte[] {1, 1, 1}));
-        when(minimalOptions.getRpId()).thenReturn("localhost");
-        when(minimalOptions.getTimeout()).thenReturn(null);
-        when(minimalOptions.getUserVerification()).thenReturn(null);
-        when(minimalOptions.getAllowCredentials()).thenReturn(null);
+        // minimal options as the builder of Spring Security makes them: its timeout of five minutes, no allowed
+        // credentials, no user verification (the body asks for it)
+        PublicKeyCredentialRequestOptions minimalOptions = PublicKeyCredentialRequestOptions.builder()
+                .challenge(new Bytes(new byte[] {1, 1, 1})).rpId("localhost").build();
         when(ops.createCredentialRequestOptions(any())).thenReturn(minimalOptions);
 
         PasskeyOptionsBody defaults = service.passkeyOptions(passkeyActor, request);
-        assertThat(defaults.timeout()).isEqualTo(60_000L);
+        assertThat(defaults.timeout()).isEqualTo(300_000L);
         assertThat(defaults.userVerification()).isEqualTo("required");
         assertThat(defaults.allowCredentials()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0404")
     @Test
     @DisplayName("ReauthService.verifyPasskey validates session, payload, attachments, userHandle, auth failures, and interruption")
-    void verifyPasskeyCoversValidationAttachmentsFailuresAndInterrupt() {
+    void verifyPasskeyCoversValidationAttachmentsFailuresAndInterrupt() throws Exception {
         LoginAttempts attempts = freshAttempts();
-        AdminTokenProvider provider = tokenProvider(attempts, NO_DELAY);
+        AdminTokenProvider provider = tokenProvider(attempts);
         OwnerIdentity passkeyActor = OwnerIdentity.of("passkey:cred-1");
         String b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[] {1, 2, 3, 4});
         PasskeyAssertionResponse validResp = new PasskeyAssertionResponse(b64, b64, b64, b64);
@@ -318,7 +331,7 @@ class AdminReauthBoundaryTest {
                 .extracting(ex -> ((AdminException) ex).code())
                 .isEqualTo(AdminCode.PASSKEY_ASSERTION_INVALID);
 
-        for (PasskeyAssertionBody invalidBody : new PasskeyAssertionBody[] {
+        for (@Nullable PasskeyAssertionBody invalidBody : new @Nullable PasskeyAssertionBody[] {
                 null,
                 new PasskeyAssertionBody("id", b64, null, "public-key", null, null),
                 new PasskeyAssertionBody(null, b64, validResp, "public-key", null, null),
@@ -376,22 +389,75 @@ class AdminReauthBoundaryTest {
         ReauthService interruptedService = new ReauthService(provider, attempts, interruptingDelay, providerOf(ops),
                 providerOf(null), FIXED_CLOCK);
         session.setAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR, storedOptions);
-        try {
+        // on a thread of its own, so the interrupt that the service restores does not reach the thread of the test
+        FutureTask<Boolean> interrupted = new FutureTask<>(() -> {
             assertThatThrownBy(() -> interruptedService.verifyPasskey(platformBody, passkeyActor, req))
                     .isInstanceOf(AdminException.class)
                     .extracting(ex -> ((AdminException) ex).code())
                     .isEqualTo(AdminCode.TOO_MANY_AUTH_FAILURES);
-            assertThat(Thread.currentThread().isInterrupted()).isTrue();
-        } finally {
-            Thread.interrupted();
-        }
+            return Thread.currentThread().isInterrupted();
+        });
+        Thread.ofVirtual().start(interrupted).join();
+        assertThat(interrupted.get()).as("the interrupt is restored").isTrue();
     }
 
+    @Test
+    @DisplayName("the sentence of a refused passkey assertion names the part that is missing or wrong, in both languages")
+    void aRefusedAssertionNamesThePartThatIsWrong() {
+        LoginAttempts attempts = freshAttempts();
+        WebAuthnRelyingPartyOperations ops = mock(WebAuthnRelyingPartyOperations.class);
+        doThrow(new BadCredentialsException("bad")).when(ops).authenticate(any());
+        ReauthService service = new ReauthService(tokenProvider(attempts), attempts, NO_DELAY, providerOf(ops),
+                providerOf(null), FIXED_CLOCK);
+        String b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[] {1, 2, 3, 4});
+        PasskeyAssertionBody whole = new PasskeyAssertionBody("cred-1", b64,
+                new PasskeyAssertionResponse(b64, b64, b64, b64), "public-key", "platform", Map.of());
+        PasskeyAssertionBody withoutResponse = new PasskeyAssertionBody("cred-1", b64, null, "public-key", null, null);
+        MockHttpServletRequest withoutChallenge = new MockHttpServletRequest();
+        withoutChallenge.setSession(new MockHttpSession());
+
+        assertThat(refusals(service, whole, new MockHttpServletRequest())).containsExactly(
+                "The passkey assertion is not valid (session).", "패스키 서명(assertion)이 올바르지 않습니다(session).");
+        assertThat(refusals(service, whole, withoutChallenge)).containsExactly(
+                "The passkey assertion is not valid (challenge).", "패스키 서명(assertion)이 올바르지 않습니다(challenge).");
+        assertThat(refusals(service, null, challenged())).containsExactly(
+                "The passkey assertion is not valid (response).", "패스키 서명(assertion)이 올바르지 않습니다(response).");
+        assertThat(refusals(service, withoutResponse, challenged())).containsExactly(
+                "The passkey assertion is not valid (response).", "패스키 서명(assertion)이 올바르지 않습니다(response).");
+        assertThat(refusals(service, whole, challenged())).containsExactly(
+                "The passkey assertion is not valid (signature).", "패스키 서명(assertion)이 올바르지 않습니다(signature).");
+    }
+
+    /** A request whose session holds a challenge that waits for its assertion. */
+    private static MockHttpServletRequest challenged() {
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR, PublicKeyCredentialRequestOptions.builder()
+                .challenge(new Bytes(new byte[] {9, 8, 7})).rpId("localhost").build());
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setSession(session);
+        return request;
+    }
+
+    /** The English and the Korean sentence of the refusal of {@code body}. */
+    private static List<@Nullable String> refusals(ReauthService service, @Nullable PasskeyAssertionBody body,
+            MockHttpServletRequest request) {
+        AdminException refused = catchThrowableOfType(AdminException.class,
+                () -> service.verifyPasskey(body, OwnerIdentity.of("passkey:cred-1"), request));
+        ResourceBundleMessageSource messages = new ResourceBundleMessageSource();
+        messages.setBasename("messages/ledger-errors");
+        messages.setDefaultEncoding("UTF-8");
+        messages.setFallbackToSystemLocale(false);
+        AdminProblems problems = new AdminProblems(messages, new SimpleIdGenerator());
+        return Arrays.asList(problems.problem(refused, Locale.ENGLISH).getDetail(),
+                problems.problem(refused, Locale.KOREAN).getDetail());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5999")
     @Test
     @DisplayName("ReauthService.beginOidc and ReauthController.beginOidc handle missing, non-iterable, empty, and active OIDC registrations")
     void beginOidcCoversRegistrationDiscoveryAndControllerDelegation() {
         LoginAttempts attempts = freshAttempts();
-        AdminTokenProvider provider = tokenProvider(attempts, NO_DELAY);
+        AdminTokenProvider provider = tokenProvider(attempts);
         OwnerIdentity oidcActor = OwnerIdentity.of("oidc:owner@example.com");
         MockHttpServletRequest request = new MockHttpServletRequest();
 
@@ -402,7 +468,7 @@ class AdminReauthBoundaryTest {
                 .isInstanceOf(ValidationException.class);
 
         // 2. Non-iterable repository
-        ClientRegistrationRepository nonIterable = id -> null;
+        ClientRegistrationRepository nonIterable = _ -> null;
         ReauthService nonIterableService = new ReauthService(provider, attempts, NO_DELAY, providerOf(null),
                 providerOf(nonIterable), FIXED_CLOCK);
         assertThatThrownBy(() -> nonIterableService.beginOidc("/rules", oidcActor, request))
@@ -417,7 +483,7 @@ class AdminReauthBoundaryTest {
             }
 
             @Override
-            public ClientRegistration findByRegistrationId(String registrationId) {
+            public @Nullable ClientRegistration findByRegistrationId(String registrationId) {
                 return null;
             }
 
@@ -446,12 +512,36 @@ class AdminReauthBoundaryTest {
 
         String redirect = controller.beginOidc("/rules", oidcActor, request);
         assertThat(redirect).isEqualTo("redirect:/oauth2/authorization/corp-sso");
-        assertThat(request.getSession(false)).isNotNull();
-        assertThat(request.getSession(false).getAttribute(ReauthSession.OIDC_PENDING_ATTR)).isEqualTo(Boolean.TRUE);
-        assertThat(request.getSession(false).getAttribute(ReauthSession.OIDC_RETURN_ATTR)).isEqualTo("/rules");
-        assertThat(request.getSession(false).getAttribute(ReauthSession.OIDC_ACTOR_ATTR)).isEqualTo("oidc:owner@example.com");
+        HttpSession pending = Objects.requireNonNull(request.getSession(false));
+        assertThat(pending.getAttribute(ReauthSession.OIDC_PENDING_ATTR))
+                .isEqualTo(new ReauthSession.PendingOidc("oidc:owner@example.com", "/rules"));
     }
 
+    @Test
+    @DisplayName("every step-up state is stored in the session while its mutex is held, so a request that takes it out sees all "
+            + "of it or nothing")
+    void stepUpStateIsStoredUnderTheMutexOfTheSession() {
+        List<String> unguarded = new ArrayList<>();
+        MockHttpSession session = new MockHttpSession() {
+            @Override
+            public void setAttribute(String name, @Nullable Object value) {
+                if (!Thread.holdsLock(this)) {
+                    unguarded.add(name);
+                }
+                super.setAttribute(name, value);
+            }
+        };
+        OwnerIdentity actor = OwnerIdentity.of("oidc:owner@example.com");
+
+        ReauthSession.requestOidc(session, actor, "/rules");
+        ReauthSession.markVerified(session, StepUpState.METHOD_OIDC, FIXED_CLOCK.instant());
+
+        assertThat(unguarded).isEmpty();
+        assertThat(ReauthSession.takeOidc(session)).isEqualTo(new ReauthSession.PendingOidc(actor.value(), "/rules"));
+        assertThat(ReauthSession.takeOidc(session)).isNull();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0402")
     @Test
     @DisplayName("StepUpReauthResolver returns unverified when principal is absent or not an Authentication")
     void stepUpReauthResolverHandlesMissingAndAuthenticatedPrincipals() throws NoSuchMethodException {
@@ -461,23 +551,30 @@ class AdminReauthBoundaryTest {
                 AdminReauthBoundaryTest.class.getDeclaredMethod("stepUpParamHolder", StepUpState.class), 0);
         assertThat(resolver.supportsParameter(param)).isTrue();
 
+        // The resolver reads the principal of the servlet request (as ServletWebRequest does in production).
         NativeWebRequest noPrincipal = mock(NativeWebRequest.class);
         when(noPrincipal.getNativeRequest(jakarta.servlet.http.HttpServletRequest.class))
                 .thenReturn(new MockHttpServletRequest());
-        when(noPrincipal.getUserPrincipal()).thenReturn(null);
 
         StepUpState unverified = resolver.resolveArgument(param, null, noPrincipal, null);
         assertThat(unverified.verified()).isFalse();
         assertThat(unverified.signInMethod()).isEqualTo(StepUpState.METHOD_UNKNOWN);
+
+        MockHttpServletRequest plainPrincipalReq = new MockHttpServletRequest();
+        plainPrincipalReq.setUserPrincipal(() -> "owner");
+        NativeWebRequest plainPrincipal = mock(NativeWebRequest.class);
+        when(plainPrincipal.getNativeRequest(jakarta.servlet.http.HttpServletRequest.class))
+                .thenReturn(plainPrincipalReq);
+        assertThat(resolver.resolveArgument(param, null, plainPrincipal, null).verified()).isFalse();
 
         Authentication auth = UsernamePasswordAuthenticationToken.authenticated("owner", null, List.of());
         MockHttpServletRequest req = new MockHttpServletRequest();
         MockHttpSession session = new MockHttpSession();
         ReauthSession.markVerified(session, StepUpState.METHOD_TOKEN, NOW);
         req.setSession(session);
+        req.setUserPrincipal(auth);
         NativeWebRequest authedReq = mock(NativeWebRequest.class);
         when(authedReq.getNativeRequest(jakarta.servlet.http.HttpServletRequest.class)).thenReturn(req);
-        when(authedReq.getUserPrincipal()).thenReturn(auth);
         when(owners.of(auth)).thenReturn(OwnerIdentity.of("token:owner"));
 
         StepUpState verified = resolver.resolveArgument(param, null, authedReq, null);
@@ -485,7 +582,53 @@ class AdminReauthBoundaryTest {
         assertThat(verified.signInMethod()).isEqualTo(StepUpState.METHOD_TOKEN);
     }
 
-    private static void stepUpParamHolder(StepUpState state) {
-        // signature holder for MethodParameter
+    @Test
+    @DisplayName("verifyPasskey consumes a single stored WebAuthn challenge exactly once across concurrent requests")
+    void verifyPasskeyConsumesChallengeOnceConcurrently() throws Exception {
+        LoginAttempts attempts = freshAttempts();
+        AdminTokenProvider provider = tokenProvider(attempts);
+        WebAuthnRelyingPartyOperations ops = mock(WebAuthnRelyingPartyOperations.class);
+        ReauthService service = new ReauthService(provider, attempts, NO_DELAY, providerOf(ops), providerOf(null),
+                FIXED_CLOCK);
+        OwnerIdentity passkeyActor = OwnerIdentity.of("passkey:cred-1");
+        String b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[] {1, 2, 3, 4});
+        PasskeyAssertionBody body = new PasskeyAssertionBody("cred-1", b64,
+                new PasskeyAssertionResponse(b64, b64, b64, null), "public-key", "platform", Map.of());
+        MockHttpSession session = new MockHttpSession();
+        PublicKeyCredentialRequestOptions options = PublicKeyCredentialRequestOptions.builder()
+                .challenge(new Bytes(new byte[] {4, 5, 6})).rpId("localhost").build();
+        session.setAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR, options);
+        java.util.concurrent.CyclicBarrier start = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.atomic.AtomicInteger succeeded = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger invalid = new java.util.concurrent.atomic.AtomicInteger();
+        Runnable attempt = () -> {
+            MockHttpServletRequest req = new MockHttpServletRequest();
+            req.setSession(session);
+            try {
+                start.await();
+                service.verifyPasskey(body, passkeyActor, req);
+                succeeded.incrementAndGet();
+            } catch (AdminException ex) {
+                if (ex.code() == AdminCode.PASSKEY_ASSERTION_INVALID) {
+                    invalid.incrementAndGet();
+                }
+            } catch (InterruptedException | java.util.concurrent.BrokenBarrierException ex) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(ex);
+            }
+        };
+        Thread first = Thread.ofVirtual().start(attempt);
+        Thread second = Thread.ofVirtual().start(attempt);
+        first.join();
+        second.join();
+        assertThat(succeeded.get()).isEqualTo(1);
+        assertThat(invalid.get()).isEqualTo(1);
+        verify(ops).authenticate(any());
+        assertThat(session.getAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR)).isNull();
+    }
+
+    /** What a controller method with the argument looks like (the holder of the MethodParameter). */
+    private static StepUpState stepUpParamHolder(StepUpState state) {
+        return state;
     }
 }

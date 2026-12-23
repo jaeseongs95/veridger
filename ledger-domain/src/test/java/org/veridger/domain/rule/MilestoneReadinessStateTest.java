@@ -6,9 +6,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+/** The readiness of a milestone. */
+@VeridgerKind("UNIT")
 class MilestoneReadinessStateTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2151")
     @Test
     @DisplayName("Classifies EMPTY, READY_TO_CLOSE, and BLOCKED across item and criterion boundaries")
     void classifiesAllReadinessBoundaries() {

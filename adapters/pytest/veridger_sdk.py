@@ -1,200 +1,198 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Lightweight, zero-dependency Python decorator SDK for Veridger v17 QA test cases.
+"""Lightweight, zero-dependency Python SDK that links tests to the test cases of a Veridger ledger.
 
-Works with pytest and unittest without requiring network access or pytest installation at import time.
-Metadata attached by ``@veridger_case`` is recognized identically by the pytest runtime plugin
-(``veridger_pytest``) and the zero-execution static source scanner (``ledger-cli tests-scan``).
+``@veridger_case("SHOP-TC-UNIT-0001")`` names, on a test function, the numbers that the server issued for its test cases.
+``veridger_kind("UNIT")`` declares the kind of the tests of a class, as its decorator, or of a module, in its ``pytestmark``.
+The pytest runtime plugin (``veridger_pytest``) and the zero-execution static source scanner (``ledger-cli tests-scan``)
+read the same numbers and kinds. Nothing here needs network access, and only a ``pytestmark`` needs pytest.
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
-from typing import Any, Callable, Iterable, TypeVar
+from collections.abc import Callable, Sequence
+from typing import Any, NoReturn, TypeVar
 
 _F = TypeVar("_F", bound=Callable[..., Any])
+_C = TypeVar("_C", bound=type)
 
-SDK_VERSION = "17.0.2"
-VERIDGER_CASE_ATTR = "__veridger_case__"
-MAX_KEY_BYTES = 512
-MAX_TITLE_CHARS = 300
-MAX_PURPOSE_CHARS = 2000
-MAX_PRECONDITIONS_CHARS = 2000
-MAX_STEPS_CHARS = 4000
-MAX_EXPECTED_RESULT_CHARS = 2000
-MAX_TAG_COUNT = 100
-MAX_TAGS_JOINED_CHARS = 1000
+SDK_VERSION = "18.0.0"
+MAX_CASE_IDS = 100
 
-_LEDGER_ID_RE = re.compile(
-    r"(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])"
+_CASE_IDS_ATTR = "__veridger_case_ids__"
+_KIND_ATTR = "__veridger_kind__"
+
+LEDGER_ID_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])"
 )
-_CASE_KIND_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,31}$")
-_PRIORITIES = frozenset({"P1", "P2", "P3"})
+_CASE_ID_RE = re.compile(r"[A-Z][A-Z0-9_]{0,31}-TC-([A-Z][A-Z0-9_]{0,31})-[0-9]{4,18}")
+_KIND_RE = re.compile(r"[A-Z][A-Z0-9_]{0,31}")
 _CONTROLLING_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
+_FILLERS = frozenset({0x3164, 0x115F, 0x1160, 0xFFA0, 0x2800})
+_GRAPHEME_JOINER = 0x034F
 
 
-def _is_controlling(ch: str) -> bool:
+def is_controlling(ch: str) -> bool:
     return unicodedata.category(ch) in _CONTROLLING_CATEGORIES
 
 
-def _check_identifier(raw: str, field_name: str) -> str:
-    if not isinstance(raw, str):
-        raise ValueError(f"{field_name} must be a string")
-    normalized = unicodedata.normalize("NFC", raw.strip())
-    if not normalized:
-        raise ValueError(f"{field_name} must not be blank")
-    for ch in normalized:
-        if _is_controlling(ch):
-            raise ValueError(f"{field_name} contains forbidden control or format code point U+{ord(ch):04X}")
-    if _LEDGER_ID_RE.search(normalized):
-        raise ValueError(f"{field_name} must not contain a ledger ID")
-    return normalized
+def _is_empty(ch: str) -> bool:
+    return ch.isspace() or unicodedata.category(ch) == "Zs" or ord(ch) in _FILLERS
 
 
-def _validate_test_ref(test_ref: str | None) -> str | None:
-    if test_ref is None:
-        return None
-    if isinstance(test_ref, str) and not test_ref.strip():
-        return None
-    checked = _check_identifier(test_ref, "test_ref")
-    if len(checked.encode("utf-8")) > MAX_KEY_BYTES:
-        raise ValueError(f"test_ref exceeds {MAX_KEY_BYTES} UTF-8 bytes")
-    return checked
+def _is_invisible_edge(ch: str) -> bool:
+    return _is_empty(ch) or ord(ch) == _GRAPHEME_JOINER
 
 
-def _validate_kind(kind: str | None) -> str | None:
-    if kind is None:
-        return None
+def _is_visible_glyph(ch: str) -> bool:
+    """A character of its own: not white space, a filler or a mark that needs a base character."""
+    return not _is_empty(ch) and unicodedata.category(ch) not in ("Mn", "Me")
+
+
+def strip_edges(text: str) -> str:
+    start = 0
+    end = len(text)
+    while start < end and _is_invisible_edge(text[start]):
+        start += 1
+    while end > start and _is_invisible_edge(text[end - 1]):
+        end -= 1
+    return text[start:end]
+
+
+def visible_or_none(text: str) -> str | None:
+    """The text without its invisible edges, or None when nothing in it is visible."""
+    return strip_edges(text) if any(_is_visible_glyph(ch) for ch in text) else None
+
+
+def single_line(raw: str) -> str:
+    """One line in Unicode NFC: line breaks and tabs become spaces, and the characters that a field may not hold are dropped
+    first, as one of them may have kept two others from being composed."""
+    spaced = re.sub(r"\r\n|[\r\n\t]", " ", raw)
+    return unicodedata.normalize("NFC", "".join(ch for ch in spaced if not is_controlling(ch)))
+
+
+def check_case_ids(case_ids: Sequence[object]) -> tuple[str, ...]:
+    """The numbers of ``@veridger_case``, checked: at least one, each a text exactly as the server issued it, none twice."""
+    if not case_ids:
+        raise TypeError('@veridger_case needs at least one test case number, such as @veridger_case("SHOP-TC-UNIT-0001")')
+    if len(case_ids) > MAX_CASE_IDS:
+        raise ValueError(f"@veridger_case takes at most {MAX_CASE_IDS} test case numbers")
+    checked: list[str] = []
+    for case_id in case_ids:
+        if not isinstance(case_id, str):
+            raise TypeError('@veridger_case takes test case numbers as text, one after the other, such as '
+                            f'@veridger_case("SHOP-TC-UNIT-0001"), and not a value of the type {type(case_id).__name__}')
+        if not _CASE_ID_RE.fullmatch(case_id):
+            raise ValueError(f"@veridger_case: {case_id!r} is no test case number, such as 'SHOP-TC-UNIT-0001'")
+        if case_id in checked:
+            raise ValueError(f"@veridger_case names the number {case_id} twice")
+        checked.append(case_id)
+    return tuple(checked)
+
+
+def kind_of_case_id(case_id: str) -> str:
+    """The kind in a test case number."""
+    match = _CASE_ID_RE.fullmatch(case_id)
+    if match is None:
+        raise ValueError(f"{case_id!r} is no test case number")
+    return match.group(1)
+
+
+def check_kind(kind: object) -> str:
+    """The kind of ``veridger_kind``, checked: the code of a test case kind, exactly as written."""
     if not isinstance(kind, str):
-        raise ValueError("kind must be a string")
-    trimmed = kind.strip()
-    if not trimmed:
-        return None
-    if not _CASE_KIND_RE.match(trimmed):
-        raise ValueError(f"invalid case_kind: {trimmed}")
-    return trimmed
+        raise TypeError('veridger_kind takes the code of a test case kind, such as veridger_kind("UNIT"), and not a value of '
+                        f"the type {type(kind).__name__}")
+    if not _KIND_RE.fullmatch(kind):
+        raise ValueError(f'veridger_kind takes the code of a test case kind, such as veridger_kind("UNIT"), and not {kind!r}')
+    return kind
 
 
-def _validate_priority(priority: str | None) -> str | None:
-    if priority is None:
-        return None
-    if not isinstance(priority, str):
-        raise ValueError("priority must be a string")
-    trimmed = priority.strip()
-    if not trimmed:
-        return None
-    if trimmed not in _PRIORITIES:
-        raise ValueError(f"invalid priority: {trimmed}")
-    return trimmed
+def refuse_named_arguments(names: Sequence[str]) -> NoReturn:
+    """Refuses the named arguments that earlier versions of ``@veridger_case`` took."""
+    raise TypeError(f"@veridger_case takes no named arguments ({', '.join(sorted(names))}): write the number of the test case, "
+                    '@veridger_case("SHOP-TC-UNIT-0001"). The ledger keeps the title, the purpose and the other fields, and '
+                    "veridger_kind declares the kind")
 
 
-def _sanitize_qa_single_line(raw: str | None, max_chars: int) -> str | None:
-    if raw is None:
-        return None
-    if not isinstance(raw, str):
-        raise ValueError("QA text field must be a string")
-    collapsed = unicodedata.normalize(
-        "NFC",
-        raw.replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("\t", " "),
-    ).strip()
-    if not collapsed:
-        return None
-    cleaned = "".join(ch for ch in collapsed if not _is_controlling(ch)).strip()
-    if not cleaned:
-        return None
-    clipped = cleaned[:max_chars].strip()
-    return clipped or None
-
-
-def _sanitize_qa_multi_line(raw: str | None, max_chars: int) -> str | None:
-    if raw is None:
-        return None
-    if not isinstance(raw, str):
-        raise ValueError("QA text field must be a string")
-    normalized = unicodedata.normalize("NFC", raw.replace("\r\n", "\n").replace("\r", "\n")).strip()
-    if not normalized:
-        return None
-    cleaned = "".join(ch for ch in normalized if ch in ("\n", "\t") or not _is_controlling(ch)).strip()
-    if not cleaned:
-        return None
-    clipped = cleaned[:max_chars].strip()
-    return clipped or None
-
-
-def _validate_tags(tags: Iterable[str] | None) -> tuple[str, ...]:
-    if tags is None:
-        return ()
-    if isinstance(tags, str):
-        tags = (tags,)
-    unique: set[str] = set()
-    for item in tags:
-        if item is None:
-            continue
-        text = str(item)
-        if not text.strip():
-            continue
-        checked = _check_identifier(text, "tags")
-        if "," in checked:
-            raise ValueError("tag must not contain a comma")
-        unique.add(checked)
-    ordered = tuple(sorted(unique))
-    if len(ordered) > MAX_TAG_COUNT:
-        raise ValueError(f"more than {MAX_TAG_COUNT} tags on one case")
-    if len(",".join(ordered)) > MAX_TAGS_JOINED_CHARS:
-        raise ValueError(f"joined tags exceed {MAX_TAGS_JOINED_CHARS} characters")
-    return ordered
-
-
-def veridger_case(
-    *,
-    kind: str | None = None,
-    test_ref: str | None = None,
-    title: str | None = None,
-    purpose: str | None = None,
-    preconditions: str | None = None,
-    steps: str | None = None,
-    expected_result: str | None = None,
-    priority: str | None = None,
-    tags: Iterable[str] | None = None,
-) -> Callable[[_F], _F]:
-    """Attach Veridger v17 QA test case metadata to a test function or class.
+def veridger_case(*case_ids: str, **earlier_fields: NoReturn) -> Callable[[_F], _F]:
+    """Links a test function to the test cases it checks, by the numbers that the server issued for them.
 
     Example::
 
-        @veridger_case(
-            kind="SEC",
-            test_ref="auth.login.rejects_expired",
-            title="Reject expired tokens (PRJ-S-0001)",
-            purpose="Verify expired tokens return 401",
-            preconditions="Signed token older than TTL",
-            steps="1. Send request with expired token",
-            expected_result="HTTP 401 Unauthorized",
-            priority="P1",
-            tags=["security"],
-        )
-        def test_expired_token():
+        @veridger_case("SHOP-TC-UNIT-0001")
+        def test_adds_item():
             ...
-    """
-    meta = {
-        "kind": _validate_kind(kind),
-        "test_ref": _validate_test_ref(test_ref),
-        "title": _sanitize_qa_single_line(title, MAX_TITLE_CHARS),
-        "purpose": _sanitize_qa_multi_line(purpose, MAX_PURPOSE_CHARS),
-        "preconditions": _sanitize_qa_multi_line(preconditions, MAX_PRECONDITIONS_CHARS),
-        "steps": _sanitize_qa_multi_line(steps, MAX_STEPS_CHARS),
-        "expected_result": _sanitize_qa_multi_line(expected_result, MAX_EXPECTED_RESULT_CHARS),
-        "priority": _validate_priority(priority),
-        "tags": _validate_tags(tags),
-    }
 
-    def decorator(target: _F) -> _F:
-        setattr(target, VERIDGER_CASE_ATTR, meta)
+        @veridger_case("SHOP-TC-UNIT-0002", "SHOP-TC-UNIT-0007")
+        def test_refuses_a_guest():
+            ...
+
+    A number belongs to one test function; the runs of a parametrized one are parts of its result. The static discovery reads
+    the numbers in the source, so they must be written there as texts.
+    """
+    if earlier_fields:
+        refuse_named_arguments(tuple(earlier_fields))
+    checked = check_case_ids(case_ids)
+
+    def decorator(target: Any) -> Any:
+        if isinstance(target, type):
+            raise TypeError(f"@veridger_case belongs on a test function, and not on the class {target.__name__}: a number belongs "
+                            "to one test")
+        if case_ids_of(target):
+            raise TypeError(f"@veridger_case is written twice on {getattr(target, '__name__', target)}: give all numbers to one")
+        setattr(target, _CASE_IDS_ATTR, checked)
         return target
 
     return decorator
 
 
-def get_veridger_case_meta(target: Any) -> dict[str, Any] | None:
-    """Return the metadata dict attached by ``@veridger_case``, or ``None`` if absent."""
-    meta = getattr(target, VERIDGER_CASE_ATTR, None)
-    return meta if isinstance(meta, dict) else None
+class _DeclaredKind:
+    """What ``veridger_kind(...)`` gives: the decorator of a class, and a mark that pytest takes in ``pytestmark``."""
+
+    def __init__(self, kind: str):
+        self._kind = kind
+
+    def __call__(self, target: Any) -> Any:
+        if not isinstance(target, type):
+            raise TypeError(f"veridger_kind belongs on a test class or in the pytestmark of a module, and not on "
+                            f"{getattr(target, '__name__', target)}: a function has the kind of its class or its module")
+        if _KIND_ATTR in vars(target):
+            raise TypeError(f"veridger_kind is written twice on the class {target.__name__}, and a class has one kind")
+        setattr(target, _KIND_ATTR, self._kind)
+        return target
+
+    @property
+    def mark(self) -> Any:
+        """The mark that pytest looks for in each item of ``pytestmark``."""
+        import pytest
+
+        return pytest.mark.veridger_kind(self._kind).mark
+
+
+def veridger_kind(kind: str) -> Callable[[_C], _C]:
+    """Declares the kind of the tests of a class, or of a module, with the code of a test case kind.
+
+    Example::
+
+        pytestmark = veridger_kind("UNIT")      # every test of the module
+
+        @veridger_kind("INT")
+        class TestStore:                        # and of the classes inside; a subclass inherits it
+            ...
+
+    A class has one kind, and neither its methods nor the classes inside change it. The static discovery reads the kind in the
+    source, so it must be written there as a text.
+    """
+    return _DeclaredKind(check_kind(kind))
+
+
+def case_ids_of(target: object) -> tuple[str, ...]:
+    """The numbers that ``@veridger_case`` put on a test function, or none."""
+    return getattr(target, _CASE_IDS_ATTR, ())
+
+
+def kind_of(cls: type) -> str | None:
+    """The kind that ``veridger_kind`` put on a class or on the nearest of its bases that has one, or None."""
+    return getattr(cls, _KIND_ATTR, None)

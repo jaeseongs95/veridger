@@ -28,7 +28,7 @@ public class ArtifactFinishTool implements ToolAdapter {
 
     @McpTool(name = "artifact_finish", description = "tool.artifact_finish", generateOutputSchema = true)
     public AttachmentOutputs.Finished finish(
-            @McpToolParam(description = "param.artifact_attachment_id", required = true) String attachmentId,
+            @McpToolParam(description = "param.artifact_attachment_id") String attachmentId,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return AttachmentOutputs.of(flow.finish(_hostAttestation, attachmentId));
     }

@@ -2,7 +2,8 @@
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <body>
 <!--/* The tests card of an issue, specification or task, between verification-card and status-panel. Model: testsCard. */-->
-<section th:fragment="card(tc)" id="tests-card" class="card" aria-labelledby="tests-card-heading">
+<section th:fragment="card" id="tests-card" class="card" aria-labelledby="tests-card-heading">
+  <!--/*@thymesVar id="tc" type="org.veridger.application.admin.DetailScreens.TestsCardView"*/-->
   <h2 id="tests-card-heading" th:text="#{testsCard.title}">Tests</h2>
   <th:block th:if="${!tc.supported()}">
     <p class="hint" th:text="#{testsCard.spec}">Specifications do not hold test scopes.</p>
@@ -26,14 +27,18 @@
         <span th:if="${tc.waived() > 0}" class="badge badge-APPROVED" th:text="#{tests.summary.waived(${tc.waived()})}">0 waived</span>
         <span th:if="${tc.unmet() > 0}" class="badge badge-FAIL" th:text="#{tests.summary.unmet(${tc.unmet()})}">0 unmet</span>
       </div>
-      <p th:if="${tc.blocks()}" id="tests-card-needed" class="hint" th:text="#{testsCard.needed}">Completing this item requires all scoped test cases to be met or waived.</p>
-      <p th:if="${!tc.gateEnabled()}" class="hint" th:text="#{testsCard.gateOff}">The test gate is off for this project.</p>
+    </th:block>
+    <!--/* the gate holds an item without a test scope too */-->
+    <p th:if="${tc.blocks()}" id="tests-card-needed" class="hint" th:text="#{testsCard.needed}">Completing this item needs a met test scope.</p>
+    <p th:if="${!tc.gateEnabled()}" class="hint" th:text="#{testsCard.gateOff}">The test gate is off for this project.</p>
+    <th:block th:if="${tc.hasScope()}">
       <th:block th:if="${!#lists.isEmpty(tc.selectors())}">
         <h3 th:text="#{testsCard.selectors}">Scope selectors</h3>
         <ul class="plain-list">
           <li th:each="s : ${tc.selectors()}">
-            <span class="badge" th:text="${s.mode()}">INCLUDE</span>
-            <span class="badge" th:text="${s.kind()}">PREFIX</span>
+            <!--/*@thymesVar id="s" type="org.veridger.application.admin.DetailScreens.ScopeSelectorView"*/-->
+            <span class="badge" th:title="${s.mode()}" th:text="${@labels.testSelectorMode(s.mode())}">Include</span>
+            <span class="badge" th:title="${s.kind()}" th:text="${@labels.testSelectorKind(s.kind())}">Case number</span>
             <code th:text="${s.pattern()}">pattern</code>
           </li>
         </ul>
@@ -42,6 +47,7 @@
         <h3 th:text="#{testsCard.unmet}">Unmet cases</h3>
         <ul class="link-list">
           <li th:each="u : ${tc.unmetPreview()}">
+            <!--/*@thymesVar id="u" type="org.veridger.application.admin.DetailScreens.UnmetScopeCaseView"*/-->
             <a class="code" th:href="@{/tests/{id}(id=${u.caseId()})}" th:text="${u.caseId()}">TC</a>
             <span th:class="${@testPages.badgeClass(u.standing())}" th:text="${@labels.testStanding(u.standing())}">FAIL</span>
             <span th:text="${u.title()}">title</span>
@@ -51,6 +57,7 @@
       </th:block>
     </th:block>
     <div th:each="w : ${tc.completionWaivers()}" class="alert alert-warning verification-waived">
+      <!--/*@thymesVar id="w" type="org.veridger.application.admin.DetailScreens.TestCompletionWaiverView"*/-->
       <span aria-hidden="true">&#9888; </span>
       <strong><span th:text="#{testsCard.waived}">Completed with waived tests</span> (<th:block th:replace="~{fragments :: time(${w.waivedAt()})}"></th:block>):</strong>
       <span class="prewrap" th:text="${w.reason()}">reason</span>

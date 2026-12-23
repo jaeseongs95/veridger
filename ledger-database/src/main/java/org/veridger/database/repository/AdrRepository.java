@@ -2,16 +2,20 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.rule.AdrStatus;
@@ -25,26 +29,24 @@ import org.veridger.domain.value.ProjectId;
  * joins the transaction of the service that calls it and opens none.
  */
 @Repository
+@Validated
 public class AdrRepository {
 
     /**
-     * The kinds of record an ADR links to; the token is the kind of the link and the prefix of its key. Each kind holds the whole
-     * fixed statement that adds its link row, so no statement text is put together when a link is added.
+     * The kinds of record an ADR links to; the token is the kind of the link and the prefix of its key, and the column holds the
+     * id of the linked record in the link row.
      */
     public enum LinkKind {
-        ISSUE("issue", "INSERT INTO adr_link (link_key, adr_id, issue_id, created_by) "
-                + "VALUES (:key, :adr, :target, :createdBy)"),
-        SPEC("spec", "INSERT INTO adr_link (link_key, adr_id, spec_id, created_by) "
-                + "VALUES (:key, :adr, :target, :createdBy)"),
-        TASK("task", "INSERT INTO adr_link (link_key, adr_id, task_id, created_by) "
-                + "VALUES (:key, :adr, :target, :createdBy)");
+        ISSUE("issue", "issue_id"),
+        SPEC("spec", "spec_id"),
+        TASK("task", "task_id");
 
         private final String token;
-        private final String insert;
+        private final String targetColumn;
 
-        LinkKind(String token, String insert) {
+        LinkKind(String token, String targetColumn) {
             this.token = token;
-            this.insert = insert;
+            this.targetColumn = targetColumn;
         }
 
         public String token() {
@@ -62,7 +64,7 @@ public class AdrRepository {
     }
 
     /** What a list is narrowed to: the project, the statuses (none means all) and a text in the id or the title. */
-    public record Filter(ProjectId project, Set<AdrStatus> statuses, String text) {
+    public record Filter(ProjectId project, @Nullable Set<AdrStatus> statuses, @Nullable String text) {
 
         public Filter {
             statuses = statuses == null ? Set.of() : Set.copyOf(statuses);
@@ -72,6 +74,28 @@ public class AdrRepository {
     private static final String COLUMNS = "id, project_id, adr_no, title, status, context_text, decision_text, "
             + "alternatives, consequences, decided_at, superseded_by, owner_actor_id, origin_ref, version, created_at, "
             + "updated_at, created_by";
+    private static final String PAGE_SELECT = "SELECT " + COLUMNS + " FROM adr WHERE project_id = :project";
+    private static final String COUNT_SELECT = "SELECT COUNT(*) FROM adr WHERE project_id = :project";
+    private static final String STATUS_FILTER = " AND status IN (:statuses)";
+    private static final String TEXT_FILTER =
+            " AND (LOWER(title) LIKE LOWER(:text) ESCAPE '\\' OR LOWER(id) LIKE LOWER(:text) ESCAPE '\\')";
+    private static final String BEFORE_FILTER = " AND adr_no < :before";
+    private static final String PAGE_ORDER = " ORDER BY adr_no DESC";
+
+    private static final String PAGE_BASE = PAGE_SELECT + PAGE_ORDER;
+    private static final String PAGE_BEFORE = PAGE_SELECT + BEFORE_FILTER + PAGE_ORDER;
+    private static final String PAGE_TEXT = PAGE_SELECT + TEXT_FILTER + PAGE_ORDER;
+    private static final String PAGE_TEXT_BEFORE = PAGE_SELECT + TEXT_FILTER + BEFORE_FILTER + PAGE_ORDER;
+    private static final String PAGE_STATUSES = PAGE_SELECT + STATUS_FILTER + PAGE_ORDER;
+    private static final String PAGE_STATUSES_BEFORE = PAGE_SELECT + STATUS_FILTER + BEFORE_FILTER + PAGE_ORDER;
+    private static final String PAGE_STATUSES_TEXT = PAGE_SELECT + STATUS_FILTER + TEXT_FILTER + PAGE_ORDER;
+    private static final String PAGE_STATUSES_TEXT_BEFORE =
+            PAGE_SELECT + STATUS_FILTER + TEXT_FILTER + BEFORE_FILTER + PAGE_ORDER;
+
+    private static final String COUNT_BASE = COUNT_SELECT;
+    private static final String COUNT_TEXT = COUNT_SELECT + TEXT_FILTER;
+    private static final String COUNT_STATUSES = COUNT_SELECT + STATUS_FILTER;
+    private static final String COUNT_STATUSES_TEXT = COUNT_SELECT + STATUS_FILTER + TEXT_FILTER;
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -82,7 +106,7 @@ public class AdrRepository {
     }
 
     /** Inserts a new record (version 0). */
-    public void insert(Adr adr) {
+    public void insert(@Valid Adr adr) {
         jdbc.sql("INSERT INTO adr (" + COLUMNS + ") VALUES (:id, :project, :no, :title, :status, :context, :decision, "
                 + ":alternatives, :consequences, :decidedAt, :supersededBy, :owner, :originRef, :version, :createdAt, "
                 + ":updatedAt, :createdBy)")
@@ -111,7 +135,7 @@ public class AdrRepository {
      *
      * @return false when the row has another version now (another write came first) and nothing was written
      */
-    public boolean update(Adr after) {
+    public boolean update(@Valid Adr after) {
         return jdbc.sql("UPDATE adr SET title = :title, status = :status, context_text = :context, "
                 + "decision_text = :decision, alternatives = :alternatives, consequences = :consequences, "
                 + "decided_at = :decidedAt, superseded_by = :supersededBy, owner_actor_id = :owner, "
@@ -136,7 +160,7 @@ public class AdrRepository {
 
     public Optional<Adr> findById(AdrId id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM adr WHERE id = :id").param("id", id.value())
-                .query((rs, n) -> map(rs)).optional();
+                .query((rs, _) -> map(rs)).optional();
     }
 
     /** The records of the ids, in the order of their numbers (unknown ids are left out). */
@@ -144,7 +168,7 @@ public class AdrRepository {
         List<Adr> out = new ArrayList<>();
         for (List<String> chunk : InLists.chunks(ids.stream().map(AdrId::value).distinct().toList())) {
             out.addAll(jdbc.sql("SELECT " + COLUMNS + " FROM adr WHERE id IN (:ids)").param("ids", chunk)
-                    .query((rs, n) -> map(rs)).list());
+                    .query((rs, _) -> map(rs)).list());
         }
         out.sort(Comparator.comparingLong(adr -> adr.id().number()));
         return out;
@@ -153,30 +177,40 @@ public class AdrRepository {
     /** The records that {@code id} superseded (the rows that name it), in the order of their numbers. */
     public List<Adr> supersededBy(AdrId id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM adr WHERE superseded_by = :id ORDER BY adr_no")
-                .param("id", id.value()).query((rs, n) -> map(rs)).list();
+                .param("id", id.value()).query((rs, _) -> map(rs)).list();
     }
 
     /** One page of the records of the filter, newest number first, after the number {@code beforeNo} (null: the first page). */
-    public KeysetPage<Adr> page(Filter filter, Long beforeNo, int maxRows) {
-        StringBuilder sql = new StringBuilder("SELECT ").append(COLUMNS).append(" FROM adr");
-        appendFilter(sql, filter);
-        if (beforeNo != null) {
-            sql.append(" AND adr_no < :before");
-        }
-        sql.append(" ORDER BY adr_no DESC");
-        JdbcClient.StatementSpec spec = bind(jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
+    public KeysetPage<Adr> page(Filter filter, @Nullable Long beforeNo, int maxRows) {
+        String sql = switch (filterMask(filter, beforeNo != null)) {
+            case 0 -> PAGE_BASE;
+            case 1 -> PAGE_BEFORE;
+            case 2 -> PAGE_TEXT;
+            case 3 -> PAGE_TEXT_BEFORE;
+            case 4 -> PAGE_STATUSES;
+            case 5 -> PAGE_STATUSES_BEFORE;
+            case 6 -> PAGE_STATUSES_TEXT;
+            case 7 -> PAGE_STATUSES_TEXT_BEFORE;
+            default -> throw new IllegalStateException("unreachable filter mask");
+        };
+        JdbcClient.StatementSpec spec = bind(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
                 .param("row_count", maxRows + 1), filter);
         if (beforeNo != null) {
             spec = spec.param("before", beforeNo);
         }
-        return KeysetPage.of(spec.query((rs, n) -> map(rs)).list(), maxRows);
+        return KeysetPage.of(spec.query((rs, _) -> map(rs)).list(), maxRows);
     }
 
     /** How many records the filter holds. */
     public long count(Filter filter) {
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM adr");
-        appendFilter(sql, filter);
-        return bind(jdbc.sql(sql.toString()), filter).query(Long.class).single();
+        String sql = switch (filterMask(filter, false)) {
+            case 0 -> COUNT_BASE;
+            case 2 -> COUNT_TEXT;
+            case 4 -> COUNT_STATUSES;
+            case 6 -> COUNT_STATUSES_TEXT;
+            default -> throw new IllegalStateException("unreachable filter mask");
+        };
+        return bind(jdbc.sql(sql), filter).query(Long.class).single();
     }
 
     /** How many records of one status a project holds. */
@@ -187,46 +221,40 @@ public class AdrRepository {
     public List<StatusCount> countByStatus(ProjectId project) {
         return jdbc.sql("SELECT status, COUNT(*) FROM adr WHERE project_id = :project GROUP BY status")
                 .param("project", project.value())
-                .query((rs, n) -> new StatusCount(AdrStatus.valueOf(rs.getString(1)), rs.getLong(2))).list()
+                .query((rs, _) -> new StatusCount(AdrStatus.valueOf(rs.getString(1)), rs.getLong(2))).list()
                 .stream().sorted(Comparator.comparing(StatusCount::status)).toList();
     }
 
-    private static void appendFilter(StringBuilder sql, Filter filter) {
-        sql.append(" WHERE project_id = :project");
-        if (!filter.statuses().isEmpty()) {
-            sql.append(" AND status IN (:statuses)");
-        }
-        if (filter.text() != null) {
-            sql.append(" AND (LOWER(title) LIKE LOWER(:text) ESCAPE '\\' OR LOWER(id) LIKE LOWER(:text) ESCAPE '\\')");
-        }
+    private static int filterMask(Filter filter, boolean hasBefore) {
+        Set<AdrStatus> statuses = Objects.requireNonNullElse(filter.statuses(), Set.of());
+        return (statuses.isEmpty() ? 0 : 4) | (filter.text() == null ? 0 : 2) | (hasBefore ? 1 : 0);
     }
 
     private static JdbcClient.StatementSpec bind(JdbcClient.StatementSpec spec, Filter filter) {
         spec = spec.param("project", filter.project().value());
-        if (!filter.statuses().isEmpty()) {
-            spec = spec.param("statuses", filter.statuses().stream().map(AdrStatus::name).sorted().toList());
+        Set<AdrStatus> statuses = Objects.requireNonNullElse(filter.statuses(), Set.of());
+        if (!statuses.isEmpty()) {
+            spec = spec.param("statuses", statuses.stream().map(AdrStatus::name).sorted().toList());
         }
-        if (filter.text() != null) {
-            spec = spec.param("text", LikePattern.contains(filter.text()));
+        String text = filter.text();
+        if (text != null) {
+            spec = spec.param("text", LikePattern.contains(text));
         }
         return spec;
     }
 
     /**
-     * Adds the link of {@code adr} to {@code target}, unless it is there.
+     * Adds the link of {@code adr} to {@code target}, unless it is there. One statement decides it, so of two transactions that
+     * add the same link at the same time one adds it and the other finds it there.
      *
      * @return true when the row was added
      */
     public boolean link(AdrId adr, LinkKind kind, String target, String createdBy) {
         String key = kind.key(adr, target);
-        if (jdbc.sql("SELECT COUNT(*) FROM adr_link WHERE link_key = :key").param("key", key).query(Long.class)
-                .single() > 0) {
-            return false;
-        }
-        jdbc.sql(kind.insert)
-                .param("key", key).param("adr", adr.value()).param("target", target).param("createdBy", createdBy)
-                .update();
-        return true;
+        return sqlBuilder.generateInsertUnlessKey("adr_link",
+                List.of("link_key", "adr_id", kind.targetColumn, "created_by"), List.of("link_key"))
+                .insert(jdbc, statement -> statement.param("link_key", key).param("adr_id", adr.value())
+                        .param(kind.targetColumn, target).param("created_by", createdBy));
     }
 
     /**
@@ -252,7 +280,7 @@ public class AdrRepository {
                   JOIN task t ON t.id = l.task_id WHERE l.adr_id = :adr
                 ORDER BY kind, id
                 """).param("adr", adr.value())
-                .query((rs, n) -> new LinkedRecord(LinkKind.valueOf(rs.getString("kind")), rs.getString("id"),
+                .query((rs, _) -> new LinkedRecord(LinkKind.valueOf(rs.getString("kind")), rs.getString("id"),
                         rs.getString("title"), rs.getString("state"), rs.getString("project_id")))
                 .list();
     }
@@ -263,7 +291,8 @@ public class AdrRepository {
                 AdrStatus.valueOf(rs.getString("status")), rs.getString("context_text"), rs.getString("decision_text"),
                 rs.getString("alternatives"), rs.getString("consequences"), UtcTime.read(rs, "decided_at"),
                 supersededBy == null ? null : AdrId.of(supersededBy), rs.getString("owner_actor_id"),
-                rs.getString("origin_ref"), rs.getLong("version"), UtcTime.read(rs, "created_at"),
-                UtcTime.read(rs, "updated_at"), rs.getString("created_by"));
+                rs.getString("origin_ref"), rs.getLong("version"),
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "updated_at")), rs.getString("created_by"));
     }
 }

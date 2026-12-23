@@ -1,6 +1,12 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(${task.id()})}"></head>
+<!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
+<!--/*@thymesVar id="recentChanges" type="java.util.List<org.veridger.application.read.DetailService.ChangeSummary>"*/-->
+<!--/*@thymesVar id="statusChoices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
+<!--/*@thymesVar id="task" type="org.veridger.application.read.DetailService.TaskDetail"*/-->
+<!--/*@thymesVar id="testsCard" type="org.veridger.application.admin.DetailScreens.TestsCardView"*/-->
+<!--/*@thymesVar id="verification" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
+<head th:replace="~{fragments :: head(${task.id()})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('tasks')}"></th:block>
 <main id="main">
@@ -14,7 +20,7 @@
     <div class="page-header-text">
       <h1 th:text="${task.id()} + ' - ' + ${task.title()}">Task</h1>
       <div class="form-actions">
-        <span th:class="'badge badge-' + ${task.state()}" th:text="${@labels.taskState(task.state())}">Active</span>
+        <span class="badge" th:data-state="${task.state()}" th:text="${@labels.taskState(task.state())}">Active</span>
       </div>
     </div>
     <div class="page-header-actions">
@@ -26,13 +32,13 @@
   <div class="detail-layout">
     <aside class="detail-aside">
       <th:block th:if="${verification != null}">
-        <th:block th:replace="~{verification-card :: card(${verification}, ${statusChoices.entity()}, ${statusChoices.id()})}"></th:block>
+        <th:block th:replace="~{verification-card :: card(state=${verification}, id=${statusChoices.id()})}"></th:block>
       </th:block>
 
-      <th:block th:replace="~{status-panel :: panel(${statusChoices})}"></th:block>
+      <th:block th:replace="~{status-panel :: panel(choices=${statusChoices})}"></th:block>
 
       <th:block th:if="${testsCard != null}">
-        <th:block th:replace="~{tests-card :: card(${testsCard})}"></th:block>
+        <th:block th:replace="~{tests-card :: card(tc=${testsCard})}"></th:block>
       </th:block>
 
       <section class="card">
@@ -40,7 +46,7 @@
         <dl class="facts">
           <dt th:text="#{common.project}">Project</dt>
           <dd><a th:href="@{/(project=${task.projectId()})}" th:text="${@choices.projectName(task.projectId())}">p1</a></dd>
-          <dt th:text="#{common.state}">State</dt><dd><span th:class="'badge badge-' + ${task.state()}" th:text="${@labels.taskState(task.state())}">Active</span></dd>
+          <dt th:text="#{common.state}">State</dt><dd><span class="badge" th:data-state="${task.state()}" th:text="${@labels.taskState(task.state())}">Active</span></dd>
           <dt th:text="#{common.owner}">Owner</dt><dd th:text="${task.ownerActorId() != null} ? ${@sessionNames.label(task.ownerActorId())} : #{common.noneValue}">owner</dd>
           <dt th:text="#{item.createdBy}">Created by</dt><dd th:text="${@sessionNames.label(task.createdBy(), task.createdAt())}">author</dd>
           <dt th:text="#{task.completedBy}">Completed by</dt><dd th:text="${task.completedBy() != null} ? ${@sessionNames.label(task.completedBy())} : #{common.noneValue}">reporter</dd>
@@ -74,7 +80,7 @@
 
       <section class="card" th:if="${!#lists.isEmpty(task.deliverables())}">
         <h2 th:text="#{deliverables.title}">Deliverables</h2>
-        <th:block th:replace="~{fragments :: deliverables(${task.deliverables()})}"></th:block>
+        <th:block th:replace="~{fragments :: deliverables(items=${task.deliverables()})}"></th:block>
       </section>
 
       <details class="disclosure" open th:if="${!#lists.isEmpty(task.issues()) or !#lists.isEmpty(task.specs()) or !#lists.isEmpty(task.criteria())}">
@@ -87,6 +93,8 @@
           </ul>
         </div>
       </details>
+
+      <section th:replace="~{fragments :: recentChanges(changes=${recentChanges}, historyHref=@{/history(project=${task.projectId()}, entity='task', entityId=${task.id()})})}"></section>
     </div>
   </div>
 </main>

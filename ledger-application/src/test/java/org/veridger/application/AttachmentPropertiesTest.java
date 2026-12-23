@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -22,12 +23,15 @@ import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-019: the settings of the attachments ({@code ledger.attachments.*}) bound from a map the way Spring Boot binds them from the
  * environment, without a context: the keys with their defaults, a key directory inside the attachment directory refused at start,
  * and the chunk size that is a contract constant and no setting.
  */
+@VeridgerKind("UNIT")
 class AttachmentPropertiesTest {
 
     private static final Path BASE = Path.of("build", "attachment-properties-test").toAbsolutePath().normalize();
@@ -43,10 +47,14 @@ class AttachmentPropertiesTest {
     }
 
     private static AttachmentProperties bind(Map<String, Object> values) {
-        return new Binder(new MapConfigurationPropertySource(values)).bind("ledger.attachments",
-                Bindable.of(AttachmentProperties.class)).get();
+        // a converter of this Binder alone (an editor initializer makes one): the shared one of Boot fills its editors
+        // lazily without a lock, test classes run concurrently, and a lost race leaves "no converter" (for example
+        // String -> Path) cached for the whole JVM
+        return new Binder(List.of(new MapConfigurationPropertySource(values)), null, null, _ -> { })
+                .bind("ledger.attachments", Bindable.of(AttachmentProperties.class)).get();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0893")
     @Test
     @DisplayName("ATA-019: the keys have the defaults of the design: 64 MiB, 512 MiB, 10 GiB, 4, a disk margin of 64 MiB, 10 minutes, 24 hours, 1 minute")
     void ata019_theDefaults() {
@@ -67,6 +75,7 @@ class AttachmentPropertiesTest {
                 .isEqualTo(AttachmentSettings.properties(DIRECTORY, KEYS, "key-0123456789abcdef"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0892")
     @Test
     @DisplayName("ATA-019: every key can be set, in the units of Spring Boot")
     void ata019_everyKeyCanBeSet() {
@@ -94,6 +103,7 @@ class AttachmentPropertiesTest {
         assertThat(properties.allowedDirectories()).containsExactly(BASE.resolve("archive"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0894")
     @Test
     @DisplayName("ATA-019: a key directory inside the attachment directory (or the same one) is a failure of the settings (no tool error code) whose message names both keys in English and Korean; a sibling whose name only starts the same is allowed")
     void ata019_theKeyDirectoryInsideTheStorageIsRefused() {
@@ -113,6 +123,18 @@ class AttachmentPropertiesTest {
     }
 
     @Test
+    @DisplayName("a directory that is not set stops the start with the name of its key")
+    void aMissingDirectoryIsNamed() {
+        for (String key : new String[] {"directory", "key-directory"}) {
+            Map<String, Object> values = required();
+            values.remove("ledger.attachments." + key);
+            assertThatThrownBy(() -> bind(values)).as(key).rootCause()
+                    .hasMessage("ledger.attachments." + key + " is required");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0890")
+    @Test
     @DisplayName("ATA-019: a value out of range stops the start")
     void ata019_aValueOutOfRangeIsRefused() {
         for (String[] bad : new String[][] {{"max-open-per-owner", "0"}, {"upload-ttl", "0s"}, {"orphan-grace", "0s"},
@@ -121,10 +143,12 @@ class AttachmentPropertiesTest {
             Map<String, Object> values = required();
             values.put("ledger.attachments.max-file-bytes", "1MB");
             values.put("ledger.attachments." + bad[0], bad[1]);
-            assertThatThrownBy(() -> bind(values)).as("%s = %s", bad[0], bad[1]).isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(() -> bind(values)).as("%s = %s", bad[0], bad[1]).rootCause()
+                    .message().startsWith("ledger.attachments." + bad[0]).endsWith(" is out of range");
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0891")
     @Test
     @DisplayName("ATA-019: the chunk size is the constant 262144, there is no setting for it and a key chunk-bytes changes nothing")
     void ata019_theChunkSizeIsAConstant() {

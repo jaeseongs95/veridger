@@ -10,10 +10,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The canonical text of a JSON value, the JSON Canonicalization Scheme (JCS) of RFC 8785
- * (https://www.rfc-editor.org/rfc/rfc8785): no insignificant white space, the members of an object sorted by the
+ * (<a href="https://www.rfc-editor.org/rfc/rfc8785">RFC 8785</a>): no insignificant white space, the members of an object sorted by the
  * UTF-16 code units of their names (section 3.2.3), strings with the minimal escapes of section 3.2.2.2, and numbers
  * as the text of the IEEE 754 double that ECMAScript's {@code Number.prototype.toString} gives (section 3.2.2.3, the
  * algorithm of ECMA-262 "Number::toString"). The text is UTF-8 when it is written out, as the RFC asks.
@@ -27,8 +28,8 @@ import java.util.Objects;
  * <p>What the RFC makes an error is an error here, and, for integers, what the digest could not tell apart:
  * <ul>
  * <li>A decimal number ({@link Double}, {@link Float}, {@link java.math.BigDecimal}, the form a JSON number with a
- *     fraction or an exponent has) is canonicalised by its IEEE 754 double, as the RFC says (section 3.1 "JSON number
- *     data MUST be expressible as IEEE 754 double-precision values", section 3.2.2.3), so {@code 0.10} (whose decimal
+ *     fraction or an exponent has) is canonicalized by its IEEE 754 double. The RFC says so (section 3.1 "JSON number
+ *     data MUST be expressible as IEEE 754 double-precision values", section 3.2.2.3). So {@code 0.10} (whose decimal
  *     value is not exactly the double {@code 0.1}) and {@code 0.1} are one value. That is not ambiguous for the server,
  *     because a JSON number with a fraction or exponent reaches it as a double as well. The sender passes the original
  *     text on unchanged.</li>
@@ -39,8 +40,8 @@ import java.util.Objects;
  *     exact {@code long}: a signature for one would then be valid for the other. RFC 7493 (I-JSON) section 2.2 says "An
  *     I-JSON sender cannot expect a receiver to treat an integer whose absolute value is greater than 9007199254740991
  *     (i.e., that is outside the range [-(2**53)+1, (2**53)-1]) as an exact value" and recommends strings for such
- *     numbers (https://www.rfc-editor.org/rfc/rfc7493#section-2.2); RFC 8785 section 3.1 asks the same of its input
- *     (https://www.rfc-editor.org/rfc/rfc8785#section-3.1). Such an integer is an {@link IllegalArgumentException}
+ *     numbers (<a href="https://www.rfc-editor.org/rfc/rfc7493#section-2.2">RFC 7493 section 2.2</a>); RFC 8785 section 3.1 asks the same of its input
+ *     (<a href="https://www.rfc-editor.org/rfc/rfc8785#section-3.1">RFC 8785 section 3.1</a>). Such an integer is an {@link IllegalArgumentException}
  *     here: the hook does not sign it and the server does not verify it.</li>
  * <li>NaN and Infinity (a value that overflows a double, such as {@code 1e999}) "MUST cause a compliant JCS
  *     implementation to terminate with an appropriate error" (section 3.2.2.3).</li>
@@ -72,40 +73,39 @@ public final class JsonCanonicalizer {
      *
      * @throws IllegalArgumentException if the value is not JSON as described in the class comment
      */
-    public static String canonicalize(Object value) {
+    public static String canonicalize(@Nullable Object value) {
         StringBuilder out = new StringBuilder();
-        write(out, value, 0, false, null);
+        write(out, value, 0, false);
         return out.toString();
     }
 
     /**
-     * Single-pass canonicalization for {@link ArgumentsDigest}: omits {@code excludedTopLevelKey} at depth 0 and skips
+     * Single-pass canonicalization for {@link ArgumentsDigest}: omits its attestation member at depth 0 and skips
      * any object member whose value is {@code null} at every depth, avoiding intermediate Map/List tree clones.
      */
-    static String canonicalizeArguments(Map<?, ?> arguments, String excludedTopLevelKey) {
+    static String canonicalizeArguments(Map<?, ?> arguments) {
         StringBuilder out = new StringBuilder(128);
-        object(out, arguments, 0, true, excludedTopLevelKey);
+        object(out, arguments, 0, true, ArgumentsDigest.ATTESTATION_MEMBER);
         return out.toString();
     }
 
-    private static void write(StringBuilder out, Object value, int depth, boolean omitNullMembers,
-            String excludedTopLevelKey) {
+    private static void write(StringBuilder out, @Nullable Object value, int depth, boolean omitNullMembers) {
         if (depth > MAX_DEPTH) {
             throw new IllegalArgumentException("JSON value nested deeper than " + MAX_DEPTH);
         }
         switch (value) {
             case null -> out.append("null");
-            case Boolean bool -> out.append(bool ? "true" : "false");
+            case Boolean bool -> out.append(bool.booleanValue());
             case String text -> string(out, text);
             case Number number -> out.append(number(number));
-            case Map<?, ?> map -> object(out, map, depth, omitNullMembers, excludedTopLevelKey);
+            case Map<?, ?> map -> object(out, map, depth, omitNullMembers, null);
             case List<?> list -> array(out, list, depth, omitNullMembers);
             default -> throw new IllegalArgumentException("not a JSON value: " + value.getClass().getName());
         }
     }
 
     private static void object(StringBuilder out, Map<?, ?> map, int depth, boolean omitNullMembers,
-            String excludedTopLevelKey) {
+            @Nullable String excludedTopLevelKey) {
         List<String> names = new ArrayList<>(map.size());
         for (Map.Entry<?, ?> entry : map.entrySet()) {
             Object key = entry.getKey();
@@ -131,7 +131,7 @@ public final class JsonCanonicalizer {
             first = false;
             string(out, name);
             out.append(':');
-            write(out, map.get(name), depth + 1, omitNullMembers, null);
+            write(out, map.get(name), depth + 1, omitNullMembers);
         }
         out.append('}');
     }
@@ -142,7 +142,7 @@ public final class JsonCanonicalizer {
             if (i > 0) {
                 out.append(',');
             }
-            write(out, list.get(i), depth + 1, omitNullMembers, null);
+            write(out, list.get(i), depth + 1, omitNullMembers);
         }
         out.append(']');
     }
@@ -187,7 +187,7 @@ public final class JsonCanonicalizer {
             return Integer.toString(number.intValue());
         }
         if (number instanceof Long l) {
-            long v = l.longValue();
+            long v = l;
             if (v < -MAX_SAFE_INTEGER || v > MAX_SAFE_INTEGER) {
                 throw outOfRange();
             }
@@ -217,11 +217,11 @@ public final class JsonCanonicalizer {
             out.append('-');
         }
         if (k <= n && n <= ES_MAX_INTEGER_DIGITS) {
-            out.append(digits).append("0".repeat(n - k));
+            out.append(digits).repeat("0", n - k);
         } else if (0 < n && n <= ES_MAX_INTEGER_DIGITS) {
             out.append(digits, 0, n).append('.').append(digits, n, k);
         } else if (ES_MIN_FRACTION_EXPONENT < n && n <= 0) {
-            out.append("0.").append("0".repeat(-n)).append(digits);
+            out.append("0.").repeat("0", -n).append(digits);
         } else {
             int exponent = n - 1;
             out.append(digits.charAt(0));
@@ -236,7 +236,7 @@ public final class JsonCanonicalizer {
     /** The double that stands for a decimal JSON number ({@link Double}, {@link Float}, or {@link BigDecimal}). */
     private static double doubleOf(Number number) {
         return switch (number) {
-            case Double decimal -> decimal.doubleValue();
+            case Double decimal -> decimal;
             case Float decimal -> decimal.doubleValue();
             case BigDecimal decimal -> decimal.doubleValue();
             default -> throw new IllegalArgumentException("not a JSON number type: " + number.getClass().getName());

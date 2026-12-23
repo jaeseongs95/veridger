@@ -2,7 +2,7 @@
 
 `veridger` is licensed under `AGPL-3.0-or-later` (see [LICENSE](LICENSE) and [ADDITIONAL-TERMS.md](ADDITIONAL-TERMS.md)).
 
-The binary distributions of `veridger` (`ledger-mcp-server.jar`, `ledger-admin-web.jar`, `ledger-cli.jar`, `ledger-client-hook.jar`, `ledger-hook-resident.jar`, and `ledger-migrate-1x.jar`) include third-party open-source runtime libraries compatible with `AGPL-3.0-or-later`. No JDBC driver for the user's ledger DBMS is bundled (`driver-register` loads the user-supplied JDBC driver at runtime); `com.h2database:h2` is included solely in `ledger-seed` and `ledger-cli` to read the packaged installation seed bundle.
+The binary distributions of `veridger` (`ledger-mcp-server.jar`, `ledger-admin-web.jar`, `ledger-cli.jar`, `ledger-client-hook.jar`, and `ledger-hook-resident.jar`) include third-party open-source runtime libraries compatible with `AGPL-3.0-or-later`. No JDBC driver is bundled (`driver-register` loads the user-supplied JDBC driver of the ledger DBMS at runtime).
 
 Run `./gradlew generateLicenseReport` to generate the machine-readable dependency license report under `build/reports/dependency-license/`, and `./gradlew checkThirdPartyNotices` (part of `./gradlew check`) to verify that every resolved runtime dependency group across all modules is accounted for in this file.
 
@@ -27,9 +27,9 @@ Run `./gradlew generateLicenseReport` to generate the machine-readable dependenc
 | `org.yaml`, `org.snakeyaml` | SnakeYAML & SnakeYAML Engine | Apache-2.0 |
 | `org.jspecify` | JSpecify Nullness Annotations | Apache-2.0 |
 | `commons-codec`, `commons-logging`, `org.apache.commons` | Apache Commons | Apache-2.0 |
+| `org.apache.httpcomponents.client5`, `org.apache.httpcomponents.core5` | Apache HttpComponents Client 5 and Core 5 (the HTTP client of the CI OIDC key loader) | Apache-2.0 |
 | `com.github.erosb`, `com.github.victools`, `com.networknt`, `com.ethlo.time`, `io.swagger.core.v3`, `com.knuddels`, `org.antlr` | JSON Schema Validation & Generation (`json-sKema`, `jsonschema-generator`, `json-schema-validator`, `itu`, `swagger-annotations`, `jtokkit`, `antlr4-runtime` — transitive of Spring AI MCP) | Apache-2.0 / MIT / BSD-3-Clause |
 | `com.google.crypto.tink`, `com.google.gson`, `com.google.errorprone` | Google Tink / Gson / Error Prone Annotations (if resolved transitively) | Apache-2.0 |
-| `com.h2database` | H2 Database Engine (`ledger-seed` and `ledger-cli` seed bundle reader only) | MPL-2.0 OR EPL-1.0 |
 | `net.java.dev.jna` | Java Native Access (JNA) | Apache-2.0 OR LGPL-2.1-or-later |
 | `org.commonmark` | CommonMark Java (`commonmark`, `commonmark-ext-gfm-tables`, `commonmark-ext-gfm-strikethrough`, `commonmark-ext-task-list-items`) | BSD-2-Clause |
 

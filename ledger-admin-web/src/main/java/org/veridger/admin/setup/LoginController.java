@@ -8,9 +8,9 @@ import org.veridger.admin.app.LedgerAdminProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.ModelAndView;
 
 /**
  * The login page: the sign-in the owner chose and the one-time code of the owner's shell that reaches the registration of a
@@ -28,9 +28,7 @@ public class LoginController {
     }
 
     @GetMapping("/login")
-    String page(@RequestParam(name = "error", required = false) String rawError,
-            HttpServletRequest request, Model model) {
-        model.addAllAttributes(page.model(rawError, request));
-        return "login";
+    ModelAndView page(@RequestParam(name = "error", required = false) String rawError, HttpServletRequest request) {
+        return new ModelAndView("login", page.model(rawError, request));
     }
 }

@@ -95,27 +95,6 @@ public final class AdminTokenProvider implements AuthenticationProvider {
     }
 
     /**
-     * Verifies a re-entered owner admin token for high-impact re-authentication (e.g., global work-rule changes),
-     * applying the same constant-time digest comparison and attempt budget as login. Refuses the agent token and
-     * never logs the presented value.
-     */
-    public boolean verifyOwnerToken(String rawToken) {
-        slowDown(attempts.admit());
-        if (rawToken == null || rawToken.isBlank()) {
-            return false;
-        }
-        byte[] presented = digest(rawToken);
-        if (MessageDigest.isEqual(agent, presented)) {
-            return false;
-        }
-        if (!MessageDigest.isEqual(expected, presented)) {
-            return false;
-        }
-        attempts.succeeded();
-        return true;
-    }
-
-    /**
      * Waits before the token is compared when the global budget of checks is used up (see {@link LoginAttempts}): the
      * check is slowed down and still made, so the owner with the right token logs in, only later. A wait that is
      * interrupted (the server is stopping) restores the interrupt and refuses the attempt without comparing, since the

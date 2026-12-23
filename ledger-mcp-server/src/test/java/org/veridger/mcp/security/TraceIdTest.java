@@ -12,12 +12,16 @@ import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** HLP-004: the trace id of the catch-all 500 of the server comes from the injected id generator. */
+@VeridgerKind("UNIT")
 class TraceIdTest {
 
     private static final UUID FIXED = UUID.fromString("00000000-0000-4000-8000-000000000002");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6762")
     @Test
     @DisplayName("HLP-004 the trace id of an unexpected failure is the id of the injected generator, not a random id made by the advice")
     void theTraceIdComesFromTheGenerator() {

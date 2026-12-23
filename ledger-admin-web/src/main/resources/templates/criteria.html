@@ -1,6 +1,18 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{criteria.title})}"></head>
+<!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="createdSort" type="org.veridger.admin.console.ListDateFilter.SortLink"*/-->
+<!--/*@thymesVar id="filter" type="org.veridger.admin.console.TasksController.CriterionFilter"*/-->
+<!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="linkCounts" type="java.util.Map<java.lang.String,org.veridger.application.read.ListService.CriterionLinkCounts>"*/-->
+<!--/*@thymesVar id="page" type="org.veridger.application.read.Page<org.veridger.application.read.ListService.CriterionItem>"*/-->
+<!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="rollups" type="java.util.List<org.veridger.application.read.ListService.MilestoneRollup>"*/-->
+<!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
+<!--/*@thymesVar id="states" type="org.veridger.domain.rule.CriterionState[]"*/-->
+<!--/*@thymesVar id="updatedSort" type="org.veridger.admin.console.ListDateFilter.SortLink"*/-->
+<head th:replace="~{fragments :: head(#{criteria.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('criteria')}"></th:block>
 <main id="main" class="record-page">
@@ -31,10 +43,10 @@
           <label for="project" th:text="#{common.project}">Project</label>
           <select id="project" name="project" data-milestone-source>
             <option th:unless="${choice.listed()}" th:value="${choice.selected()}"
-                    th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${choice.selectedLabel()}"
+                    th:text="${choice.selectedInactive()} ? (${choice.selectedLabel()} + ' (' + #{projects.inactive} + ')') : ${choice.selectedLabel()}"
                     selected>Project</option>
             <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                    th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
+                    th:text="${p.defaultProject()} ? (${p.displayName()} + ' (' + #{overview.defaultTag} + ')') : ${p.displayName()}"
                     th:selected="${p.id() == choice.selected()}">p1</option>
           </select>
         </div>
@@ -71,8 +83,7 @@
         </span>
       </summary>
       <div class="rollup-grid" role="region" tabindex="0" th:attr="aria-label=#{criteria.rollup.heading}">
-        <article th:each="r : ${rollups}" class="rollup-card"
-                 th:classappend="${r.milestone() == filter.milestone() ? 'rollup-card-active' : ''}">
+        <article th:each="r : ${rollups}" class="rollup-card">
           <a th:href="@{/criteria(project=${choice.selected()},milestone=${r.milestone() == filter.milestone() ? null : r.milestone()},archived=${filter.showsArchived() ? true : null})}"
              th:attr="aria-current=${r.milestone() == filter.milestone() ? 'page' : null}"
              class="rollup-card-link">
@@ -95,7 +106,7 @@
       </div>
     </details>
 
-    <p th:replace="~{fragments :: listTotals(${page})}"></p>
+    <p th:replace="~{fragments :: listTotals(page=${page})}"></p>
     <div th:if="${!#lists.isEmpty(page.items())}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{criteria.title}">
       <table class="criteria-table adaptive-table" role="table">
         <caption class="sr-only" th:text="#{criteria.title}">Release gates</caption>
@@ -107,14 +118,15 @@
             <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{criteria.linkedWork}">Linked work</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{criteria.goal}">Goal</th>
-            <th th:replace="~{fragments :: dateHeader(#{col.updated}, ${updatedSort})}">Last modified</th>
-            <th th:replace="~{fragments :: dateHeader(#{col.created}, ${createdSort})}">Registered</th>
+            <th th:replace="~{fragments :: dateHeader(label=#{col.updated}, dateSort=${updatedSort})}">Last modified</th>
+            <th th:replace="~{fragments :: dateHeader(label=#{col.created}, dateSort=${createdSort})}">Registered</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="c : ${page.items()}" th:with="lc=${linkCounts[c.id()]}" role="row">
+            <!--/*@thymesVar id="c" type="org.veridger.application.read.ListService.CriterionItem"*/-->
             <td class="cell-criterion col-p1" role="cell"><span class="cell-label" th:text="#{criteria.text}">Criterion</span><a th:href="@{/criteria/detail(id=${c.id()})}" th:title="${c.criterionText()}"><th:block th:replace="~{fragments :: linkTextPreview(${c.criterionText()}, 80)}"></th:block></a></td>
-            <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span th:class="'badge badge-' + ${c.state()}" th:text="${@labels.criterionState(c.state())}">Unknown</span></td>
+            <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span class="badge" th:data-state="${c.state()}" th:text="${@labels.criterionState(c.state())}">Unknown</span></td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{criteria.milestone}">Milestone</span>
               <span th:if="${#strings.isEmpty(c.milestone())}" class="muted" th:text="#{common.noneValue}">—</span>
@@ -122,7 +134,7 @@
                  th:href="@{/criteria(project=${choice.selected()},milestone=${c.milestone()},archived=${filter.showsArchived() ? true : null})}"
                  th:title="${c.milestone()}" th:text="${c.milestone()}">v1.0</a>
             </td>
-            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a class="criterion-id-link" th:href="@{/criteria/detail(id=${c.id()})}"
+            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a class="code criterion-id-link" th:href="@{/criteria/detail(id=${c.id()})}"
                                    th:title="${c.id()}" th:text="${c.id()}">ID</a></td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{criteria.linkedWork}">Linked work</span>
@@ -153,7 +165,7 @@
     <th:block th:if="${#lists.isEmpty(page.items()) and hasFilters}"><th:block th:replace="~{fragments :: emptyState(${hasFilters}, ${resetHref})}"></th:block></th:block>
     <p th:if="${filter.showsArchived() and #lists.isEmpty(page.items()) and !hasFilters}"
        class="empty-state" th:text="#{criteria.archived.empty}">No archived milestones.</p>
-    <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+    <nav th:replace="~{fragments :: pager(pages=${paging})}"></nav>
   </th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>

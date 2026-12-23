@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.util.StringUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -20,7 +21,7 @@ import org.springframework.web.util.UriComponentsBuilder;
  * @param previousHref the link to the previous page, absent on the first page
  * @param nextHref     the link to the next page, absent on the last page
  */
-public record Paging(int limit, int number, String previousHref, String nextHref) {
+public record Paging(int limit, int number, @Nullable String previousHref, @Nullable String nextHref) {
 
     public static final int DEFAULT_LIMIT = 50;
     public static final int MAX_LIMIT = 100;
@@ -42,8 +43,8 @@ public record Paging(int limit, int number, String previousHref, String nextHref
     }
 
     /** The rows per page asked for, within 1 to {@value #MAX_LIMIT}; 50 when absent. */
-    public static int limitOf(Integer requested) {
-        return requested == null ? DEFAULT_LIMIT : Math.max(1, Math.min(MAX_LIMIT, requested));
+    public static int limitOf(@Nullable Integer requested) {
+        return requested == null ? DEFAULT_LIMIT : Math.clamp(requested, 1, MAX_LIMIT);
     }
 
     /**
@@ -54,8 +55,8 @@ public record Paging(int limit, int number, String previousHref, String nextHref
      * @param back       the cursors of the pages before this one
      * @param nextCursor the cursor of the next page, absent on the last page
      */
-    public static Paging of(String path, Map<String, String> filters, Integer limit, String cursor, String back,
-            String nextCursor) {
+    public static Paging of(String path, Map<String, @Nullable String> filters, @Nullable Integer limit,
+            @Nullable String cursor, @Nullable String back, @Nullable String nextCursor) {
         return of(path, filters, CURSOR, BACK, limit, cursor, back, nextCursor);
     }
 
@@ -64,8 +65,8 @@ public record Paging(int limit, int number, String previousHref, String nextHref
      * cursors before it of this list are the parameters {@code cursorName} and {@code backName}, and {@code filters} carry
      * what the page keeps of the other lists.
      */
-    public static Paging of(String path, Map<String, String> filters, String cursorName, String backName, Integer limit,
-            String cursor, String back, String nextCursor) {
+    public static Paging of(String path, Map<String, @Nullable String> filters, String cursorName, String backName,
+            @Nullable Integer limit, @Nullable String cursor, @Nullable String back, @Nullable String nextCursor) {
         Names names = new Names(cursorName, backName);
         int size = limitOf(limit);
         List<String> rawTrail = StringUtils.hasText(back)
@@ -95,9 +96,9 @@ public record Paging(int limit, int number, String previousHref, String nextHref
     private record Names(String cursor, String back) {
     }
 
-    private static String href(String path, Map<String, String> filters, Names names, int limit, String cursor,
-            List<String> back) {
-        Map<String, String> parameters = new LinkedHashMap<>(filters);
+    private static String href(String path, Map<String, @Nullable String> filters, Names names, int limit,
+            @Nullable String cursor, List<String> back) {
+        Map<String, @Nullable String> parameters = new LinkedHashMap<>(filters);
         parameters.put("limit", Integer.toString(limit));
         parameters.put(names.cursor(), cursor);
         parameters.put(names.back(), back.isEmpty() ? null : String.join(",", back));
@@ -111,15 +112,23 @@ public record Paging(int limit, int number, String previousHref, String nextHref
         return uri.build().encode().toUriString().replace("+", "%2B");
     }
 
+    /** Puts the paging of a list page ({@code paging}) and its own address ({@code listHref}) into {@code model}. */
+    static void putLinks(Map<String, @Nullable Object> model, String path, Map<String, @Nullable String> filters,
+            @Nullable Integer limit, @Nullable String cursor, @Nullable String back, @Nullable String nextCursor) {
+        model.put("paging", of(path, filters, limit, cursor, back, nextCursor));
+        model.put("listHref", currentHref(path, filters, limit, cursor, back));
+    }
+
     /** The address of the page itself (its filters, size, cursor and the cursors before it), to come back to it. */
-    static String currentHref(String path, Map<String, String> filters, Integer limit, String cursor, String back) {
+    static String currentHref(String path, Map<String, @Nullable String> filters, @Nullable Integer limit,
+            @Nullable String cursor, @Nullable String back) {
         List<String> trail = StringUtils.hasText(back)
                 ? List.of(StringUtils.commaDelimitedListToStringArray(back)) : List.of();
         return href(path, filters, DEFAULT_NAMES, limitOf(limit), StringUtils.hasText(cursor) ? cursor : null,
                 trail.size() > MAX_TRAIL ? trail.subList(trail.size() - MAX_TRAIL, trail.size()) : trail);
     }
 
-    static String firstHref(String path, Map<String, String> filters, Integer limit) {
+    static String firstHref(String path, Map<String, @Nullable String> filters, @Nullable Integer limit) {
         return href(path, filters, DEFAULT_NAMES, limitOf(limit), null, List.of());
     }
 }

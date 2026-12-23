@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -46,7 +47,7 @@ public record CodeCatalog(CodeGroup group, List<CommonCode> entries) {
      * @throws ValidationException CODE_REQUIRED for none, CODE_INVALID for an unknown or retired code. A retired
      *         code is tolerated only when the row already holds it and the group is not always-active.
      */
-    public void check(String column, CodeValue candidate, CodeValue current) {
+    public void check(String column, @Nullable CodeValue candidate, @Nullable CodeValue current) {
         List<String> valid = validCodes().stream().map(CodeValue::value).toList();
         String validText = String.join(", ", valid);
         if (candidate == null) {

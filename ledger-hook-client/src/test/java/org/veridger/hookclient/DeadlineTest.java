@@ -8,24 +8,29 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The budget of a host call ({@link Deadline}). */
+@VeridgerKind("UNIT")
 class DeadlineTest {
 
     private static final long HALF_MILLI_NANOS = 500_000L;
 
     /**
-     * A budget of {@code millis} whose clock runs with the real one but stops half a millisecond short of its end: right after a
+     * A budget of 100 ms whose clock runs with the real one but stops half a millisecond short of its end: right after a
      * wait that was cut to the whole milliseconds left of it, the budget still has 0.5 ms, as it can have at any time on a real
      * clock. Whatever tells "out of time" from another failure by reading the clock again after such a wait sees time left.
      */
-    static Deadline stopsHalfAMilliShort(long millis) {
+    static Deadline stopsHalfAMilliShort() {
+        long millis = 100;
         long began = System.nanoTime();
         long endNanos = millis * 1_000_000L;
         LongSupplier clock = () -> Math.min(System.nanoTime() - began + HALF_MILLI_NANOS, endNanos - HALF_MILLI_NANOS);
         return Deadline.from(0L, millis, clock);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2448")
     @Test
     @DisplayName("RHS-08 / WCL-12 a budget has what is left of it, at most the cap of a wait, and is passed when it is spent; no budget gives every wait its cap and never passes (on the clock of the test: 60 s left is 60 000 ms, and a budget of 30 ms is 30 ms past after 60 ms)")
     void aBudgetCutsEveryWait() throws InterruptedException {
@@ -54,6 +59,7 @@ class DeadlineTest {
         assertThat(none.passed()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2447")
     @Test
     @DisplayName("RES-04 a wait within a budget is the whole milliseconds left, at most its cap, and says whether the budget cut it: 149.5 ms left cut a wait of 200 ms to 149 ms by the budget, while 0.5 ms are still left after it; a cap below or equal to what is left is not cut; no budget never cuts")
     void aWaitSaysWhetherTheBudgetCutIt() {

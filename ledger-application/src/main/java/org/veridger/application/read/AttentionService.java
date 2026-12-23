@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.AttentionQueryRepository;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.MilestoneRepository;
@@ -24,7 +25,6 @@ import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,14 +33,16 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class AttentionService {
 
-    public record AttentionQuery(String project, String kind, String milestone, Number maxRows, String cursor,
-            String milestoneId) {
+    public record AttentionQuery(@Nullable String project, @Nullable String kind, @Nullable String milestone,
+            @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestoneId) {
 
-        public AttentionQuery(String project, String kind, String milestone, Number maxRows, String cursor) {
+        public AttentionQuery(@Nullable String project, @Nullable String kind, @Nullable String milestone,
+                @Nullable Number maxRows, @Nullable String cursor) {
             this(project, kind, milestone, maxRows, cursor, null);
         }
 
-        public AttentionQuery(String project, String kind, Number maxRows, String cursor) {
+        public AttentionQuery(@Nullable String project, @Nullable String kind, @Nullable Number maxRows,
+                @Nullable String cursor) {
             this(project, kind, null, maxRows, cursor);
         }
 
@@ -57,8 +59,8 @@ public class AttentionService {
     }
 
     /** One attention item enriched with title, owner, and updated timestamp. */
-    public record HydratedItem(String kind, String entity, String id, String projectId, String title, String owner,
-            Instant updatedAt) {
+    public record HydratedItem(String kind, String entity, String id, String projectId, @Nullable String title,
+            @Nullable String owner, @Nullable Instant updatedAt) {
     }
 
     /** Bounded per-kind attention count exposed to web/application callers without leaking repository types. */
@@ -70,15 +72,6 @@ public class AttentionService {
     private final EntityLookupRepository entityLookup;
     private final MilestoneRepository milestones;
 
-    public AttentionService(AttentionQueryRepository attention, Cursors cursors) {
-        this(attention, cursors, null, null);
-    }
-
-    public AttentionService(AttentionQueryRepository attention, Cursors cursors, EntityLookupRepository entityLookup) {
-        this(attention, cursors, entityLookup, null);
-    }
-
-    @Autowired
     public AttentionService(AttentionQueryRepository attention, Cursors cursors, EntityLookupRepository entityLookup,
             MilestoneRepository milestones) {
         this.attention = attention;
@@ -91,13 +84,9 @@ public class AttentionService {
         return attention(q, null);
     }
 
-    public Page<Item> attention(AttentionQuery q, Set<ProjectId> allowedProjects) {
+    public Page<Item> attention(AttentionQuery q, @Nullable Set<ProjectId> allowedProjects) {
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
-        boolean narrowed = MilestoneFilters.named(q.milestoneId(), q.milestone());
-        if (narrowed && project == null) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET,
-                    q.milestoneId() != null ? MilestoneIds.FIELD : "milestone");
-        }
+        boolean narrowed = MilestoneFilters.narrows(project, q.milestoneId(), q.milestone());
         AttentionKind kind = q.kind() == null ? null : Tokens.parseName("kind", q.kind(), AttentionKind.values());
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         Object baseCriteria = List.of(String.valueOf(project), String.valueOf(kind),
@@ -107,8 +96,7 @@ public class AttentionService {
         var decoded = cursors.decode(q.cursor(), PageCursor.Kind.ATTENTION, criteria)
                 .map(position -> new AttentionQueryRepository.Position(
                         Tokens.parseName("cursor", position.sortKey(), AttentionKind.values()), position.id()));
-        String milestoneId = milestones == null ? null
-                : MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
+        String milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
         var page = decoded.map(after -> attention.page(project, kind, milestoneId, maxRows, after, allowedProjects))
                 .orElseGet(() -> attention.page(project, kind, milestoneId, maxRows, null, allowedProjects));
         return cursors.page(page, PageCursor.Kind.ATTENTION, criteria,
@@ -120,7 +108,7 @@ public class AttentionService {
         return attentionWithContext(query, null);
     }
 
-    public Page<HydratedItem> attentionWithContext(AttentionQuery query, Set<ProjectId> allowedProjects) {
+    public Page<HydratedItem> attentionWithContext(AttentionQuery query, @Nullable Set<ProjectId> allowedProjects) {
         Page<Item> page = attention(query, allowedProjects);
         return new Page<>(hydrate(page.items()), page.truncated(), page.nextCursor());
     }
@@ -130,12 +118,12 @@ public class AttentionService {
      * {@code includeContext} is true, and without them (those three are {@code null}, nothing is looked up) otherwise,
      * also when it is {@code null}.
      */
-    public Page<HydratedItem> attentionPage(AttentionQuery query, Boolean includeContext) {
+    public Page<HydratedItem> attentionPage(AttentionQuery query, @Nullable Boolean includeContext) {
         return attentionPage(query, includeContext, null);
     }
 
-    public Page<HydratedItem> attentionPage(AttentionQuery query, Boolean includeContext,
-            Set<ProjectId> allowedProjects) {
+    public Page<HydratedItem> attentionPage(AttentionQuery query, @Nullable Boolean includeContext,
+            @Nullable Set<ProjectId> allowedProjects) {
         if (Boolean.TRUE.equals(includeContext)) {
             return attentionWithContext(query, allowedProjects);
         }
@@ -149,14 +137,15 @@ public class AttentionService {
     }
 
     /** Bounded per-kind counts without hydrating rows (used by the admin overview). */
-    public Map<AttentionKind, BoundedCount> counts(String project, int cap) {
+    public Map<AttentionKind, BoundedCount> counts(@Nullable String project, int cap) {
         String scope = Texts.nullIfBlank(project);
         ProjectId projectId = scope == null ? null : ProjectId.of(scope);
         return toBoundedCounts(attention.counts(projectId, cap));
     }
 
     /** Bounded counts for the requested attention {@code kinds} without hydrating rows. */
-    public Map<AttentionKind, BoundedCount> counts(String project, int cap, Set<AttentionKind> kinds) {
+    public Map<AttentionKind, BoundedCount> counts(@Nullable String project, int cap,
+            @Nullable Set<AttentionKind> kinds) {
         if (kinds == null || kinds.isEmpty()) {
             return Map.of();
         }
@@ -166,8 +155,8 @@ public class AttentionService {
     }
 
     /** Bounded counts for the requested attention {@code kinds} in a project and optional milestone. */
-    public Map<AttentionKind, BoundedCount> counts(String project, String milestone, int cap,
-            Set<AttentionKind> kinds) {
+    public Map<AttentionKind, BoundedCount> counts(@Nullable String project, @Nullable String milestone, int cap,
+            @Nullable Set<AttentionKind> kinds) {
         if (kinds == null || kinds.isEmpty()) {
             return Map.of();
         }
@@ -191,8 +180,8 @@ public class AttentionService {
         return toBoundedCounts(attention.counts(projectId, cap, kinds, milestoneId));
     }
 
-    private String resolveMilestoneId(ProjectId project, String milestone) {
-        if (milestone == null || project == null || milestones == null) {
+    private @Nullable String resolveMilestoneId(@Nullable ProjectId project, @Nullable String milestone) {
+        if (milestone == null || project == null) {
             return null;
         }
         var found = milestones.find(project.value(), milestone);
@@ -210,15 +199,12 @@ public class AttentionService {
     }
 
     /**
-     * Hydrates a page of attention items with title, effective owner, and updated timestamp using at most one batched
+     * Hydrates a page of attention items with title, assigned owner, and updated timestamp using at most one batched
      * primary-key lookup per entity table.
      */
-    public List<HydratedItem> hydrate(List<Item> items) {
+    public List<HydratedItem> hydrate(@Nullable List<Item> items) {
         if (items == null || items.isEmpty()) {
             return List.of();
-        }
-        if (entityLookup == null) {
-            return items.stream().map(AttentionService::bare).toList();
         }
         Set<String> issueIds = new LinkedHashSet<>();
         Set<String> specIds = new LinkedHashSet<>();

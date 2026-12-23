@@ -3,23 +3,16 @@
 package org.veridger.cli.attachment;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -28,13 +21,9 @@ import org.veridger.cli.attachment.AttachmentsUploadCommand.BundleSent;
 import org.veridger.cli.attachment.AttachmentsUploadCommand.FileSent;
 import org.veridger.cli.attachment.AttachmentsUploadCommand.StagedFile;
 import org.veridger.cli.attachment.AttachmentsUploadCommand.Staging;
-import org.veridger.domain.value.Sha256;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Resumable file uploader for {@code ledger-cli attachments-send} and {@code attachments-upload send}. The signed upload
@@ -46,10 +35,6 @@ import tools.jackson.databind.json.JsonMapper;
 public class UploadClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(UploadClient.class);
-    private static final Duration CALL_TIMEOUT = Duration.ofSeconds(120);
-    private static final List<Duration> BUSY_WAITS = List.of(Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(4));
-    /** An answer of this server is a few hundred bytes; anything much larger is not one. */
-    private static final int MAX_ANSWER_BYTES = 65_536;
 
     /** Outcome of a send attempt: either complete or stopped with server resume coordinates. */
     public sealed interface Outcome {
@@ -64,45 +49,33 @@ public class UploadClient {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record UploadStatusPayload(String attachmentId, Integer seq, String state, Long size, String sha256,
-            Long received, Long sequence, String fileName) {
+    private record UploadStatusPayload(String attachmentId, @Nullable Integer seq, @Nullable String state,
+            @Nullable Long size, @Nullable String sha256, @Nullable Long received, @Nullable Long sequence,
+            @Nullable String fileName) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ChunkAckPayload(Long sequence, Long received) {
-    }
-
-    /** The wait before a chunk is sent again to a busy server; a seam for the tests of the wait. */
-    @FunctionalInterface
-    interface Pause {
-        void sleep(Duration wait) throws InterruptedException;
+    private record ChunkAckPayload(@Nullable Long sequence, @Nullable Long received) {
     }
 
     private final TransferEndpoint endpoint;
-    private final JsonMapper json;
-    private final Pause pause;
+    private final TransferHttp transfer;
 
-    @Autowired
-    UploadClient(TransferEndpoint endpoint, JsonMapper json) {
-        this(endpoint, json, Thread::sleep);
-    }
-
-    UploadClient(TransferEndpoint endpoint, JsonMapper json, Pause pause) {
+    UploadClient(TransferEndpoint endpoint, TransferHttp transfer) {
         this.endpoint = endpoint;
-        this.json = json;
-        this.pause = pause;
+        this.transfer = transfer;
     }
 
     /** Sends {@code file} to the staged {@code uploadId} at {@code urlOption} (or the default local server). */
-    public Outcome send(Path file, String uploadId, String ticket, String urlOption) {
+    public Outcome send(Path file, String uploadId, String ticket, @Nullable String urlOption) {
         PreparedFile.Measure local = PreparedFile.measure(file);
         URI base = endpoint.resolve(urlOption);
         try (HttpClient client = TransferHttp.client()) {
             UploadStatusPayload status = readStatus(client, base, uploadId, ticket);
             String attachmentId = status.attachmentId();
             int seq = status.seq() == null ? 0 : status.seq();
+            long received = status.received() == null ? 0L : status.received();
             if ("COMPLETED".equals(status.state())) {
-                long received = status.received() == null ? 0L : status.received();
                 return new Sent(uploadId, attachmentId, seq, received);
             }
             if (status.size() == null || status.size() != local.size()
@@ -110,14 +83,13 @@ public class UploadClient {
                 throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, String.valueOf(file),
                         "does not match declared size/sha256 on server; prepare and begin a new upload");
             }
-            long offset = status.received() == null ? 0L : status.received();
             long sequence = status.sequence() == null ? 0L : status.sequence();
-            return sendAndVerify(client, base, ticket, file, uploadId, attachmentId, seq, local, offset, sequence);
+            return sendAndVerify(client, base, ticket, file, uploadId, attachmentId, seq, local, received, sequence);
         }
     }
 
     /** Checks the staged manifest before sending any data and resumes files at their server offsets. */
-    BundleSent sendBundle(List<Path> paths, Staging staging, String urlOption) {
+    BundleSent sendBundle(List<Path> paths, Staging staging, @Nullable String urlOption) {
         URI base = endpoint.resolve(urlOption, staging.transferUrl());
         List<PendingFile> pending = new ArrayList<>(paths.size());
         try (HttpClient client = TransferHttp.client()) {
@@ -130,10 +102,10 @@ public class UploadClient {
             }
             List<FileSent> sent = new ArrayList<>(pending.size());
             for (PendingFile item : pending) {
-                sendChunks(item.path(), item.result().size(), item.received(), item.sequence(),
+                sendChunks(item.path(), item.local(), item.received(), item.sequence(),
                         (sequence, received, data) -> sendChunk(client, base, item.ticket(), item.uploadId(),
                                 sequence, data, received));
-                requireUnchanged(item.path(), new PreparedFile.Measure(item.result().size(), item.result().sha256()));
+                requireUnchanged(item.path(), item.local());
                 sent.add(item.result());
             }
             return new BundleSent(staging.attachmentId(), List.copyOf(sent));
@@ -154,19 +126,22 @@ public class UploadClient {
             throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, file.toString(),
                     "server returned an invalid upload position");
         }
-        return new PendingFile(file, entry.uploadId(), entry.uploadTicket(), status.received(), status.sequence(),
+        return new PendingFile(file, local, entry.uploadId(), entry.uploadTicket(), status.received(), status.sequence(),
                 new FileSent(index, fileName, local.size(), local.sha256()));
     }
 
-    private record PendingFile(Path path, String uploadId, String ticket, long received, long sequence,
-            FileSent result) {
+    private record PendingFile(Path path, PreparedFile.Measure local, String uploadId, String ticket, long received,
+            long sequence, FileSent result) {
     }
 
     private Outcome sendAndVerify(HttpClient client, URI base, String ticket, Path file, String uploadId,
             String attachmentId, int seq, PreparedFile.Measure local, long offset, long sequence) {
+        Position acknowledged = new Position(offset, sequence);
         try {
-            sendChunks(file, local.size(), offset, sequence,
-                    (seqNo, received, data) -> sendChunk(client, base, ticket, uploadId, seqNo, data, received));
+            sendChunks(file, local, offset, sequence, (seqNo, received, data) -> {
+                sendChunk(client, base, ticket, uploadId, seqNo, data, received);
+                acknowledged.advance(received, seqNo + 1);
+            });
             requireUnchanged(file, local);
             return new Sent(uploadId, attachmentId, seq, local.size());
         } catch (FailureException interrupted) {
@@ -174,7 +149,23 @@ public class UploadClient {
                 throw interrupted;
             }
             LOG.debug("Chunk upload interrupted for {}; probing server status.", uploadId, interrupted);
-            return stopped(client, base, ticket, uploadId, local.size(), interrupted.code().name());
+            return stopped(client, base, ticket, uploadId, local.size(), interrupted.code().name(), acknowledged);
+        }
+    }
+
+    /** How far the server acknowledged a file in this run: the bytes it holds and the number of the next chunk. */
+    private static final class Position {
+        private long received;
+        private long nextSequence;
+
+        Position(long received, long nextSequence) {
+            this.received = received;
+            this.nextSequence = nextSequence;
+        }
+
+        void advance(long newReceived, long newNextSequence) {
+            received = newReceived;
+            nextSequence = newNextSequence;
         }
     }
 
@@ -189,20 +180,25 @@ public class UploadClient {
         void send(long sequence, long received, byte[] data);
     }
 
-    private static void sendChunks(Path file, long size, long startOffset, long firstSequence,
+    /** Sends the bytes of the file that was measured, never of another one that took its place since. */
+    private static void sendChunks(Path file, PreparedFile.Measure local, long startOffset, long firstSequence,
             ChunkSender sender) {
+        long size = local.size();
         long offset = startOffset;
         long sequence = firstSequence;
         boolean more = offset < size;
-        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
+        try (FileChannel channel = local.file().open(file)) {
             while (more) {
                 int length = (int) Math.min(AttachmentProperties.CHUNK_BYTES, size - offset);
-                byte[] data = readAt(file, channel, offset, length);
+                byte[] data = TransferHttp.readChunk(channel, offset, length);
                 sender.send(sequence, offset + data.length, data);
                 offset += data.length;
                 sequence++;
                 more = offset < size;
             }
+        } catch (EOFException shorter) {
+            throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, shorter, String.valueOf(file),
+                    "shorter than declared during upload");
         } catch (IOException cause) {
             LOG.debug("The file {} could not be read while sending chunks.", file, cause);
             throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, cause, String.valueOf(file),
@@ -210,19 +206,12 @@ public class UploadClient {
         }
     }
 
-    private static byte[] readAt(Path file, FileChannel channel, long offset, int length) throws IOException {
-        ByteBuffer buffer = ByteBuffer.allocate(length);
-        while (buffer.hasRemaining()) {
-            int read = channel.read(buffer, offset + buffer.position());
-            if (read < 0) {
-                throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, String.valueOf(file),
-                        "shorter than declared during upload");
-            }
-        }
-        return buffer.array();
-    }
-
-    private Outcome stopped(HttpClient client, URI base, String ticket, String uploadId, long size, String causeCode) {
+    /**
+     * Where an interrupted upload stands: as the server tells it, or, when that question fails too, as far as the server
+     * acknowledged chunks in this run, so the position a rerun resumes from is never lost.
+     */
+    private Outcome stopped(HttpClient client, URI base, String ticket, String uploadId, long size, String causeCode,
+            Position acknowledged) {
         try {
             UploadStatusPayload status = readStatus(client, base, uploadId, ticket);
             long received = status.received() == null ? 0L : status.received();
@@ -233,99 +222,25 @@ public class UploadClient {
             }
             return new Stopped(causeCode, received, nextSeq);
         } catch (FailureException probeFailed) {
-            LOG.debug("Status probe after upload interruption also failed for {}.", uploadId, probeFailed);
-            return new Stopped(causeCode, 0L, 0L);
+            LOG.warn("The status of upload {} could not be read after the interruption; it stands where the server last "
+                    + "acknowledged a chunk.", uploadId, probeFailed);
+            return new Stopped(causeCode, acknowledged.received, acknowledged.nextSequence);
         }
     }
 
     private UploadStatusPayload readStatus(HttpClient client, URI base, String uploadId, String ticket) {
-        URI uri = TransferHttp.at(base, TransferHttp.UPLOAD_PATH + "?uploadId="
-                + URLEncoder.encode(uploadId, StandardCharsets.UTF_8));
-        HttpRequest request = TransferHttp.request(uri).timeout(CALL_TIMEOUT)
-                .header(TransferHttp.UPLOAD_HEADER, ticket).GET().build();
-        return read(base, TransferHttp.send(client, request, base).body(), UploadStatusPayload.class);
+        return transfer.progress(client, base, TransferHttp.UPLOAD_PATH, "uploadId", uploadId, ticket,
+                UploadStatusPayload.class);
     }
 
-    /**
-     * Sends one chunk. A server that answers 409 {@code ARTIFACT_BUSY} (the same file is being appended to) is asked again after
-     * a short wait, three times (1, 2 and 4 seconds); if it is still busy the transfer stops with a failure that says that the
-     * same command resumes it.
-     */
+    /** Sends one chunk ({@link TransferHttp#sendChunk}: a busy server is asked again) and checks the acknowledgement. */
     private void sendChunk(HttpClient client, URI base, String ticket, String uploadId, long sequence, byte[] data,
             long expectedReceived) {
-        for (int retry = 0;; retry++) {
-            try {
-                sendChunkOnce(client, base, ticket, uploadId, sequence, data, expectedReceived);
-                return;
-            } catch (FailureException refused) {
-                if (!isBusy(refused)) {
-                    throw refused;
-                }
-                if (retry == BUSY_WAITS.size()) {
-                    throw new FailureException(ErrorCode.ATTACHMENTS_TRANSFER_BUSY, refused, base.toString(),
-                            Integer.toString(retry + 1));
-                }
-                pause(BUSY_WAITS.get(retry), base);
-            }
-        }
-    }
-
-    private static boolean isBusy(FailureException refused) {
-        List<String> arguments = refused.arguments();
-        return refused.code() == ErrorCode.ATTACHMENTS_TRANSFER_REFUSED && arguments.size() > 2
-                && "409".equals(arguments.get(1)) && "ARTIFACT_BUSY".equals(arguments.get(2));
-    }
-
-    private void pause(Duration wait, URI base) {
-        try {
-            pause.sleep(wait);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw TransferHttp.failed(base, "interrupted", interrupted);
-        }
-    }
-
-    private void sendChunkOnce(HttpClient client, URI base, String ticket, String uploadId, long sequence, byte[] data,
-            long expectedReceived) {
-        String boundary = UUID.randomUUID().toString();
-        ByteArrayOutputStream form = new ByteArrayOutputStream(data.length + 512);
-        field(form, boundary, "uploadId", uploadId);
-        field(form, boundary, "sequence", Long.toString(sequence));
-        field(form, boundary, "chunkSha256", Sha256.ofBytes(data).hex());
-        form.writeBytes(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.bin\"\r\n"
-                + "Content-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-        form.writeBytes(data);
-        form.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-        HttpRequest request = TransferHttp.request(TransferHttp.at(base, TransferHttp.UPLOAD_PATH))
-                .timeout(CALL_TIMEOUT).header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .header(TransferHttp.UPLOAD_HEADER, ticket)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(form.toByteArray())).build();
-        ChunkAckPayload acknowledgement = read(base, TransferHttp.send(client, request, base).body(),
-                ChunkAckPayload.class);
+        ChunkAckPayload acknowledgement = transfer.sendChunk(client, base, TransferHttp.UPLOAD_PATH, ticket,
+                new TransferHttp.Chunk("uploadId", uploadId, sequence, data), ChunkAckPayload.class);
         if (!Objects.equals(acknowledgement.sequence(), sequence)
                 || !Objects.equals(acknowledgement.received(), expectedReceived)) {
             throw TransferHttp.failed(base, "InvalidChunkAcknowledgement");
-        }
-    }
-
-    private static void field(ByteArrayOutputStream form, String boundary, String name, String value) {
-        form.writeBytes(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value
-                + "\r\n").getBytes(StandardCharsets.UTF_8));
-    }
-
-    private <T> T read(URI base, InputStream body, Class<T> type) {
-        try (body) {
-            byte[] answer = body.readNBytes(MAX_ANSWER_BYTES + 1);
-            if (answer.length > MAX_ANSWER_BYTES) {
-                throw TransferHttp.failed(base, "AnswerTooLarge");
-            }
-            T value = json.readValue(answer, type);
-            if (value == null) {
-                throw TransferHttp.failed(base, "EmptyAnswer");
-            }
-            return value;
-        } catch (IOException | JacksonException malformed) {
-            throw TransferHttp.failed(base, malformed.getClass().getSimpleName(), malformed);
         }
     }
 }

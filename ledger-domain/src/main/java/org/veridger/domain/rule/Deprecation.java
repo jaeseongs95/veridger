@@ -2,9 +2,10 @@
 
 package org.veridger.domain.rule;
 
-import java.util.Objects;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ProductVersion;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * A part of the public contract that is to go (docs/compatibility.md, deprecation): it was marked deprecated in the minor
@@ -41,17 +42,20 @@ public record Deprecation(Kind kind, String name, String since, String replaceme
         }
     }
 
-    public Deprecation {
-        Objects.requireNonNull(kind, "kind");
+    public Deprecation(Kind kind, @Nullable String name, @Nullable String since, @Nullable String replacement) {
         if (name == null || !kind.names(name)) {
             throw new IllegalArgumentException("not the name of a " + kind + ": " + name);
         }
-        if (!ProductVersion.isVersion(since)) {
+        if (since == null || !ProductVersion.isVersion(since)) {
             throw new IllegalArgumentException("since must be a release MAJOR.MINOR.PATCH: " + since);
         }
-        if (replacement == null || replacement.isBlank()) {
+        if (!VisibleText.hasVisibleGlyph(replacement)) {
             throw new IllegalArgumentException("a deprecation names its replacement");
         }
+        this.kind = kind;
+        this.name = name;
+        this.since = since;
+        this.replacement = replacement;
     }
 
     /** The major version that removes it: the one after the major version of {@link #since}. */

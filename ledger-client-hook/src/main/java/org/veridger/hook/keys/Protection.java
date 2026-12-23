@@ -3,9 +3,9 @@
 package org.veridger.hook.keys;
 
 import java.io.IOException;
-import java.nio.file.FileSystem;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileAttribute;
+import org.jspecify.annotations.Nullable;
 import org.veridger.files.FileProtection;
 import org.veridger.hook.keys.HostKeyException.Reason;
 
@@ -13,17 +13,7 @@ import org.veridger.hook.keys.HostKeyException.Reason;
  * Thin module adapter over {@link FileProtection} that maps any {@link FileProtection.Exposure} on a newly created key
  * directory or key file to {@link HostKeyException} ({@link Reason#TOO_OPEN}), with no redundant OS or file-system branching.
  */
-final class Protection {
-
-    private final FileProtection delegate;
-
-    Protection(FileProtection delegate) {
-        this.delegate = delegate;
-    }
-
-    FileProtection delegate() {
-        return delegate;
-    }
+record Protection(FileProtection delegate) {
 
     /** The attributes that a folder is created with. */
     FileAttribute<?>[] folderAttributes() {
@@ -50,13 +40,14 @@ final class Protection {
     }
 
     /**
-     * Selects the protection of {@code system} for {@code userName} via {@link FileProtection#select}.
+     * Selects, via {@link FileProtection#select}, the protection for {@code userName} of what is kept in {@code folder}: chosen by
+     * the volume that holds the folder (or would hold it).
      *
-     * @throws HostKeyException with {@link Reason#OWNER_UNKNOWN} where the file system uses ACLs and no account name was given
-     * @throws IOException if the account is not known to the file system
+     * @throws HostKeyException with {@link Reason#OWNER_UNKNOWN} where the volume uses ACLs and no account name was given
+     * @throws IOException if the account is not known to the file system, or the volume cannot be found or read
      */
-    static Protection of(FileSystem system, String userName) throws IOException {
-        FileProtection chosen = FileProtection.select(system, aclSystem -> {
+    static Protection of(Path folder, @Nullable String userName) throws IOException {
+        FileProtection chosen = FileProtection.select(folder, aclSystem -> {
             if (userName == null || userName.isBlank()) {
                 throw new HostKeyException(Reason.OWNER_UNKNOWN);
             }

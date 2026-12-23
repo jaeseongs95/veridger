@@ -33,14 +33,14 @@ public class LedgerTransitionTool implements ToolAdapter {
 
     @McpTool(name = "ledger_transition", description = "tool.ledger_transition", generateOutputSchema = true)
     public WriteOutputs.Transitioned transition(
-            @McpToolParam(description = "param.entity", required = true)
+            @McpToolParam(description = "param.entity")
             @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "CRITERION"}) String entity,
-            @McpToolParam(description = "param.id", required = true) String id,
-            @McpToolParam(description = "param.expected_version", required = true) Long expected_version,
-            @McpToolParam(description = "param.transition_to", required = true)
+            @McpToolParam(description = "param.id") String id,
+            @McpToolParam(description = "param.expected_version") Long expected_version,
+            @McpToolParam(description = "param.transition_to")
             @Choice(from = {IssueStatus.class, SpecStatus.class, TaskState.class, CriterionState.class},
                     verification = Choice.Verification.EXCLUDED) String to,
-            @McpToolParam(description = "param.reason", required = true) String reason,
+            @McpToolParam(description = "param.reason") String reason,
             @McpToolParam(description = "param.evidence_uri", required = false) String evidence_uri,
             @McpToolParam(description = "param.evidence_sha256", required = false) String evidence_sha256,
             @McpToolParam(description = "param.merged_into", required = false) String merged_into,
@@ -49,7 +49,7 @@ public class LedgerTransitionTool implements ToolAdapter {
             String verification_waived_reason,
             @McpToolParam(description = "param.tests_waived_reason", required = false) String tests_waived_reason,
             @McpToolParam(description = "param.rules_waived_reason", required = false) String rules_waived_reason,
-            @McpToolParam(description = "param.operation_key", required = true) String operationKey,
+            @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.transitioned(transition.transition(_hostAttestation,
                 new TransitionCommand(operationKey, entity, id, expected_version, to, reason, evidence_uri,

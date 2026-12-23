@@ -13,8 +13,11 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.AdrReadService.AdrDetail;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -30,6 +33,7 @@ import org.veridger.domain.value.ProjectId;
  * successor that cannot be read ends the chain without a record in force; read from a repository double, so the long chains
  * need no database.
  */
+@VeridgerKind("UNIT")
 class AdrChainTest {
 
     private static final Instant T0 = Instant.parse("2026-12-01T00:00:00Z");
@@ -39,7 +43,7 @@ class AdrChainTest {
         return AdrId.of(String.format("P-ADR-%04d", number));
     }
 
-    private static Adr adr(int number, AdrStatus status, Integer successor) {
+    private static Adr adr(int number, AdrStatus status, @Nullable Integer successor) {
         return new Adr(id(number), PROJECT, "R" + number, status, null, null, null, null,
                 status == AdrStatus.PROPOSED ? null : T0, successor == null ? null : id(successor), null, null, 1, T0, T0,
                 "claude:a");
@@ -54,6 +58,7 @@ class AdrChainTest {
         return new AdrReadService(adrs, milestones, history, mock(Cursors.class));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1252")
     @Test
     @DisplayName("ADR-40: a chain of 60 records on each side of the record read shows 50 on each side and is truncated")
     void aLongChainIsCut() {
@@ -77,6 +82,7 @@ class AdrChainTest {
         assertThat(detail.chain().current()).as("the end in force was not reached").isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1253")
     @Test
     @DisplayName("ADR-40: a successor that cannot be read ends the chain; a successor seen before is not followed again")
     void aMissingOrRepeatedSuccessorEndsTheChain() {

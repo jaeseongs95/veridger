@@ -3,6 +3,7 @@
 package org.veridger.application.admin;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationException;
@@ -23,7 +24,7 @@ final class Authors {
      * @throws ValidationException REQUIRED when there is no text
      * @throws TrustException      AUTHOR_ID_FORMAT when not a valid {@code <vendor>:<session-id>} session author
      */
-    static AuthorId of(String raw) {
+    static AuthorId of(@Nullable String raw) {
         if (raw == null) {
             throw ValidationException.invalid("author", ValidationReason.REQUIRED);
         }

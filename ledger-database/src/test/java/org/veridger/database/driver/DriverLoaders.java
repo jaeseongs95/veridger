@@ -15,6 +15,11 @@ public final class DriverLoaders {
      * exactly the copies of this loader, which the temporary-file directory shared by other test JVMs does not show.
      */
     public static DriverLoader copyingInto(Path directory) {
-        return new DriverLoader(directory);
+        return new DriverLoader() {
+            @Override
+            Path copyDirectory() {
+                return directory;
+            }
+        };
     }
 }

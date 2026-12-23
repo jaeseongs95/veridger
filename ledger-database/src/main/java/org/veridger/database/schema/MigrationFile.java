@@ -17,7 +17,7 @@ import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.ResourcePatternResolver;
 
 /**
- * One schema file {@code V{n}__{description}.sql}. The text is normalised to LF line ends before it is hashed and
+ * One schema file {@code V{n}__{description}.sql}. The text is normalized to LF line ends before it is hashed and
  * applied, so a checkout with CRLF line ends gives the same digest.
  */
 public record MigrationFile(int version, String fileName, String text, Sha256 digest) {
@@ -63,7 +63,7 @@ public record MigrationFile(int version, String fileName, String text, Sha256 di
      */
     public static int latestVersion(ResourcePatternResolver resolver, String location) {
         List<MigrationFile> files = load(resolver, location);
-        return files.isEmpty() ? 0 : files.get(files.size() - 1).version();
+        return files.isEmpty() ? 0 : files.getLast().version();
     }
 
     /**

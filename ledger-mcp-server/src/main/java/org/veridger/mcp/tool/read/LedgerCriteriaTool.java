@@ -29,7 +29,7 @@ public class LedgerCriteriaTool implements ToolAdapter {
 
     @McpTool(name = "ledger_criteria", description = "tool.ledger_criteria", generateOutputSchema = true)
     public ReadOutputs.Items<ReadOutputs.CriterionRow> criteria(
-            @McpToolParam(description = "param.project", required = true) String project,
+            @McpToolParam(description = "param.project") String project,
             @McpToolParam(description = "param.criterion_state", required = false)
             @Choice(from = CriterionState.class) String state,
             @McpToolParam(description = "param.milestone", required = false) String milestone,

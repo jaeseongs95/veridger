@@ -2,11 +2,11 @@
 
 package org.veridger.database.repository;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.dao.DuplicateKeyException;
+import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.LookupException;
 
 /**
  * The row pin on a milestone's test summary ({@code test_ms_summary}) for completions and mutations that depend on the
@@ -17,37 +17,35 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class TestMilestonePin {
 
-    private static final Logger LOG = LoggerFactory.getLogger(TestMilestonePin.class);
-
     private final JdbcClient jdbc;
+    private final SqlBuilder sqlBuilder;
 
-    public TestMilestonePin(JdbcClient jdbc) {
+    public TestMilestonePin(JdbcClient jdbc, SqlBuilder sqlBuilder) {
         this.jdbc = jdbc;
+        this.sqlBuilder = sqlBuilder;
     }
 
     /**
      * Locks the summary row of the milestone without altering its version. If the milestone exists in {@code milestone}
-     * without a {@code test_ms_summary} row, creates the row first and then locks it; returns {@code false} only when
-     * no such milestone exists.
+     * without a {@code test_ms_summary} row, creates the row first and then locks it.
+     *
+     * @throws LookupException NOT_FOUND when the project has no such milestone: nothing could be pinned, so the work that
+     *         wanted the pin does not go on without it
      */
-    public boolean pin(String project, String milestone) {
+    public void pin(String project, String milestone) {
         if (lockRow(project, milestone)) {
-            return true;
+            return;
         }
         boolean milestoneExists = jdbc.sql("SELECT COUNT(*) FROM milestone WHERE project_id = :project AND id = :milestone")
                 .param("project", project).param("milestone", milestone).query(Long.class).single() > 0;
         if (!milestoneExists) {
-            return false;
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("milestone", milestone));
         }
-        try {
-            jdbc.sql("INSERT INTO test_ms_summary (project_id, milestone_id, member_count, pass_count, fail_count, "
-                    + "not_run_count, waived_count, publish_seq, version) "
-                    + "VALUES (:project, :milestone, 0, 0, 0, 0, 0, 0, 0)")
-                    .param("project", project).param("milestone", milestone).update();
-        } catch (DuplicateKeyException e) {
-            LOG.debug("concurrent transaction inserted test_ms_summary for {}/{}", project, milestone, e);
+        // a row that a transaction in flight inserts is waited for; either way the transaction stays usable for the lock
+        TestRunRepository.insertEmptySummary(sqlBuilder, jdbc, project, milestone);
+        if (!lockRow(project, milestone)) {
+            throw new IllegalStateException("the test summary of milestone " + milestone + " could not be locked");
         }
-        return lockRow(project, milestone);
     }
 
     private boolean lockRow(String project, String milestone) {

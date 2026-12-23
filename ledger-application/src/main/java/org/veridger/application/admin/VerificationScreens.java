@@ -8,10 +8,9 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.Page;
@@ -35,8 +34,9 @@ public class VerificationScreens {
      * {@code all} or, by default (D-V7), the last 30 days; {@code since} is the start of that period as the first page computed
      * it, carried by the links to the next pages so that their cursors keep the filters of the first page.
      */
-    public record VerificationRequest(String project, String show, String targetKind, String target, String actor, int limit,
-            String cursor, String period, String since, boolean latestOnly) {
+    public record VerificationRequest(@Nullable String project, @Nullable String show, @Nullable String targetKind,
+            @Nullable String target, @Nullable String actor, int limit, @Nullable String cursor,
+            @Nullable String period, @Nullable String since, boolean latestOnly) {
 
         /** True when the list covers every record, false for the default of the last 30 days. */
         public boolean everything() {
@@ -50,7 +50,7 @@ public class VerificationScreens {
     public static final int DEFAULT_DAYS = 30;
 
     /** What the owner sent to retract a record; kept so that a refusal shows the page again. */
-    public record RetractForm(String id, String reason, String operationKey) {
+    public record RetractForm(String id, @Nullable String reason, @Nullable String operationKey) {
     }
 
     /** How many records of the same targets the page of one record lists. */
@@ -86,7 +86,7 @@ public class VerificationScreens {
         VerificationReadService.ListPage listed = verifications.list(new VerificationReadService.Query(request.project(),
                 request.target(), request.targetKind(), request.show(), request.actor(), since, null, request.limit(),
                 request.cursor(), request.latestOnly()));
-        Map<String, Object> data = new LinkedHashMap<>();
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("counts", listed);
         data.put("shows", Arrays.stream(VerificationShow.values()).map(Enum::name).toList());
         data.put("targetKinds", List.of(HistoryEntity.ISSUE.token(), HistoryEntity.SPEC.token(), HistoryEntity.TASK.token()));
@@ -109,7 +109,7 @@ public class VerificationScreens {
         data.put("testsDisabledNotice", !selectedTestsEnabled && (projectExplicit || !projects.isEmpty()));
         Page<VerificationReadService.Row> page = new Page<>(listed.rows(), listed.truncated(), listed.nextCursor());
         return new ListScreens.ListScreen<>(projectChoice, data, page,
-                pageSessions.of(listed.rows().stream().map(VerificationReadService.Row::actor).filter(Objects::nonNull)));
+                pageSessions.of(listed.rows().stream().map(VerificationReadService.Row::actor)));
     }
 
     /**
@@ -120,28 +120,30 @@ public class VerificationScreens {
      */
     public PageModel verification(String id) {
         VerificationReadService.Detail detail = verifications.detail(id);
-        Map<String, Object> model = new LinkedHashMap<>();
-        model.put("detail", detail);
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
+        model.put("verificationDetail", detail);
         model.put("projectName", choices.projectName(detail.projectId()));
         model.put("attachedFiles", attachmentPanels.downloadableFilesByAttachment(detail.attachmentIds()));
         model.put("sameTarget", verifications.recentSharingTargets(detail.id(), SAME_TARGET));
-        model.put("retractOperationKey", UUID.randomUUID().toString());
+        model.put("retractOperationKey", FormOperationKey.fresh());
         Stream<String> authors = Stream.concat(Stream.of(detail.performedBy()),
                 detail.retraction() == null ? Stream.empty() : Stream.of(detail.retraction().retractedBy()));
         return new PageModel(model, pageSessions.of(authors));
     }
 
-    /** The owner retracts the record; a refusal shows its page again with the reason. */
+    /**
+     * The owner retracts the record; a refusal shows its page again with the reason and the key the form sent (a refused write
+     * does not consume it, so sending the form again is still one operation), or a fresh key when the form sent none.
+     */
     public void retract(OwnerIdentity owner, RetractForm form, FailurePage<PageModel> failure) {
         failure.show(() -> {
             PageModel page = verification(form.id());
-            Map<String, Object> model = new LinkedHashMap<>(page.attributes());
+            Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
             model.put("retractFailed", true);
             model.put("retractReason", form.reason());
+            model.put("retractOperationKey", FormOperationKey.forForm(form.operationKey()));
             return new PageModel(model, page.sessions());
         });
-        String key = form.operationKey() == null || form.operationKey().isBlank() ? UUID.randomUUID().toString()
-                : form.operationKey();
-        retractions.retract(owner, key, form.id(), form.reason());
+        retractions.retract(owner, FormOperationKey.required(form.operationKey()), form.id(), form.reason());
     }
 }

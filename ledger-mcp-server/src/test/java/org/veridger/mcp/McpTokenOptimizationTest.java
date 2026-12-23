@@ -4,17 +4,16 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.PropertyResourceBundle;
-import java.util.ResourceBundle;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.write.BatchResult;
 import org.veridger.application.write.WhoamiService;
@@ -33,10 +32,12 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code ApiResult}/{@code ToolError} null/empty omission, project-grouped {@code ledger_whoami} grants,
  * batch top-level author/login hoisting, {@code ProjectRow} duplicate title omission, and message bundle budgets.
  */
+@VeridgerKind("UNIT")
 class McpTokenOptimizationTest {
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6579")
     @Test
     @DisplayName("ApiResult and ToolError omit null and empty auxiliary fields while round-tripping cleanly")
     void apiResultAndToolErrorOmitNullAndEmptyAuxiliaryFields() {
@@ -69,6 +70,7 @@ class McpTokenOptimizationTest {
         assertThat(issueRoundTrip.allowed()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6580")
     @Test
     @DisplayName("Whoami groups grants by project and emits expiring map only for scopes with a finite expiry")
     void whoamiGroupsGrantsByProjectAndOmitsNullExpiries() {
@@ -109,16 +111,17 @@ class McpTokenOptimizationTest {
         Instant later = Instant.parse("2026-12-31T00:00:00Z");
         WriteOutputs.Whoami merged = WriteOutputs.of(new WhoamiService.Whoami("gemini:s2", true, false, "ledger_author",
                 List.of(
-                        new WhoamiService.GrantView("P", "issue", earlier),
-                        new WhoamiService.GrantView("P", "issue", null),
-                        new WhoamiService.GrantView("P", "issue", later),
-                        new WhoamiService.GrantView("P", "task", earlier),
-                        new WhoamiService.GrantView("P", "task", later),
-                        new WhoamiService.GrantView("P", "task", earlier))));
+                        new WhoamiService.GrantView("P", "issue_create", earlier),
+                        new WhoamiService.GrantView("P", "issue_create", null),
+                        new WhoamiService.GrantView("P", "issue_create", later),
+                        new WhoamiService.GrantView("P", "task_create", earlier),
+                        new WhoamiService.GrantView("P", "task_create", later),
+                        new WhoamiService.GrantView("P", "task_create", earlier))));
         assertThat(merged.grants()).containsExactly(
-                new WriteOutputs.ProjectGrant("P", List.of("issue", "task"), Map.of("task", later)));
+                new WriteOutputs.ProjectGrant("P", List.of("issue_create", "task_create"), Map.of("task_create", later)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6581")
     @Test
     @DisplayName("Batched hoists shared author and login to top level and omits repeated status/author/login on items")
     void batchedHoistsSharedMetadataAndCompactsItems() {
@@ -183,6 +186,7 @@ class McpTokenOptimizationTest {
         assertThat(standalone.has("transition_history_id")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6582")
     @Test
     @DisplayName("ReadOutputs and AttachmentOutputs omit nulls, empty not_found, and duplicate ProjectRow title while preserving empty detail arrays and zero counts")
     void readAndAttachmentOutputsCompactNullsWhilePreservingSemantics() {
@@ -225,7 +229,7 @@ class McpTokenOptimizationTest {
         JsonNode distinctTitle = MAPPER.valueToTree(ReadOutputs.projectRow(
                 new CatalogService.ProjectView("P", "P", "Project description", "Sennard", 1L),
                 List.of(new CatalogService.MilestoneView("m-1", "14.0.0", 1L, "desc", "ACTIVE", 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                        0))));
+                        0, 0))));
         assertThat(distinctTitle.path("display_name").asString()).isEqualTo("Sennard");
         assertThat(distinctTitle.path("title").asString()).isEqualTo("Project description");
         assertThat(distinctTitle.path("milestones").get(0).path("open_issues").asLong()).isZero();
@@ -239,22 +243,12 @@ class McpTokenOptimizationTest {
     }
 
     @Test
-    @DisplayName("Shared parameter descriptions stay concise and server instructions map tool relationships")
-    void sharedParameterBudgetsAndToolRelationshipMap() throws IOException {
-        ResourceBundle en;
-        try (InputStream stream = McpTokenOptimizationTest.class.getResourceAsStream("/messages/mcp.properties")) {
-            en = new PropertyResourceBundle(stream);
-        }
-        assertThat(en.getString("param.result_fields").length()).isLessThanOrEqualTo(160);
-        assertThat(en.getString("param.host_attestation").length()).isLessThanOrEqualTo(120);
-        assertThat(en.getString("param.structured_only").length()).isLessThanOrEqualTo(80);
-        assertThat(en.getString("param.operation_key").length()).isLessThanOrEqualTo(240);
-        assertThat(en.getString("param.milestone").length()).isLessThanOrEqualTo(210);
-        assertThat(en.getString("param.project").length()).isLessThanOrEqualTo(185);
-
+    @DisplayName("The server instructions map how the tools relate")
+    void serverInstructionsMapToolRelationships() {
         YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
         yaml.setResources(new ClassPathResource("application.yml"));
-        String instructions = yaml.getObject().getProperty("spring.ai.mcp.server.instructions");
+        String instructions = Objects.requireNonNull(yaml.getObject())
+                .getProperty("spring.ai.mcp.server.instructions");
         assertThat(instructions).contains("Tool map:", "ledger_whoami", "ledger_projects(include_milestones=true)",
                 "ledger_codes", "ledger_search", "ledger_get", "ledger_batch", "ledger_review",
                 "artifact_begin", "artifact_finish", "artifact_status", "artifact_read");

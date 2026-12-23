@@ -8,6 +8,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.springframework.boot.diagnostics.AbstractFailureAnalyzer;
 import org.springframework.boot.diagnostics.FailureAnalysis;
 import org.springframework.context.support.ResourceBundleMessageSource;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Explains why the admin web does not start when the actuator is given a port of its own (MANAGEMENT_PORT_SEPARATE, PCS-014): the
@@ -16,7 +17,7 @@ import org.springframework.context.support.ResourceBundleMessageSource;
 public class ManagementPortFailureAnalyzer extends AbstractFailureAnalyzer<InfrastructureException> {
 
     @Override
-    protected FailureAnalysis analyze(Throwable rootFailure, InfrastructureException cause) {
+    protected @Nullable FailureAnalysis analyze(Throwable rootFailure, InfrastructureException cause) {
         if (cause.code() != InfrastructureCode.MANAGEMENT_PORT_SEPARATE) {
             return null;
         }

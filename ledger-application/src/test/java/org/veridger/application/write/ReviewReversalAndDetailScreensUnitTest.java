@@ -12,13 +12,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.DetailScreens;
+import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
@@ -31,15 +35,16 @@ import org.veridger.application.read.DetailService.DeliverableView;
 import org.veridger.application.read.DetailService.IssueDetail;
 import org.veridger.application.read.DetailService.SpecDetail;
 import org.veridger.application.read.DetailService.TaskDetail;
+import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryQueryRepository.TransitionMeta;
-import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueCaseRepository;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.IssueCase;
+import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -57,20 +62,21 @@ import org.veridger.domain.value.OperationKey;
  * Unit and branch coverage for {@link ReviewReversals} (M-3 fast query path and legacy fallback),
  * {@link ConsoleTransitionService#choicesForLoaded}, {@link ItemStatusService}, and {@link DetailScreens}.
  */
+@VeridgerKind("UNIT")
 class ReviewReversalAndDetailScreensUnitTest {
 
     private static final Instant T1 = Instant.parse("2026-11-10T10:00:00Z");
     private static final String REVIEWER_LOGIN = Channel.REVIEWER.login();
     private static final String AUTHOR_LOGIN = Channel.AUTHOR.login();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6029")
     @Test
     @DisplayName("ReviewReversals fast path uses lightweight queries and batched child checks without loading full blobs")
     void reviewReversalsFastPathAndFallback() {
-        HistoryRepository history = mock(HistoryRepository.class);
         DeliverableRepository deliverables = mock(DeliverableRepository.class);
         IssueCaseRepository cases = mock(IssueCaseRepository.class);
         HistoryQueryRepository historyQueries = mock(HistoryQueryRepository.class);
-        ReviewReversals fast = new ReviewReversals(history, deliverables, cases, historyQueries);
+        ReviewReversals fast = new ReviewReversals(deliverables, cases, historyQueries);
 
         String issueId = "PRJ-I-0001";
         // Missing transition -> empty
@@ -106,25 +112,24 @@ class ReviewReversalAndDetailScreensUnitTest {
                 HistoryKey.deliverableEntityId("issue", issueId, "code_change", "ref-2"));
         when(deliverables.findByTargetEntityAndTargetIdOrderById(DeliverableTarget.ISSUE, issueId))
                 .thenReturn(List.of(d1, d2));
-        when(historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.DELIVERABLE, issueId, delivKeys, 10L,
+        when(historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.DELIVERABLE, issueId, delivKeys, 10L, null,
                 REVIEWER_LOGIN)).thenReturn(true);
         assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).isEmpty();
 
         // Deliverable clean, case recorded after return -> empty
-        when(historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.DELIVERABLE, issueId, delivKeys, 10L,
+        when(historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.DELIVERABLE, issueId, delivKeys, 10L, null,
                 REVIEWER_LOGIN)).thenReturn(false);
         IssueCase c1 = IssueCase.observe(7L, IssueId.of(issueId), "observed again", null, null, null,
                 AuthorId.of("claude:a"), T1);
         when(cases.findByIssueIdOrderById(IssueId.of(issueId))).thenReturn(List.of(c1));
-        when(historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.ISSUE_CASE, issueId, List.of(issueId + "|7"),
-                10L, REVIEWER_LOGIN)).thenReturn(true);
+        when(historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.ISSUE_CASE, issueId, List.of(issueId + "|7"),
+                10L, null, REVIEWER_LOGIN)).thenReturn(true);
         assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).isEmpty();
 
         // Both deliverables and cases clean -> standing return!
-        when(historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.ISSUE_CASE, issueId, List.of(issueId + "|7"),
-                10L, REVIEWER_LOGIN)).thenReturn(false);
+        when(historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.ISSUE_CASE, issueId, List.of(issueId + "|7"),
+                10L, null, REVIEWER_LOGIN)).thenReturn(false);
         assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).contains("RESOLVED");
-        verify(history, never()).findByEntityAndEntityIdOrderById(any(), anyString());
 
         // Spec and Task with empty deliverables -> standing return without child history query; Criterion -> default false
         String specId = "PRJ-S-0001";
@@ -143,21 +148,23 @@ class ReviewReversalAndDetailScreensUnitTest {
         when(deliverables.findByTargetEntityAndTargetIdOrderById(DeliverableTarget.TASK, taskId)).thenReturn(List.of());
         assertThat(fast.standingReturn(HistoryEntity.TASK, taskId, TaskState.ACTIVE)).contains("COMPLETED");
 
-        // Legacy 3-arg constructor (historyQueries == null) falls back to HistoryRepository
-        ReviewReversals legacy = new ReviewReversals(history, deliverables, cases);
+        // with the history of the record already read: the return stands while no child changed after it
         HistoryEntry returnRow = new HistoryEntry(10L, T1, AuthorId.OWNER, REVIEWER_LOGIN, ActorAssurance.DECLARED,
                 HistoryEntity.ISSUE, issueId, HistoryOp.TRANSITION, "RESOLVED", "OPEN", null, null,
                 "valid reason for return", null, null, null, OperationKey.parse("op-1"), null, null, null, "p1");
-        when(history.findByEntityAndEntityIdOrderById(HistoryEntity.ISSUE, issueId)).thenReturn(List.of(returnRow));
         when(deliverables.findByTargetEntityAndTargetIdOrderById(DeliverableTarget.ISSUE, issueId))
                 .thenReturn(List.of(d1));
-        when(history.findByEntityAndEntityIdOrderById(HistoryEntity.DELIVERABLE, delivKeys.getFirst()))
-                .thenReturn(List.of());
         when(cases.findByIssueIdOrderById(IssueId.of(issueId))).thenReturn(List.of(c1));
-        when(history.findByEntityAndEntityIdOrderById(HistoryEntity.ISSUE_CASE, issueId + "|7")).thenReturn(List.of());
-        assertThat(legacy.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).contains("RESOLVED");
+        when(historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.ISSUE_CASE, issueId, List.of(issueId + "|7"), 10L,
+                null, REVIEWER_LOGIN)).thenReturn(false);
+        assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN, List.of(returnRow)))
+                .contains("RESOLVED");
+        when(historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.ISSUE_CASE, issueId, List.of(issueId + "|7"), 10L,
+                null, REVIEWER_LOGIN)).thenReturn(true);
+        assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN, List.of(returnRow))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6030")
     @Test
     @DisplayName("ConsoleTransitionService.choicesForLoaded and DetailScreens reuse already-loaded detail models")
     void choicesForLoadedAndDetailScreensAvoidDuplicateEntityFetches() {
@@ -186,7 +193,7 @@ class ReviewReversalAndDetailScreensUnitTest {
         assertThat(metCriterion.targets()).doesNotContain("MET");
 
         assertThatThrownBy(() -> console.choicesForLoaded("deliverable", "d1", "OPEN", 1L, false))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("entity", ValidationReason.UNKNOWN_VALUE, "deliverable"));
         verify(rows, never()).findIssue(any());
         verify(rows, never()).findSpec(any());
         verify(rows, never()).findTask(any());
@@ -199,9 +206,11 @@ class ReviewReversalAndDetailScreensUnitTest {
         ItemStatusService itemStatus = mock(ItemStatusService.class);
         PageSessions pageSessions = mock(PageSessions.class);
         AttachmentPanels attachmentPanels = mock(AttachmentPanels.class);
+        ProjectAttributeService attributes = mock(ProjectAttributeService.class);
+        when(attributes.of(anyString())).thenReturn(new ProjectAttributes("p1", List.of(), List.of()));
         DetailScreens screens = new DetailScreens(details, milestones, itemStatus, pageSessions, attachmentPanels,
                 mock(org.veridger.application.read.VerificationReadService.class),
-                mock(org.veridger.application.admin.ProjectAttributeService.class),
+                attributes,
                 mock(org.veridger.database.repository.TestScopeRepository.class),
                 mock(org.veridger.database.repository.TestCaseRepository.class),
                 mock(org.veridger.application.tests.TestStandings.class),
@@ -219,7 +228,7 @@ class ReviewReversalAndDetailScreensUnitTest {
                 List.of(), List.of(), List.of(), List.of(), List.of(), T1);
         SpecDetail specDetail = new SpecDetail("PRJ-S-0001", "p1", null, "Title", "sum", "acc", "P1", "COMPLETED",
                 "claude:a", null, null, 2L, T1, T1, "claude:a", "claude:a", null, List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of());
         TaskDetail taskDetail = new TaskDetail("PRJ-T-0001", "p1", "Title", "purp", "succ", null, null, "ACTIVE",
                 "claude:a", 3L, T1, T1, "claude:a", null, List.of(), List.of(), List.of(), List.of(), List.of());
         CriterionDetail critDetail = new CriterionDetail("PRJ-C-1", "p1", "m", "ms-1", "g", "c", "text", "UNKNOWN", 1L,
@@ -233,6 +242,8 @@ class ReviewReversalAndDetailScreensUnitTest {
                 List.of("RESOLVED"), null);
         when(itemStatus.choices(anyString(), anyString(), anyString(), anyLong(), eq(true))).thenReturn(stubChoices);
         when(itemStatus.choices(anyString(), anyString(), anyString(), anyLong(), eq(false))).thenReturn(stubChoices);
+        when(itemStatus.rulesCheckStatus(anyString(), anyString()))
+                .thenReturn(new RuleCheckStatus(false, 0L, List.of()));
 
         PageModel issuePage = screens.issue("PRJ-I-0001");
         assertThat(issuePage.attributes()).containsEntry("statusChoices", stubChoices);

@@ -13,11 +13,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.support.CountingFiles;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.application.support.StoreFixture.Written;
-import org.veridger.application.support.Uploads;
+import org.veridger.application.support.UploadBodies;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -26,6 +28,7 @@ import org.veridger.domain.error.InfrastructureException;
  * so reading a large file page by page does not read the whole file for every page. The end mark and the structure of the whole file
  * are still checked.
  */
+@VeridgerKind("UNIT")
 class AttachmentReadCostTest {
 
     private static final int SEGMENT = 100_000;
@@ -42,7 +45,7 @@ class AttachmentReadCostTest {
         fixture = StoreFixture.create();
         byte[][] chunks = new byte[SEGMENTS][];
         for (int i = 0; i < SEGMENTS; i++) {
-            chunks[i] = Uploads.body(SEGMENT, 7400L + i);
+            chunks[i] = UploadBodies.body(SEGMENT, 7400L + i);
         }
         written = fixture.write(fixture.keyId(), chunks);
         fileSize = Files.size(fixture.fileOf(written.key()));
@@ -55,6 +58,7 @@ class AttachmentReadCostTest {
         fixture.close();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1357")
     @Test
     @DisplayName("a page inside one segment reads that segment, the lengths of the others and the end mark, not the whole file")
     void aPageDoesNotReadTheWholeFile() {
@@ -68,6 +72,7 @@ class AttachmentReadCostTest {
                 .isLessThan(fileSize / 2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1358")
     @Test
     @DisplayName("a page that spans two segments is the bytes of both, and a cut-off tail is still found")
     void theStructureIsStillChecked() throws IOException {

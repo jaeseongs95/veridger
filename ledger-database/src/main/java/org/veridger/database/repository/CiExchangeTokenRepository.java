@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -11,11 +12,13 @@ import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.CiExchangeToken;
 
 /** Plain ANSI SQL persistence for short-lived OIDC exchange tokens ({@code test_ci_exchange}). */
 @Repository
+@Validated
 public class CiExchangeTokenRepository {
 
     private static final String COLUMNS = "id, trust_id, project_id, token_hash, allowed_scopes, "
@@ -29,7 +32,7 @@ public class CiExchangeTokenRepository {
         this.sql = sql;
     }
 
-    public void insert(CiExchangeToken token) {
+    public void insert(@Valid CiExchangeToken token) {
         jdbc.sql("INSERT INTO test_ci_exchange (" + COLUMNS + ") VALUES (:id, :trustId, :projectId, :tokenHash, "
                 + ":allowedScopes, :ciSubject, :ciRef, :ciCommit, :createdAt, :expiresAt, :revokedAt)")
                 .param("id", token.id())
@@ -49,24 +52,22 @@ public class CiExchangeTokenRepository {
     public Optional<CiExchangeToken> findById(String id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_exchange WHERE id = :id")
                 .param("id", id)
-                .query(CiExchangeTokenRepository::readRow)
-                .list().stream()
-                .filter(row -> Objects.equals(id, row.id()))
-                .findFirst();
+                .query((rs, _) -> readRow(rs))
+                .optional();
     }
 
     public Optional<CiExchangeToken> findByTokenHash(String tokenHash) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_exchange WHERE token_hash = :hash")
                 .param("hash", tokenHash)
-                .query(CiExchangeTokenRepository::readRow)
-                .list().stream()
-                .filter(row -> Objects.equals(tokenHash, row.tokenHash()))
-                .findFirst();
+                .query((rs, _) -> readRow(rs))
+                .optional();
     }
 
     /** Immediately revokes every unrevoked short-lived exchange token minted from {@code trustId}. */
     public int revokeByTrustId(String trustId, Instant revokedAt) {
-        return jdbc.sql("UPDATE test_ci_exchange SET revoked_at = :at WHERE trust_id = :trustId AND revoked_at IS NULL")
+        // the end is never before the beginning: the clock may have been set back in between
+        return jdbc.sql("UPDATE test_ci_exchange SET revoked_at = CASE WHEN created_at > :at THEN created_at ELSE :at END "
+                + "WHERE trust_id = :trustId AND revoked_at IS NULL")
                 .param("at", UtcTime.toDb(revokedAt))
                 .param("trustId", trustId)
                 .update();
@@ -83,7 +84,7 @@ public class CiExchangeTokenRepository {
         List<String> ids = jdbc.sql(selectSql)
                 .param("cutoff", UtcTime.toDb(cutoff))
                 .param("row_count", batchSize)
-                .query(String.class)
+                .query((rs, _) -> rs.getString(1))
                 .list();
         int deleted = 0;
         for (List<String> chunk : InLists.chunks(ids)) {
@@ -94,7 +95,7 @@ public class CiExchangeTokenRepository {
         return deleted;
     }
 
-    private static CiExchangeToken readRow(ResultSet rs, int rowNum) throws SQLException {
+    private static CiExchangeToken readRow(ResultSet rs) throws SQLException {
         return new CiExchangeToken(
                 rs.getString("id"),
                 rs.getString("trust_id"),
@@ -104,8 +105,8 @@ public class CiExchangeTokenRepository {
                 rs.getString("ci_subject"),
                 rs.getString("ci_ref"),
                 rs.getString("ci_commit"),
-                UtcTime.read(rs, "created_at"),
-                UtcTime.read(rs, "expires_at"),
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "expires_at")),
                 UtcTime.read(rs, "revoked_at"));
     }
 }

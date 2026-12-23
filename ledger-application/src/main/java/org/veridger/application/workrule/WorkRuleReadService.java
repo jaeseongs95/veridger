@@ -13,6 +13,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.workrule.WorkRuleModels.AckView;
@@ -64,7 +66,6 @@ import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleProposalState;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetKind;
-import org.veridger.domain.workrule.WorkRuleSetState;
 
 /**
  * Pure read-only queries for project work rules (MCP {@code ledger_rules}, MCP resource/prompt, {@code rules_notice},
@@ -99,17 +100,15 @@ public class WorkRuleReadService {
      * Reads the current published rulebook for {@code projectId} in JSON or deterministic Markdown format.
      * Drafts are never exposed. Overridden rules remain included in the list.
      */
-    public RulesSnapshot readRules(String projectId, String phase, String role, Boolean includeText, Long sinceRev,
-            String format, String lang, List<String> fields) {
+    public RulesSnapshot readRules(String projectId, @Nullable String phase, @Nullable String role,
+            @Nullable Boolean includeText, @Nullable Long sinceRev, @Nullable String format, @Nullable String lang,
+            @Nullable List<String> fields) {
         ProjectId id = ProjectId.of(projectId);
         if (!projects.existsById(id)) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value()));
         }
         WorkRuleFormat fmt = WorkRuleFormat.parseOrDefault("format", format);
-        String language = lang == null || lang.isBlank() ? "en" : lang.trim();
-        if (!"en".equals(language) && !"ko".equals(language)) {
-            throw ValidationException.invalid("lang", ValidationReason.UNKNOWN_VALUE, List.of("en", "ko"), language);
-        }
+        String language = WorkRuleMarkdown.parseLang(lang);
         boolean hasFilter = (phase != null && !phase.isBlank()) || (role != null && !role.isBlank())
                 || sinceRev != null || (fields != null && !fields.isEmpty());
         if (fmt == WorkRuleFormat.MARKDOWN && hasFilter) {
@@ -157,15 +156,16 @@ public class WorkRuleReadService {
     }
 
     /** Renders deterministic Markdown bytes/text for {@code projectId} and {@code lang} ({@code en} or {@code ko}). */
-    public String renderMarkdown(String projectId, String lang) {
-        return readRules(projectId, null, null, true, null, WorkRuleFormat.MARKDOWN.token(), lang, null).markdown();
+    public String renderMarkdown(String projectId, @Nullable String lang) {
+        return Objects.requireNonNull(readRules(projectId, null, null, true, null, WorkRuleFormat.MARKDOWN.token(),
+                lang, null).markdown(), "markdown");
     }
 
     /**
      * Dynamically computes {@code rules_notice} entries for the target projects of an MCP write (including replays).
      * Omits projects at rev 0, projects with 0 active rules, and projects already acknowledged at the current rev.
      */
-    public List<RuleNotice> noticesFor(AuthorId author, Collection<String> projectIds) {
+    public List<RuleNotice> noticesFor(@Nullable AuthorId author, @Nullable Collection<String> projectIds) {
         if (author == null || projectIds == null || projectIds.isEmpty()) {
             return List.of();
         }
@@ -196,7 +196,7 @@ public class WorkRuleReadService {
         return out;
     }
 
-    public record HeadSummary(long revNo, String sha256) {
+    public record HeadSummary(long revNo, @Nullable String sha256) {
     }
 
     /** Lists all shared rule sets with their latest revision metadata and linked project count. */
@@ -290,12 +290,12 @@ public class WorkRuleReadService {
     }
 
     /** Proposals belonging to {@code setCode} (with stale and owner-only-override flags computed). */
-    public List<ProposalView> proposalsOfSet(String setCode, WorkRuleProposalState state) {
+    public List<ProposalView> proposalsOfSet(String setCode, @Nullable WorkRuleProposalState state) {
         return enrichProposals(read.proposalsOfSet(setCode, state));
     }
 
     /** Proposals submitted under {@code projectId}. */
-    public List<ProposalView> proposalsOfProject(String projectId, WorkRuleProposalState state) {
+    public List<ProposalView> proposalsOfProject(String projectId, @Nullable WorkRuleProposalState state) {
         return enrichProposals(read.proposalsOfProject(projectId, state));
     }
 
@@ -353,36 +353,34 @@ public class WorkRuleReadService {
 
     /** Non-blocking {@code BEFORE_RELEASE} rules checklist for milestone closure screens. */
     public List<RuleItemView> beforeReleaseChecklist(String projectId) {
-        long revNo = read.findHead(projectId).map(HeadRow::revNo).orElse(0L);
+        return effectiveRules(projectId, publishedRev(projectId)).stream()
+                .filter(r -> r.phases().contains(WorkRulePhase.BEFORE_RELEASE)).map(r -> toRuleView(r, true)).toList();
+    }
+
+    /** The published revision of the rules of the project; 0 when nothing was published. */
+    private long publishedRev(String projectId) {
+        return read.findHead(projectId).map(HeadRow::revNo).orElse(0L);
+    }
+
+    /** The rules of a published revision that no other rule of it overrides; none for revision 0. */
+    private List<RuleVerRow> effectiveRules(String projectId, long revNo) {
         if (revNo <= 0) {
             return List.of();
         }
         List<RuleVerRow> all = read.rulesOfProjectRev(projectId, revNo);
-        Set<String> overridden = overriddenRuleIds(all);
-        List<RuleItemView> out = new ArrayList<>();
-        for (RuleVerRow r : all) {
-            if (!overridden.contains(r.ruleId()) && r.phases().contains(WorkRulePhase.BEFORE_RELEASE)) {
-                out.add(toRuleView(r, true));
-            }
-        }
-        return List.copyOf(out);
+        Set<String> overridden = overriddenRuleIds(all, RuleVerRow::ruleId, RuleVerRow::overridesRuleId);
+        return all.stream().filter(r -> !overridden.contains(r.ruleId())).toList();
     }
 
     /**
      * Builds the rule check status table ({@code PASS}, {@code NA}, {@code STALE_VER}, {@code MISSING}, {@code WAIVED})
      * for a verification record or target detail view.
      */
-    public List<RuleCheckRow> ruleCheckTable(String projectId, DeliverableTarget targetEntity, String targetId,
-            String verificationId) {
-        long revNo = read.findHead(projectId).map(HeadRow::revNo).orElse(0L);
-        if (revNo <= 0) {
-            return List.of();
-        }
-        List<RuleVerRow> all = read.rulesOfProjectRev(projectId, revNo);
-        Set<String> overridden = overriddenRuleIds(all);
-        List<RuleVerRow> required = all.stream()
-                .filter(r -> !overridden.contains(r.ruleId())
-                        && r.level() == WorkRuleLevel.MUST
+    public List<RuleCheckRow> ruleCheckTable(String projectId, @Nullable DeliverableTarget targetEntity,
+            @Nullable String targetId, @Nullable String verificationId) {
+        long revNo = publishedRev(projectId);
+        List<RuleVerRow> required = effectiveRules(projectId, revNo).stream()
+                .filter(r -> r.level() == WorkRuleLevel.MUST
                         && r.phases().contains(WorkRulePhase.BEFORE_COMPLETE)
                         && (r.role() == WorkRuleRole.AUTHOR || r.role() == WorkRuleRole.ALL))
                 .toList();
@@ -404,7 +402,12 @@ public class WorkRuleReadService {
                 }
             }
         }
+        return checkRows(required, items, waivedRuleIds);
+    }
 
+    /** One row for each required rule: passed or not applicable in the record, waived, checked in an older version, or missing. */
+    private static List<RuleCheckRow> checkRows(List<RuleVerRow> required, List<VerificationRepository.Item> items,
+            Set<String> waivedRuleIds) {
         List<RuleCheckRow> rows = new ArrayList<>(required.size());
         for (RuleVerRow rule : required) {
             VerificationRepository.Item matchedCurrent = null;
@@ -443,16 +446,22 @@ public class WorkRuleReadService {
         return List.copyOf(rows);
     }
 
-    /** Returns the set of rule IDs overridden by another rule present in {@code rules}. */
-    static Set<String> overriddenRuleIds(List<RuleVerRow> rules) {
+    /**
+     * Returns the set of rule IDs overridden by another rule present in {@code rules}: the one rule of overriding, for the
+     * reads and the completion gate alike. The rows are read through {@code ruleId} and {@code overridesRuleId}, so no
+     * caller hands a row of the repository across the package.
+     */
+    public static <R> Set<String> overriddenRuleIds(Collection<R> rules, Function<R, String> ruleId,
+            Function<R, @Nullable String> overridesRuleId) {
         Set<String> present = new LinkedHashSet<>();
-        for (RuleVerRow r : rules) {
-            present.add(r.ruleId());
+        for (R r : rules) {
+            present.add(ruleId.apply(r));
         }
         Set<String> overridden = new LinkedHashSet<>();
-        for (RuleVerRow r : rules) {
-            if (r.overridesRuleId() != null && present.contains(r.overridesRuleId())) {
-                overridden.add(r.overridesRuleId());
+        for (R r : rules) {
+            String overrides = overridesRuleId.apply(r);
+            if (overrides != null && present.contains(overrides)) {
+                overridden.add(overrides);
             }
         }
         return overridden;
@@ -520,7 +529,8 @@ public class WorkRuleReadService {
                 }
             }
             out.add(new ProposalView(p.proposalId(), p.projectId(), p.setCode(), p.action(), p.targetRuleId(),
-                    p.baseVerNo(), currentVer, stale, ownerOnlyOverride, p.level(), p.phases(), p.role(),
+                    p.baseVerNo(), currentVer, stale, ownerOnlyOverride, p.level(),
+                    p.phases(), p.role(),
                     p.kindCode(), p.adrRef(), p.sourceQuote(), p.overridesRuleId(), p.title(), p.body(), p.reason(),
                     p.state(), p.proposedBy(), p.proposedAt(), p.decidedBy(), p.decidedAt(), p.decisionReason(),
                     p.version()));
@@ -529,6 +539,11 @@ public class WorkRuleReadService {
     }
 
     private RuleSetView toSetView(SetRow s) {
+        return setView(read, s);
+    }
+
+    /** The rule set with its published revision and the number of projects that it reaches by a link of its own. */
+    static RuleSetView setView(WorkRuleReadRepository read, SetRow s) {
         Optional<SetRevRow> latest = read.latestSetRev(s.setCode());
         int linkedCount = s.kind() == WorkRuleSetKind.SHARED ? read.linkedProjectsOfSet(s.setCode()).size() : 1;
         Long latestRevNo = latest.isPresent() ? latest.orElseThrow().revNo() : null;
@@ -537,7 +552,8 @@ public class WorkRuleReadService {
                 s.state(), s.version(), latestRevNo, latestSha, linkedCount);
     }
 
-    private static List<RuleVerRow> filterRules(List<RuleVerRow> rules, WorkRulePhase phase, WorkRuleRole role) {
+    private static List<RuleVerRow> filterRules(List<RuleVerRow> rules, @Nullable WorkRulePhase phase,
+            @Nullable WorkRuleRole role) {
         if (phase == null && role == null) {
             return rules;
         }

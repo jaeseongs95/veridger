@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -21,12 +22,17 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.FileSystemResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.cli.support.SwappedFile;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 
 /** Atomic write, size-limit, regular-file, and link/junction refusal tests for {@link AttachmentKeySetup#write}. */
+@VeridgerKind("UNIT")
 class AttachmentKeySetupTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6441")
     @Test
     @DisplayName("write creates and updates local.yaml atomically while preserving existing content and leaving no temp files")
     void writeCreatesAndUpdatesAtomicallyWithoutTempLeftovers(@TempDir Path temp) throws IOException {
@@ -52,6 +58,7 @@ class AttachmentKeySetupTest {
         assertThat(fileNames(etc)).containsExactly(AttachmentKeySetup.LOCAL_FILE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6442")
     @Test
     @DisplayName("write refuses directories, oversized files, links, and directory junctions at target or ancestors")
     void writeRefusesUnsafeTargetsOversizedFilesAndLinkedPaths(@TempDir Path temp) throws IOException {
@@ -65,7 +72,7 @@ class AttachmentKeySetupTest {
         Files.delete(local);
 
         // Oversized local.yaml
-        Files.write(local, new byte[(int) AttachmentKeySetup.MAX_SETTINGS_BYTES + 1]);
+        Files.write(local, new byte[AttachmentKeySetup.MAX_SETTINGS_BYTES + 1]);
         assertThatThrownBy(() -> AttachmentKeySetup.write(local, "key-aaaaaaaaaaaaaaaa"))
                 .isInstanceOf(IOException.class).hasMessageContaining("oversized");
         Files.delete(local);
@@ -109,6 +116,7 @@ class AttachmentKeySetupTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6443")
     @Test
     @DisplayName("write preserves trailing-newline YAML with comments, accepts exact size limit, and rejects root, missing, non-directory, and link/other paths")
     void writePreservesYamlFormattingAcceptsExactLimitAndRefusesInvalidParentAndTargetTypes(@TempDir Path temp)
@@ -127,8 +135,8 @@ class AttachmentKeySetupTest {
                         + "ledger.attachments.active-key-id: 'key-2222222222222222'\n");
 
         // Exact MAX_SETTINGS_BYTES boundary is accepted (not off-by-one)
-        String exactLimit = "# " + "a".repeat((int) AttachmentKeySetup.MAX_SETTINGS_BYTES - 3) + "\n";
-        assertThat(exactLimit.getBytes(UTF_8)).hasSize((int) AttachmentKeySetup.MAX_SETTINGS_BYTES);
+        String exactLimit = "# " + "a".repeat(AttachmentKeySetup.MAX_SETTINGS_BYTES - 3) + "\n";
+        assertThat(exactLimit.getBytes(UTF_8)).hasSize(AttachmentKeySetup.MAX_SETTINGS_BYTES);
         Files.writeString(local, exactLimit, UTF_8);
         AttachmentKeySetup.write(local, "key-3333333333333333");
         assertThat(Files.readString(local, UTF_8))
@@ -195,6 +203,14 @@ class AttachmentKeySetupTest {
         assertThat(nestedLocal).doesNotExist();
     }
 
+    @Test
+    @DisplayName("another file that takes the path of the new settings before they get the name never becomes the settings")
+    void swappedSettingsAreNeverPutIntoPlace(@TempDir Path temp) {
+        SwappedFile.assertNeverInstalled(temp,
+                folder -> AttachmentKeySetup.write(folder.resolve(AttachmentKeySetup.LOCAL_FILE), "key-6666666666666666"),
+                () -> assertThat(temp.resolve(AttachmentKeySetup.LOCAL_FILE)).content(UTF_8).contains("'key-6666666666666666'"));
+    }
+
     static Stream<Arguments> existingYamlForms() {
         return Stream.of(
                 Arguments.of("null-key", "ledger.attachments.active-key-id:\n", null),
@@ -203,11 +219,12 @@ class AttachmentKeySetupTest {
                 Arguments.of("doc-end-marker", "ledger.admin.sign-in: token\n...\n", "token"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6444")
     @ParameterizedTest(name = "{0}")
     @MethodSource("existingYamlForms")
     @DisplayName("write appends a separate YAML document so YamlPropertySourceLoader parses null/blank keys, flow mappings, and document-end markers cleanly")
     void writeAppendsValidYamlDocumentForTrickyExistingForms(String label, String existingYaml,
-            String expectedSignIn, @TempDir Path temp) throws IOException {
+            @Nullable String expectedSignIn, @TempDir Path temp) throws IOException {
         Path etc = Files.createDirectory(temp.resolve("etc-" + label));
         Path local = etc.resolve(AttachmentKeySetup.LOCAL_FILE);
         Files.writeString(local, existingYaml, UTF_8);

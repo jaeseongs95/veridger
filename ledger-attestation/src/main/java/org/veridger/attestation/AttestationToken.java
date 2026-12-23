@@ -7,27 +7,22 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.security.InvalidKeyException;
-import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
-import java.security.Signature;
-import java.security.SignatureException;
-import java.util.Base64;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The value of {@code _hostAttestation}: the claims and the Ed25519 signature over them (RFC 8032, through the JDK
  * {@code Signature} of algorithm "Ed25519").
  *
  * <p>Text form (version 5): {@code ala5.<client version>.<author>.<tool>.<operation key>.<arguments digest>.<issued at>.<key
- * id>.<signature>}. Client version, author, tool and operation key are the UTF-8 bytes of the value in unpadded base64url
- * (so none of them can hold the separator and an empty value is an empty part), the arguments digest is 64 lower-case hex
- * characters, the issued-at time is decimal epoch seconds without leading zeros, the key id is the fingerprint of the host
- * key that signed (64 lower-case hex characters) and the signature is the 64 signature bytes in unpadded base64url. A text
+ * id>.<signature>}. Client version, author, tool and operation key are the UTF-8 bytes of the value in unpadded base64url,
+ * so none of them can hold the separator and an empty value is an empty part. The arguments digest is 64 lower-case hex
+ * characters. The issued-at time is decimal epoch seconds without leading zeros. The key id is the fingerprint of the host
+ * key that signed (64 lower-case hex characters). The signature is the 64 signature bytes in unpadded base64url. A text
  * is accepted only in exactly that canonical form, so one token has one text; every other text is
  * {@link AttestationException.Reason#MALFORMED}.
  *
@@ -54,10 +49,7 @@ public final class AttestationToken {
     private static final int GENERATION = 5;
     private static final Pattern OTHER_PREFIX = Pattern.compile("ala(0|[1-9][0-9]{0,8})");
     private static final int SIGNATURE_LENGTH = 64;
-    private static final String ALGORITHM = "Ed25519";
     private static final Pattern EPOCH = Pattern.compile("0|[1-9][0-9]{0,14}");
-    private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
-    private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
 
     private final AttestationClaims claims;
     private final byte[] signature;
@@ -69,16 +61,7 @@ public final class AttestationToken {
 
     /** Signs the claims with the private key of the host. */
     public static AttestationToken sign(AttestationClaims claims, PrivateKey key) {
-        try {
-            Signature signer = Signature.getInstance(ALGORITHM);
-            signer.initSign(key);
-            signer.update(claims.signedBytes());
-            return new AttestationToken(claims, signer.sign());
-        } catch (NoSuchAlgorithmException failure) {
-            throw new IllegalStateException("This JDK has no Ed25519 signature", failure);
-        } catch (InvalidKeyException | SignatureException failure) {
-            throw new IllegalArgumentException("The key cannot sign an attestation", failure);
-        }
+        return new AttestationToken(claims, Ed25519.sign(claims.signedBytes(), key));
     }
 
     /**
@@ -86,7 +69,7 @@ public final class AttestationToken {
      *
      * @throws AttestationException with reason {@code MALFORMED} when the text is not a token of this format
      */
-    public static AttestationToken parse(String text) {
+    public static AttestationToken parse(@Nullable String text) {
         if (text == null || text.length() > MAX_LENGTH) {
             throw new AttestationException(AttestationException.Reason.MALFORMED);
         }
@@ -108,7 +91,7 @@ public final class AttestationToken {
         if (!PublicKeys.isFingerprint(parts[7])) {
             throw new AttestationException(AttestationException.Reason.MALFORMED);
         }
-        byte[] signature = decodeBytes(parts[8]);
+        byte[] signature = Ed25519.decodeCanonical(parts[8]);
         if (signature.length != SIGNATURE_LENGTH) {
             throw new AttestationException(AttestationException.Reason.MALFORMED);
         }
@@ -123,7 +106,7 @@ public final class AttestationToken {
      * there). Empty for a text of this generation, for a text that is no token of any generation, and for a later generation
      * whose second part is no version (that text is malformed). Nothing of the text but the version is read.
      */
-    public static Optional<String> otherGenerationClient(String text) {
+    public static Optional<String> otherGenerationClient(@Nullable String text) {
         if (text == null || text.length() > MAX_LENGTH) {
             return Optional.empty();
         }
@@ -154,29 +137,17 @@ public final class AttestationToken {
     public String text() {
         return String.join(".", PREFIX, encodeText(claims.clientVersion()), encodeText(claims.author()), encodeText(claims.tool()),
                 encodeText(claims.operationKey()), claims.argumentsDigest(), Long.toString(claims.issuedAt()),
-                claims.keyId(), ENCODER.encodeToString(signature));
+                claims.keyId(), Ed25519.encode(signature));
     }
 
     /**
      * Checks the signature against the public key of the host.
      *
-     * @throws AttestationException with reason {@code SIGNATURE_INVALID} when it does not match
+     * @throws AttestationException with reason {@code SIGNATURE_INVALID} when it does not match, {@code KEY_INVALID} when the key is
+     *     no Ed25519 key
      */
     public void verify(PublicKey key) {
-        boolean valid;
-        try {
-            Signature verifier = Signature.getInstance(ALGORITHM);
-            verifier.initVerify(key);
-            verifier.update(claims.signedBytes());
-            valid = verifier.verify(signature);
-        } catch (NoSuchAlgorithmException failure) {
-            throw new IllegalStateException("This JDK has no Ed25519 signature", failure);
-        } catch (InvalidKeyException | SignatureException failure) {
-            throw new AttestationException(AttestationException.Reason.SIGNATURE_INVALID, failure);
-        }
-        if (!valid) {
-            throw new AttestationException(AttestationException.Reason.SIGNATURE_INVALID);
-        }
+        Ed25519.verify(claims.signedBytes(), signature, key);
     }
 
     /** The claims without the signature: a token is proof for a short time and does not belong in a log. */
@@ -186,11 +157,11 @@ public final class AttestationToken {
     }
 
     private static String encodeText(String value) {
-        return ENCODER.encodeToString(value.getBytes(StandardCharsets.UTF_8));
+        return Ed25519.encode(value.getBytes(StandardCharsets.UTF_8));
     }
 
     private static String decodeText(String part) {
-        byte[] bytes = decodeBytes(part);
+        byte[] bytes = Ed25519.decodeCanonical(part);
         CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
         try {
@@ -198,20 +169,6 @@ public final class AttestationToken {
         } catch (CharacterCodingException failure) {
             throw new AttestationException(AttestationException.Reason.MALFORMED, failure);
         }
-    }
-
-    private static byte[] decodeBytes(String part) {
-        byte[] bytes;
-        try {
-            bytes = DECODER.decode(part);
-        } catch (IllegalArgumentException failure) {
-            throw new AttestationException(AttestationException.Reason.MALFORMED, failure);
-        }
-        // only the canonical text of the bytes is a token: no padding, no stray trailing bits
-        if (!Objects.equals(part, ENCODER.encodeToString(bytes))) {
-            throw new AttestationException(AttestationException.Reason.MALFORMED);
-        }
-        return bytes;
     }
 
     private static long parseEpoch(String part) {

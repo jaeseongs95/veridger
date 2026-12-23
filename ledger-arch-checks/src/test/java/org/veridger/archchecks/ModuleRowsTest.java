@@ -6,10 +6,9 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -37,17 +36,19 @@ import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.testing.SourceRules;
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.ArchitectureRules;
 
 /**
  * Rows of the architecture section that need the classes and the build scripts of every module together: the exceptions (ARC-014,
  * ARC-016), the tool adapters (ARC-021, ARC-023), the build (ARC-028), the schema (ARC-030) and the hook module (ARC-034). The rule
  * of each row that the product keeps differently is in the evidence of the row, not here.
  */
+@VeridgerKind("UNIT")
 class ModuleRowsTest {
 
-    private static final JavaClasses ALL_MAIN = new ClassFileImporter()
-            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-            .importPackages("org.veridger");
+    private static final JavaClasses ALL_MAIN = ArchitectureRules.productionClasses("org.veridger");
 
     private static final String MCP_TOOL = "org.springframework.ai.mcp.annotation.McpTool";
 
@@ -64,6 +65,7 @@ class ModuleRowsTest {
 
     // ---- ARC-014 / ARC-016: exceptions ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1724")
     @Test
     @DisplayName("ARC-014: every exception class of the domain is a LedgerException, and no main code decides on the text of getMessage()")
     void arc014_exceptionsAreLedgerExceptionsAndNoCodeReadsTheirText() throws IOException {
@@ -83,6 +85,7 @@ class ModuleRowsTest {
         assertThat(decisions).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1726")
     @Test
     @DisplayName("ARC-016: exactly one MessageSource bean is declared in the main code, and no exception of the ledger or of the command line tool takes a free text")
     void arc016_oneMessageSourceAndNoLiteralInTheExceptionsOfTheProduct() {
@@ -112,6 +115,7 @@ class ModuleRowsTest {
                 .filter(method -> method.isAnnotatedWith(MCP_TOOL)).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1723")
     @Test
     @DisplayName("ARC-021: every @McpTool method is a method of a ToolAdapter bean that calls the application, and no adapter reaches a repository, the database module or JDBC")
     void arc021_theAdaptersCallTheApplicationAndNothingBelowIt() {
@@ -137,6 +141,7 @@ class ModuleRowsTest {
                 && parameterized.getActualTypeArguments()[0] == String.class;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1727")
     @Test
     @DisplayName("ARC-023: @CommonCode is applied only to a text (a String or a patch of a String) and only with a group of CodeGroup")
     void arc023_commonCodeIsOnlyOnTextsWithAGroup() {
@@ -145,7 +150,7 @@ class ModuleRowsTest {
         for (Class<?> type : ALL_MAIN.stream().filter(candidate -> candidate.getPackageName().startsWith("org.veridger.mcp"))
                 .filter(candidate -> candidate.getDirectDependenciesFromSelf().stream()
                         .anyMatch(dependency -> dependency.getTargetClass().isEquivalentTo(CommonCode.class)))
-                .map(candidate -> candidate.reflect()).toList()) {
+                .map(JavaClass::reflect).toList()) {
             for (Method method : type.getDeclaredMethods()) {
                 for (Parameter parameter : method.getParameters()) {
                     CommonCode code = parameter.getAnnotation(CommonCode.class);
@@ -178,20 +183,26 @@ class ModuleRowsTest {
 
     // ---- ARC-028: the build ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1725")
     @Test
-    @DisplayName("ARC-028: the one subprojects block of the root script sets the Java 25 toolchain and -Werror for every module; no module script changes the toolchain or switches -Werror off for its own code")
+    @DisplayName("ARC-028: the one module convention plugin of build-logic sets the Java 25 toolchain and -Werror for every module; no module script changes the toolchain or switches -Werror off for its own code")
     void arc028_javaTwentyFiveAndWerrorOnEveryModule() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
-        String script = Files.readString(root.resolve("build.gradle.kts"));
-        int block = script.indexOf("\nsubprojects {");
-        assertThat(block).isPositive();
-        assertThat(script.indexOf("JavaLanguageVersion.of(25)")).isGreaterThan(block);
-        assertThat(script.indexOf("options.release = 25")).isGreaterThan(block);
-        assertThat(script.indexOf("\"-Werror\"")).isGreaterThan(block);
+        String convention = Files.readString(root.resolve("build-logic/src/main/java/org/veridger/gradle/JavaModulePlugin.java"));
+        assertThat(convention).contains("JavaLanguageVersion.of(25)", "getRelease().set(25)", "\"-Werror\"");
+        assertThat(Files.readString(root.resolve("build-logic/src/main/java/org/veridger/gradle/DatabaseTestsPlugin.java")))
+                .contains("getPluginManager().apply(JavaModulePlugin.class)");
+        for (String module : Files.readAllLines(root.resolve("settings.gradle.kts")).stream()
+                .flatMap(line -> java.util.regex.Pattern.compile("\"(ledger-[a-z0-9-]+)\"").matcher(line).results())
+                .map(match -> match.group(1)).toList()) {
+            assertThat(Files.readString(root.resolve(module).resolve("build.gradle.kts"))).as(module)
+                    .containsAnyOf("id(\"veridger.java-module\")", "id(\"veridger.database-tests\")");
+        }
 
         List<String> problems = new ArrayList<>();
         try (Stream<Path> modules = Files.list(root)) {
-            for (Path module : modules.filter(Files::isDirectory).sorted().toList()) {
+            for (Path module : modules.filter(Files::isDirectory).filter(dir -> dir.getFileName().toString().startsWith("ledger-"))
+                    .sorted().toList()) {
                 Path file = module.resolve("build.gradle.kts");
                 if (!Files.isRegularFile(file)) {
                     continue;
@@ -213,6 +224,7 @@ class ModuleRowsTest {
         assertThat(problems).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1728")
     @Test
     @DisplayName("ARC-028: every library of the version catalog that is not a BOM carries a comment line with its reason, and no module script names a library with a version of its own")
     void arc028_everyVersionedLibraryHasItsReason() throws IOException {
@@ -254,6 +266,7 @@ class ModuleRowsTest {
 
     // ---- ARC-030: the schema ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6033")
     @Test
     @DisplayName("ARC-030: only the database module and ledger-cli reference the migrator, the file applier and the grant applier; the two servers hold only the startup guard and apply no DDL")
     void arc030_onlyTheCliAppliesTheSchema() throws IOException {
@@ -283,17 +296,18 @@ class ModuleRowsTest {
 
     // ---- ARC-034: the hook module ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1729")
     @Test
     @DisplayName("ARC-034: the hook module reaches no module of the ledger server or of the database, and its clients are an enum of the three clients, not three trees of code")
     void arc034_theHookIsOneModuleForThreeClients() {
         noClasses().that().resideInAPackage("org.veridger.hook..").should().dependOnClassesThat().resideInAnyPackage(
                 "org.veridger.domain..", "org.veridger.application..", "org.veridger.database..", "org.veridger.mcp..",
-                "org.veridger.admin..", "org.veridger.cli..", "org.veridger.seed..", "org.veridger.migrate1x..",
+                "org.veridger.admin..", "org.veridger.cli..", "org.veridger.seed..",
                 "java.sql..", "javax.sql..").check(ALL_MAIN);
         assertThat(Stream.of(Client.values()).map(Client::argument).toList())
                 .containsExactly("claude", "codex", "antigravity");
         Set<String> clientNames = Set.of("claude", "codex", "antigravity", "gemini");
-        List<String> perClientPackages = ALL_MAIN.stream().map(type -> type.getPackageName())
+        List<String> perClientPackages = ALL_MAIN.stream().map(JavaClass::getPackageName)
                 .filter(name -> "org.veridger.hook".equals(name) || name.startsWith("org.veridger.hook."))
                 .filter(name -> clientNames.contains(name.substring(name.lastIndexOf('.') + 1))).distinct().toList();
         assertThat(perClientPackages).as("a package of code for one client").isEmpty();

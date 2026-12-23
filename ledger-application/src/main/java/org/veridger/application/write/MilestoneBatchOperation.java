@@ -3,6 +3,7 @@
 package org.veridger.application.write;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.MilestoneService.ItemRef;
@@ -48,7 +49,7 @@ class MilestoneBatchOperation {
         this.history = history;
     }
 
-    MilestoneResult run(AuthorId author, BatchOpInput.Milestone change, OperationKey key, BatchBuffer batch) {
+    MilestoneResult run(AuthorId author, BatchOpInput.Milestone change, OperationKey key, @Nullable BatchBuffer batch) {
         ProjectId project = ProjectId.of(change.projectId());
         MilestoneLinks links = MilestoneLinks.from(change);
         List<Target> targets = links.targets(project, change);
@@ -57,8 +58,9 @@ class MilestoneBatchOperation {
         if (batch == null) {
             targets.forEach(target -> gate.requireLive(author, target));
         } else {
-            context.pinProject(rows, project);
+            // the planner pinned the project; the grant comes first, for it does not say whether the project exists
             context.authorize(gate, targets);
+            context.pinProject(rows, project);
         }
         return switch (receipts.reserve(key, ReceiptOperation.BATCH, BatchDigest.milestoneReceipt(change), author,
                 Channel.AUTHOR, MilestoneResult.class)) {
@@ -68,7 +70,7 @@ class MilestoneBatchOperation {
                 }
                 yield replayed.response();
             }
-            case ReceiptService.Reservation.Reserved<MilestoneResult> reserved -> {
+            case ReceiptService.Reservation.Reserved<MilestoneResult> _ -> {
                 if (batch == null) {
                     throw new InfrastructureException(InfrastructureCode.INTEGRITY_VIOLATION,
                             List.of("milestone receipt missing for " + key));
@@ -91,10 +93,8 @@ class MilestoneBatchOperation {
                     result.created() ? HistoryOp.CREATE : HistoryOp.EDIT, result.changes())
                     .withProject(change.projectId()));
         }
-        result.linked().forEach(item -> recordLink(context, change.projectId(), item, HistoryOp.LINK, null,
-                result.name()));
-        result.unlinked().forEach(item -> recordLink(context, change.projectId(), item, HistoryOp.UNLINK,
-                result.name(), null));
+        result.linked().forEach(item -> recordLink(context, change.projectId(), item, result, true));
+        result.unlinked().forEach(item -> recordLink(context, change.projectId(), item, result, false));
         var response = new MilestoneResult(change.projectId(), result.id(), result.name(), result.created(),
                 result.sortOrder(), result.linked().size(), result.unlinked().size(), context.author().value(), context.reason().text());
         batch.recordPendingReceipt(context.operationKey(), context.author(), response);
@@ -113,9 +113,12 @@ class MilestoneBatchOperation {
         }
     }
 
-    private void recordLink(WriteContext context, String projectId, ItemRef item, HistoryOp op, String before,
-            String after) {
-        context.appendHistory(history, HistoryWriter.Entry.of(item.entity(), item.id(), op,
-                ChangeSet.empty().with("milestone", before, after)).withProject(projectId));
+    private void recordLink(WriteContext context, String projectId, ItemRef item, MilestoneService.Outcome milestone,
+            boolean linked) {
+        HistoryWriter.Entry entry = HistoryWriter.Entry.of(item.entity(), item.id(), linked ? HistoryOp.LINK : HistoryOp.UNLINK,
+                ChangeSet.empty().with("milestone", linked ? null : milestone.name(), linked ? milestone.name() : null))
+                .withProject(projectId);
+        context.appendHistory(history, linked ? entry.linking(projectId, item.entity(), item.id(), milestone.id())
+                : entry.unlinking(projectId, item.entity(), item.id(), milestone.id()));
     }
 }

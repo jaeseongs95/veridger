@@ -5,6 +5,7 @@ package org.veridger.application.workrule;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.workrule.RulesEnforce;
 
@@ -15,7 +16,8 @@ import org.veridger.domain.workrule.RulesEnforce;
  */
 public final class WorkRuleHeadCache {
 
-    public record HeadSnapshot(String projectId, long revNo, String sha256, RulesEnforce enforce, int activeRuleCount) {
+    public record HeadSnapshot(String projectId, long revNo, @Nullable String sha256, RulesEnforce enforce,
+            int activeRuleCount) {
     }
 
     private final Map<ProjectId, HeadSnapshot> entries = new HashMap<>();

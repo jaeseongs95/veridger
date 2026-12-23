@@ -7,9 +7,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystems;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +17,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import org.veridger.files.ProcessAccount;
 
 /**
  * A client over a temporary home whose time is a {@link FakeTicker} and whose resident programs are fakes: the starter of the
@@ -32,7 +28,10 @@ import org.veridger.files.ProcessAccount;
  */
 final class TimingRig implements AutoCloseable {
 
-    static final String SECRET = ResidentAddress.newSecret();
+    static final String SECRET = ClientSetup.SECRET;
+    /** When a program of {@link #endsWhileStarting} ends after its start, in milliseconds, and its exit code. */
+    private static final long END_MILLIS = 300;
+    private static final int END_EXIT = 1;
 
     /** What a started program does. */
     interface Behaviour {
@@ -40,7 +39,7 @@ final class TimingRig implements AutoCloseable {
     }
 
     /** The processes of the rig: a pid lives from its start until it is ended. */
-    final class Processes implements ResidentLauncher.ProcessControl {
+    static final class Processes implements ResidentLauncher.ProcessControl {
 
         private final Set<Long> live = ConcurrentHashMap.newKeySet();
         private final List<Long> destroyed = new CopyOnWriteArrayList<>();
@@ -57,10 +56,10 @@ final class TimingRig implements AutoCloseable {
             immortal.add(pid);
         }
 
-        /** A pid that looks dead to the first {@code looks} looks at it and lives from then on. */
-        void liveAfterLooks(long pid, int looks) {
+        /** A pid that looks dead to the first two looks at it and lives from the third one on. */
+        void liveFromTheThirdLook(long pid) {
             live.add(pid);
-            deadForLooks.put(pid, new AtomicInteger(looks));
+            deadForLooks.put(pid, new AtomicInteger(2));
         }
 
         void end(long pid) {
@@ -90,7 +89,6 @@ final class TimingRig implements AutoCloseable {
     }
 
     final FakeTicker ticker = new FakeTicker();
-    final Path home;
     final StateFolder state;
     final ResidentJar jar;
     final AddressFile addressFile;
@@ -110,21 +108,13 @@ final class TimingRig implements AutoCloseable {
     private volatile Behaviour behaviour = readyAfter(0);
 
     TimingRig(Path dir) throws IOException {
-        home = Files.createDirectories(dir.resolve("home"));
-        Path tmp = Files.createDirectories(dir.resolve("tmp"));
-        Path keyDir = Files.createDirectories(dir.resolve("keys"));
-        Path clientJar = dir.resolve("ledger-client-hook.jar");
-        Files.writeString(clientJar, "client", StandardCharsets.UTF_8);
-        Files.writeString(dir.resolve(ResidentJar.FILE_NAME), "resident", StandardCharsets.UTF_8);
-        ClientEnvironment environment = new ClientEnvironment(home.toString(), ProcessAccount.name().orElse(""),
-                keyDir.toString(), Path.of(ProcessHandle.current().info().command().orElseThrow()), tmp, clientJar);
-        state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
-        jar = ResidentJar.besideClient(clientJar);
-        addressFile = new AddressFile(state.addressFile());
-        files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
-        files.createDirectories(state.directory());
+        ClientSetup setup = ClientSetup.in(dir, ClientSetup.placeholderJars(dir));
+        state = setup.state();
+        jar = setup.jar();
+        addressFile = setup.addressFile();
+        files = setup.files();
         finder = new ResidentFinder(addressFile, processes);
-        launcher = new ResidentLauncher(state, environment, jar, finder, client, processes, addressFile,
+        launcher = new ResidentLauncher(state, setup.environment(), jar, finder, client, processes, addressFile,
                 ResidentLauncher.GONE_WAIT_MILLIS, ticker, command -> {
                     starts.add(List.copyOf(command));
                     long pid = pids.incrementAndGet();
@@ -173,19 +163,19 @@ final class TimingRig implements AutoCloseable {
         };
     }
 
-    /** A program that ends with {@code exit} {@code millis} after its start, before it is ready (a file that is no program). */
-    static Behaviour endsAfter(long millis, int exit) {
+    /** A program that ends 300 ms after its start with the exit code 1, before it is ready (a file that is no program). */
+    static Behaviour endsWhileStarting() {
         return (rig, pid) -> {
             rig.processes.live(pid);
-            rig.ticker.at(millis, () -> rig.processes.end(pid));
-            return rig.handle(pid, exit);
+            rig.ticker.at(END_MILLIS, () -> rig.processes.end(pid));
+            return rig.handle(pid, END_EXIT);
         };
     }
 
-    /** A program that is live and ready at the loopback server of the rig, with this pid (written into the address file). */
-    ResidentAddress publish(long pid) {
+    /** Makes a program with this pid live and ready at the loopback server of the rig, written into the address file. */
+    void publish(long pid) {
         processes.live(pid);
-        return write(new ResidentAddress(program.getAddress().getPort(), pid, 1L, jar.build(), SECRET));
+        write(new ResidentAddress(program.getAddress().getPort(), pid, 1L, jar.build(), SECRET));
     }
 
     /** Writes this address file. */

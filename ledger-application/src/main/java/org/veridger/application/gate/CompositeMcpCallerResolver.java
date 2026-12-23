@@ -5,6 +5,7 @@ package org.veridger.application.gate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.domain.context.CallerScope;
 import org.veridger.domain.error.TrustCode;
@@ -32,7 +33,7 @@ public class CompositeMcpCallerResolver implements McpCallerResolver {
     }
 
     @Override
-    public Proof prove(String presented, ToolCall call, String operationKey) {
+    public Proof prove(@Nullable String presented, ToolCall call, String operationKey) {
         Optional<AuthorId> oauthCaller = CallerScope.currentAuthor();
         if (oauthCaller.isPresent()) {
             rejectAttestationInOAuthSession(presented);
@@ -45,7 +46,7 @@ public class CompositeMcpCallerResolver implements McpCallerResolver {
     }
 
     @Override
-    public AuthorId verifyForWrite(String presented, ToolCall call, String operationKey) {
+    public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, String operationKey) {
         Optional<AuthorId> oauthCaller = CallerScope.currentAuthor();
         if (oauthCaller.isPresent()) {
             rejectAttestationInOAuthSession(presented);
@@ -57,7 +58,7 @@ public class CompositeMcpCallerResolver implements McpCallerResolver {
         throw new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of());
     }
 
-    private static void rejectAttestationInOAuthSession(String presented) {
+    private static void rejectAttestationInOAuthSession(@Nullable String presented) {
         if (presented != null && !presented.isBlank()) {
             throw new TrustException(TrustCode.ATTESTATION_BINDING_MISMATCH, List.of("session"),
                     Map.of("field", List.of("session")));

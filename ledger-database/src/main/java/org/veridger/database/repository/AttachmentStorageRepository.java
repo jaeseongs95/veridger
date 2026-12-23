@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -13,27 +14,30 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.AttachmentStorage;
 import org.veridger.domain.value.StorageKey;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 
 /** Immutable stored copy rows in {@code attachment_storage}: rev 0 on finish, incremented on each rekey. */
 @Repository
+@Validated
 public class AttachmentStorageRepository {
 
     private static final String CURRENT_FILTER = "NOT EXISTS (SELECT 1 FROM attachment_storage m "
             + "WHERE m.attachment_id = s.attachment_id AND m.seq = s.seq AND m.rev > s.rev)";
 
-    private static final RowMapper<AttachmentStorage> MAPPER = (rs, rowNum) -> new AttachmentStorage(
+    private static final RowMapper<AttachmentStorage> MAPPER = (rs, _) -> new AttachmentStorage(
             rs.getString("attachment_id"),
             rs.getInt("seq"),
             rs.getInt("rev"),
             StorageKey.of(rs.getString("storage_key")),
             rs.getString("key_id"),
-            UtcTime.read(rs, "created_at"),
+            Objects.requireNonNull(UtcTime.read(rs, "created_at")),
             rs.getString("storage_directory"));
 
     private final JdbcClient jdbc;
@@ -42,7 +46,7 @@ public class AttachmentStorageRepository {
         this.jdbc = jdbc;
     }
 
-    public void insert(AttachmentStorage storage) {
+    public void insert(@Valid AttachmentStorage storage) {
         jdbc.sql("INSERT INTO attachment_storage (attachment_id, seq, rev, storage_key, key_id, created_at, storage_directory) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?)")
                 .param(storage.attachmentId())
@@ -112,7 +116,7 @@ public class AttachmentStorageRepository {
 
     public Set<String> currentKeyIds() {
         return new LinkedHashSet<>(jdbc.sql("SELECT DISTINCT s.key_id FROM attachment_storage s WHERE " + CURRENT_FILTER)
-                .query(String.class).list());
+                .query((rs, _) -> rs.getString(1)).list());
     }
 
     public Optional<AttachmentStorage> byStorageKey(StorageKey storageKey) {
@@ -146,31 +150,31 @@ public class AttachmentStorageRepository {
                 + "AND next_copy.seq = old.seq AND next_copy.rev = old.rev + 1 "
                 + "WHERE old.storage_key = ?")
                 .param(storageKey.hex())
-                .query((rs, rowNum) -> UtcTime.read(rs, "created_at"))
+                .query((rs, _) -> Objects.requireNonNull(UtcTime.read(rs, "created_at")))
                 .optional();
     }
 
     /** Whether a storage key is the current revision or replaced (with its replacement time). */
-    public record StoredKeyStatus(boolean current, Instant replacedAt) {
+    public record StoredKeyStatus(boolean current, @Nullable Instant replacedAt) {
     }
 
     /** Subset of {@code storageKeys} referenced by any {@code attachment_storage} row. */
-    public Set<StorageKey> heldStorageKeys(Collection<StorageKey> storageKeys) {
+    public Set<StorageKey> heldStorageKeys(@Nullable Collection<StorageKey> storageKeys) {
         if (storageKeys == null || storageKeys.isEmpty()) {
             return Set.of();
         }
         Set<StorageKey> found = new LinkedHashSet<>();
         for (List<String> chunk : hexChunks(storageKeys)) {
-            jdbc.sql("SELECT storage_key FROM attachment_storage WHERE storage_key IN (:keys)")
+            found.addAll(jdbc.sql("SELECT storage_key FROM attachment_storage WHERE storage_key IN (:keys)")
                     .param("keys", chunk)
-                    .query((rs, rowNum) -> StorageKey.of(rs.getString("storage_key")))
-                    .list().forEach(found::add);
+                    .query((rs, _) -> StorageKey.of(rs.getString("storage_key")))
+                    .list());
         }
         return Set.copyOf(found);
     }
 
     /** Batch lookup of {@link AttachmentStorage} rows keyed by {@code storage_key}. */
-    public Map<StorageKey, AttachmentStorage> byStorageKeys(Collection<StorageKey> storageKeys) {
+    public Map<StorageKey, AttachmentStorage> byStorageKeys(@Nullable Collection<StorageKey> storageKeys) {
         if (storageKeys == null || storageKeys.isEmpty()) {
             return Map.of();
         }
@@ -189,7 +193,7 @@ public class AttachmentStorageRepository {
      * Batch resolution of whether each {@code storageKey} present in {@code attachment_storage} is the highest
      * revision or has been replaced (including the next revision's timestamp, or the row's own timestamp as fallback).
      */
-    public Map<StorageKey, StoredKeyStatus> keyStatuses(Collection<StorageKey> storageKeys) {
+    public Map<StorageKey, StoredKeyStatus> keyStatuses(@Nullable Collection<StorageKey> storageKeys) {
         if (storageKeys == null || storageKeys.isEmpty()) {
             return Map.of();
         }
@@ -206,7 +210,7 @@ public class AttachmentStorageRepository {
                     + " AND next_copy.rev = s.rev + 1 "
                     + "WHERE s.storage_key IN (:keys)")
                     .param("keys", chunk)
-                    .query((rs, rowNum) -> {
+                    .query((rs, _) -> {
                         StorageKey key = StorageKey.of(rs.getString("storage_key"));
                         boolean current = rs.getInt("is_current") == 1;
                         Instant replacedAt = null;

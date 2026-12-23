@@ -26,7 +26,7 @@ public class LedgerAdrTool implements ToolAdapter {
 
     @McpTool(name = "ledger_adr", description = "tool.ledger_adr", generateOutputSchema = true)
     public AdrOutputs.Adr adr(
-            @McpToolParam(description = "param.adr_read_id", required = true) String id,
+            @McpToolParam(description = "param.adr_read_id") String id,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return AdrOutputs.adr(reads.adr(_hostAttestation, id));
     }

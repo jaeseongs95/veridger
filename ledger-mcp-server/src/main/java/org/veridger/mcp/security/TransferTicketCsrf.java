@@ -8,6 +8,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Predicate;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
@@ -26,6 +28,7 @@ import org.springframework.security.web.csrf.DefaultCsrfToken;
  * a multipart request parses the body, which the ticket check exists to precede. A cross-origin page cannot add the header to
  * a request (a custom header makes it subject to a CORS preflight), so a forged request carries no token.
  */
+@NullMarked
 final class TransferTicketCsrf {
 
     private static final String PARAMETER_NAME = "_csrf";
@@ -38,7 +41,7 @@ final class TransferTicketCsrf {
         return new TicketRepository(header, valid);
     }
 
-    /** The handler that reads the token of the request from the ticket header and nowhere else, so no body is parsed. */
+    /** The handler that reads the token of the request from the ticket header only: it never parses the body. */
     static CsrfTokenRequestHandler handler() {
         return new HeaderOnlyHandler();
     }
@@ -51,12 +54,12 @@ final class TransferTicketCsrf {
         }
 
         @Override
-        public void saveToken(CsrfToken token, HttpServletRequest request, HttpServletResponse response) {
+        public void saveToken(@Nullable CsrfToken token, HttpServletRequest request, HttpServletResponse response) {
             // stateless: the ticket is the token and the client keeps it
         }
 
         @Override
-        public CsrfToken loadToken(HttpServletRequest request) {
+        public @Nullable CsrfToken loadToken(HttpServletRequest request) {
             List<String> values = Collections.list(request.getHeaders(header));
             if (values.size() == 1 && valid.test(values.getFirst())) {
                 return new DefaultCsrfToken(header, PARAMETER_NAME, values.getFirst());
@@ -68,7 +71,7 @@ final class TransferTicketCsrf {
     private static final class HeaderOnlyHandler extends CsrfTokenRequestAttributeHandler {
 
         @Override
-        public String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken csrfToken) {
+        public @Nullable String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken csrfToken) {
             return request.getHeader(csrfToken.getHeaderName());
         }
     }

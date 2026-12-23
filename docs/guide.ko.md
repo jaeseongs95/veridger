@@ -10,7 +10,7 @@
 설치기는 프록시 설정을 쓰지 않고 인증서를 발급하지 않습니다.
 
 2.0.0 버전은 Java 25와 Spring Boot로 다시 작성한 것이며 자체 도구 계약을 가집니다(모든 쓰기 도구는 필수 `operationKey`를 받고, 모든 응답은 `ApiResult.v1` 봉투를 쓰며, 이전 버전의 인자는 새 인자와 함께 받아들이지 않습니다).
-클라이언트에 바뀐 내용은 릴리스 노트([1.0.0](release-notes/1.0.0.md), [1.1.0](release-notes/1.1.0.md), [2.0.0](release-notes/2.0.0.md), [2.0.1](release-notes/2.0.1.md), [2.0.2](release-notes/2.0.2.md), [2.1.0](release-notes/2.1.0.md), [2.1.1](release-notes/2.1.1.md), [3.0.0](release-notes/3.0.0.md), [4.0.0](release-notes/4.0.0.md), [4.0.1](release-notes/4.0.1.md), [4.1.0](release-notes/4.1.0.md), [4.2.0](release-notes/4.2.0.md), [4.3.0](release-notes/4.3.0.md), [4.3.1](release-notes/4.3.1.md), [4.3.2](release-notes/4.3.2.md), [4.4.0](release-notes/4.4.0.md), [4.4.1](release-notes/4.4.1.md), [5.0.0](release-notes/5.0.0.md), [6.0.0](release-notes/6.0.0.md), [7.0.0](release-notes/7.0.0.md), [8.0.0](release-notes/8.0.0.md), [8.1.0](release-notes/8.1.0.md), [9.0.0](release-notes/9.0.0.md), [9.0.1](release-notes/9.0.1.md), [9.0.2](release-notes/9.0.2.md), [10.0.0](release-notes/10.0.0.md), [10.0.1](release-notes/10.0.1.md), [10.0.2](release-notes/10.0.2.md), [10.0.3](release-notes/10.0.3.md), [11.0.0](release-notes/11.0.0.md), [11.0.1](release-notes/11.0.1.md), [11.0.2](release-notes/11.0.2.md), [12.0.0](release-notes/12.0.0.md), [12.1.0](release-notes/12.1.0.md), [12.2.0](release-notes/12.2.0.md), [12.3.0](release-notes/12.3.0.md), [12.3.1](release-notes/12.3.1.md), [12.4.0](release-notes/12.4.0.md), [12.4.1](release-notes/12.4.1.md), [12.4.2](release-notes/12.4.2.md), [13.0.0](release-notes/13.0.0.md), [13.1.0](release-notes/13.1.0.md), [13.1.1](release-notes/13.1.1.md), [14.0.0](release-notes/14.0.0.md), [14.0.1](release-notes/14.0.1.md), [14.1.0](release-notes/14.1.0.md), [14.2.0](release-notes/14.2.0.md), [14.2.1](release-notes/14.2.1.md), [14.2.2](release-notes/14.2.2.md), [15.0.0](release-notes/15.0.0.md), [15.0.1](release-notes/15.0.1.md), [15.0.2](release-notes/15.0.2.md), [15.0.3](release-notes/15.0.3.md), [15.0.4](release-notes/15.0.4.md), [16.0.0](release-notes/16.0.0.md), [16.1.0](release-notes/16.1.0.md), [17.0.0](release-notes/17.0.0.md), [17.0.1](release-notes/17.0.1.md), [17.0.2](release-notes/17.0.2.md))에 적습니다. 릴리스 노트의 형식은 [docs/RELEASE_NOTES_FORMAT.md](RELEASE_NOTES_FORMAT.md)에 있습니다.
+클라이언트에 바뀐 내용은 릴리스 노트([1.0.0](release-notes/1.0.0.md), [1.1.0](release-notes/1.1.0.md), [2.0.0](release-notes/2.0.0.md), [2.0.1](release-notes/2.0.1.md), [2.0.2](release-notes/2.0.2.md), [2.1.0](release-notes/2.1.0.md), [2.1.1](release-notes/2.1.1.md), [3.0.0](release-notes/3.0.0.md), [4.0.0](release-notes/4.0.0.md), [4.0.1](release-notes/4.0.1.md), [4.1.0](release-notes/4.1.0.md), [4.2.0](release-notes/4.2.0.md), [4.3.0](release-notes/4.3.0.md), [4.3.1](release-notes/4.3.1.md), [4.3.2](release-notes/4.3.2.md), [4.4.0](release-notes/4.4.0.md), [4.4.1](release-notes/4.4.1.md), [5.0.0](release-notes/5.0.0.md), [6.0.0](release-notes/6.0.0.md), [7.0.0](release-notes/7.0.0.md), [8.0.0](release-notes/8.0.0.md), [8.1.0](release-notes/8.1.0.md), [9.0.0](release-notes/9.0.0.md), [9.0.1](release-notes/9.0.1.md), [9.0.2](release-notes/9.0.2.md), [10.0.0](release-notes/10.0.0.md), [10.0.1](release-notes/10.0.1.md), [10.0.2](release-notes/10.0.2.md), [10.0.3](release-notes/10.0.3.md), [11.0.0](release-notes/11.0.0.md), [11.0.1](release-notes/11.0.1.md), [11.0.2](release-notes/11.0.2.md), [12.0.0](release-notes/12.0.0.md), [12.1.0](release-notes/12.1.0.md), [12.2.0](release-notes/12.2.0.md), [12.3.0](release-notes/12.3.0.md), [12.3.1](release-notes/12.3.1.md), [12.4.0](release-notes/12.4.0.md), [12.4.1](release-notes/12.4.1.md), [12.4.2](release-notes/12.4.2.md), [13.0.0](release-notes/13.0.0.md), [13.1.0](release-notes/13.1.0.md), [13.1.1](release-notes/13.1.1.md), [14.0.0](release-notes/14.0.0.md), [14.0.1](release-notes/14.0.1.md), [14.1.0](release-notes/14.1.0.md), [14.2.0](release-notes/14.2.0.md), [14.2.1](release-notes/14.2.1.md), [14.2.2](release-notes/14.2.2.md), [15.0.0](release-notes/15.0.0.md), [15.0.1](release-notes/15.0.1.md), [15.0.2](release-notes/15.0.2.md), [15.0.3](release-notes/15.0.3.md), [15.0.4](release-notes/15.0.4.md), [16.0.0](release-notes/16.0.0.md), [16.1.0](release-notes/16.1.0.md), [17.0.0](release-notes/17.0.0.md), [17.0.1](release-notes/17.0.1.md), [17.0.2](release-notes/17.0.2.md), [18.0.0](release-notes/18.0.0.md))에 적습니다. 릴리스 노트의 형식은 [docs/RELEASE_NOTES_FORMAT.md](RELEASE_NOTES_FORMAT.md)에 있습니다.
 
 ## 목차
 
@@ -19,16 +19,19 @@
 | [README](../README.ko.md) | 제품 소개, 품질 배지, 관리자 화면, 빠른 시작 |
 | [사용자 가이드](user-guide.ko.md) | 프로젝트·마일스톤·명세·이슈·작업·출시 기준·이력 관리 |
 | [관리자 가이드](administration.ko.md) | 소유자 인증, 세션 권한, 첨부, 업데이트 설정 |
-| [테스트 클라이언트 어댑터](test-adapters.ko.md) | JUnit 5, Maven, Gradle, Jest, Vitest, pytest에서 Veridger 테스트 매니페스트 v2와 결과 파일 생성 |
+| [테스트 클라이언트 어댑터](test-adapters.ko.md) | JUnit 5, Maven, Gradle, Jest, Vitest, pytest에서 Veridger 테스트 매니페스트 v3와 결과 파일 생성 |
 | [에이전트 연동 가이드](client-hooks.ko.md) | MCP 연결, 호스트별 훅 설치, PC 호스트 키 등록과 연결 확인 |
 | [OAuth 원격 MCP 클라이언트](remote-mcp-clients.ko.md) | OAuth 켜기, 원격 MCP 클라이언트 등록과 승인, 해지, 서명 키 교체, 연결 문제 해결 |
 | [실전 활용 가이드](workflows.ko.md) | 다중 에이전트 협업, 독립 검수, 출시 판단 |
+| [독립 검수 지침](independent-review.ko.md) | 검수 범위, 실행 확인, 게이트, 판정, 장부 기록 |
 | [아키텍처](architecture.ko.md) | 모듈, 도메인 모델, 트랜잭션과 신뢰 경계 |
+| [인덱스](database-indexes.ko.md) | 데이터베이스 인덱스별 목적, 쿼리, 찾는 열 |
 | [MCP 레퍼런스](mcp.ko.md) | 도구별 입력·출력·오류·권한 |
 | [운영 및 장애 대응](operations.ko.md) | 설치, 마이그레이션, 백업, 복구, 장애 진단 |
+| [Docker 및 Compose](docker.ko.md) | 컨테이너 이미지를 빌드하고 Linux에서 Compose로 서버, 마이그레이션, CLI를 실행합니다. |
 | [호환성과 지원](compatibility.ko.md) | 업그레이드 경로, 서버와 동작하는 클라이언트, 지원 중단 절차, 수정을 받는 릴리스, 지원 플랫폼 |
 
-[장부 개념](concepts.ko.md) · [설치와 설정](installation.ko.md) · [1.x에서 마이그레이션](migration.ko.md) · [개발과 시험](development.ko.md)
+[장부 개념](concepts.ko.md) · [설치와 설정](installation.ko.md) · [개발과 시험](development.ko.md)
 
 <details>
 <summary>이전 가이드 링크</summary>
@@ -48,13 +51,11 @@
 - <a id="ledger-cli"></a>[ledger-cli](administration.ko.md#ledger-cli)
 - <a id="관리-웹"></a>[관리 웹](administration.ko.md#관리-웹)
 - <a id="클라이언트-훅"></a>[클라이언트 훅](client-hooks.ko.md#클라이언트-훅)
-- <a id="1x에서-업그레이드"></a>[1.x에서 업그레이드](migration.ko.md#1x에서-업그레이드)
-- <a id="가져오기가-하는-일"></a>[가져오기가 하는 일](migration.ko.md#가져오기가-하는-일)
-- <a id="1x-원본의-설정"></a>[1.x 원본의 설정](migration.ko.md#1x-원본의-설정)
 - <a id="빌드와-시험"></a>[빌드와 시험](development.ko.md#빌드와-시험)
 - <a id="시험-데이터베이스"></a>[시험 데이터베이스](development.ko.md#시험-데이터베이스)
 - <a id="자원이-작은-기계에서-시험-jvm을-제한하는-선택-속성"></a>[자원이 작은 기계에서 시험 JVM을 제한하는 선택 속성](development.ko.md#자원이-작은-기계에서-시험-jvm을-제한하는-선택-속성)
 - <a id="빌드-속도"></a>[빌드 속도](development.ko.md#빌드-속도)
+- <a id="의존성-검증"></a>[의존성 검증](development.ko.md#의존성-검증)
 - <a id="구성"></a>[구성](development.ko.md#구성)
 
 </details>

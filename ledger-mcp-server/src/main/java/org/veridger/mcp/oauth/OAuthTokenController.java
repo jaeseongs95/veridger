@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.CacheControl;
@@ -41,8 +42,8 @@ public class OAuthTokenController {
             @JsonProperty("access_token") String accessToken,
             @JsonProperty("token_type") String tokenType,
             @JsonProperty("expires_in") long expiresIn,
-            @JsonProperty("refresh_token") String refreshToken,
-            @JsonProperty("scope") String scope) {
+            @JsonProperty("refresh_token") @Nullable String refreshToken,
+            @JsonProperty("scope") @Nullable String scope) {
     }
 
     private final OAuthEndpointPolicy policy;
@@ -56,35 +57,36 @@ public class OAuthTokenController {
     @PostMapping(path = "/oauth/token", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<TokenResponseBody> token(
-            @RequestBody(required = false) MultiValueMap<String, String> form,
+            @RequestBody(required = false) @Nullable MultiValueMap<String, String> form,
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader,
             HttpServletRequest request) {
         rejectQueryString(request);
         return token(form, authorizationHeader);
     }
 
-    ResponseEntity<TokenResponseBody> token(MultiValueMap<String, String> form, String authorizationHeader) {
+    ResponseEntity<TokenResponseBody> token(@Nullable MultiValueMap<String, String> form,
+            @Nullable String authorizationHeader) {
         OAuthOperationalState state = policy.effectiveState();
         if (state == OAuthOperationalState.OFF) {
             return ResponseEntity.notFound().build();
         }
-        rejectDuplicateParameters(form);
+        MultiValueMap<String, String> validatedForm = rejectDuplicateParameters(form);
         if (state == OAuthOperationalState.PAUSED
-                && Objects.equals(OAuthGrantType.AUTHORIZATION_CODE.wireValue(), form.getFirst("grant_type"))) {
+                && Objects.equals(OAuthGrantType.AUTHORIZATION_CODE.wireValue(), validatedForm.getFirst("grant_type"))) {
             LOG.info("oauth token rejected: grant_type={} error=temporarily_unavailable reason=oauth_paused",
                     OAuthGrantType.AUTHORIZATION_CODE.wireValue());
             throw new OAuthProtocolException(OAuthErrorCode.TEMPORARILY_UNAVAILABLE);
         }
-        ClientCredentials credentials = new ClientCredentials(authorizationHeader, form.getFirst("client_id"),
-                form.getFirst("client_secret"));
+        ClientCredentials credentials = new ClientCredentials(authorizationHeader, validatedForm.getFirst("client_id"),
+                validatedForm.getFirst("client_secret"));
         TokenOutcome outcome = tokens.exchange(new TokenRequest(
-                form.getFirst("grant_type"),
-                form.getFirst("code"),
-                form.getFirst("redirect_uri"),
-                form.getFirst("code_verifier"),
-                form.getFirst("refresh_token"),
-                form.getFirst("resource"),
-                form.getFirst("scope"),
+                validatedForm.getFirst("grant_type"),
+                validatedForm.getFirst("code"),
+                validatedForm.getFirst("redirect_uri"),
+                validatedForm.getFirst("code_verifier"),
+                validatedForm.getFirst("refresh_token"),
+                validatedForm.getFirst("resource"),
+                validatedForm.getFirst("scope"),
                 credentials,
                 policy.tokenPolicy()));
         return switch (outcome) {
@@ -92,7 +94,7 @@ public class OAuthTokenController {
                 OAuthErrorCode errorCode = OAuthErrorCode.fromProtocolError(rejected.error());
                 boolean challenge = hasBasicHeader(authorizationHeader) && errorCode == OAuthErrorCode.INVALID_CLIENT;
                 LOG.info("oauth token rejected: grant_type={} error={} challenge={}",
-                        knownGrantType(form.getFirst("grant_type")), errorCode.wireValue(), challenge);
+                        knownGrantType(validatedForm.getFirst("grant_type")), errorCode.wireValue(), challenge);
                 throw new OAuthProtocolException(errorCode, challenge);
             }
             case TokenOutcome.Issued issued -> ResponseEntity.ok()
@@ -110,23 +112,23 @@ public class OAuthTokenController {
     @PostMapping(path = "/oauth/revoke", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Void> revoke(
-            @RequestBody(required = false) MultiValueMap<String, String> form,
+            @RequestBody(required = false) @Nullable MultiValueMap<String, String> form,
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader,
             HttpServletRequest request) {
         rejectQueryString(request);
         return revoke(form, authorizationHeader);
     }
 
-    ResponseEntity<Void> revoke(MultiValueMap<String, String> form, String authorizationHeader) {
+    ResponseEntity<Void> revoke(@Nullable MultiValueMap<String, String> form, @Nullable String authorizationHeader) {
         if (policy.effectiveState() == OAuthOperationalState.OFF) {
             return ResponseEntity.notFound().build();
         }
-        rejectDuplicateParameters(form);
-        ClientCredentials credentials = new ClientCredentials(authorizationHeader, form.getFirst("client_id"),
-                form.getFirst("client_secret"));
+        MultiValueMap<String, String> validatedForm = rejectDuplicateParameters(form);
+        ClientCredentials credentials = new ClientCredentials(authorizationHeader, validatedForm.getFirst("client_id"),
+                validatedForm.getFirst("client_secret"));
         RevokeOutcome outcome = tokens.revoke(new RevokeRequest(
-                form.getFirst("token"),
-                form.getFirst("token_type_hint"),
+                validatedForm.getFirst("token"),
+                validatedForm.getFirst("token_type_hint"),
                 credentials,
                 policy.tokenPolicy()));
         return switch (outcome) {
@@ -143,27 +145,29 @@ public class OAuthTokenController {
         };
     }
 
-    private static void rejectQueryString(HttpServletRequest request) {
+    private static void rejectQueryString(@Nullable HttpServletRequest request) {
         if (request != null && request.getQueryString() != null) {
             LOG.info("oauth endpoint rejected: error=invalid_request reason=query_string_forbidden");
             throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
         }
     }
 
-    private static void rejectDuplicateParameters(MultiValueMap<String, String> form) {
+    private static MultiValueMap<String, String> rejectDuplicateParameters(
+            @Nullable MultiValueMap<String, String> form) {
         if (form == null) {
             LOG.info("oauth endpoint rejected: error=invalid_request reason=missing_form_body");
             throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
         }
         for (List<String> values : form.values()) {
-            if (values != null && values.size() > 1) {
+            if (values.size() > 1) {
                 LOG.info("oauth endpoint rejected: error=invalid_request reason=duplicate_form_parameter");
                 throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
             }
         }
+        return form;
     }
 
-    private static String knownGrantType(String grantType) {
+    private static String knownGrantType(@Nullable String grantType) {
         if (grantType == null || grantType.isBlank()) {
             return "missing";
         }
@@ -172,7 +176,7 @@ public class OAuthTokenController {
                 .orElse("other");
     }
 
-    private static boolean hasBasicHeader(String authorizationHeader) {
+    private static boolean hasBasicHeader(@Nullable String authorizationHeader) {
         return authorizationHeader != null && authorizationHeader.strip().regionMatches(true, 0, "Basic ", 0, 6);
     }
 }

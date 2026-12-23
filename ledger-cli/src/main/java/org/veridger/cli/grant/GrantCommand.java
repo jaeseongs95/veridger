@@ -21,9 +21,8 @@ import org.springframework.stereotype.Component;
 /**
  * {@code grant <author> <project> <scope>... [--note=<text>] [--expires=<ISO-8601 with Z or an offset>]}: issues one grant
  * per scope through {@code GrantService}, the service the admin web uses, and records {@code cli:<process user>} in the
- * owner's audit trail. The scopes are {@code read}, {@code issue}, {@code spec}, {@code task}, {@code deliverable} and
- * {@code verify}. Grants can be issued directly for any valid {@code <vendor>:<session_id>} author. An expiry without a
- * zone is refused by the ledger.
+ * owner's audit trail. The scopes are the tokens of {@code Scope}, one permission each. Grants can be issued directly for
+ * any valid {@code <vendor>:<session_id>} author. An expiry without a zone is refused by the ledger.
  */
 @Component
 public class GrantCommand implements Command {

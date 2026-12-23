@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.security.LoginAttempts;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * LGN-010: the global budget of credential checks on a ticker the test moves: the checks inside the budget
@@ -26,6 +28,7 @@ import org.springframework.util.unit.DataSize;
  * negative or wraps around), a success gives its count back, and concurrent checks cannot overshoot the budget. There is no
  * client and nothing is ever refused.
  */
+@VeridgerKind("UNIT")
 class LoginAttemptsTest {
 
     private static final Duration WINDOW = Duration.ofSeconds(60);
@@ -36,12 +39,13 @@ class LoginAttemptsTest {
     private final AtomicLong nanos = new AtomicLong();
     private final LongSupplier ticker = nanos::get;
 
-    private LoginAttempts attempts(int budget) {
+    private LoginAttempts attempts() {
         return new LoginAttempts(new LedgerAdminProperties("a-token-of-sixteen-chars", "an-agent-token-of-sixteen",
                 List.of("localhost"), DataSize.ofKilobytes(64), Path.of("/unused"), Path.of("/unused-drivers"),
-                new LedgerAdminProperties.Lockout(WINDOW, budget, DELAY), new LedgerAdminProperties.Oidc(null, null),
+                new LedgerAdminProperties.Lockout(WINDOW, BUDGET, DELAY), new LedgerAdminProperties.Oidc(null, null),
                 new LedgerAdminProperties.Mcp(null, Duration.ofSeconds(2)), null,
-                new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), null), ticker);
+                new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com", List.of("github.com"),
+                Path.of("update"), Duration.ofSeconds(10), "0.0.0", null)), ticker);
     }
 
     private static List<Duration> admitted(LoginAttempts attempts, int times) {
@@ -52,18 +56,20 @@ class LoginAttemptsTest {
         return delays;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0144")
     @Test
     @DisplayName("LGN-010: three checks are inside the budget (no delay), every check beyond it gets the delay, and nothing is refused")
     void lgn010_theBudgetDelaysAndNeverRefuses() {
-        LoginAttempts attempts = attempts(BUDGET);
+        LoginAttempts attempts = attempts();
 
         assertThat(admitted(attempts, 6)).containsExactly(Duration.ZERO, Duration.ZERO, Duration.ZERO, DELAY, DELAY, DELAY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0147")
     @Test
     @DisplayName("LGN-010: the window counts on the difference of the ticker: 59 s is still the window, 61 s starts a new one")
     void lgn010_theWindow() {
-        LoginAttempts attempts = attempts(BUDGET);
+        LoginAttempts attempts = attempts();
         admitted(attempts, 4);
 
         nanos.addAndGet(59 * SECOND);
@@ -72,29 +78,31 @@ class LoginAttemptsTest {
         assertThat(admitted(attempts, 4)).containsExactly(Duration.ZERO, Duration.ZERO, Duration.ZERO, DELAY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0145")
     @Test
     @DisplayName("LGN-010: a success gives one count back, never below none")
     void lgn010_aSuccessGivesACountBack() {
-        LoginAttempts attempts = attempts(BUDGET);
+        LoginAttempts attempts = attempts();
         admitted(attempts, 3);
 
         attempts.succeeded();
 
         assertThat(attempts.admit()).as("the count that was given back is used again").isEqualTo(Duration.ZERO);
         assertThat(attempts.admit()).isEqualTo(DELAY);
-        LoginAttempts fresh = attempts(BUDGET);
+        LoginAttempts fresh = attempts();
         fresh.succeeded();
         fresh.succeeded();
         assertThat(admitted(fresh, 4)).as("a success without a count does not make credit").containsExactly(Duration.ZERO,
                 Duration.ZERO, Duration.ZERO, DELAY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0148")
     @Test
     @DisplayName("LGN-010: a negative ticker, a window that ends exactly at 0 and a ticker that wraps around are windows like any other")
     void lgn010_negativeAndWrappingTickers() {
         for (long start : new long[] {-1_000 * SECOND, -60 * SECOND, Long.MAX_VALUE - 10 * SECOND}) {
             nanos.set(start);
-            LoginAttempts attempts = attempts(BUDGET);
+            LoginAttempts attempts = attempts();
 
             assertThat(admitted(attempts, 4)).as("start " + start).containsExactly(Duration.ZERO, Duration.ZERO,
                     Duration.ZERO, DELAY);
@@ -105,11 +113,12 @@ class LoginAttemptsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0146")
     @Test
     @DisplayName("LGN-010: 64 checks at the same moment: exactly the budget of them are not delayed (the count and the decision are one atomic step)")
     void lgn010_concurrentChecksCannotOvershootTheBudget() throws Exception {
         int threads = 64;
-        LoginAttempts attempts = attempts(BUDGET);
+        LoginAttempts attempts = attempts();
         CyclicBarrier together = new CyclicBarrier(threads);
         List<Duration> delays = new ArrayList<>();
         try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {

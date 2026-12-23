@@ -1,6 +1,12 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{sessions.title})}"></head>
+<!--/*@thymesVar id="activeSessions" type="java.util.List<org.veridger.application.admin.AdminSessionService.ActiveSessionView>"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="policy" type="org.veridger.application.admin.AdminSessionService.SessionPolicy"*/-->
+<!--/*@thymesVar id="policyForm" type="org.veridger.application.admin.SessionScreens.PolicyForm"*/-->
+<!--/*@thymesVar id="ttlDisplayUnitKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="ttlDisplayValue" type="java.lang.String"*/-->
+<head th:replace="~{fragments :: head(#{sessions.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('sessions')}"></th:block>
 <main id="main">
@@ -92,7 +98,7 @@
                 <span th:if="${s.current()}" class="badge badge-ACTIVE" th:text="#{sessions.active.currentBadge}">Current</span>
               </span>
             </td>
-            <td class="col-p1" role="cell"><span class="cell-label" th:text="#{sessions.active.method}">Sign-in method</span><span th:text="#{${'sessions.method.' + s.signInMethod()}}">Passkey</span></td>
+            <td class="col-p1" role="cell"><span class="cell-label" th:text="#{sessions.active.method}">Sign-in method</span><span th:text="${@labels.signInMethod(s.signInMethod().name())}">Passkey</span></td>
             <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{sessions.active.lastSeen}">Last seen</span><th:block th:replace="~{fragments :: time(${s.lastSeenAt()})}"></th:block></td>
             <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{sessions.active.expires}">Expires at</span><th:block th:replace="~{fragments :: time(${s.effectiveExpiresAt()})}"></th:block></td>
             <td class="num col-p3" role="cell"><span class="cell-label" th:text="#{sessions.active.created}">Signed in</span><th:block th:replace="~{fragments :: time(${s.createdAt()})}"></th:block></td>

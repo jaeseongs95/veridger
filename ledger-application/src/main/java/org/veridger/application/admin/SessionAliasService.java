@@ -4,6 +4,7 @@ package org.veridger.application.admin;
 
 import java.util.Comparator;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.domain.model.LedgerSession;
@@ -32,11 +33,6 @@ public class SessionAliasService {
     }
 
     @Transactional(readOnly = true)
-    public List<LedgerSession> sessions() {
-        return sessions.all();
-    }
-
-    @Transactional(readOnly = true)
     public List<LedgerSession> sessionsFor(List<String> authors) {
         return sessions.findByAuthors(authors);
     }
@@ -45,13 +41,13 @@ public class SessionAliasService {
      * Issues the grants and names the session. A grant to a listed session that has a name already may leave {@code name}
      * blank and keeps that name; a session that is new, deleted or without a name needs one.
      */
-    public void grant(GrantCommand command, String name, OwnerIdentity owner) {
-        if ((name == null || name.isBlank()) && named(command.author())) {
+    public void grant(GrantCommand command, @Nullable String name, OwnerIdentity owner) {
+        AuthorId author = Authors.of(command.author());
+        if ((name == null || name.isBlank()) && named(author.value())) {
             grants.grant(command, owner);
             return;
         }
         String alias = TextRule.SESSION_ALIAS.required(name);
-        AuthorId author = Authors.of(command.author());
         grants.grant(command, owner);
         save(author, alias, owner);
     }
@@ -62,7 +58,7 @@ public class SessionAliasService {
                 .filter(latest -> !latest.deleted() && latest.alias() != null).isPresent();
     }
 
-    public void rename(String author, String name, OwnerIdentity owner) {
+    public void rename(@Nullable String author, @Nullable String name, OwnerIdentity owner) {
         save(Authors.of(author), TextRule.SESSION_ALIAS.required(name), owner);
     }
 

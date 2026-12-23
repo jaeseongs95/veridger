@@ -6,16 +6,18 @@ A release note (``docs/release-notes/<version>.md``) links to the documents of t
 relative path is resolved against ``/releases/`` and does not name a version of the document. The text of the release page is
 the note with every such link replaced by ``https://github.com/<owner>/<repository>/blob/<tag>/<path>``.
 
+Usage::
+
     python3 release_notes_links.py docs/release-notes/12.0.0.md v12.0.0 [--repo owner/name] [-o output.md]
         [--published-at 2026-12-04T19:26:07Z]
 
 The script reads the note and writes the text for the release page (to standard output, or to the file of ``-o``). It uses the
-standard library only, so it runs on a developer PC as well as on the runner of the release workflow. A link that leaves the
-repository (more ``..`` than there are folders) is an error, so a broken link is never published.
+standard library only, so it runs on a developer PC as well as on the runner of the release workflow. A link that climbs
+above the root of the repository is an error, so a broken link is never published.
 
 The date of the title of a note is the UTC date on which the release is published. ``--published-at`` takes the time of
-publication that GitHub reports (``gh release view <tag> --json publishedAt -q .publishedAt``) and makes a title with another
-date an error, so the date of the note is checked against the published release before its text is written.
+publication that GitHub reports (``gh release view <tag> --json publishedAt -q .publishedAt``). A title with another date is
+then an error: the date of the note is checked against the published release before its text is written.
 """
 
 import argparse
@@ -34,7 +36,7 @@ SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 CODE_SPAN = re.compile(r"(`+)(?:(?!\1)[\s\S])*?\1(?!`)")
 # [id]: target "title": matched by the opening definition marker, followed by non-regex target scanning.
-REFERENCE_HEAD = re.compile(r"^ {0,3}\[[^\]\n]+\]:\s*")
+REFERENCE_HEAD = re.compile(r"^ {0,3}\[[^]\n]+]:\s*")
 # <a href="target"> and <img src="target"> inside a note
 HTML_ATTRIBUTE = re.compile(r"(?P<head>\b(?:href|src)\s*=\s*[\"'])(?P<target>[^\"']*)(?P<tail>[\"'])", re.IGNORECASE)
 # the first line of a note: # <product> <version> (<YYYY-MM-DD>)
@@ -43,6 +45,9 @@ TITLE = re.compile(r"# \S+ \d+\.\d+\.\d+ \((?P<date>\d{4}-\d{2}-\d{2})\)")
 
 class LinkError(ValueError):
     """A link of the note cannot be fixed to the tag: it points out of the repository."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
 
 
 def absolute_link(target: str, folder: str, tag: str, repository: str) -> str:

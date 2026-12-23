@@ -2,24 +2,23 @@
 
 package org.veridger.cli.deploy;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -30,33 +29,46 @@ import java.util.Objects;
 import java.util.Properties;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
+import org.springframework.boot.diagnostics.FailureAnalysis;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
-import org.springframework.core.io.FileSystemResource;
-import org.yaml.snakeyaml.error.YAMLException;
-import org.veridger.cli.StreamCliOutput;
+import org.springframework.core.io.ByteArrayResource;
+import org.veridger.attestation.Sha256Hex;
 import org.veridger.cli.TemporaryFile;
-import org.veridger.cli.secret.ConsoleSecretInput;
 import org.veridger.cli.secret.SecretInput;
-import org.veridger.cli.secret.StandardInput;
-import org.veridger.cli.secret.StdinSecretInput;
 import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.cli.setup.AttachmentKeySetup;
+import org.veridger.database.driver.DatabaseVersionFailureAnalyzer;
+import org.veridger.database.driver.DriverDataSources;
+import org.veridger.database.driver.DriverLoader;
+import org.veridger.database.driver.DriverRegistration;
+import org.veridger.database.driver.LedgerJdbcProperties;
+import org.veridger.database.driver.RegisteredDriver;
 import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.SchemaProperties;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.files.AclAccess;
-import org.veridger.files.FileKind;
-import org.veridger.files.PosixAccess;
+import org.veridger.files.NewFile;
+import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PrivateFolder;
 import org.veridger.files.PrivateTemp;
 import org.veridger.files.WellKnownAccount;
+import org.yaml.snakeyaml.error.YAMLException;
 
-/** Internal commands used by the privileged host installers and updaters. The web service cannot read the migration files. */
+/**
+ * The work of {@code host-update} ({@link HostUpdateCommand}), the steps of the privileged host installers and updaters. The web
+ * service cannot read the migration files.
+ */
 public final class HostDatabaseUpdate {
     private static final String POSTGRES_DRIVER = "org.postgresql.Driver";
     private static final String MARKER = ".schema-updates";
     private static final String PRIVATE_DIR = "schema-update";
     private static final String SECRET = "owner-password";
+    private static final String DRIVER_JAR = "postgresql.jar";
     private static final Pattern DATABASE_NAME = Pattern.compile("/[A-Za-z0-9_.-]+");
     private static final Pattern SSL_MODE = Pattern.compile("sslmode=(disable|allow|prefer|require|verify-ca|verify-full)");
     private static final String INVALID_ENDPOINT = "Schema updates require a single-host PostgreSQL JDBC URL with an explicit database";
@@ -64,42 +76,33 @@ public final class HostDatabaseUpdate {
     private static final String ATTACHMENT_DIR_KEY = "ledger.attachments.directory";
     private static final String ATTACHMENT_KEY_DIR_KEY = "ledger.attachments.key-directory";
     private static final String ATTACHMENT_ACTIVE_KEY = "ledger.attachments.active-key-id";
+    private static final int COPY_BUFFER_BYTES = 16 * 1024;
     private static final int ATTACHMENT_KEY_BYTES = 32;
     private static final int ATTACHMENT_KEY_ID_BYTES = 8;
-    private static final long MAX_SETTINGS_BYTES = 1024L * 1024L;
+    private static final int MAX_SETTINGS_BYTES = 1024 * 1024;
+    /** The most the credentials file of the owner account may hold: one password and a line end. */
+    private static final int MAX_SECRET_BYTES = 64 * 1024;
     private static final SecureRandom KEY_RANDOM = new SecureRandom();
 
-    private enum Operation {
-        PROVISION("provision"),
-        PLAN("plan"),
-        BACKUP("backup"),
-        MIGRATE("migrate"),
-        INIT_ATTACHMENT_KEY("init-attachment-key");
-
-        private final String cliName;
-
-        Operation(String cliName) {
-            this.cliName = cliName;
-        }
-
-        static Operation read(String[] args) {
-            for (Operation operation : values()) {
-                if (args.length > 1 && Objects.equals(operation.cliName, args[1])) {
-                    return operation;
-                }
-            }
-            throw new IllegalArgumentException("Unknown host-update operation");
-        }
+    /** What an update needs: a schema migration, or only the jars. */
+    enum Plan {
+        MIGRATE,
+        JARS_ONLY
     }
 
     private record Database(String url, String appAccount, String schema) {
         private Database {
             endpoint(url);
-            if (!GrantApplier.isAccountName(appAccount) || (!schema.isEmpty() && !schema.matches("[a-z][a-z0-9_]{0,29}"))) {
+            if (!GrantApplier.isAccountName(appAccount) || !schema.matches(SchemaProperties.NAME_PATTERN)) {
                 throw new IllegalArgumentException("Invalid database application account or schema");
             }
         }
     }
+
+    /** The longest a backup of the database may take: pg_dump of a large ledger, far above the backup of a usual one. */
+    static final Duration BACKUP_LIMIT = Duration.ofHours(4);
+    /** The longest the schema migration may take, waits for locks included. */
+    static final Duration MIGRATION_LIMIT = Duration.ofHours(2);
 
     private record Configuration(Path directory, Database database, Path pgDump, String owner, String driverHash) {
         Path secret() {
@@ -110,66 +113,50 @@ public final class HostDatabaseUpdate {
     private HostDatabaseUpdate() {
     }
 
-    public static int run(String[] args) {
-        return run(args, StandardInput::ofProcess);
+    /**
+     * Whether the jars in {@code candidate} need a schema migration; when they do, the host must be provisioned for it and the
+     * database settings in {@code etc} must still be the ones it was provisioned with.
+     */
+    static Plan plan(Path lib, Path candidate, Path etc) throws IOException {
+        if (!UpdateMigrationCatalog.requiresMigration(lib, candidate)) {
+            return Plan.JARS_ONLY;
+        }
+        requireDatabaseMatch(load(lib).database(), readDatabase(etc));
+        return Plan.MIGRATE;
     }
 
-    static int run(String[] args, Supplier<InputStream> standardInput) {
-        return run(args, standardInput, new SystemHostAccounts(), PosixAccess::give);
-    }
-
-    static int run(String[] args, Supplier<InputStream> standardInput, HostAccounts accounts, PosixModeApplier posix) {
-        try {
-            switch (Operation.read(args)) {
-                case PROVISION -> {
-                    if (args.length != 9 && !(args.length == 10 && "--stdin".equals(args[9]))) {
-                        throw new IllegalArgumentException("Invalid host-update provision arguments");
-                    }
-                    SecretInput input = args.length == 10 ? new StdinSecretInput(standardInput.get()) : new ConsoleSecretInput();
-                    provision(Path.of(args[2]), Path.of(args[3]), Path.of(args[4]), Path.of(args[5]),
-                            args[6], args[7], args[8], input);
-                }
-                case PLAN -> {
-                    requireLength(args, 5);
-                    Path lib = Path.of(args[2]);
-                    boolean change = UpdateMigrationCatalog.requiresMigration(lib, Path.of(args[3]));
-                    if (change) {
-                        Configuration configuration = load(lib);
-                        requireDatabaseMatch(configuration.database(), readDatabase(Path.of(args[4])));
-                    }
-                    StreamCliOutput.hostUpdatePlan(change ? "MIGRATE" : "JARS_ONLY");
-                }
-                case BACKUP -> {
-                    requireLength(args, 4);
-                    backup(load(Path.of(args[2])), Path.of(args[3]));
-                }
-                case MIGRATE -> {
-                    requireLength(args, 5);
-                    migrate(load(Path.of(args[2])), Path.of(args[3]), Path.of(args[4]));
-                }
-                case INIT_ATTACHMENT_KEY -> {
-                    requireLength(args, 4);
-                    Path etc = Path.of(args[2]);
-                    initAttachmentKey(etc, args[3], FileKind.of(etc) == FileKind.POSIX, accounts, posix);
-                }
-            }
-            return 0;
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            return 1;
-        } catch (IOException | IllegalArgumentException | org.veridger.cli.FailureException failure) {
-            StreamCliOutput.hostUpdateFailure("host-update: " + failure.getMessage());
-            return 1;
+    /**
+     * Refuses the database server that the {@code migrate} of an update would refuse (too old, another product, or no connection),
+     * with the text of that refusal, while the services still run and nothing of the installation is changed.
+     */
+    static void requireServer(Path lib) throws IOException {
+        Configuration config = load(lib);
+        DriverRegistration driver = new DriverRegistration(config.directory().resolve(DRIVER_JAR), POSTGRES_DRIVER,
+                config.driverHash(), null);
+        LedgerJdbcProperties account = new LedgerJdbcProperties(config.database().url(), config.owner(), ownerPassword(config), 1,
+                driver);
+        try (RegisteredDriver registered = new DriverLoader().load(driver)) {
+            // the pool that migrate makes, for the checks it makes with it
+            DriverDataSources.create(registered, account, config.database().schema()).close();
+        } catch (InfrastructureException refused) {
+            FailureAnalysis tooOld = new DatabaseVersionFailureAnalyzer().analyze(refused);
+            throw new IOException(tooOld == null
+                    ? "The database server cannot be checked with the driver and the owner account of the host" : tooOld.getDescription(),
+                    refused);
         }
     }
 
-    private static void requireLength(String[] args, int count) {
-        if (args.length != count) {
-            throw new IllegalArgumentException("Invalid host-update arguments");
-        }
+    /** Writes a pg_dump of the database the host was provisioned for into {@code backup}. */
+    static void backup(Path lib, Path backup) throws IOException, InterruptedException {
+        backup(load(lib), backup);
     }
 
-    private static void provision(Path lib, Path etc, Path driver, Path pgDump, String owner, String expectedUrl,
+    /** Applies the schema files of the jars in {@code candidate} as the provisioned owner account; the log goes to {@code backup}. */
+    static void migrate(Path lib, Path candidate, Path backup) throws IOException, InterruptedException {
+        migrate(load(lib), candidate, backup);
+    }
+
+    static void provision(Path lib, Path etc, Path driver, Path pgDump, String owner, String expectedUrl,
             String expectedApp, SecretInput input) throws IOException {
         Database database = readDatabase(etc);
         if (!Objects.equals(expectedUrl, database.url()) || !Objects.equals(expectedApp, database.appAccount())) {
@@ -191,93 +178,101 @@ public final class HostDatabaseUpdate {
             }
             Path directory = protect(lib.resolve(PRIVATE_DIR));
             Files.deleteIfExists(lib.resolve(MARKER));
-            Path pinnedDriver = directory.resolve("postgresql.jar");
-            replacePrivateFile(pinnedDriver, out -> {
+            Path pinnedDriver = directory.resolve(DRIVER_JAR);
+            // the digest of the bytes that are written, not of a file that is read again
+            String driverHash = Sha256Hex.stream(digest -> replacePrivateFile(pinnedDriver, out -> {
                 try (var source = Files.newInputStream(driver)) {
-                    source.transferTo(out);
+                    byte[] buffer = new byte[COPY_BUFFER_BYTES];
+                    for (int read = source.read(buffer); read >= 0; read = source.read(buffer)) {
+                        digest.update(buffer, 0, read);
+                        out.write(buffer, 0, read);
+                    }
                 }
-            });
+            }));
             var properties = new Properties();
             properties.setProperty("url", database.url());
             properties.setProperty("appAccount", database.appAccount());
             properties.setProperty("schema", database.schema());
             properties.setProperty("owner", owner);
             properties.setProperty("pgDump", pgDump.toString());
-            properties.setProperty("driverHash", HexFormat.of().formatHex(
-                    java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(pinnedDriver))));
+            properties.setProperty("driverHash", driverHash);
             replacePrivateFile(directory.resolve("settings.properties"), out -> properties.store(out, null));
             replacePrivateFile(directory.resolve(SECRET), out -> {
                 var writer = new java.io.OutputStreamWriter(out, java.nio.charset.StandardCharsets.UTF_8);
                 writer.append(CharBuffer.wrap(secret)).append('\n');
                 writer.flush();
             });
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
         } finally {
             Arrays.fill(secret, '\0');
         }
     }
 
-    @FunctionalInterface
-    private interface FileContent {
-        void write(OutputStream output) throws IOException;
+    private static void replacePrivateFile(Path target, PinnedDirectory.Content content) throws IOException {
+        Path directory = target.getParent();
+        writePinned(directory, target.getFileName().toString(), privateFile(directory), content);
     }
 
-    private static void replacePrivateFile(Path target, FileContent content) throws IOException {
-        try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(target.getParent(), "private-", ".tmp"))) {
-            Path temporary = temp.path();
-            try (var output = Files.newOutputStream(temporary)) {
-                content.write(output);
+    /** A file that this account alone can use; where there are ACLs, SYSTEM and the administrators can as well. */
+    private static NewFile privateFile(Path directory) throws IOException {
+        NewFile ownerOnly = NewFile.ownerOnly(directory);
+        NewFile.Protection own = ownerOnly.protection();
+        if (own == null) {
+            return ownerOnly;
+        }
+        var accounts = new SystemHostAccounts();
+        var fileSystem = directory.getFileSystem();
+        var entries = List.of(
+                WindowsAccess.allow(accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM), WindowsAccess.FULL, false),
+                WindowsAccess.allow(accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS), WindowsAccess.FULL, false),
+                WindowsAccess.allow(new SystemProcessUser().current(fileSystem), WindowsAccess.FULL, false));
+        return ownerOnly.protectedBy(new NewFile.Protection() {
+            @Override
+            public FileAttribute<?>[] fileAttributes() {
+                return own.fileAttributes();
             }
-            if (FileKind.of(temporary) == FileKind.ACL) {
-                var accounts = new SystemHostAccounts();
-                var fileSystem = temporary.getFileSystem();
-                var system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
-                var admins = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
-                var process = new SystemProcessUser().current(fileSystem);
-                AclAccess.set(temporary, List.of(
-                        WindowsAccess.allow(system, WindowsAccess.FULL, false),
-                        WindowsAccess.allow(admins, WindowsAccess.FULL, false),
-                        WindowsAccess.allow(process, WindowsAccess.FULL, false)));
+
+            @Override
+            public void settle(Path created) throws IOException {
+                own.settle(created);
+                AclAccess.set(created, entries);
             }
-            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            temp.moved();
+        });
+    }
+
+    /** Writes a file through its pinned folder: the {@link PosixFileWriter} of a real host. */
+    static void writePinned(Path directory, String name, NewFile file, PinnedDirectory.Content content) throws IOException {
+        try (PinnedDirectory folder = PinnedDirectory.open(directory)) {
+            folder.writeAtomic(name, file, content);
         }
     }
 
     private static Configuration load(Path lib) throws IOException {
+        // the folders are checked as given, before a parent reference is dropped, so that a link followed by one is seen
+        // (PathGuards)
+        try {
+            PathGuards.requireNoLinkAncestors(lib);
+        } catch (IOException refused) {
+            throw new IOException("Refused symbolic link ancestor for installation path", refused);
+        }
+        refuseLink(lib, "Refused a link at the installation directory");
         Path normalizedLib = lib.toAbsolutePath().normalize();
-        requireNoLinkAncestors(normalizedLib, "installation");
-        if (isReparseOrLink(normalizedLib)) {
-            throw new IOException("Refused a link at the installation directory");
-        }
         Path marker = normalizedLib.resolve(MARKER);
-        if (isReparseOrLink(marker)) {
-            throw new IOException("Refused a link at the schema migration marker");
-        }
+        refuseLink(marker, "Refused a link at the schema migration marker");
         if (!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Automatic schema migration is not configured on the host");
         }
         Path directory = normalizedLib.resolve(PRIVATE_DIR);
         requirePlainDirectory(directory, "private update");
         Path settingsFile = directory.resolve("settings.properties");
-        if (isReparseOrLink(settingsFile) || !Files.isRegularFile(settingsFile, LinkOption.NOFOLLOW_LINKS)
-                || Files.size(settingsFile) > MAX_SETTINGS_BYTES) {
-            throw new IOException("Refused unsafe host migration settings file");
-        }
         var properties = new Properties();
-        try (var file = Files.newInputStream(settingsFile, LinkOption.NOFOLLOW_LINKS)) {
-            properties.load(file);
-        }
+        properties.load(new ByteArrayInputStream(readSettings(settingsFile, "Refused unsafe host migration settings file")));
         Database database = new Database(properties.getProperty("url"), properties.getProperty("appAccount"),
-                properties.getProperty("schema", ""));
+                properties.getProperty("schema", SchemaProperties.DEFAULT_NAME));
         Path pgDump = Path.of(properties.getProperty("pgDump", ""));
         requirePgDump(pgDump);
         String owner = properties.getProperty("owner");
         Path secretFile = directory.resolve(SECRET);
-        if (isReparseOrLink(secretFile)) {
-            throw new IOException("Refused a link at the host migration credentials");
-        }
+        refuseLink(secretFile, "Refused a link at the host migration credentials");
         if (!GrantApplier.isAccountName(owner) || owner.equalsIgnoreCase(database.appAccount())
                 || !Files.isRegularFile(secretFile, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Host schema migration credentials are incomplete");
@@ -292,15 +287,13 @@ public final class HostDatabaseUpdate {
     }
 
     private static Path protect(Path directory) throws IOException {
+        try {
+            PathGuards.requireNoLinkAncestors(directory);
+            PathGuards.readPlainIfPresent(directory);
+        } catch (IOException refused) {
+            throw new IOException("Refused a link at the private update directory", refused);
+        }
         Path normalized = directory.toAbsolutePath().normalize();
-        if (isReparseOrLink(normalized)) {
-            throw new IOException("Refused a link at the private update directory");
-        }
-        for (Path cursor = normalized.getParent(); cursor != null; cursor = cursor.getParent()) {
-            if (isReparseOrLink(cursor)) {
-                throw new IOException("Refused a link at the private update directory");
-            }
-        }
         Path parent = normalized.getParent();
         if (Files.exists(normalized, LinkOption.NOFOLLOW_LINKS)
                 && (parent == null
@@ -311,30 +304,25 @@ public final class HostDatabaseUpdate {
         }
         // POSIX: created rwx------ and refused when group or other reach it; ACLs: SYSTEM, the Administrators and this process
         // account alone (the accounts are looked up only on such a file system)
-        if (PrivateFolder.ensure(normalized, fileSystem -> {
-            var accounts = new SystemHostAccounts();
-            var system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
-            var admins = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
-            var process = new SystemProcessUser().current(fileSystem);
-            return WindowsAccess.closedWith(system, admins, process, WindowsAccess.FULL);
-        }).isPresent()) {
+        if (PrivateFolder.ensure(normalized, WindowsAccess::closedToThisProcess).isPresent()) {
             throw new IOException("Private update directory must have mode 0700");
         }
         return normalized;
     }
 
-    private static boolean isReparseOrLink(Path path) throws IOException {
+    /** Refuses {@code path} with {@code refusal} when it is a symbolic link or a reparse point ({@link PathGuards}). */
+    private static void refuseLink(Path path, String refusal) throws IOException {
         try {
-            BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            return attrs.isSymbolicLink() || attrs.isOther();
-        } catch (NoSuchFileException missing) {
-            return false;
+            PathGuards.readPlainIfPresent(path);
+        } catch (FileSystemException link) {
+            throw new IOException(refusal, link);
         }
     }
 
+    /** Writes a file with the owner, the group and the mode of a Linux host ({@link #writePinned} but in a test). */
     @FunctionalInterface
-    interface PosixModeApplier {
-        void apply(Path path, String mode, UserPrincipal owner, GroupPrincipal group) throws IOException;
+    interface PosixFileWriter {
+        void write(Path directory, String name, NewFile file, PinnedDirectory.Content content) throws IOException;
     }
 
     /**
@@ -344,14 +332,14 @@ public final class HostDatabaseUpdate {
      * with service-group read access (mode {@code 0640}). Idempotent: does nothing when an active key id is already set or
      * when attachments are not configured.
      */
-    static String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, HostAccounts accounts,
-            PosixModeApplier posix) throws IOException {
+    static @Nullable String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, @Nullable HostAccounts accounts,
+            @Nullable PosixFileWriter posix) throws IOException {
         return initAttachmentKey(etc, serviceAccount, isPosix, accounts, posix, HostDatabaseUpdate::randomKeyId);
     }
 
-    static String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, HostAccounts accounts,
-            PosixModeApplier posix, Supplier<String> keyIdGenerator) throws IOException {
-        if (serviceAccount == null || serviceAccount.isBlank()) {
+    static @Nullable String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, @Nullable HostAccounts accounts,
+            @Nullable PosixFileWriter posix, Supplier<String> keyIdGenerator) throws IOException {
+        if (serviceAccount.isBlank()) {
             throw new IllegalArgumentException("Service account name is required");
         }
         requirePlainDirectory(etc, "settings");
@@ -366,22 +354,25 @@ public final class HostDatabaseUpdate {
         if (directoryValue == null || directoryValue.isBlank() || keyDirValue == null || keyDirValue.isBlank()) {
             return null;
         }
-        Path attachmentDir = Path.of(directoryValue).toAbsolutePath().normalize();
-        Path keyDir = Path.of(keyDirValue).toAbsolutePath().normalize();
-        if (keyDir.startsWith(attachmentDir)) {
+        Path keyDir = settingsPath(keyDirValue, "attachment key");
+        requirePlainDirectory(keyDir, "attachment key");
+        Path attachmentDir = settingsPath(directoryValue, "attachment");
+        // the attachments may lie behind a link (another disk), so the folders themselves are compared and not the names alone
+        boolean behindALink = Files.exists(attachmentDir) && keyDir.toRealPath().startsWith(attachmentDir.toRealPath());
+        if (keyDir.startsWith(attachmentDir) || behindALink) {
             throw new IOException("Attachment key directory must not be inside the attachment directory");
         }
-        requirePlainDirectory(keyDir, "attachment key");
 
-        UserPrincipal serviceUser = isPosix ? accounts.user(etc.getFileSystem(), serviceAccount) : null;
-        GroupPrincipal serviceGroup = isPosix ? accounts.group(etc.getFileSystem(), serviceAccount) : null;
+        UserPrincipal serviceUser = isPosix ? Objects.requireNonNull(accounts).user(etc.getFileSystem(), serviceAccount) : null;
+        GroupPrincipal serviceGroup = isPosix ? Objects.requireNonNull(accounts).group(etc.getFileSystem(), serviceAccount) : null;
 
         String keyId = keyIdGenerator.get();
         Path keyTarget = keyDir.resolve(keyId);
-        if (isReparseOrLink(keyTarget) || Files.exists(keyTarget, LinkOption.NOFOLLOW_LINKS)) {
+        refuseLink(keyTarget, "Attachment key target already exists");
+        if (Files.exists(keyTarget, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Attachment key target already exists");
         }
-        writeAttachmentKeyFile(keyDir, keyTarget, isPosix, serviceUser, serviceGroup, posix);
+        writeAttachmentKeyFile(keyDir, keyId, isPosix, serviceUser, serviceGroup, posix);
         writeLocalYamlActiveKey(etc, keyId, isPosix, serviceGroup, posix);
         return keyId;
     }
@@ -392,80 +383,77 @@ public final class HostDatabaseUpdate {
         return "key-" + HexFormat.of().formatHex(idBytes);
     }
 
-    private static void requirePlainDirectory(Path directory, String label) throws IOException {
-        Path normalized = directory.toAbsolutePath().normalize();
-        if (isReparseOrLink(normalized) || !Files.isDirectory(normalized, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IOException("Refused missing or non-directory " + label + " path");
+    /**
+     * The absolute path of a folder that the settings name, checked as it is written there and normalized only then
+     * ({@link PathGuards#userPath}); the refusal says why without the path.
+     */
+    private static Path settingsPath(String value, String label) throws IOException {
+        try {
+            return PathGuards.userPath(value).toAbsolutePath().normalize();
+        } catch (InvalidPathException refused) {
+            throw new IOException("Refused " + label + " path: " + refused.getReason(), refused);
         }
-        requireNoLinkAncestors(normalized, label);
     }
 
-    private static void requireNoLinkAncestors(Path normalized, String label) throws IOException {
-        for (Path cursor = normalized.getParent(); cursor != null; cursor = cursor.getParent()) {
-            if (isReparseOrLink(cursor)) {
-                throw new IOException("Refused symbolic link ancestor for " + label + " path");
-            }
+    private static void requirePlainDirectory(Path directory, String label) throws IOException {
+        // every folder from the root down to the directory itself, walked as given (PathGuards.requirePlainDirectories); the
+        // refusal says why (missing, a link or reparse point, not a folder) without the path
+        try {
+            PathGuards.requirePlainDirectories(directory, true);
+        } catch (NoSuchFileException missing) {
+            throw new IOException("Refused missing " + label + " path", missing);
+        } catch (FileSystemException refused) {
+            throw new IOException("Refused " + label + " path: " + refused.getReason(), refused);
         }
     }
 
     private static boolean isRegularSettingsFile(Path file) throws IOException {
-        if (isReparseOrLink(file)) {
-            throw new IOException("Refused unsafe database settings file");
-        }
-        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
-            return false;
-        }
-        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > MAX_SETTINGS_BYTES) {
-            throw new IOException("Refused unsafe database settings file");
-        }
-        return true;
+        refuseLink(file, "Refused unsafe database settings file");
+        return Files.exists(file, LinkOption.NOFOLLOW_LINKS);
     }
 
-    private static void writeAttachmentKeyFile(Path keyDir, Path target, boolean isPosix, UserPrincipal serviceUser,
-            GroupPrincipal serviceGroup, PosixModeApplier posix) throws IOException {
+    /**
+     * The bytes of a settings file, read as the plain file it names ({@link PathGuards#readPlainFile}): never through a link,
+     * never more than {@link #MAX_SETTINGS_BYTES}, and never a file swapped in between a check and the read.
+     */
+    private static byte[] readSettings(Path file, String refusal) throws IOException {
+        try {
+            return PathGuards.readPlainFile(file, MAX_SETTINGS_BYTES);
+        } catch (IOException refused) {
+            throw new IOException(refusal, refused);
+        }
+    }
+
+    private static void writeAttachmentKeyFile(Path keyDir, String keyId, boolean isPosix, @Nullable UserPrincipal serviceUser,
+            @Nullable GroupPrincipal serviceGroup, @Nullable PosixFileWriter posix) throws IOException {
         byte[] keyBytes = new byte[ATTACHMENT_KEY_BYTES];
         KEY_RANDOM.nextBytes(keyBytes);
-        try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(keyDir, ".key-", ".tmp"))) {
-            Path temporary = temp.path();
-            try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-                ByteBuffer buffer = ByteBuffer.wrap(keyBytes);
-                while (buffer.hasRemaining()) {
-                    channel.write(buffer);
-                }
-                channel.force(true);
-            }
+        try {
             if (isPosix) {
-                posix.apply(temporary, "rw-------", serviceUser, serviceGroup);
+                Objects.requireNonNull(posix).write(keyDir, keyId, NewFile.of(NewFileMode.PRIVATE)
+                        .ownedBy(serviceUser, serviceGroup).over(NewFile.Existing.NOTHING), out -> out.write(keyBytes));
+            } else {
+                writePinned(keyDir, keyId, NewFile.ownerOnly(keyDir).over(NewFile.Existing.NOTHING), out -> out.write(keyBytes));
             }
-            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
-            temp.moved();
         } finally {
             Arrays.fill(keyBytes, (byte) 0);
         }
     }
 
-    private static void writeLocalYamlActiveKey(Path etc, String keyId, boolean isPosix, GroupPrincipal serviceGroup,
-            PosixModeApplier posix) throws IOException {
+    private static void writeLocalYamlActiveKey(Path etc, String keyId, boolean isPosix, @Nullable GroupPrincipal serviceGroup,
+            @Nullable PosixFileWriter posix) throws IOException {
         Path localFile = etc.resolve(LOCAL_YAML);
         String existingContent = isRegularSettingsFile(localFile)
-                ? Files.readString(localFile, StandardCharsets.UTF_8)
+                ? StandardCharsets.UTF_8.decode(ByteBuffer.wrap(readSettings(localFile, "Refused unsafe database settings file")))
+                        .toString()
                 : null;
         String content = AttachmentKeySetup.formatLocalYamlWithActiveKey(existingContent, keyId);
-        try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(etc, ".local-yaml-", ".tmp"))) {
-            Path temporary = temp.path();
-            byte[] encoded = content.getBytes(StandardCharsets.UTF_8);
-            try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-                ByteBuffer buffer = ByteBuffer.wrap(encoded);
-                while (buffer.hasRemaining()) {
-                    channel.write(buffer);
-                }
-                channel.force(true);
-            }
-            if (isPosix) {
-                posix.apply(temporary, "rw-r-----", null, serviceGroup);
-            }
-            Files.move(temporary, localFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            temp.moved();
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        if (isPosix) {
+            Objects.requireNonNull(posix).write(etc, LOCAL_YAML, NewFile.of(NewFileMode.GROUP_READABLE).ownedBy(null, serviceGroup),
+                    out -> out.write(bytes));
+        } else {
+            writePinned(etc, LOCAL_YAML, NewFile.ownerOnly(etc), out -> out.write(bytes));
         }
     }
 
@@ -473,7 +461,7 @@ public final class HostDatabaseUpdate {
         var keys = List.of("ledger.jdbc.url", "ledger.jdbc.username", "ledger.schema.name");
         Properties properties = readSettingsProperties(settings, keys);
         return new Database(properties.getProperty(keys.get(0)), properties.getProperty(keys.get(1)),
-                properties.getProperty(keys.get(2), ""));
+                properties.getProperty(keys.get(2), SchemaProperties.DEFAULT_NAME));
     }
 
     private static Properties readSettingsProperties(Path settings, List<String> keys) throws IOException {
@@ -501,7 +489,7 @@ public final class HostDatabaseUpdate {
     private static List<PropertySource<?>> loadYamlDocuments(String name, Path file, YamlPropertySourceLoader loader)
             throws IOException {
         try {
-            return loader.load(name, new FileSystemResource(file));
+            return loader.load(name, new ByteArrayResource(readSettings(file, "Refused unsafe database settings file"), name));
         } catch (YAMLException invalid) {
             throw new IOException("Invalid YAML syntax in " + name
                     + "; fix the YAML settings file before running automatic schema updates", invalid);
@@ -585,7 +573,7 @@ public final class HostDatabaseUpdate {
         }
     }
 
-    private static URI endpoint(String jdbcUrl) {
+    private static URI endpoint(@Nullable String jdbcUrl) {
         if (jdbcUrl == null || !jdbcUrl.startsWith("jdbc:postgresql://")) {
             throw new IllegalArgumentException(INVALID_ENDPOINT);
         }
@@ -612,19 +600,7 @@ public final class HostDatabaseUpdate {
         Path dump = backup.resolve("database.dump");
         try (TemporaryFile passGuard = new TemporaryFile(PrivateTemp.file(config.directory(), "private-", ".tmp"))) {
             Path passFile = passGuard.path();
-            Path secretFile = config.secret();
-            if (isReparseOrLink(secretFile) || !Files.isRegularFile(secretFile, LinkOption.NOFOLLOW_LINKS)) {
-                throw new IOException("Refused unsafe host migration credentials");
-            }
-            String secret;
-            try (var in = Files.newInputStream(secretFile, LinkOption.NOFOLLOW_LINKS)) {
-                secret = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(in.readAllBytes())).toString();
-            }
-            String password = stripSingleTrailingNewline(secret);
-            if (password.isEmpty()) {
-                throw new IOException("Host schema migration credentials are incomplete");
-            }
-            String line = formatPgpassLine(host, port, name, config.owner(), password);
+            String line = formatPgpassLine(host, port, name, config.owner(), ownerPassword(config));
             try (var writer = Files.newBufferedWriter(passFile)) {
                 writer.append(line).append('\n');
             }
@@ -636,11 +612,26 @@ public final class HostDatabaseUpdate {
             if (db.getRawQuery() != null) {
                 environment.put("PGSSLMODE", db.getRawQuery().substring("sslmode=".length()));
             }
-            HostUpdateProcess.backup(arguments, environment, backup.resolve("backup.log"));
+            HostUpdateProcess.backup(arguments, environment, backup.resolve("backup.log"), BACKUP_LIMIT);
             if (Files.size(dump) == 0) {
                 throw new IOException("PostgreSQL backup is empty");
             }
         }
+    }
+
+    private static String ownerPassword(Configuration config) throws IOException {
+        String secret;
+        try {
+            secret = StandardCharsets.UTF_8
+                    .decode(ByteBuffer.wrap(PathGuards.readPlainFile(config.secret(), MAX_SECRET_BYTES))).toString();
+        } catch (IOException refused) {
+            throw new IOException("Refused unsafe host migration credentials", refused);
+        }
+        String password = stripSingleTrailingNewline(secret);
+        if (password.isEmpty()) {
+            throw new IOException("Host schema migration credentials are incomplete");
+        }
+        return password;
     }
 
     static String stripSingleTrailingNewline(String raw) {
@@ -673,14 +664,13 @@ public final class HostDatabaseUpdate {
                 "--ledger.secrets.home=" + config.directory().toString().replace('\\', '/'),
                 "--ledger.jdbc.url=" + config.database().url(),
                 "--ledger.jdbc.username=" + config.database().appAccount(),
-                "--ledger.jdbc.pool-size=2", "--ledger.jdbc.driver.jar=" + config.directory().resolve("postgresql.jar"),
+                "--ledger.jdbc.pool-size=2", "--ledger.jdbc.driver.jar=" + config.directory().resolve(DRIVER_JAR),
                 "--ledger.jdbc.driver.class-name=" + POSTGRES_DRIVER,
                 "--ledger.jdbc.driver.sha256=" + Objects.requireNonNull(config.driverHash()), "migrate",
-                "--owner-account=" + config.owner(), "--app-account=" + config.database().appAccount(), "--stdin"));
-        if (!config.database().schema().isEmpty()) {
-            arguments.add("--ledger.schema.name=" + config.database().schema());
-        }
-        HostUpdateProcess.migrate(arguments, config.directory(), config.secret(), backup.resolve("migration.log"));
+                "--owner-account=" + config.owner(), "--app-account=" + config.database().appAccount(),
+                "--ledger.schema.name=" + config.database().schema(), "--stdin"));
+        HostUpdateProcess.migrate(arguments, config.directory(), config.secret(), backup.resolve("migration.log"),
+                MIGRATION_LIMIT);
     }
 
     static Path currentJava(String javaHome) {

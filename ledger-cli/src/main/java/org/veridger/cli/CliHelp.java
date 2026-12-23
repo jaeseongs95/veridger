@@ -4,15 +4,12 @@ package org.veridger.cli;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
-
-import org.springframework.context.i18n.LocaleContextHolder;
-import org.springframework.context.support.ResourceBundleMessageSource;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The answer to a command line that asks for help or for the version, given by the main method before the application starts:
@@ -45,7 +42,7 @@ public final class CliHelp {
      * @param commands its commands, in the order of the usage text
      * @param basenames the base names of its bundles, in the order of {@code spring.messages.basename}
      */
-    public record Program(String name, String version, List<? extends CommandName> commands, List<String> basenames) {
+    public record Program(String name, @Nullable String version, List<? extends CommandName> commands, List<String> basenames) {
 
         public Program {
             commands = List.copyOf(commands);
@@ -83,12 +80,8 @@ public final class CliHelp {
         if (!version && shown.isEmpty()) {
             return false;
         }
-        ResourceBundleMessageSource source = new ResourceBundleMessageSource();
-        source.setBasenames(program.basenames().toArray(String[]::new));
-        source.setDefaultEncoding("UTF-8");
-        source.setFallbackToSystemLocale(false);
-        Locale locale = LocaleContextHolder.getLocale();
-        UnaryOperator<String> messages = key -> source.getMessage(key, null, locale);
+        CliMessages bundle = CliMessages.of(program.basenames());
+        UnaryOperator<String> messages = bundle::get;
         if (version) {
             out.accept(program.name() + " " + Optional.ofNullable(program.version()).orElseGet(() -> messages.apply("version.unknown")));
         } else {
@@ -97,13 +90,10 @@ public final class CliHelp {
         return true;
     }
 
-    /**
-     * The usage text of these commands: the header of the program they belong to (the general header when there is none), then
-     * the line of each command in the given order.
-     */
+    /** The usage text of these commands: the header, then the line of each command in the given order. */
     public static String usageText(UnaryOperator<String> messages, List<? extends CommandName> shown) {
         List<String> lines = new ArrayList<>();
-        lines.add(messages.apply(shown.isEmpty() ? "usage.header" : shown.getFirst().usageHeaderKey()));
+        lines.add(messages.apply("usage.header"));
         for (CommandName command : shown) {
             lines.add(messages.apply(command.usageKey()));
         }

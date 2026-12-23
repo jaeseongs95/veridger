@@ -1,6 +1,16 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{oauth.consent.title})}"></head>
+<!--/*@thymesVar id="client" type="org.veridger.domain.model.OAuthClient"*/-->
+<!--/*@thymesVar id="consentForm" type="org.veridger.application.oauth.OAuthScreens.ConsentFormState"*/-->
+<!--/*@thymesVar id="consentPreset" type="org.veridger.application.oauth.OAuthScreens.ConsentPreset"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="presetLimit" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="presets" type="java.util.List<org.veridger.domain.model.GrantPreset>"*/-->
+<!--/*@thymesVar id="projects" type="java.util.List<org.veridger.application.read.CatalogService.ProjectView>"*/-->
+<!--/*@thymesVar id="redirectHost" type="java.lang.String"*/-->
+<!--/*@thymesVar id="scopes" type="java.util.List<org.veridger.domain.rule.Scope>"*/-->
+<head th:replace="~{fragments :: head(#{oauth.consent.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('oauth-flow')}"></th:block>
 <main id="main" class="narrow oauth-consent-page">
@@ -14,7 +24,7 @@
   <section class="card" aria-labelledby="oauth-client-summary-heading">
     <div class="card-header">
       <h2 id="oauth-client-summary-heading" th:text="${client.clientName()}">MCP Client</h2>
-      <span class="badge" th:text="#{${'oauth.regKind.' + client.registrationKind().name()}}">DCR</span>
+      <span class="badge" th:text="${@labels.oauthRegKind(client.registrationKind().name())}">DCR</span>
     </div>
     <th:block th:replace="~{oauth-entry :: requestFacts}"></th:block>
   </section>
@@ -66,6 +76,10 @@
 
       <th:block th:if="${!#lists.isEmpty(projects)}">
         <p class="hint" th:text="#{oauth.consent.projectsHint}">Optional: choose what this session may read or change in each project.</p>
+        <p class="alert alert-info" data-consent-keeps>
+          <span th:text="#{oauth.consent.keepsGrants}">Permissions the session already has stay as they are, with their expiry. Approval only adds the chosen ones it does not have, and takes none away.</span>
+          <a th:href="@{/grants}" target="_blank" rel="noopener" th:text="#{oauth.consent.revokeHere}">Take permissions away on Session grants (opens a new tab)</a>
+        </p>
         <!-- one group per project, closed unless it holds a kept choice, so that many projects do not push the decision away -->
         <div class="oauth-project-list">
           <fieldset th:each="p : ${projects}" class="scope-fieldset oauth-project"
@@ -81,33 +95,26 @@
                       th:attr="data-count-pattern=#{oauth.consent.projectChosen}"
                       th:text="#{oauth.consent.projectChosen(${chosen}, ${#lists.size(scopes)})}">0 of 13 chosen</span>
               </summary>
+              <div th:replace="~{preset-fragments :: picker(null, false)}"></div>
               <div class="preset-row">
                 <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
-                <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
-                <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
                 <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
-              </div>
-              <div th:if="${presets != null and !#lists.isEmpty(presets)}" class="custom-preset-strip">
-                <span class="custom-preset-label" th:text="#{grants.presets.customLabel}">Saved presets</span>
-                <button th:each="preset : ${presets}" type="button" class="secondary btn-sm custom-preset-btn"
-                        th:classappend="${preset.hasSensitiveScopes()} ? ' custom-preset-btn-sensitive'"
-                        th:attr="data-custom-preset-scopes=${preset.scopeTokensCsv()},data-custom-preset-name=${preset.name()},title=${preset.description()}">
-                  <span th:text="${preset.name()}">Preset</span>
-                  <span th:if="${preset.hasSensitiveScopes()}" class="sr-only" th:text="#{grants.presets.sensitiveBadge}">Sensitive</span>
-                </button>
+                <button type="button" class="secondary btn-sm" data-modal-open="modal-consent-preset"
+                        th:data-preset-project="${p.id()}" th:disabled="${#lists.size(presets) >= presetLimit}"
+                        th:text="#{grants.presets.saveCurrent}">Save current selection as preset</button>
               </div>
               <div class="scope-chip-grid oauth-scope-grid">
                 <div th:each="s : ${scopes}" class="scope-chip"
-                     th:classappend="${s.token() == 'verify' or s.token() == 'test_review' or s.token() == 'rule_publish' or s.token() == 'rule_propose'} ? ' scope-chip-sensitive' : ''">
+                     th:data-sensitive="${s.token() == 'verify' or s.token() == 'test_review' or s.token() == 'rule_publish' or s.token() == 'rule_propose'} ? 'true'">
                   <label class="scope-chip-control">
                     <input type="checkbox" name="projectScopes"
                            th:value="${p.id() + ':' + s.token()}"
                            th:checked="${consentForm.hasProjectScope(p.id(), s.token())}">
                     <span class="scope-chip-head">
-                      <span class="scope-chip-title" th:text="#{${'grants.scope.' + s.token()}}">Create issues</span>
+                      <span class="scope-chip-title" th:text="${@labels.scope(s.token())}">Create issues</span>
                       <span class="scope-chip-code" th:text="${s.token()}">issue_create</span>
                     </span>
-                    <span class="scope-chip-desc" th:text="#{${'grants.scope.desc.' + s.token()}}">Register new issues</span>
+                    <span class="scope-chip-desc" th:text="${@labels.scopeDesc(s.token())}">Register new issues</span>
                   </label>
                 </div>
               </div>
@@ -116,7 +123,7 @@
         </div>
         <div class="alert alert-warning" role="alert" data-rule-publish-warning hidden>
           <strong th:text="#{grants.warning.rulePublish.title}">Delegated work-rule publishing (rule_publish)</strong>
-          <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant standalone to a trusted session only.</p>
+          <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant it only to a session you trust, preferably not one that also writes the work.</p>
         </div>
         <div class="alert alert-warning" role="alert" data-rule-propose-warning hidden>
           <strong th:text="#{grants.warning.rulePropose.title}">Work-rule proposals (rule_propose)</strong>
@@ -136,6 +143,45 @@
       </div>
     </form>
   </section>
+
+  <!-- the choices of the consent form are sent along (oauth.js), so the page comes back with them; a form of its own, so that
+       Enter in the name saves the preset and never approves the connection -->
+  <dialog id="modal-consent-preset" class="modal-dialog modal-dialog-sm" th:attr="data-open-on-load=${consentPreset != null}"
+          aria-labelledby="modal-consent-preset-title" aria-describedby="modal-consent-preset-help">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="modal-consent-preset-title" th:text="#{grants.presets.editor.addTitle}">New permission preset</h2>
+        <p id="modal-consent-preset-help" class="hint" th:text="#{oauth.consent.presetHelp}">Saves the permissions chosen in this project. The connection is not approved yet, and your choices stay on the page.</p>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p th:if="${consentPreset != null and formErrorDetail != null}" class="alert alert-danger" role="alert"
+         th:text="${formErrorDetail}">Validation failed.</p>
+      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
+      <form id="consent-preset-form" method="post" th:action="@{/oauth/authorize/consent}" class="form-wide">
+        <input type="hidden" name="decision" value="preset">
+        <input type="hidden" id="consent-preset-project" name="presetProject" th:value="${consentPreset?.project()}">
+        <div class="form-field" th:with="nameError=${fieldErrors != null and fieldErrors.containsKey('presetName')}">
+          <label for="consent-preset-name" th:text="#{grants.presets.field.name}">Preset name</label>
+          <input id="consent-preset-name" name="presetName" type="text" required maxlength="80" autocomplete="off"
+                 th:placeholder="#{grants.presets.field.namePlaceholder}" th:value="${consentPreset?.name()}"
+                 th:aria-invalid="${nameError} ? 'true'" th:aria-describedby="${nameError} ? 'consent-preset-name-error'">
+          <p th:replace="~{fragments :: inputError('presetName', 'consent-preset-name-error')}">Not valid.</p>
+        </div>
+        <div class="modal-footer">
+          <div class="modal-footer-actions">
+            <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" th:text="#{grants.presets.submit.add}">Save preset</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
 </body>

@@ -2,6 +2,8 @@
 
 import base64
 import contextlib
+import http.client
+import inspect
 import io
 import json
 import os
@@ -11,6 +13,7 @@ import tempfile
 import unittest
 import urllib.error
 import urllib.parse
+import urllib.request
 from email.message import Message
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -25,10 +28,11 @@ BASE = "c" * 40
 PROJECT = "veridger-release"
 
 
-def svg(name):
+def svg(name, anchor=None):
     index = list(badges.BADGES).index(name)
     label = badges.BADGES[name][1]
-    return f'<svg xmlns="http://www.w3.org/2000/svg"><text>{label}</text><text>{VALUES[index]}</text></svg>'.encode()
+    text = f'<text text-anchor="{anchor}">' if anchor else "<text>"
+    return f'<svg xmlns="http://www.w3.org/2000/svg">{text}{label}</text>{text}{VALUES[index]}</text></svg>'.encode()
 
 
 class PublicationTest(unittest.TestCase):
@@ -48,7 +52,9 @@ class PublicationTest(unittest.TestCase):
         self.request = self.enterContext(patch.object(badges, "request", side_effect=self.response))
         self.latest = [{"key": "analysis", "revision": SHA}]
         self.gate = "OK"
+        self.task_changes: dict[str, object] = {}
         self.failure_metric = None
+        self.anchor = None
         self.queue = []
         self.current = {"id": "task", "analysisId": "analysis", "status": "SUCCESS"}
         self.measures = [
@@ -56,15 +62,20 @@ class PublicationTest(unittest.TestCase):
             for metric, value in zip(badges.BADGES.values(), MEASURES, strict=True)
         ]
 
+    def task(self) -> dict[str, object]:
+        """The analysis task that api/ce/task returns, with the fields a test changes."""
+        return {
+            "id": "task", "type": "REPORT", "analysisId": "analysis", "status": "SUCCESS", "componentKey": PROJECT,
+            **self.task_changes,
+        }
+
     def response(self, base, path, token, *, params, accept="application/json"):
+        self.assertEqual(self.sonar.base, base)
         match path:
             case "api/ce/task":
                 self.assertEqual(token, "analysis-token")
                 self.assertEqual(params, {"id": "task"})
-                return {"task": {
-                    "id": "task", "type": "REPORT", "analysisId": "analysis",
-                    "status": "SUCCESS", "componentKey": PROJECT,
-                }}
+                return {"task": self.task()}
             case "api/qualitygates/project_status":
                 self.assertEqual(params, {"analysisId": "analysis"})
                 return {"projectStatus": {"status": self.gate}}
@@ -89,9 +100,9 @@ class PublicationTest(unittest.TestCase):
                 name = next(name for name, metric in badges.BADGES.items() if metric[0] == params["metric"])
                 if name == self.failure_metric:
                     raise badges.BadgeError("Download failed.")
-                return svg(name)
+                return svg(name, self.anchor)
             case _:
-                self.fail("Unexpected endpoint")
+                raise self.failureException("Unexpected endpoint")
 
     def refresh(self):
         badges.refresh(self.sonar, self.github, "task", SHA, BASE, self.staging)
@@ -106,6 +117,21 @@ class PublicationTest(unittest.TestCase):
             self.assertEqual(Path(addition["path"]).name, f"{name}.svg")
             self.assertEqual(base64.b64decode(addition["contents"]), svg(name))
         self.assertEqual(list(self.checkout.iterdir()), [])
+
+    def test_text_anchor_left_is_stored_as_start(self):
+        self.anchor = "left"
+        self.refresh()
+        _, additions = self.github.publish.call_args.args
+        self.assertEqual(len(additions), 7)
+        for addition in additions:
+            stored = base64.b64decode(addition["contents"])
+            self.assertIn(b'text-anchor="start"', stored)
+            self.assertNotIn(b"left", stored)
+        for name in badges.BADGES:
+            (self.checkout / f"{name}.svg").write_bytes(svg(name, "start"))
+        self.github.publish.reset_mock()
+        self.refresh()
+        self.github.publish.assert_not_called()
 
     def test_only_changed_badge_is_published(self):
         for name in badges.BADGES:
@@ -151,9 +177,7 @@ class PublicationTest(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.request.reset_mock()
                 self.request.side_effect = None
-                self.request.return_value = {"task": {
-                    **self.response("", "api/ce/task", "analysis-token", params={"id": "task"})["task"], **changes,
-                }}
+                self.request.return_value = {"task": {**self.task(), **changes}}
                 with self.assertRaises(badges.BadgeError):
                     self.refresh()
                 self.request.assert_called_once()
@@ -255,13 +279,11 @@ class PublicationTest(unittest.TestCase):
 
     def test_current_task_of_a_branch_analysis_checks_the_latest_analysis_of_that_branch(self):
         def response(*args, **kwargs):
-            value = self.response(*args, **kwargs)
-            if args[1] == "api/ce/task":
-                value["task"]["branch"] = "retained"
             if args[1] == "api/project_analyses/search":
                 self.assertEqual(kwargs["params"]["branch"], "retained")
-            return value
+            return self.response(*args, **kwargs)
 
+        self.task_changes = {"branch": "retained"}
         self.request.side_effect = response
         self.assertEqual(self.sonar.current_task(SHA), "task")
         searched = [call for call in self.request.call_args_list if call.args[1] == "api/project_analyses/search"]
@@ -287,13 +309,11 @@ class PublicationTest(unittest.TestCase):
 
     def test_branch_and_analysis_id_are_both_checked(self):
         def response(*args, **kwargs):
-            value = self.response(*args, **kwargs)
-            if args[1] == "api/ce/task":
-                value["task"]["branch"] = "retained"
             if args[1] in ("api/project_analyses/search", "api/project_badges/measure", "api/measures/component"):
                 self.assertEqual(kwargs["params"]["branch"], "retained")
-            return value
+            return self.response(*args, **kwargs)
 
+        self.task_changes = {"branch": "retained"}
         self.request.side_effect = response
         self.refresh()
         self.github.publish.assert_called_once()
@@ -359,15 +379,22 @@ class ValidationTest(unittest.TestCase):
                 badges.readme_additions()
 
 
+class FakeResponse(io.BytesIO):
+    """The part of an HTTP response that ``request`` reads: a status, headers and a body."""
+
+    def __init__(self, content_type: str, content: bytes):
+        super().__init__(content)
+        self.status = 200
+        self.headers = Message()
+        self.headers["Content-Type"] = content_type
+
+
 class HttpRequestTest(unittest.TestCase):
     BASE = "https://sonar.example.invalid"
 
-    def response(self, content_type, content):
-        response = io.BytesIO(content)
-        response.status = 200
-        response.headers = Message()
-        response.headers["Content-Type"] = content_type
-        return response
+    @staticmethod
+    def response(content_type: str, content: bytes) -> FakeResponse:
+        return FakeResponse(content_type, content)
 
     def test_json_post_encodes_payload_and_sends_authorization_header(self):
         response = self.response("application/json; charset=utf-8", b'{"ok":true}')
@@ -394,7 +421,7 @@ class HttpRequestTest(unittest.TestCase):
             with self.assertRaisesRegex(badges.BadgeError, r"^api returned an unexpected response\.$"):
                 badges.request(self.BASE, "api/task", "test-token")
         for failure, message in (
-            (urllib.error.HTTPError(self.BASE, 403, "sensitive response", {}, None), "api request failed (HTTP 403)."),
+            (urllib.error.HTTPError(self.BASE, 403, "sensitive response", Message(), None), "api request failed (HTTP 403)."),
             (urllib.error.URLError("sensitive URL"), "api request could not be completed."),
         ):
             with self.subTest(failure=type(failure)), patch.object(badges.HTTP, "open", side_effect=failure):
@@ -403,8 +430,14 @@ class HttpRequestTest(unittest.TestCase):
                 self.assertEqual(str(error.exception), message)
 
     def test_redirects_are_not_followed(self):
-        handler = badges.NoRedirect()
-        self.assertIsNone(handler.redirect_request(None, None, 302, "", {}, "https://other.invalid"))
+        request = urllib.request.Request(f"{self.BASE}/api/task")
+        headers = http.client.HTTPMessage()
+        headers["Location"] = "https://other.invalid"
+        for status in (301, 302, 303, 307, 308):
+            with self.subTest(status=status), self.assertRaises(urllib.error.HTTPError) as refused:
+                badges.HTTP.error("https", request, io.BytesIO(), status, "Found", headers)
+            self.assertEqual(refused.exception.code, status)
+            refused.exception.close()
 
 
 class CliTest(unittest.TestCase):
@@ -491,5 +524,5 @@ class CliTest(unittest.TestCase):
         for env, action, message in cases:
             with self.subTest(message=message), patch.dict(os.environ, env, clear=True):
                 with patch.object(sys, "argv", ["script", action]), self.assertRaises(SystemExit) as error:
-                    runpy.run_path(badges.__file__, run_name="__main__")
+                    runpy.run_path(inspect.getfile(badges), run_name="__main__")
                 self.assertEqual(error.exception.code, message)

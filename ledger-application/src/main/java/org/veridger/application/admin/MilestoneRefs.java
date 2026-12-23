@@ -4,6 +4,7 @@ package org.veridger.application.admin;
 
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.error.LookupCode;
@@ -38,7 +39,7 @@ public class MilestoneRefs {
      *         current name of the milestone of that id
      * @throws LookupException NOT_FOUND when no milestone of the project has that id or name
      */
-    public MilestoneService.Milestone require(String project, String rawId, String rawName) {
+    public MilestoneService.Milestone require(String project, @Nullable String rawId, @Nullable String rawName) {
         String id = MilestoneIds.optional(rawId);
         String name = TextRule.MILESTONE_NAME.optional(rawName);
         if (id == null && name == null) {

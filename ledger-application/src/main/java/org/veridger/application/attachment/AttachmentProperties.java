@@ -2,11 +2,11 @@
 
 package org.veridger.application.attachment;
 
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -39,12 +39,11 @@ import org.springframework.validation.annotation.Validated;
  */
 @Validated
 @ConfigurationProperties(prefix = "ledger.attachments")
-public record AttachmentProperties(@NotNull Path directory, @NotNull Path keyDirectory,
-        @Pattern(regexp = "[A-Za-z0-9._-]{1,64}") String activeKeyId,
-        @DefaultValue("64MB") DataSize maxFileBytes, @DefaultValue("512MB") DataSize stagingBudgetBytes,
-        @DefaultValue("10GB") DataSize attachmentBudgetBytes, @DefaultValue("4") int maxOpenPerOwner,
-        @DefaultValue("64MB") DataSize diskMarginBytes, @DefaultValue("10m") Duration uploadTtl, @DefaultValue("24h") Duration orphanGrace,
-        @DefaultValue("1m") Duration reaperInterval, List<Path> allowedDirectories) {
+public record AttachmentProperties(Path directory, Path keyDirectory,
+        @Pattern(regexp = "[A-Za-z0-9._-]{1,64}") @Nullable String activeKeyId,
+        DataSize maxFileBytes, DataSize stagingBudgetBytes, DataSize attachmentBudgetBytes, int maxOpenPerOwner,
+        DataSize diskMarginBytes, Duration uploadTtl, Duration orphanGrace, Duration reaperInterval,
+        List<Path> allowedDirectories) {
 
     /** The largest chunk of {@code artifact-chunk} and the largest page of {@code artifact-read}: 256 KiB, a contract constant. */
     public static final int CHUNK_BYTES = 262_144;
@@ -58,15 +57,19 @@ public record AttachmentProperties(@NotNull Path directory, @NotNull Path keyDir
     public static final String LOCATIONS_FOLDER = "locations";
 
     @ConstructorBinding
-    public AttachmentProperties {
-        allowedDirectories = allowedDirectories == null ? List.of()
+    public AttachmentProperties(@Nullable Path directory, @Nullable Path keyDirectory,
+            @Pattern(regexp = "[A-Za-z0-9._-]{1,64}") @Nullable String activeKeyId,
+            @DefaultValue("64MB") DataSize maxFileBytes, @DefaultValue("512MB") DataSize stagingBudgetBytes,
+            @DefaultValue("10GB") DataSize attachmentBudgetBytes, @DefaultValue("4") int maxOpenPerOwner,
+            @DefaultValue("64MB") DataSize diskMarginBytes, @DefaultValue("10m") Duration uploadTtl,
+            @DefaultValue("24h") Duration orphanGrace, @DefaultValue("1m") Duration reaperInterval,
+            @Nullable List<Path> allowedDirectories) {
+        this.allowedDirectories = allowedDirectories == null ? List.of()
                 : allowedDirectories.stream().filter(Path::isAbsolute).map(Path::normalize).distinct().toList();
-        if (directory != null && keyDirectory != null) {
-            directory = directory.toAbsolutePath().normalize();
-            keyDirectory = keyDirectory.toAbsolutePath().normalize();
-            if (keyDirectory.startsWith(directory)) {
-                throw new AttachmentSettingsException(AttachmentSettingsException.KEY_DIRECTORY_INSIDE_DIRECTORY);
-            }
+        this.directory = absolute(directory, "directory");
+        this.keyDirectory = absolute(keyDirectory, "key-directory");
+        if (this.keyDirectory.startsWith(this.directory)) {
+            throw new AttachmentSettingsException(AttachmentSettingsException.KEY_DIRECTORY_INSIDE_DIRECTORY);
         }
         require(maxFileBytes.toBytes() >= 1, "max-file-bytes");
         require(stagingBudgetBytes.toBytes() >= maxFileBytes.toBytes(), "staging-budget-bytes (at least max-file-bytes)");
@@ -76,9 +79,18 @@ public record AttachmentProperties(@NotNull Path directory, @NotNull Path keyDir
         require(isPositive(uploadTtl), "upload-ttl");
         require(isPositive(orphanGrace), "orphan-grace");
         require(isPositive(reaperInterval), "reaper-interval");
+        this.activeKeyId = activeKeyId;
+        this.maxFileBytes = maxFileBytes;
+        this.stagingBudgetBytes = stagingBudgetBytes;
+        this.attachmentBudgetBytes = attachmentBudgetBytes;
+        this.maxOpenPerOwner = maxOpenPerOwner;
+        this.diskMarginBytes = diskMarginBytes;
+        this.uploadTtl = uploadTtl;
+        this.orphanGrace = orphanGrace;
+        this.reaperInterval = reaperInterval;
     }
 
-    public AttachmentProperties(Path directory, Path keyDirectory, String activeKeyId, DataSize maxFileBytes,
+    public AttachmentProperties(Path directory, Path keyDirectory, @Nullable String activeKeyId, DataSize maxFileBytes,
             DataSize stagingBudgetBytes, DataSize attachmentBudgetBytes, int maxOpenPerOwner, DataSize diskMarginBytes,
             Duration uploadTtl, Duration orphanGrace, Duration reaperInterval) {
         this(directory, keyDirectory, activeKeyId, maxFileBytes, stagingBudgetBytes, attachmentBudgetBytes,
@@ -91,7 +103,14 @@ public record AttachmentProperties(@NotNull Path directory, @NotNull Path keyDir
     }
 
     private static boolean isPositive(Duration value) {
-        return value != null && !value.isZero() && !value.isNegative();
+        return !value.isZero() && !value.isNegative();
+    }
+
+    private static Path absolute(@Nullable Path given, String key) {
+        if (given == null) {
+            throw new IllegalArgumentException("ledger.attachments." + key + " is required");
+        }
+        return given.toAbsolutePath().normalize();
     }
 
     private static void require(boolean condition, String key) {

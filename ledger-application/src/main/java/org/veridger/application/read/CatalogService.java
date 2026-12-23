@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.repository.MilestoneRepository;
@@ -36,7 +37,6 @@ import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,14 +45,16 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class CatalogService {
 
-    public record ProjectsQuery(Number maxRows, String cursor, String project, String displayName) {
-        public ProjectsQuery(Number maxRows, String cursor) {
+    public record ProjectsQuery(@Nullable Number maxRows, @Nullable String cursor, @Nullable String project,
+            @Nullable String displayName) {
+        public ProjectsQuery(@Nullable Number maxRows, @Nullable String cursor) {
             this(maxRows, cursor, null, null);
         }
     }
 
     /** Filters of the code list: the group, and whether retired codes are listed too (by default they are not). */
-    public record CodesQuery(String group, Boolean includeInactive, Number maxRows, String cursor) {
+    public record CodesQuery(@Nullable String group, @Nullable Boolean includeInactive, @Nullable Number maxRows,
+            @Nullable String cursor) {
     }
 
     /**
@@ -63,22 +65,38 @@ public class CatalogService {
     public record ProjectView(String id, String code, String title, @JsonIgnore String displayName,
             @JsonIgnore boolean active, @JsonIgnore long version, @JsonIgnore boolean verificationRequired,
             @JsonIgnore Map<String, List<String>> attributes, @JsonIgnore boolean testsEnabled,
-            @JsonIgnore boolean testGate, @JsonIgnore long rulesRev, @JsonIgnore String rulesSha256,
+            @JsonIgnore boolean testGate, @JsonIgnore long rulesRev, @JsonIgnore @Nullable String rulesSha256,
             @JsonIgnore String rulesEnforce, @JsonIgnore boolean defaultProject) {
 
-        public ProjectView {
-            attributes = attributes == null ? Map.of() : attributes;
+        public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
+                boolean verificationRequired, @Nullable Map<String, List<String>> attributes, boolean testsEnabled,
+                boolean testGate, long rulesRev, @Nullable String rulesSha256, String rulesEnforce,
+                boolean defaultProject) {
+            this.id = id;
+            this.code = code;
+            this.title = title;
+            this.displayName = displayName;
+            this.active = active;
+            this.version = version;
+            this.verificationRequired = verificationRequired;
+            this.attributes = attributes == null ? Map.of() : attributes;
+            this.testsEnabled = testsEnabled;
+            this.testGate = testGate;
+            this.rulesRev = rulesRev;
+            this.rulesSha256 = rulesSha256;
+            this.rulesEnforce = rulesEnforce;
+            this.defaultProject = defaultProject;
         }
 
         public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
-                boolean verificationRequired, Map<String, List<String>> attributes, boolean testsEnabled,
-                boolean testGate, long rulesRev, String rulesSha256, String rulesEnforce) {
+                boolean verificationRequired, @Nullable Map<String, List<String>> attributes, boolean testsEnabled,
+                boolean testGate, long rulesRev, @Nullable String rulesSha256, String rulesEnforce) {
             this(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
                     testGate, rulesRev, rulesSha256, rulesEnforce, false);
         }
 
         public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
-                boolean verificationRequired, Map<String, List<String>> attributes, boolean testsEnabled,
+                boolean verificationRequired, @Nullable Map<String, List<String>> attributes, boolean testsEnabled,
                 boolean testGate) {
             this(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
                     testGate, 0L, null, "NONE", false);
@@ -100,27 +118,40 @@ public class CatalogService {
     }
 
     /** A milestone of a project listing; the milestones of a project are listed by {@code sortOrder}, the first first. */
-    public record MilestoneView(String milestoneId, String name, long sortOrder, String description, String status,
-            long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
-            long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification) {}
+    public record MilestoneView(String milestoneId, String name, long sortOrder, @Nullable String description,
+            String status, long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks,
+            long totalTasks, long criteriaTotal, long criteriaMet, long criteriaNotMet,
+            long criteriaAwaitingVerification, long closedUnverified) {}
 
     /** A project as listed with its milestones; {@code milestones} is {@code null} when not requested. */
-    public record ProjectListing(ProjectView project, List<MilestoneView> milestones) {
+    public record ProjectListing(ProjectView project, @Nullable List<MilestoneView> milestones) {
     }
 
     /**
      * A code as listed; {@code direction} is how a relation of the code keeps its two ends (CANONICAL outside RELATION_KIND).
      * {@code attributes} are the attribute slots that have a value, by column ({@code atrb01} ...).
      */
-    public record CodeView(String group, String code, String nameKo, String nameEn, String descriptionKo,
-            String descriptionEn, int sortOrder, CodeState state, CodeDirection direction, Map<String, String> attributes) {
+    public record CodeView(String group, String code, String nameKo, String nameEn, @Nullable String descriptionKo,
+            @Nullable String descriptionEn, int sortOrder, CodeState state, CodeDirection direction,
+            Map<String, String> attributes) {
 
-        public CodeView {
-            attributes = attributes == null ? Map.of() : attributes;
+        public CodeView(String group, String code, String nameKo, String nameEn, @Nullable String descriptionKo,
+                @Nullable String descriptionEn, int sortOrder, CodeState state, CodeDirection direction,
+                @Nullable Map<String, String> attributes) {
+            this.group = group;
+            this.code = code;
+            this.nameKo = nameKo;
+            this.nameEn = nameEn;
+            this.descriptionKo = descriptionKo;
+            this.descriptionEn = descriptionEn;
+            this.sortOrder = sortOrder;
+            this.state = state;
+            this.direction = direction;
+            this.attributes = attributes == null ? Map.of() : attributes;
         }
 
-        public CodeView(String group, String code, String nameKo, String nameEn, String descriptionKo,
-                String descriptionEn, int sortOrder, CodeState state, CodeDirection direction) {
+        public CodeView(String group, String code, String nameKo, String nameEn, @Nullable String descriptionKo,
+                @Nullable String descriptionEn, int sortOrder, CodeState state, CodeDirection direction) {
             this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction, Map.of());
         }
     }
@@ -134,13 +165,6 @@ public class CatalogService {
     private final WorkRuleReadRepository workRules;
     private final DefaultProjectRepository defaultProject;
 
-    public CatalogService(ProjectRepository projects, CommonCodeRepository codes, Cursors cursors,
-            MilestoneRepository milestones, VerificationRepository verifications, ProjectAttrRepository attributes,
-            WorkRuleReadRepository workRules) {
-        this(projects, codes, cursors, milestones, verifications, attributes, workRules, null);
-    }
-
-    @Autowired
     public CatalogService(ProjectRepository projects, CommonCodeRepository codes, Cursors cursors,
             MilestoneRepository milestones, VerificationRepository verifications, ProjectAttrRepository attributes,
             WorkRuleReadRepository workRules, DefaultProjectRepository defaultProject) {
@@ -168,18 +192,20 @@ public class CatalogService {
                                         r.status().name(),
                                         r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(),
                                         r.openTasks(), r.totalTasks(), r.criteriaTotal(), r.criteriaMet(),
-                                        r.criteriaNotMet(), r.criteriaAwaitingVerification()))
+                                        r.criteriaNotMet(), r.criteriaAwaitingVerification(),
+                                        r.closedUnverified()))
                                 .toList()));
     }
 
-    public Page<ProjectListing> projectListing(ProjectsQuery q, Boolean includeMilestones) {
+    public Page<ProjectListing> projectListing(ProjectsQuery q, @Nullable Boolean includeMilestones) {
         return projectListing(q, includeMilestones, false);
     }
 
     /**
      * One page of projects, each with its milestones and readiness summary when {@code includeMilestones} is true.
      */
-    public Page<ProjectListing> projectListing(ProjectsQuery q, Boolean includeMilestones, Boolean includeInactive) {
+    public Page<ProjectListing> projectListing(ProjectsQuery q, @Nullable Boolean includeMilestones,
+            @Nullable Boolean includeInactive) {
         return projectListing(q, includeMilestones, includeInactive, null);
     }
 
@@ -187,8 +213,8 @@ public class CatalogService {
      * One page of projects narrowed to {@code allowedProjects} when non-null (null: unrestricted console view), each
      * with its milestones and readiness summary when {@code includeMilestones} is true.
      */
-    public Page<ProjectListing> projectListing(ProjectsQuery q, Boolean includeMilestones, Boolean includeInactive,
-            Set<ProjectId> allowedProjects) {
+    public Page<ProjectListing> projectListing(ProjectsQuery q, @Nullable Boolean includeMilestones,
+            @Nullable Boolean includeInactive, @Nullable Set<ProjectId> allowedProjects) {
         Page<ProjectView> page = projects(q, allowedProjects);
         Map<String, List<MilestoneView>> byProject = Boolean.TRUE.equals(includeMilestones)
                 ? milestonesByProject(page.items(), Boolean.TRUE.equals(includeInactive)) : null;
@@ -199,21 +225,22 @@ public class CatalogService {
     }
 
     /** One page of projects (as {@link #projectListing(ProjectsQuery, Boolean, Boolean)}) and the attribute definitions when asked. */
-    public record ProjectCatalog(Page<ProjectListing> page, List<ProjectAttrDef> definitions) {
+    public record ProjectCatalog(Page<ProjectListing> page, @Nullable List<ProjectAttrDef> definitions) {
     }
 
     /**
      * One page of projects with their milestones when {@code includeMilestones} is true, and every attribute definition
      * (retired ones included) when {@code includeAttributeDefs} is true; otherwise {@code definitions} is null.
      */
-    public ProjectCatalog projectCatalog(ProjectsQuery q, Boolean includeMilestones, Boolean includeInactive,
-            Boolean includeAttributeDefs) {
+    public ProjectCatalog projectCatalog(ProjectsQuery q, @Nullable Boolean includeMilestones,
+            @Nullable Boolean includeInactive, @Nullable Boolean includeAttributeDefs) {
         return projectCatalog(q, includeMilestones, includeInactive, includeAttributeDefs, null);
     }
 
     /** Same as {@link #projectCatalog(ProjectsQuery, Boolean, Boolean, Boolean)}, narrowed to {@code allowedProjects}. */
-    public ProjectCatalog projectCatalog(ProjectsQuery q, Boolean includeMilestones, Boolean includeInactive,
-            Boolean includeAttributeDefs, Set<ProjectId> allowedProjects) {
+    public ProjectCatalog projectCatalog(ProjectsQuery q, @Nullable Boolean includeMilestones,
+            @Nullable Boolean includeInactive, @Nullable Boolean includeAttributeDefs,
+            @Nullable Set<ProjectId> allowedProjects) {
         return new ProjectCatalog(projectListing(q, includeMilestones, includeInactive, allowedProjects),
                 Boolean.TRUE.equals(includeAttributeDefs) ? attributes.definitions() : null);
     }
@@ -226,7 +253,7 @@ public class CatalogService {
         return projects(q, null);
     }
 
-    public Page<ProjectView> projects(ProjectsQuery q, Set<ProjectId> allowedProjects) {
+    public Page<ProjectView> projects(ProjectsQuery q, @Nullable Set<ProjectId> allowedProjects) {
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         ProjectId id = q.project() == null ? null : ProjectId.of(q.project());
         String name = TextRule.PROJECT_NAME.optional(q.displayName());
@@ -247,8 +274,7 @@ public class CatalogService {
         List<ProjectAttrDef> definitions = attributes.definitions();
         Map<String, List<ProjectAttrValue>> stored = attributes.allValues();
         Map<String, HeadRow> heads = workRules.findAllHeads();
-        java.util.Optional<String> defaultId = defaultProject == null ? java.util.Optional.empty()
-                : defaultProject.findDefaultProjectId();
+        Optional<String> defaultId = defaultProject.findDefaultProjectId();
         return slice(listed, start, maxRows, PageCursor.Kind.PROJECTS, criteria, key, p -> {
             ProjectAttributes attrs = new ProjectAttributes(p.id().value(), definitions,
                     stored.getOrDefault(p.id().value(), List.of()));

@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import org.jspecify.annotations.Nullable;
+import java.net.ServerSocket;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.admin.app.LedgerAdminProperties;
+import org.veridger.admin.console.McpHealthClient;
+import org.veridger.admin.console.McpStatus;
+import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.AdminTestSettings;
+import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.StandInMcpServer;
+import org.veridger.admin.support.StandInMcpServer.Mode;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.client.RestClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+
+/**
+ * ADM-045, ADM-046: the MCP status of the overview is one Spring RestClient GET of exactly the configured URL, with
+ * time limits and nothing secret; whatever happens the page renders, and only a configured http(s) URL is ever asked.
+ */
+@VeridgerKind("INT")
+@AdminTest
+class McpHealthTest {
+
+    private static final StandInMcpServer MCP = StandInMcpServer.start();
+
+    @DynamicPropertySource
+    static void health(DynamicPropertyRegistry registry) {
+        registry.add("ledger.admin.mcp.health-url", MCP::healthUrl);
+        registry.add("ledger.admin.mcp.timeout", () -> "700ms");
+    }
+
+    @AfterAll
+    static void stop() {
+        MCP.close();
+    }
+
+    @Autowired
+    private MockMvc mvc;
+
+    private static LedgerAdminProperties properties(@Nullable String url, Duration timeout) {
+        return new LedgerAdminProperties("a-token-of-sixteen-chars", "an-agent-token-of-sixteen", List.of("localhost"),
+                org.springframework.util.unit.DataSize.ofKilobytes(64), Path.of("/unused"), Path.of("/unused-drivers"),
+                new LedgerAdminProperties.Lockout(Duration.ofSeconds(60), 50, Duration.ofSeconds(1)),
+                new LedgerAdminProperties.Oidc(null, null), new LedgerAdminProperties.Mcp(url, timeout), null,
+                new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com", List.of("github.com"),
+                Path.of("update"), Duration.ofSeconds(10), "0.0.0", null));
+    }
+
+    private record Expected(Mode mode, McpStatus.State state, McpStatus.Reason reason, String text) {
+
+        @Override
+        public String toString() {
+            return mode.name();
+        }
+    }
+
+    static List<Expected> answers() {
+        return List.of(
+                new Expected(Mode.UP, McpStatus.State.UP, McpStatus.Reason.NONE, "Up"),
+                new Expected(Mode.SERVICE_UNAVAILABLE, McpStatus.State.DOWN, McpStatus.Reason.HTTP_ERROR,
+                        "answered with an error status"),
+                new Expected(Mode.REPORTS_DOWN, McpStatus.State.DOWN, McpStatus.Reason.REPORTS_DOWN,
+                        "reports that it is down"),
+                new Expected(Mode.NOT_A_REPORT, McpStatus.State.DOWN, McpStatus.Reason.INVALID_ANSWER,
+                        "not a health report"),
+                new Expected(Mode.HANGS, McpStatus.State.DOWN, McpStatus.Reason.TIMEOUT, "did not answer in time"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1089")
+    @ParameterizedTest
+    @EnumSource(value = Mode.class)
+    @DisplayName("ADM-045: the overview shows UP / DOWN with the reason for every answer of the MCP server; the page renders")
+    void adm045_overviewShowsTheStatus(Mode mode) throws Exception {
+        Expected expected = answers().stream().filter(e -> e.mode() == mode).findFirst().orElseThrow();
+        MCP.answer(mode);
+        Browser owner = Browser.signedIn(mvc);
+
+        String page = owner.perform(owner.get("/")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        owner.perform(owner.get("/api/overview").accept(org.springframework.http.MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.mcp.state").value(expected.state().name()))
+                .andExpect(jsonPath("$.mcp.reason").value(expected.reason().name()));
+
+        // a small mark beside the title while the server is up, a banner with the reason while it is down, never both
+        String mark = "class=\"mcp-pill\"";
+        String banner = "class=\"alert alert-danger mcp-banner\"";
+        boolean up = expected.state() == McpStatus.State.UP;
+        assertThat(page).contains(up ? mark : banner).doesNotContain(up ? banner : mark)
+                .contains(up ? "data-state=\"UP\"" : "class=\"badge badge-DOWN\"").contains(expected.text());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0018")
+    @Test
+    @DisplayName("ADM-045: the request is a GET of exactly the configured URL and carries no credential")
+    void adm045_exactRequestWithoutSecrets() throws Exception {
+        MCP.answer(Mode.UP);
+        int before = MCP.seen().size();
+        Browser owner = Browser.signedIn(mvc);
+
+        owner.perform(owner.get("/"));
+
+        StandInMcpServer.Seen request = MCP.seen().get(before);
+        assertThat(request.target()).isEqualTo("/healthz?probe=1");
+        assertThat(request.headerNames()).doesNotContain("authorization", "cookie", "x-api-key");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0016")
+    @Test
+    @DisplayName("ADM-045: a refused connection is DOWN (unreachable)")
+    void adm045_refusedConnection() throws Exception {
+        String closedPort;
+        try (ServerSocket socket = new ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            closedPort = Integer.toString(socket.getLocalPort());
+        }
+        LedgerAdminProperties props = properties("http://localhost:" + closedPort + "/healthz", Duration.ofSeconds(1));
+        McpHealthClient client = new McpHealthClient(props,
+                org.veridger.admin.console.ConsoleConfiguration.mcpHealthRestClient(props, RestClient.builder()));
+
+        assertThat(client.status()).isEqualTo(new McpStatus(McpStatus.State.DOWN, McpStatus.Reason.UNREACHABLE));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0019")
+    @Test
+    @DisplayName("ADM-046: without a configured URL the indicator says not configured and no request is made")
+    void adm046_notConfigured() {
+        LedgerAdminProperties props = properties(null, Duration.ofSeconds(1));
+        McpHealthClient client = new McpHealthClient(props,
+                org.veridger.admin.console.ConsoleConfiguration.mcpHealthRestClient(props, RestClient.builder()));
+        int before = MCP.seen().size();
+
+        assertThat(client.status()).isEqualTo(new McpStatus(McpStatus.State.NOT_CONFIGURED, McpStatus.Reason.NONE));
+        assertThat(MCP.seen()).hasSize(before);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0015")
+    @Test
+    @DisplayName("ADM-046: a URL that is not http or https stops the start; a request parameter never chooses the URL")
+    void adm046_onlyHttpUrlsFromConfiguration() throws Exception {
+        ApplicationContextRunner runner = new ApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(ValidationAutoConfiguration.class))
+                .withUserConfiguration(PropertiesOnly.class)
+                .withPropertyValues(AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY);
+
+        runner.withPropertyValues("ledger.admin.mcp.health-url=ftp://example.test/healthz")
+                .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues("ledger.admin.mcp.health-url=file:///etc/passwd")
+                .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues("ledger.admin.mcp.health-url=https://example.test/healthz")
+                .run(context -> assertThat(context).hasNotFailed());
+
+        int before = MCP.seen().size();
+        Browser owner = Browser.signedIn(mvc);
+        owner.perform(owner.get("/?health-url=http://localhost:1/other&url=http://localhost:1/other"))
+                .andExpect(status().isOk());
+        assertThat(MCP.seen().subList(before, MCP.seen().size())).allMatch(request -> "/healthz?probe=1"
+                .equals(request.target()));
+    }
+
+    @EnableConfigurationProperties(LedgerAdminProperties.class)
+    static class PropertiesOnly {
+    }
+}

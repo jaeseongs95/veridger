@@ -58,7 +58,7 @@ public class ProjectAddCommand implements Command {
         }
         CliLedger target = DatabaseBeans.require(ledger);
         Project added = target.call(() -> target.projects()
-                .add(new ProjectCommand(operands.get(0), operands.get(1), operands.get(2), null,
+                .add(new ProjectCommand(operands.getFirst(), operands.get(1), operands.get(2), null,
                         AttributeArguments.parse(arguments.getOptionValues(ATTR))), target.actor()));
         output.info(messages.get("project-add.added", added.id().value(), added.code().value(), added.title()));
     }

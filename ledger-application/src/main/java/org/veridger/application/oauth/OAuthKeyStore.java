@@ -7,10 +7,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.security.KeyPair;
@@ -26,6 +25,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.attestation.AttestationException;
 import org.veridger.attestation.Ed25519Jws;
@@ -34,6 +34,10 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.files.FileProtection;
+import org.veridger.files.NewFile;
+import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PrivateFolder;
 import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServicePrincipalAcl;
@@ -57,7 +61,7 @@ public class OAuthKeyStore {
     }
 
     /** Result of preparing disk keys, optionally naming a newly generated key requested for rotation. */
-    public record PreparedKeys(List<LoadedKey> keys, String newlyGeneratedKeyId) {
+    public record PreparedKeys(List<LoadedKey> keys, @Nullable String newlyGeneratedKeyId) {
     }
 
     /** Active signing key material held in memory for EdDSA JWT issuance. */
@@ -68,7 +72,7 @@ public class OAuthKeyStore {
     public record JwkKey(String kty, String crv, String use, String alg, String kid, String x) {
     }
 
-    private record Snapshot(String activeKeyId, Map<String, SigningMaterial> byId) {
+    private record Snapshot(@Nullable String activeKeyId, Map<String, SigningMaterial> byId) {
     }
 
     private final AtomicReference<Snapshot> snapshot = new AtomicReference<>(new Snapshot(null, Map.of()));
@@ -139,12 +143,13 @@ public class OAuthKeyStore {
     /** Returns the active signing material for minting EdDSA access tokens. */
     public SigningMaterial requireActiveSigningMaterial() {
         Snapshot current = snapshot.get();
-        if (current.activeKeyId() == null) {
+        String activeKeyId = current.activeKeyId();
+        if (activeKeyId == null) {
             throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of("oauth-active-key"));
         }
-        SigningMaterial material = current.byId().get(current.activeKeyId());
+        SigningMaterial material = current.byId().get(activeKeyId);
         if (material == null) {
-            throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of(current.activeKeyId()));
+            throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of(activeKeyId));
         }
         return material;
     }
@@ -188,30 +193,25 @@ public class OAuthKeyStore {
     }
 
     private static void rejectLinksAndNonDirectoryTarget(Path directory) throws IOException {
-        Path absolute = directory.toAbsolutePath().normalize();
-        Path current = absolute.getRoot();
-        int count = absolute.getNameCount();
-        for (int i = 0; i < count; i++) {
-            current = current == null ? absolute.getName(i) : current.resolve(absolute.getName(i));
-            boolean isTarget = i == count - 1;
-            BasicFileAttributes attrs = readAttributesIfPresent(current);
-            if (attrs == null) {
-                break;
-            }
-            if (attrs.isSymbolicLink() || attrs.isOther()) {
-                throw unsafe(isTarget ? "oauth key directory must not be a symbolic link"
-                        : "oauth key directory must not traverse a symbolic link");
-            }
-            if (isTarget && !attrs.isDirectory()) {
+        try {
+            PathGuards.requireNoLinkAncestors(directory);
+        } catch (PathGuards.LinkException link) {
+            throw unsafe("oauth key directory must not traverse a symbolic link", link);
+        }
+        try {
+            Optional<BasicFileAttributes> existing = PathGuards.readPlainIfPresent(directory);
+            if (existing.isPresent() && !existing.orElseThrow().isDirectory()) {
                 throw unsafe("oauth key path is not a directory");
             }
+        } catch (PathGuards.LinkException link) {
+            throw unsafe("oauth key directory must not be a symbolic link", link);
         }
     }
 
     private static void verifySettledDirectory(Path directory) throws IOException {
         BasicFileAttributes attrs = Files.readAttributes(directory, BasicFileAttributes.class,
                 LinkOption.NOFOLLOW_LINKS);
-        if (attrs.isSymbolicLink() || attrs.isOther()) {
+        if (PathGuards.isLinkOrReparse(attrs)) {
             throw unsafe("oauth key directory must not be a symbolic link");
         }
         if (!attrs.isDirectory()) {
@@ -219,14 +219,6 @@ public class OAuthKeyStore {
         }
         if (!Objects.equals(directory.toRealPath(LinkOption.NOFOLLOW_LINKS), directory.toRealPath())) {
             throw unsafe("oauth key directory must not traverse a symbolic link");
-        }
-    }
-
-    private static BasicFileAttributes readAttributesIfPresent(Path path) throws IOException {
-        try {
-            return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-        } catch (NoSuchFileException missing) {
-            return null;
         }
     }
 
@@ -255,7 +247,7 @@ public class OAuthKeyStore {
         try {
             BasicFileAttributes attrs = Files.readAttributes(file, BasicFileAttributes.class,
                     LinkOption.NOFOLLOW_LINKS);
-            if (attrs.isSymbolicLink() || attrs.isOther()) {
+            if (PathGuards.isLinkOrReparse(attrs)) {
                 throw unsafe("oauth key file must not be a symbolic link");
             }
             if (!attrs.isRegularFile()) {
@@ -264,7 +256,7 @@ public class OAuthKeyStore {
             if (!Objects.equals(file.toRealPath(LinkOption.NOFOLLOW_LINKS), file.toRealPath())) {
                 throw unsafe("oauth key file must not be a symbolic link");
             }
-            if (protectionOf(file.getFileSystem()).openExposure(file).isPresent()) {
+            if (protectionOf(file).openExposure(file).isPresent()) {
                 throw unsafe("oauth key file permissions are exposed");
             }
             lines = Files.readAllLines(file, StandardCharsets.UTF_8);
@@ -308,16 +300,10 @@ public class OAuthKeyStore {
         String content = PRIVATE_LINE_PREFIX + privB64 + "\n" + PUBLIC_LINE_PREFIX + pubB64 + "\n";
         Path target = directory.resolve(kid + KEY_SUFFIX);
         try {
-            FileProtection protection = protectionOf(directory.getFileSystem());
-            Path temp = Files.createTempFile(directory, "oauth-key-", ".tmp", protection.fileAttributes());
-            try {
-                protection.settle(temp, false).ifPresent(exposure -> {
-                    throw unsafe("newly created oauth key file is exposed");
-                });
-                Files.writeString(temp, content, StandardCharsets.UTF_8);
-                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-            } finally {
-                Files.deleteIfExists(temp);
+            NewFile privateFile = privateFile(protectionOf(directory));
+            try (PinnedDirectory folder = PinnedDirectory.open(directory.toRealPath())) {
+                folder.writeAtomic(target.getFileName().toString(), privateFile,
+                        out -> out.write(content.getBytes(StandardCharsets.UTF_8)));
             }
             return readKeyFile(target);
         } catch (IOException failure) {
@@ -326,10 +312,28 @@ public class OAuthKeyStore {
         }
     }
 
-    private static FileProtection protectionOf(FileSystem fs) throws IOException {
+    /** A new key file with {@code protection}, which is certain before the key is written; it takes the place of nothing. */
+    private static NewFile privateFile(FileProtection protection) {
+        return NewFile.of(NewFileMode.PRIVATE).over(NewFile.Existing.NOTHING).protectedBy(new NewFile.Protection() {
+            @Override
+            public FileAttribute<?>[] fileAttributes() {
+                return protection.fileAttributes();
+            }
+
+            @Override
+            public void settle(Path created) throws IOException {
+                protection.settle(created, false).ifPresent(_ -> {
+                    throw unsafe("newly created oauth key file is exposed");
+                });
+            }
+        });
+    }
+
+    /** The protection of what is kept at {@code path}, chosen by the volume that holds it. */
+    private static FileProtection protectionOf(Path path) throws IOException {
         return FileProtection
-                .select(fs, aclSystem -> new FileProtection.Acl(processUser(aclSystem), serviceAccount(aclSystem), true))
-                .orElseThrow(() -> unsafe("the file system has neither POSIX permissions nor ACLs"));
+                .select(path, aclSystem -> new FileProtection.Acl(processUser(aclSystem), serviceAccount(aclSystem), true))
+                .orElseThrow(() -> unsafe("the volume has neither POSIX permissions nor ACLs"));
     }
 
     private static UserPrincipal serviceAccount(FileSystem fileSystem) {

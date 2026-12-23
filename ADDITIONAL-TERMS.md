@@ -14,7 +14,7 @@ Pursuant to Section 7 of the GNU Affero General Public License version 3, the fo
 
 ## Commercial Licensing
 
-Copyright (C) 2026 Jaeseong Song. All rights reserved.
+Copyright © 2026 Jaeseong Song. All rights reserved.
 
 This public repository is distributed under `AGPL-3.0-or-later` with the Section 7 terms above. Organizations or products that wish to embed, modify, host, or redistribute `veridger` without the obligations of `AGPL-3.0-or-later` (including Section 13 network source-disclosure requirements) may request a separate commercial license from the copyright holder (Jaeseong Song) via the project's GitHub repository (`https://github.com/jaeseongs95/veridger`).
 

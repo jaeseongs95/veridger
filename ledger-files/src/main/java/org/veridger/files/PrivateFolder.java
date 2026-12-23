@@ -83,12 +83,8 @@ public final class PrivateFolder {
         };
     }
 
-    /** Verifies that the effective ACL on {@code directory} is non-empty and grants no access beyond {@code desired}. */
+    /** The exposure of the ACL of {@code directory}, judged against {@code desired}: no principal may have more than it gives. */
     private static Optional<FileProtection.Exposure> aclExposure(Path directory, List<AclEntry> desired) throws IOException {
-        List<AclEntry> actual = AclAccess.read(directory);
-        if (actual.isEmpty()) {
-            return Optional.of(new FileProtection.Exposure.EmptyAcl());
-        }
         Map<UserPrincipal, Set<AclEntryPermission>> allowedByPrincipal = new HashMap<>();
         for (AclEntry entry : desired) {
             if (entry.type() == AclEntryType.ALLOW) {
@@ -96,15 +92,6 @@ public final class PrivateFolder {
                         .addAll(entry.permissions());
             }
         }
-        for (AclEntry entry : actual) {
-            if (entry.type() != AclEntryType.ALLOW || ServicePrincipalAcl.HARMLESS.containsAll(entry.permissions())) {
-                continue;
-            }
-            Set<AclEntryPermission> permitted = allowedByPrincipal.get(entry.principal());
-            if (permitted == null || !permitted.containsAll(entry.permissions())) {
-                return Optional.of(new FileProtection.Exposure.AclPrincipal(entry.principal().getName()));
-            }
-        }
-        return Optional.empty();
+        return FileProtection.exposureOf(AclAccess.read(directory), principal -> allowedByPrincipal.getOrDefault(principal, Set.of()));
     }
 }

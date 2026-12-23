@@ -22,19 +22,19 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.files.FileModes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
  * The driver boundary: the only place of the product that loads classes from a path and uses reflection. It checks
  * the registered jar (path, kind, digest, archive), loads the named class in an isolated class loader, and creates the
- * driver. The user supplies the jar; nothing of any DBMS is on the product's class path.
+ * driver. The user supplies the jar; no database driver is on the product's class path.
  *
  * <p>Who may write the jar or its directory, who owns them, and whether the jar is reached through a link are <b>not</b>
  * checked: the personal edition trusts the whole PC, even against another operating system account of it, so a jar in a
@@ -50,24 +50,30 @@ import org.springframework.stereotype.Component;
  * documentation says may be more restrictive than {@code File.createTempFile} but does not fix), and the class loader
  * opens the copy. A swap of the
  * registered file between the check and the load (a time-of-check to time-of-use race) therefore cannot change what
- * runs. The copy is deleted when the {@link RegisteredDriver} is closed (and, as a fallback, when the JVM ends). A
- * {@link URLClassLoader} opens an URL, not a byte array, so the copy is the file it opens.
+ * runs. The copy is deleted when the {@link RegisteredDriver} is closed, and only then: it is not handed to
+ * {@link java.io.File#deleteOnExit}, whose list the JDK keeps until the JVM ends and offers no way to shorten, so a process
+ * that loads and closes a driver again and again (a read of a backup copy, a check of a registration) would grow that list
+ * by one path for every load. A {@link URLClassLoader} opens an URL, not a byte array, so the copy is the file it opens.
  *
- * <p>Standard API used: {@link Files#newByteChannel(Path, Set, java.nio.file.attribute.FileAttribute[])}, {@link Channels#newInputStream} (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/channels/Channels.html) and {@link Files#createTempFile(String, String,
- * java.nio.file.attribute.FileAttribute[])} (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Files.html),
- * and {@link URLClassLoader} (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/URLClassLoader.html).
+ * <p>Standard API used: {@link Files#newByteChannel(Path, Set, java.nio.file.attribute.FileAttribute[])},
+ * {@link Channels#newInputStream}
+ * (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/channels/Channels.html">Channels</a>) and
+ * {@link Files#createTempFile(String, String, java.nio.file.attribute.FileAttribute[])}
+ * (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Files.html">Files</a>), and
+ * {@link URLClassLoader}
+ * (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/URLClassLoader.html">URLClassLoader</a>).
  *
  * <p>Why this is code of ours and not Spring Boot's (principle 8.2, "a reflection that must be written is confined to
- * one place"): Boot's {@code DataSource} auto-configuration creates the driver by class name from the application class
+ * one place"): Boot's {@code DataSource} autoconfiguration creates the driver by class name from the application class
  * path ({@code spring.datasource.driver-class-name}), and the product ships no driver on that class path. The driver is
  * a jar that the user registers at run time, which has to be opened in a class loader of its own so that nothing of the
- * DBMS is visible to the rest of the product. Loading a class from a path ({@link URLClassLoader}), asking whether it is
+ * driver is visible to the rest of the product. Loading a class from a path ({@link URLClassLoader}), asking whether it is
  * a {@code java.sql.Driver} and creating it ({@code Class.forName}, {@code Constructor.newInstance}) are therefore all
  * done here, and nowhere else. The class is a {@code @Component} so that the registration checks and the data source are
  * made with an injected loader; a {@code Condition}, which runs before any bean exists, makes one with {@code new}.
  */
 @Component
-public final class DriverLoader {
+public class DriverLoader {
 
     private static final Logger LOG = LoggerFactory.getLogger(DriverLoader.class);
 
@@ -82,25 +88,15 @@ public final class DriverLoader {
     private record Opened(RegisteredDriver driver, Sha256 digest) {
     }
 
-    /** The folder of the private copies; {@code null} is the default temporary-file directory of the JVM. */
-    private final Path copyDirectory;
-
     /**
-     * The loader of the product, and the constructor Spring uses: the private copies go to the default temporary-file
-     * directory of the JVM.
+     * The folder of the private copies; {@code null}, the answer of the loader of the product, is the default
+     * temporary-file directory of the JVM. Only a test of this package answers a folder of its own: a test that counts the
+     * copies of its own loader cannot count them in the temporary-file directory, which every test JVM of a build and
+     * every other process of the account share. The method is package-private, so no class outside this package changes
+     * where the copies go.
      */
-    @Autowired
-    public DriverLoader() {
-        this(null);
-    }
-
-    /**
-     * A loader that makes its private copies in {@code copyDirectory}. Only the tests of this module use it: a test that
-     * counts the copies of its own loader cannot count them in the temporary-file directory, which every test JVM of a
-     * build and every other process of the account share.
-     */
-    DriverLoader(Path copyDirectory) {
-        this.copyDirectory = copyDirectory;
+    @Nullable Path copyDirectory() {
+        return null;
     }
 
     /**
@@ -110,27 +106,30 @@ public final class DriverLoader {
      *         registered cannot be used (missing or changed jar, not an archive, wrong class)
      */
     public RegisteredDriver load(DriverRegistration registration) {
-        boolean hasJar = registration.jar() != null;
-        boolean hasClass = registration.className() != null && !registration.className().isBlank();
+        Path jar = registration.jar();
+        String className = registration.className();
+        String sha256 = registration.sha256();
+        boolean hasJar = jar != null;
+        boolean hasClass = className != null && !className.isBlank();
         if (!hasJar && !hasClass) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED,
                     List.of("no ledger.jdbc.driver.jar and ledger.jdbc.driver.class-name are set; "
                             + "register a driver with the driver-register command"));
         }
-        if (!hasJar || !hasClass) {
+        if (jar == null || className == null || className.isBlank()) {
             throw invalid((hasJar ? "ledger.jdbc.driver.class-name" : "ledger.jdbc.driver.jar") + " is missing");
         }
-        if (registration.sha256() == null) {
+        if (sha256 == null) {
             throw invalid("ledger.jdbc.driver.sha256 is missing");
         }
-        return open(registration.jar(), registration.className(), registration.sha256()).driver();
+        return open(jar, className, sha256).driver();
     }
 
     /**
      * Checks a jar and a class for registration (before anything is stored) and returns the registration with the
      * digest of the jar. It loads the class exactly as {@link #load} does and closes the loader again.
      */
-    public DriverRegistration describe(Path jar, String className, String url, Instant registeredAt) {
+    public DriverRegistration describe(Path jar, String className, @Nullable String url, Instant registeredAt) {
         Opened opened = open(jar, className, null);
         try (RegisteredDriver driver = opened.driver()) {
             driver.requireAccepts(url);
@@ -142,7 +141,7 @@ public final class DriverLoader {
      * The one way a jar is opened: path checks, a private copy made first, the jar opened once and read ({@link #readJar}),
      * digest (against {@code expectedDigest} when it is given), load. Whatever fails after the copy was made removes it.
      */
-    private Opened open(Path jar, String className, String expectedDigest) {
+    private Opened open(Path jar, String className, @Nullable String expectedDigest) {
         requireUsablePath(jar);
         Path copy = createPrivateCopy();
         boolean handedOver = false;
@@ -224,14 +223,13 @@ public final class DriverLoader {
      * after the checks.
      */
     private Path createPrivateCopy() {
+        Path copyDirectory = copyDirectory();
         try {
-            Path copy = copyDirectory == null
+            return copyDirectory == null
                     ? Files.createTempFile(COPY_PREFIX, COPY_SUFFIX,
                             FileModes.creation(defaultTempDirectory(), FileModes.PRIVATE))
                     : Files.createTempFile(copyDirectory, COPY_PREFIX, COPY_SUFFIX,
                             FileModes.creation(copyDirectory, FileModes.PRIVATE));
-            copy.toFile().deleteOnExit();
-            return copy;
         } catch (IOException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
                     List.of("cannot make a private copy of the jar"), e);
@@ -301,12 +299,12 @@ public final class DriverLoader {
         try {
             Files.deleteIfExists(copy);
         } catch (IOException e) {
-            LOG.warn("cannot delete the private copy {} of a driver jar; it is removed when the process ends", copy,
+            LOG.warn("cannot delete the private copy {} of a driver jar; it is left in the temporary-file directory", copy,
                     e);
         }
     }
 
-    private static void closeQuietly(URLClassLoader loader) {
+    private static void closeQuietly(@Nullable URLClassLoader loader) {
         if (loader == null) {
             return;
         }

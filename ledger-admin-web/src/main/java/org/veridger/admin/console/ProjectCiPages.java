@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.StepUpState;
@@ -15,10 +16,9 @@ import org.veridger.application.admin.StepUpState;
 public class ProjectCiPages {
 
     PageModel page(String projectId, PageModel screen, StepUpState stepUp) {
-        StepUpState safeStepUp = stepUp == null ? StepUpState.unverified(StepUpState.METHOD_UNKNOWN) : stepUp;
-        Map<String, Object> model = new LinkedHashMap<>(screen.attributes());
-        model.put("stepUpVerified", safeStepUp.verified());
-        model.put("stepUpMethod", safeStepUp.signInMethod());
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(screen.attributes());
+        model.put("stepUpVerified", stepUp.verified());
+        model.put("stepUpMethod", stepUp.signInMethod());
         model.put("returnTo", "/projects/" + projectId + "/ci");
         return new PageModel(model, screen.sessions());
     }

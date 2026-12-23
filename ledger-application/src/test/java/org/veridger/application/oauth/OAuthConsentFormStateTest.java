@@ -7,9 +7,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthScreens.ConsentFormState;
 
 /** What the consent page reads of the kept form to show and open the group of each project. */
+@VeridgerKind("UNIT")
 class OAuthConsentFormStateTest {
 
     private static ConsentFormState holding(Set<String> projectScopes) {
@@ -17,6 +20,7 @@ class OAuthConsentFormStateTest {
                 "oauth:agent", projectScopes, "");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0859")
     @Test
     @DisplayName("ODX-01: the number of permissions chosen in a project counts only the scopes of that project, never "
             + "those of a project whose code starts with the same letters; a project with none counts 0")

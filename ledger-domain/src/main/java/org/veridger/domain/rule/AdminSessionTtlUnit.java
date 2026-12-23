@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
+import org.veridger.domain.value.VisibleText;
 
 /** Closed set of lifetime units accepted by the admin session policy screen and service. */
 public enum AdminSessionTtlUnit {
@@ -40,11 +42,8 @@ public enum AdminSessionTtlUnit {
     }
 
     /** Resolves a trimmed, case-insensitive unit token without string switch bytecode. */
-    public static Optional<AdminSessionTtlUnit> fromWireValue(String value) {
-        if (value == null || value.isBlank()) {
-            return Optional.empty();
-        }
-        String normalized = value.strip().toLowerCase(Locale.ROOT);
+    public static Optional<AdminSessionTtlUnit> fromWireValue(@Nullable String value) {
+        String normalized = VisibleText.token(value).toLowerCase(Locale.ROOT);
         for (AdminSessionTtlUnit unit : values()) {
             if (Objects.equals(unit.wireValue, normalized)) {
                 return Optional.of(unit);

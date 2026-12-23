@@ -37,8 +37,8 @@ public class ArtifactBeginTool implements ToolAdapter {
 
     @McpTool(name = "artifact_begin", description = "tool.artifact_begin", generateOutputSchema = true)
     public AttachmentOutputs.Begun begin(
-            @McpToolParam(description = "param.artifact_operation_key", required = true) String operationKey,
-            @McpToolParam(description = "param.artifact_files", required = true) List<BeginFileInput> files,
+            @McpToolParam(description = "param.artifact_operation_key") String operationKey,
+            @McpToolParam(description = "param.artifact_files") List<BeginFileInput> files,
             @McpToolParam(description = "param.artifact_purpose", required = false) String purpose,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return AttachmentOutputs.begun(

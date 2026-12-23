@@ -12,7 +12,7 @@
         <rect fill="#999999" height="20" width="49" x="82"/>
         <rect fill="url(#b)" height="20" width="131"/>
     </g>
-    <g fill="#fff" font-family="DejaVu Sans,Verdana,Geneva,sans-serif" font-size="11" text-anchor="left">
+    <g fill="#fff" font-family="DejaVu Sans,Verdana,Geneva,sans-serif" font-size="11" text-anchor="start">
         <text x="26" y="15" textLength="50" fill="#010101" fill-opacity=".3">coverage</text>
         <text x="26" y="14" textLength="50">coverage</text>
         <text x="88" y="15" textLength="37" fill="#010101" fill-opacity=".3">97.3%</text>

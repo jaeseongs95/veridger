@@ -12,10 +12,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import io.modelcontextprotocol.json.TypeRef;
-import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.HttpHeaders;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpStreamableServerSession;
@@ -28,15 +27,18 @@ import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.mockito.ArgumentMatchers;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -49,10 +51,12 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
+import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
 import reactor.core.publisher.Mono;
@@ -63,27 +67,23 @@ import tools.jackson.databind.json.JsonMapper;
  * stream opened with an OAuth access token and releases the stream when the family is no longer live, or when the
  * check fails; a stream of a live family, and a stream opened with the static token, are sent to as before.
  */
+@VeridgerKind("UNIT")
 class BoundedTransportOAuthStreamTest {
 
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
     private static final String NOTIFICATION = "notifications/tools/list_changed";
 
     private final JsonMapper rawMapper = JsonMapper.builder().build();
-    private final JacksonMcpJsonMapper mcpMapper = new JacksonMcpJsonMapper(rawMapper);
+    @RegisterExtension
+    private final TransportFixture fixture = new TransportFixture(rawMapper);
     private final ServerResponse.Context sseContext = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
 
-    private BoundedStreamableServerTransportProvider transport;
-
     @AfterEach
-    void tearDown() {
+    void clearCaller() {
         SecurityContextHolder.clearContext();
-        if (transport != null) {
-            transport.closeGracefully().block();
-            transport = null;
-        }
     }
 
-    private static void actAs(String family) {
+    private static void actAs(@Nullable String family) {
         if (family == null) {
             SecurityContextHolder.clearContext();
             return;
@@ -92,33 +92,32 @@ class BoundedTransportOAuthStreamTest {
                 AuthorId.of("oauth:" + family), "oc_client", family, "mcp:tools offline_access")));
     }
 
-    /** Opens a session as the caller of {@code family} (null: the static token) and its listening stream. */
-    private void openListening(McpStreamableServerSession session, String family, int id) throws Exception {
+    /**
+     * Opens the next session of the transport as the caller of {@code family} (null: the static token), and its
+     * listening stream.
+     */
+    private void openListening(BoundedStreamableServerTransportProvider transport, @Nullable String family, int id)
+            throws Exception {
         actAs(family);
-        ServerResponse initResponse = dispatch(initRequest(id));
+        ServerResponse initResponse = dispatch(transport, initRequest(id));
         assertThat(initResponse.statusCode()).isEqualTo(HttpStatus.OK);
-        String issuedId = initResponse.headers().getFirst(HttpHeaders.MCP_SESSION_ID);
-        MockHttpServletRequest get = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
-        get.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
-        get.addHeader(HttpHeaders.MCP_SESSION_ID, issuedId);
-        get.setAsyncSupported(true);
-        dispatch(get).writeTo(get, new MockHttpServletResponse(), sseContext);
+        getListening(transport, Objects.requireNonNull(initResponse.headers().getFirst(HttpHeaders.MCP_SESSION_ID)));
         SecurityContextHolder.clearContext();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6690")
     @Test
     @DisplayName("OAP-10: a notification is not sent to the stream of a revoked family, which is released; streams of a live family and of the static token receive it")
     void notificationReleasesTheStreamOfARevokedFamily() throws Exception {
-        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
-                Duration.ofSeconds(30), 4L, CLOCK);
-        transport.useLiveFamilies(family -> !"fam-revoked".equals(family));
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), 4L, CLOCK);
+        fixture.liveFamilies(transport, family -> !"fam-revoked".equals(family));
         McpStreamableServerSession revoked = listeningSession("s-revoked");
         McpStreamableServerSession live = listeningSession("s-live");
         McpStreamableServerSession hook = listeningSession("s-hook");
-        installSequence(revoked, live, hook);
-        openListening(revoked, "fam-revoked", 1);
-        openListening(live, "fam-live", 2);
-        openListening(hook, null, 3);
+        installSequence(transport, revoked, live, hook);
+        openListening(transport, "fam-revoked", 1);
+        openListening(transport, "fam-live", 2);
+        openListening(transport, null, 3);
 
         transport.notifyClients(NOTIFICATION, Map.of()).block();
 
@@ -130,17 +129,17 @@ class BoundedTransportOAuthStreamTest {
         verify(hook, never()).releaseListeningStream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6691")
     @Test
     @DisplayName("OAP-10: a failing family check releases the stream instead of sending to it")
     void failingCheckReleasesTheStream() throws Exception {
-        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
-                Duration.ofSeconds(30), 4L, CLOCK);
-        transport.useLiveFamilies(family -> {
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), 4L, CLOCK);
+        fixture.liveFamilies(transport, _ -> {
             throw new IllegalStateException("database unavailable");
         });
         McpStreamableServerSession session = listeningSession("s-unknown");
-        installSequence(session);
-        openListening(session, "fam-unknown", 1);
+        installSequence(transport, session);
+        openListening(transport, "fam-unknown", 1);
 
         transport.notifyClients(NOTIFICATION, Map.of()).block();
 
@@ -148,36 +147,33 @@ class BoundedTransportOAuthStreamTest {
         verify(session).releaseListeningStream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6692")
     @Test
     @DisplayName("OAP-10: the keep-alive ping releases the stream of a revoked family without pinging it")
     void keepAliveReleasesTheStreamOfARevokedFamily() throws Exception {
-        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, Duration.ofMillis(25),
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, Duration.ofMillis(25),
                 Duration.ofSeconds(30), 4L, CLOCK);
-        transport.useLiveFamilies(family -> false);
+        fixture.liveFamilies(transport, _ -> false);
         McpStreamableServerSession session = listeningSession("s-keepalive");
         assertThat(session.hasListeningStream()).as("no stream before the GET").isFalse();
-        installSequence(session);
-        openListening(session, "fam-gone", 1);
+        installSequence(transport, session);
+        openListening(transport, "fam-gone", 1);
 
         verify(session, timeout(10_000)).releaseListeningStream();
-        verify(session, never()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.<TypeRef<Object>>any());
+        verify(session, never()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6693")
     @Test
-    @DisplayName("OAP-10: with the token service the family check is its isFamilyLive with the access-token lifetime of the settings")
+    @DisplayName("OAP-10: the family check is the isFamilyLive of the token service with the existing-token lifetime of the OAuth policy")
     void tokenServiceIsTheCheck() throws Exception {
-        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
-                Duration.ofSeconds(30), 4L, CLOCK);
         OAuthTokenService tokens = mock(OAuthTokenService.class);
         when(tokens.isFamilyLive("fam-a", Duration.ofMinutes(7))).thenReturn(false);
-        LedgerMcpProperties properties = mock(LedgerMcpProperties.class);
-        when(properties.oauth()).thenReturn(new LedgerMcpProperties.OAuth(true, null, null, null, false,
-                LedgerMcpProperties.OAuth.DEFAULT_DCR_MAX_CLIENTS, Duration.ofMinutes(7), Duration.ofDays(30),
-                Duration.ofMinutes(15), Duration.ofDays(7)));
-        transport.useOAuthTokens(tokens, properties);
+        OAuthEndpointPolicy endpointPolicy = oauthPolicy(OAuthOperationalState.ON, Duration.ofMinutes(7));
+        BoundedStreamableServerTransportProvider transport = transportWith(tokens, endpointPolicy);
         McpStreamableServerSession session = listeningSession("s-service");
-        installSequence(session);
-        openListening(session, "fam-a", 1);
+        installSequence(transport, session);
+        openListening(transport, "fam-a", 1);
 
         transport.notifyClients(NOTIFICATION, Map.of()).block();
 
@@ -186,29 +182,41 @@ class BoundedTransportOAuthStreamTest {
     }
 
     @Test
+    @DisplayName("OAP-10: with OAuth OFF at runtime no family is live: the stream of an OAuth family is released without asking the token service, the stream of the static token still receives")
+    void oauthOffReleasesEveryFamilyStream() throws Exception {
+        OAuthTokenService tokens = mock(OAuthTokenService.class);
+        when(tokens.isFamilyLive(anyString(), any())).thenReturn(true);
+        BoundedStreamableServerTransportProvider transport = transportWith(tokens,
+                oauthPolicy(OAuthOperationalState.OFF, Duration.ofHours(24)));
+        McpStreamableServerSession oauthStream = listeningSession("s-oauth");
+        McpStreamableServerSession hook = listeningSession("s-static");
+        installSequence(transport, oauthStream, hook);
+        openListening(transport, "fam-live", 1);
+        openListening(transport, null, 2);
+
+        transport.notifyClients(NOTIFICATION, Map.of()).block();
+
+        verify(oauthStream, never()).sendNotification(anyString(), any());
+        verify(oauthStream).releaseListeningStream();
+        verify(hook).sendNotification(NOTIFICATION, Map.of());
+        verifyNoInteractions(tokens);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6694")
+    @Test
     @DisplayName("Shortening dynamic accessTokenTtl via OAuthEndpointPolicy keeps existing refresh-less SSE streams alive using the retention window")
     void dynamicAccessTokenTtlShorteningKeepsRefreshlessSseStreamAlive() throws Exception {
-        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
-                Duration.ofSeconds(30), 4L, CLOCK);
         OAuthTokenService tokens = mock(OAuthTokenService.class);
-        OAuthEndpointPolicy endpointPolicy = mock(OAuthEndpointPolicy.class);
         Duration retentionWindow = Duration.ofHours(24);
-        when(endpointPolicy.enabled()).thenReturn(true);
-        when(endpointPolicy.existingTokenRetentionWindow()).thenReturn(retentionWindow);
         // Shortened dynamic TTL (1m) would have expired an existing 6h token, but retentionWindow (24h) keeps it live
         when(tokens.isFamilyLive("fam-no-refresh", retentionWindow)).thenReturn(true);
         when(tokens.isFamilyLive("fam-no-refresh", Duration.ofMinutes(1))).thenReturn(false);
-
-        LedgerMcpProperties properties = mock(LedgerMcpProperties.class);
-        when(properties.oauth()).thenReturn(new LedgerMcpProperties.OAuth(true, null, null, null, false,
-                LedgerMcpProperties.OAuth.DEFAULT_DCR_MAX_CLIENTS, Duration.ofMinutes(1), Duration.ofDays(30),
-                Duration.ofMinutes(15), Duration.ofDays(7)));
-        StaticListableBeanFactory beans = new StaticListableBeanFactory(Map.of("endpointPolicy", endpointPolicy));
-        transport.useOAuthTokens(tokens, properties, beans.getBeanProvider(OAuthEndpointPolicy.class));
+        BoundedStreamableServerTransportProvider transport = transportWith(tokens,
+                oauthPolicy(OAuthOperationalState.ON, retentionWindow));
 
         McpStreamableServerSession session = listeningSession("s-dynamic-ttl");
-        installSequence(session);
-        openListening(session, "fam-no-refresh", 1);
+        installSequence(transport, session);
+        openListening(transport, "fam-no-refresh", 1);
 
         transport.notifyClients(NOTIFICATION, Map.of()).block();
 
@@ -216,32 +224,50 @@ class BoundedTransportOAuthStreamTest {
         verify(session, never()).releaseListeningStream();
     }
 
+    /** A transport whose family check is the given token service and OAuth policy. */
+    private BoundedStreamableServerTransportProvider transportWith(OAuthTokenService tokens,
+            OAuthEndpointPolicy endpointPolicy) {
+        return fixture.closedAfterTest(new BoundedStreamableServerTransportProvider(rawMapper,
+                TransportFixture.streamable(false, null),
+                TransportFixture.settings(TransportFixture.SECRET, Duration.ofSeconds(30), 4L), CLOCK, tokens,
+                endpointPolicy));
+    }
+
+    /** An OAuth policy in the given runtime state whose existing tokens live for {@code retentionWindow}. */
+    private static OAuthEndpointPolicy oauthPolicy(OAuthOperationalState state, Duration retentionWindow) {
+        OAuthEndpointPolicy endpointPolicy = mock(OAuthEndpointPolicy.class);
+        when(endpointPolicy.enabled()).thenReturn(true);
+        when(endpointPolicy.effectiveState()).thenReturn(state);
+        when(endpointPolicy.existingTokenRetentionWindow()).thenReturn(retentionWindow);
+        return endpointPolicy;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6695")
     @Test
     @DisplayName("MSC-07: a stream that the same caller opens with a new token family while the family of its earlier stream is checked is not released for the earlier family, and a later revocation of its own family still ends it")
     void aStreamOpenedDuringTheCheckOfTheEarlierOneKeepsItsOwnCheck() throws Exception {
-        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
-                Duration.ofSeconds(30), 4L, CLOCK);
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), 4L, CLOCK);
         Set<String> ended = ConcurrentHashMap.newKeySet();
         ended.add("fam-old");
         AtomicBoolean reopened = new AtomicBoolean();
         McpStreamableServerSession session = listeningSession("s-swap");
-        installSequence(session);
+        installSequence(transport, session);
         actAsCaller("fam-old");
-        ServerResponse initResponse = dispatch(initRequest(1));
+        ServerResponse initResponse = dispatch(transport, initRequest(1));
         assertThat(initResponse.statusCode()).isEqualTo(HttpStatus.OK);
-        String issuedId = initResponse.headers().getFirst(HttpHeaders.MCP_SESSION_ID);
-        getListening(issuedId);
+        String issuedId = Objects.requireNonNull(initResponse.headers().getFirst(HttpHeaders.MCP_SESSION_ID));
+        getListening(transport, issuedId);
         SecurityContextHolder.clearContext();
-        FutureTask<Void> reopen = new FutureTask<>(() -> {
+        FutureTask<@Nullable Void> reopen = new FutureTask<>(() -> {
             try {
                 actAsCaller("fam-new");
-                getListening(issuedId);
+                getListening(transport, issuedId);
                 return null;
             } finally {
                 SecurityContextHolder.clearContext();
             }
         });
-        transport.useLiveFamilies(family -> {
+        fixture.liveFamilies(transport, family -> {
             if ("fam-old".equals(family) && reopened.compareAndSet(false, true)) {
                 // the client opens its stream again, with the token of its new family, while the old one is checked
                 awaitEnded(Thread.ofPlatform().start(reopen));
@@ -278,12 +304,12 @@ class BoundedTransportOAuthStreamTest {
                 AuthorId.of("oauth:swap"), "oc_client", family, "mcp:tools")));
     }
 
-    private void getListening(String sessionId) throws Exception {
+    private void getListening(BoundedStreamableServerTransportProvider transport, String sessionId) throws Exception {
         MockHttpServletRequest get = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
         get.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
         get.addHeader(HttpHeaders.MCP_SESSION_ID, sessionId);
         get.setAsyncSupported(true);
-        dispatch(get).writeTo(get, new MockHttpServletResponse(), sseContext);
+        dispatch(transport, get).writeTo(get, new MockHttpServletResponse(), sseContext);
     }
 
     private static McpStreamableServerSession listeningSession(String id) {
@@ -293,30 +319,32 @@ class BoundedTransportOAuthStreamTest {
         when(session.delete()).thenReturn(Mono.empty());
         when(session.accept(any(McpSchema.JSONRPCNotification.class))).thenReturn(Mono.empty());
         AtomicBoolean listening = new AtomicBoolean();
-        when(session.hasListeningStream()).thenAnswer(invocation -> listening.get());
-        when(session.listeningStream(any())).thenAnswer(invocation -> {
+        when(session.hasListeningStream()).thenAnswer(_ -> listening.get());
+        when(session.listeningStream(any())).thenAnswer(_ -> {
             listening.set(true);
             return null;
         });
-        doAnswer(invocation -> {
+        doAnswer(_ -> {
             listening.set(false);
             return null;
         }).when(session).releaseListeningStream();
         when(session.sendNotification(anyString(), any())).thenReturn(Mono.empty());
-        when(session.sendRequest(eq("ping"), isNull(), ArgumentMatchers.<TypeRef<Object>>any()))
+        when(session.sendRequest(eq("ping"), isNull(), ArgumentMatchers.any()))
                 .thenReturn(Mono.empty());
         return session;
     }
 
-    private void installSequence(McpStreamableServerSession... sessions) {
+    private static void installSequence(BoundedStreamableServerTransportProvider transport,
+            McpStreamableServerSession... sessions) {
         Queue<McpStreamableServerSession> queue = new ArrayDeque<>(List.of(sessions));
-        transport.setSessionFactory(initRequest -> new McpStreamableServerSession.McpStreamableServerSessionInit(
+        transport.setSessionFactory(_ -> new McpStreamableServerSession.McpStreamableServerSessionInit(
                 queue.remove(), Mono.just(McpSchema.InitializeResult.builder(ProtocolVersions.MCP_2025_03_26,
                         McpSchema.ServerCapabilities.builder().tools(true).build(),
                         McpSchema.Implementation.builder("veridger-test", "1.0.0").build()).build())));
     }
 
-    private ServerResponse dispatch(MockHttpServletRequest servletRequest) throws Exception {
+    private static ServerResponse dispatch(BoundedStreamableServerTransportProvider transport,
+            MockHttpServletRequest servletRequest) throws Exception {
         ServerRequest request = ServerRequest.create(servletRequest, List.of(new StringHttpMessageConverter()));
         HandlerFunction<ServerResponse> handler = transport.getRouterFunction().route(request).orElseThrow();
         return handler.handle(request);

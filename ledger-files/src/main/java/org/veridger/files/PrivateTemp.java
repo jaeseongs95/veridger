@@ -5,9 +5,9 @@ package org.veridger.files;
 import java.io.IOException;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystemException;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Temporary files and folders that only their owner can use, made with the permissions from their first moment so that they never
@@ -47,16 +47,20 @@ public final class PrivateTemp {
                 FileModes.creation(parent, FileModes.PRIVATE_DIRECTORY));
     }
 
-    /** A new folder in the default temporary folder of the default file system, private to its owner from its first moment. */
+    /**
+     * A new folder in the default temporary folder ({@code java.io.tmpdir}), private to its owner from its first moment; how it is
+     * made private is decided by the volume of that folder.
+     */
     public static Path directory(String prefix) throws IOException {
-        FileSystem fileSystem = FileSystems.getDefault();
-        if (FileKind.of(fileSystem) == FileKind.ACL) {
+        Path defaultFolder = Path.of(System.getProperty("java.io.tmpdir"));
+        FileSystem fileSystem = defaultFolder.getFileSystem();
+        if (FileKind.of(defaultFolder) == FileKind.ACL) {
             FileProtection.Acl protection = ownerOnlyAcl(fileSystem);
             Path created = Files.createTempDirectory(prefix, protection.directoryAttributes());
             verifyDefaultParent(created);
             return settleOrDelete(created, protection);
         }
-        Path created = Files.createTempDirectory(prefix, FileModes.creation(fileSystem, FileModes.PRIVATE_DIRECTORY));
+        Path created = Files.createTempDirectory(prefix, FileModes.creation(defaultFolder, FileModes.PRIVATE_DIRECTORY));
         return verifyDefaultParent(created);
     }
 
@@ -89,7 +93,7 @@ public final class PrivateTemp {
 
     private static final class PendingCleanup implements AutoCloseable {
 
-        private Path path;
+        private @Nullable Path path;
 
         private PendingCleanup(Path path) {
             this.path = path;

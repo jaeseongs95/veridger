@@ -151,7 +151,10 @@ token until you approve it. The cleanup deletes a dynamically registered client 
 3. Check the **Session author ID**. It is the identity of the connection in the ledger, `oauth:` followed by a name; the page
    suggests one. Use one author per client so that each one keeps its own history and grants.
 4. Optionally choose project permissions. Each project is a closed group; open it to choose what this connection may read (`read`) or change there.
-   Without any project permission the connection can only call `ledger_whoami`.
+   Without any project permission the connection can only call `ledger_whoami`. Start from a preset (**View**, **Author**, **Review** or a
+   saved one) and change single permissions, or save your choice as a preset. If the session author already holds permissions, they stay
+   with their expiry: approval only adds the chosen ones that it does not have, and it takes none away. Take permissions away on
+   **Session grants** (`/grants`).
 5. Press **Approve connection**, or **Deny**. The browser returns to the client.
 
 **Check:** the client calls `ledger_whoami`, and the answer names the session author you chose and its grants. The connection is
@@ -200,8 +203,8 @@ Do this when the key file may have been exposed, or on your own schedule.
 
 1. Note the key ID: the name of the key file in `ledger.mcp.oauth.key-directory` without `.ed25519`. It is also the `kid` in
    `https://mcp.example.com/.well-known/jwks.json`.
-2. Remove the key file from the folder (keep a copy only in your protected backup, if at all) and restart the MCP server. A new
-   key signs from now on, and the old key still verifies the access tokens that it signed.
+2. Delete the key file from the folder and restart the MCP server. Keep no copy: the database holds the public key of every key,
+   so the old key still verifies the access tokens that it signed, and a new key signs from now on.
 3. Retire the old key:
 
    ```sh
@@ -212,8 +215,8 @@ Do this when the key file may have been exposed, or on your own schedule.
    again. The retirement is recorded in the owner audit trail as `OAUTH_KEY_RETIRED`. The key that signs is refused
    (`OAUTH_KEY_ACTIVE`).
 
-Connections continue across the change: their next refresh gets a token signed with the new key. Back up the key folder with the
-database (see [Back up and restore](operations.md#back-up-and-restore)).
+Connections continue across the change: their next refresh gets a token signed with the new key. Keep the key folder out of every
+backup that holds the database (see [Back up and restore](operations.md#back-up-and-restore)).
 
 ## Attachments from a remote client
 
@@ -228,7 +231,7 @@ The attachment commands of `ledger-cli` run on a PC with the client hook. A remo
 | The MCP server does not start: `ledger.mcp.oauth.public-url, authorization-url, and key-directory are required when OAuth is enabled; the URLs use https (plain http for a loopback host only)` | A setting of step 1 is missing, or an address uses plain `http` for a host that is not loopback, or has a query or fragment. |
 | The MCP server does not start: `ledger.mcp.oauth durations must be positive, refresh-token-ttl must exceed access-token-ttl, and prune-retention must be at least 15m` or `ledger.mcp.oauth.dcr-max-clients must be between 1 and 10000` | Correct the named setting. |
 | The admin web does not start: `ledger.admin.oauth.mcp-resource-url must be an https URL (plain http for a loopback host only) without query, fragment, or user information` | Set it to the address of `ledger.mcp.oauth.public-url`. |
-| `OAUTH_SIGNING_KEY_UNUSABLE` | A file in the key folder is not a usable key: it lacks a line, holds no `Ed25519` key pair, or its name does not match its key. Restore the file from the backup. |
+| `OAUTH_SIGNING_KEY_UNUSABLE` | A file in the key folder is not a usable key: it lacks a line, holds no `Ed25519` key pair, or its name does not match its key. Move the file out of the key folder and restart the MCP server: when no usable key is left, the start makes a new one, and the database keeps verifying the tokens the old key signed. Then retire the old key, whose ID is the file name without `.ed25519` ([step 8](#8-replace-the-signing-key)). |
 | `OAUTH_KEY_STORAGE_UNSAFE` | The key folder or a key file is a link, is not a folder or a regular file, or cannot be made readable by the service account only. Use a plain folder of the service account. |
 | `OAUTH_KEY_STORAGE_IO_ERROR` | The key folder could not be read or written. Check the disk, the path and, on Linux, `ReadWritePaths`. |
 | The client cannot find the authorization server, or `/.well-known/oauth-authorization-server` answers `404` | OAuth is off on the MCP server, or the proxy does not pass the path (step 3). |

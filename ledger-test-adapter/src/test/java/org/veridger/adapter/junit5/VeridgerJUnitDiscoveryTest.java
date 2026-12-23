@@ -3,14 +3,18 @@
 package org.veridger.adapter.junit5;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatIOException;
 
+import java.io.IOException;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Function;
-import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -18,10 +22,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.platform.engine.discovery.DiscoverySelectors;
+import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
+import org.junit.platform.launcher.core.LauncherFactory;
+import org.veridger.adapter.junit5.VeridgerTestExecutionListener.Config;
 import org.veridger.application.tests.ingest.TestRecord;
-import org.veridger.application.tests.ingest.TestRecord.CaseLine;
-import org.veridger.application.tests.ingest.TestRecord.Header;
+import org.veridger.application.tests.ingest.TestRecord.TestLine;
+import org.veridger.testing.DirectoryLinks;
 
+@VeridgerKind("UNIT")
 class VeridgerJUnitDiscoveryTest {
 
     private static final AtomicInteger EXECUTION_COUNT = new AtomicInteger();
@@ -31,10 +40,11 @@ class VeridgerJUnitDiscoveryTest {
 
     @Tag("veridger-fixture")
     @Tag("unit")
-    static class DiscoverableSuite {
+    static class DiscoverableTestCase {
 
         @Test
         @Tag("smoke")
+        @VeridgerCase("SHOP-TC-UNIT-0201")
         void activeTest() {
             assertThat(EXECUTION_COUNT.incrementAndGet()).isPositive();
         }
@@ -47,158 +57,188 @@ class VeridgerJUnitDiscoveryTest {
 
         @ParameterizedTest
         @ValueSource(strings = { "x", "y" })
-        void parameterizedTemplate(String v) {
-            EXECUTION_COUNT.incrementAndGet();
-            assertThat(v).isNotBlank();
+        void parameterizedTemplate(String value) {
+            assertThat(EXECUTION_COUNT.incrementAndGet() + value).isNotBlank();
+        }
+    }
+
+    abstract static class SharedCases {
+        @Test
+        @VeridgerCase("SHOP-TC-UNIT-0202")
+        void isShared() {
+            assertThat(EXECUTION_COUNT.incrementAndGet()).isPositive();
+        }
+    }
+
+    @Tag("veridger-fixture")
+    static class ActiveTestCase extends SharedCases {
+    }
+
+    @Tag("veridger-fixture")
+    @Disabled("turned off in source")
+    static class DisabledTestCase extends SharedCases {
+    }
+
+    private int discover(Path out, String... args) throws IOException {
+        List<String> all = new ArrayList<>(List.of("--out=" + out, "--root=" + RepoRoot.path(),
+                "--source-roots=" + RepoRoot.TEST_SOURCES));
+        all.addAll(List.of(args));
+        return VeridgerJUnitDiscovery.run(all.toArray(String[]::new));
+    }
+
+    private static String select(Class<?> type) {
+        return "--select-class=" + type.getName();
+    }
+
+    @Test
+    @DisplayName("Active, disabled and parameterized tests are found without running any of them")
+    void discoversTestsWithoutRunningThem() throws IOException {
+        EXECUTION_COUNT.set(0);
+        Path out = tmp.resolve("manifest.ndjson");
+
+        int count = discover(out, "--framework=junit6", "--suite=backend", "--tool=own-discovery", "--tool-version=1.2",
+                select(DiscoverableTestCase.class));
+
+        assertThat(EXECUTION_COUNT.get()).isZero();
+        assertThat(count).isEqualTo(3);
+        assertThat(ManifestFiles.header(out)).satisfies(header -> {
+            assertThat(header.tool()).isEqualTo("own-discovery");
+            assertThat(header.toolVersion()).isEqualTo("1.2");
+            assertThat(header.suite()).isEqualTo("backend");
+            assertThat(header.variant()).isNull();
+        });
+        Map<String, TestLine> tests = ManifestFiles.tests(out);
+        String prefix = DiscoverableTestCase.class.getName() + ".";
+        assertThat(tests.get(prefix + "activeTest()")).satisfies(test -> {
+            assertThat(test.caseKind()).isEqualTo("UNIT");
+            assertThat(test.caseIds()).containsExactly("SHOP-TC-UNIT-0201");
+            assertThat(test.framework()).isEqualTo("junit6");
+            assertThat(test.path()).isEqualTo(RepoRoot.TEST_SOURCES + "/org/veridger/adapter/junit5/VeridgerJUnitDiscoveryTest.java");
+            assertThat(test.disabled()).isFalse();
+        });
+        assertThat(tests.get(prefix + "disabledTest()").disabled()).isTrue();
+        assertThat(tests.get(prefix + "parameterizedTemplate(String)").disabled()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    @DisplayName("A test that one class runs and another switches off is not disabled in the discovery, the listener and the merger, whichever comes first")
+    void aTestIsDisabledOnlyWhereItNeverRuns(boolean activeFirst) throws IOException {
+        Class<?> first = activeFirst ? ActiveTestCase.class : DisabledTestCase.class;
+        Class<?> second = activeFirst ? DisabledTestCase.class : ActiveTestCase.class;
+        Path discovered = tmp.resolve("discovered.ndjson");
+        discover(discovered, select(first), select(second));
+        Path listened = tmp.resolve("listened.ndjson");
+        LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
+                .configurationParameter("junit.jupiter.execution.parallel.enabled", "false")
+                .selectors(Stream.of(first, second).map(DiscoverySelectors::selectClass).toList()).build(),
+                new VeridgerTestExecutionListener(new Config(listened.toString(), null, tmp, null, null, null, null, null, null),
+                        () -> 0L));
+        Path one = tmp.resolve("one.ndjson");
+        Path two = tmp.resolve("two.ndjson");
+        discover(one, select(first));
+        discover(two, select(second));
+        Path merged = tmp.resolve("merged.ndjson");
+        VeridgerNdjsonMerger.run(new String[] { "--mode=manifest", "--out=" + merged, one.toString(), two.toString() });
+
+        for (Path file : List.of(discovered, listened, merged)) {
+            assertThat(ManifestFiles.tests(file).values()).as(file.getFileName().toString()).singleElement().satisfies(test -> {
+                assertThat(test.name()).isEqualTo(SharedCases.class.getName() + ".isShared()");
+                assertThat(test.disabled()).isFalse();
+            });
+        }
+        assertThat(ManifestFiles.tests(activeFirst ? two : one).values()).singleElement()
+                .satisfies(test -> assertThat(test.disabled()).isTrue());
+    }
+
+    @Test
+    @DisplayName("Packages, class path roots and the class path itself select the tests of this module, whose fixtures share no number")
+    void selectors() throws IOException, URISyntaxException {
+        Path packageOut = tmp.resolve("package.ndjson");
+        VeridgerJUnitDiscovery.main(new String[] { "--out=" + packageOut, "--root=" + RepoRoot.path(),
+                "--select-package=org.veridger.adapter.junit5" });
+        assertThat(ManifestFiles.header(packageOut).suite()).isEqualTo("junit5");
+        assertThat(ManifestFiles.tests(packageOut)).containsKey(DiscoverableTestCase.class.getName() + ".activeTest()");
+
+        Path classes = Path.of(VeridgerJUnitDiscoveryTest.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        int inRoot = discover(tmp.resolve("root.ndjson"), "--classpath-root=" + classes);
+        int inClasspath = discover(tmp.resolve("classpath.ndjson"));
+        assertThat(inRoot).isEqualTo(ManifestFiles.tests(packageOut).size());
+        assertThat(inClasspath).isGreaterThanOrEqualTo(inRoot);
+    }
+
+    @Test
+    @DisplayName("Missing, blank and unknown options are refused")
+    void refusesArguments() {
+        for (String[] args : new String[][] { { "--select-class=foo.Bar" }, { "--out= " }, { "--out=x.ndjson", "--unknown=1" },
+                { "--out=x.ndjson", "--exclude-tag= " }, { "--out=x.ndjson", "--include-tag=" },
+                { "--out=x.ndjson", "--suite=back end" } }) {
+            assertThatIllegalArgumentException().as(String.join(" ", args)).isThrownBy(() -> VeridgerJUnitDiscovery.run(args));
         }
     }
 
     @Test
-    @DisplayName("Discovery CLI collects active, disabled, and parameterized tests without executing any test method")
-    void discoversTestsWithoutExecutingThem() throws Exception {
-        EXECUTION_COUNT.set(0);
-        Path manifestOut = tmp.resolve("discovered-manifest.ndjson");
+    @DisplayName("A project root or a class path root that steps back out of a link is refused, in the options and in the settings")
+    void refusesARootBehindALink() throws IOException {
+        Path link = tmp.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, Files.createDirectory(tmp.resolve("real")));
+        String behind = link + "/..";
+        Path out = tmp.resolve("out.ndjson");
 
-        int count = VeridgerJUnitDiscovery.run(new String[] {
-                "--out=" + manifestOut,
-                "--root=" + Path.of("").toAbsolutePath(),
-                "--framework=junit5",
-                "--default-kind=INT",
-                "--tool=veridger-gradle-discovery",
-                "--tool-version=17.0.0",
-                "--source-roots=src/test/java",
-                "--select-class=" + DiscoverableSuite.class.getName()
-        });
-
-        assertThat(EXECUTION_COUNT.get()).as("discovery must never execute test bodies").isZero();
-        assertThat(count).isEqualTo(3);
-
-        List<TestRecord> parsed = VeridgerTestExecutionListenerTest.parseWithVeridger(manifestOut);
-        assertThat(parsed.getFirst()).isInstanceOfSatisfying(Header.class, h -> {
-            assertThat(h.tool()).isEqualTo("veridger-gradle-discovery");
-            assertThat(h.toolVersion()).isEqualTo("17.0.0");
-        });
-
-        Map<String, CaseLine> byRef = parsed.stream()
-                .filter(CaseLine.class::isInstance)
-                .map(CaseLine.class::cast)
-                .collect(Collectors.toMap(c -> c.testRef().value(), Function.identity()));
-
-        String prefix = DiscoverableSuite.class.getName() + ".";
-        assertThat(byRef.get(prefix + "activeTest()")).satisfies(c -> {
-            assertThat(c.caseKind()).isEqualTo("INT");
-            assertThat(c.title()).isEqualTo("activeTest()");
-            assertThat(c.purpose()).isEqualTo("activeTest()");
-            assertThat(c.disabled()).isFalse();
-            assertThat(c.tags()).containsExactly("smoke", "unit", "veridger-fixture");
-            assertThat(c.path()).endsWith("VeridgerJUnitDiscoveryTest.java");
-        });
-        assertThat(byRef.get(prefix + "disabledTest()").disabled()).isTrue();
-        assertThat(byRef.get(prefix + "parameterizedTemplate(String)").disabled()).isFalse();
+        for (String option : List.of("--root=", "--classpath-root=")) {
+            assertThatIOException().as(option)
+                    .isThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--out=" + out, option + behind }))
+                    .withMessageContaining("step back out of a symlink");
+        }
+        assertThatIllegalArgumentException().isThrownBy(() -> Config.from((property, _) ->
+                        VeridgerTestExecutionListener.PROP_PROJECT_ROOT.equals(property) ? behind : null))
+                .withMessageContaining(behind);
+        assertThat(out).doesNotExist();
     }
 
     @Test
-    @DisplayName("Discovery CLI supports main(), --select-package, --classpath-root, and rejects missing --out or unknown options")
-    void validatesCliArgumentsAndSelectors() throws Exception {
-        Path outPkg = tmp.resolve("pkg-manifest.ndjson");
-        VeridgerJUnitDiscovery.main(new String[] {
-                "--out=" + outPkg,
-                "--select-package=org.veridger.adapter.junit5"
-        });
-        assertThat(VeridgerTestExecutionListenerTest.parseWithVeridger(outPkg).size()).isGreaterThan(5);
+    @DisplayName("The tag filters of the build select the tests; a list that arrives empty filters nothing")
+    void tags() throws IOException {
+        Path out = tmp.resolve("filtered.ndjson");
+        String type = select(DiscoverableTestCase.class);
 
-        Path testClassesDir = Path.of(VeridgerJUnitDiscoveryTest.class.getProtectionDomain()
-                .getCodeSource().getLocation().toURI());
-        Path outRoot = tmp.resolve("cp-manifest.ndjson");
-        int cpCount = VeridgerJUnitDiscovery.run(new String[] {
-                "--out=" + outRoot,
-                "--classpath-root=" + testClassesDir
-        });
-        assertThat(cpCount).isGreaterThan(5);
+        assertThat(discover(out, type, "--include-tag=smoke")).isEqualTo(1);
+        assertThat(ManifestFiles.tests(out)).containsOnlyKeys(DiscoverableTestCase.class.getName() + ".activeTest()");
+        assertThat(discover(out, type, "--include-tags=smoke, nonexistent-tag", "--exclude-tags=slow")).isEqualTo(1);
+        assertThat(discover(out, type, "--exclude-tag=smoke")).isEqualTo(2);
+        assertThat(discover(out, type, "--include-tags=", "--exclude-tags=")).isEqualTo(3);
 
-        Path outDefault = tmp.resolve("default-manifest.ndjson");
-        int defaultCount = VeridgerJUnitDiscovery.run(new String[] { "--out=" + outDefault });
-        assertThat(defaultCount).isGreaterThan(5);
-
-        assertThatThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--select-class=foo.Bar" }))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--out=x.ndjson", "--unknown=1" }))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--out=x.ndjson", "--exclude-tag=  " }))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--out=x.ndjson", "--include-tag=" }))
-                .isInstanceOf(IllegalArgumentException.class);
-
-        // --maven-pom reads Surefire <groups> and <excludedGroups>, and CLI --include-tags/--exclude-tags override them
-        Path pom = tmp.resolve("pom.xml");
-        java.nio.file.Files.writeString(pom, """
-                <project>
-                  <build>
-                    <plugins>
-                      <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-surefire-plugin</artifactId>
-                        <configuration>
-                          <groups>smoke</groups>
-                          <excludedGroups>slow</excludedGroups>
-                        </configuration>
-                      </plugin>
-                    </plugins>
-                  </build>
-                </project>
-                """, java.nio.charset.StandardCharsets.UTF_8);
-        Path pomFilteredOut = tmp.resolve("pom-filtered.ndjson");
-        int pomCount = VeridgerJUnitDiscovery.run(new String[] {
-                "--out=" + pomFilteredOut,
-                "--select-class=" + DiscoverableSuite.class.getName(),
-                "--include-tags=",
-                "--exclude-tags=",
-                "--maven-pom=" + pom
-        });
-        assertThat(pomCount).isEqualTo(1);
-        List<TestRecord> pomParsed = VeridgerTestExecutionListenerTest.parseWithVeridger(pomFilteredOut);
-        assertThat(pomParsed.stream().filter(CaseLine.class::isInstance).map(c -> ((CaseLine) c).testRef().value()))
-                .containsExactly(DiscoverableSuite.class.getName() + ".activeTest()");
-
-        // CLI --include-tags overrides pom <groups>
-        Path cliOverrideOut = tmp.resolve("cli-override.ndjson");
-        int cliCount = VeridgerJUnitDiscovery.run(new String[] {
-                "--out=" + cliOverrideOut,
-                "--select-class=" + DiscoverableSuite.class.getName(),
-                "--include-tags=nonexistent-tag",
-                "--maven-pom=" + pom
-        });
-        assertThat(cliCount).isZero();
+        List<String> tags = new ArrayList<>();
+        VeridgerJUnitDiscovery.addSplitTags(null, tags);
+        VeridgerJUnitDiscovery.addSplitTags("(fast & !slow), ui , (sec | mig)", tags);
+        assertThat(tags).containsExactly("(fast & !slow)", "ui", "(sec | mig)");
     }
 
     @Test
-    @DisplayName("Discovery CLI applies repeatable --exclude-tag and --include-tag filters cleanly")
-    void filtersDiscoveryByIncludeAndExcludeTags() throws Exception {
-        Path excludedOut = tmp.resolve("excluded-manifest.ndjson");
-        int excludedCount = VeridgerJUnitDiscovery.run(new String[] {
-                "--out=" + excludedOut,
-                "--select-package=org.veridger.adapter.junit5",
-                "--exclude-tag=veridger-fixture"
-        });
-        assertThat(excludedCount).isPositive();
-        List<CaseLine> excludedCases = VeridgerTestExecutionListenerTest.parseWithVeridger(excludedOut).stream()
-                .filter(CaseLine.class::isInstance)
-                .map(CaseLine.class::cast)
-                .toList();
-        assertThat(excludedCases).noneMatch(c -> c.tags().contains("veridger-fixture"));
+    @DisplayName("The files of the listener, the discovery and the merger pass the server reader and come back from its writer unchanged")
+    void theServerTakesTheFiles() throws IOException {
+        Path manifest = tmp.resolve("manifest.ndjson");
+        Path results = tmp.resolve("results.ndjson");
+        LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
+                .configurationParameter("junit.jupiter.execution.parallel.enabled", "false")
+                .selectors(DiscoverySelectors.selectClass(DiscoverableTestCase.class),
+                        DiscoverySelectors.selectClass(ActiveTestCase.class)).build(),
+                new VeridgerTestExecutionListener(new Config(manifest.toString(), results.toString(), RepoRoot.path(), null, null,
+                        "ubuntu", null, null, List.of(RepoRoot.TEST_SOURCES)), () -> 0L));
+        Path discovered = tmp.resolve("discovered.ndjson");
+        discover(discovered, select(DiscoverableTestCase.class), select(ActiveTestCase.class));
+        Path mergedManifest = tmp.resolve("merged-manifest.ndjson");
+        VeridgerNdjsonMerger.run(new String[] { "--mode=manifest", "--out=" + mergedManifest, manifest.toString(),
+                discovered.toString() });
+        Path mergedResults = tmp.resolve("merged-results.ndjson");
+        VeridgerNdjsonMerger.run(new String[] { "--mode=results", "--out=" + mergedResults, results.toString() });
 
-        Path includedOut = tmp.resolve("included-manifest.ndjson");
-        int includedCount = VeridgerJUnitDiscovery.run(new String[] {
-                "--out=" + includedOut,
-                "--select-class=" + DiscoverableSuite.class.getName(),
-                "--include-tag=smoke"
-        });
-        assertThat(includedCount).isEqualTo(1);
-        List<CaseLine> includedCases = VeridgerTestExecutionListenerTest.parseWithVeridger(includedOut).stream()
-                .filter(CaseLine.class::isInstance)
-                .map(CaseLine.class::cast)
-                .toList();
-        assertThat(includedCases).extracting(c -> c.testRef().value())
-                .containsExactly(DiscoverableSuite.class.getName() + ".activeTest()");
+        for (Path file : List.of(manifest, results, discovered, mergedManifest, mergedResults)) {
+            List<TestRecord> records = ManifestFiles.read(file);
+            assertThat(records).as(file.getFileName().toString()).hasSizeGreaterThan(1);
+            assertThat(ManifestFiles.written(records)).as(file.getFileName().toString()).isEqualTo(Files.readString(file));
+        }
+        assertThat(ManifestFiles.tests(mergedManifest).keySet()).isEqualTo(ManifestFiles.tests(discovered).keySet());
+        assertThat(ManifestFiles.results(mergedResults)).isEqualTo(ManifestFiles.results(results));
     }
 }

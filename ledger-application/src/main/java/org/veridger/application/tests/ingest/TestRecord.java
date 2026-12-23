@@ -3,45 +3,39 @@
 package org.veridger.application.tests.ingest;
 
 import java.util.List;
-import org.veridger.domain.rule.TestCasePriority;
-import org.veridger.domain.rule.TestOutcome;
-import org.veridger.domain.value.TestCaseKey;
+import org.jspecify.annotations.Nullable;
+import org.veridger.domain.rule.TestCaseResult;
 
 /**
- * One line of the Veridger test manifest v2, checked: the header, a case of the catalog manifest, or a test result.
- * Runner identifiers ({@code test_ref}) and {@code tags} reject ledger ids; QA prose fields ({@code title},
- * {@code purpose}, {@code preconditions}, {@code steps}, {@code expected_result}) preserve ledger ids for requirement
- * traceability while rejecting control/Bidi characters.
+ * One line of the Veridger test manifest v3, checked: the header, a test method with the numbers of the cases it checks, or the
+ * result of a case. A case is named by its number alone; the name of a test is shown and compared, never used to find a case.
  */
 public sealed interface TestRecord {
 
     /** The line of the file the record came from (1 for the first line). */
     long line();
 
-    /** The first line: the tool that wrote the file. */
-    record Header(String tool, String toolVersion, long line) implements TestRecord {
-    }
-
-    /** A test case of the v2 manifest. */
-    record CaseLine(String caseKind, TestCaseKey testRef, String title, String purpose, String preconditions,
-            String steps, String expectedResult, TestCasePriority priority, String framework, String path,
-            List<String> tags, boolean disabled, long line) implements TestRecord {
-
-        public CaseLine {
-            tags = tags == null ? List.of() : List.copyOf(tags);
-        }
+    /**
+     * The first line: the tool that wrote the file, the suite whose tests the file holds, and the environment ({@code variant})
+     * they ran in, when the run names one.
+     */
+    record Header(@Nullable String tool, @Nullable String toolVersion, String suite, @Nullable String variant, long line)
+            implements TestRecord {
     }
 
     /**
-     * The result of a test case: identified by either {@code testRef} (automated runner) or {@code caseId} (manual or
-     * direct case id), along with outcome, flakiness, attempts, duration, and message.
+     * A test method: its name, the kind that its class declares, and the numbers of the cases it checks, none for a test
+     * without a number.
      */
-    record ResultLine(TestCaseKey testRef, String caseId, TestOutcome outcome, boolean flaky, int attempts,
-            Long durationMs, String message, long line) implements TestRecord {
+    record TestLine(String name, String caseKind, List<String> caseIds, @Nullable String framework, @Nullable String path,
+            boolean disabled, long line) implements TestRecord {
 
-        /** Deduplication key across lines of a results file. */
-        public String refKey() {
-            return caseId != null ? "id:" + caseId : "ref:" + testRef.value();
+        public TestLine {
+            caseIds = List.copyOf(caseIds);
         }
+    }
+
+    /** The result of the case {@code caseId}, with the parts that its test method gave. */
+    record ResultLine(String caseId, TestCaseResult result, long line) implements TestRecord {
     }
 }

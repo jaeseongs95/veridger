@@ -9,7 +9,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -62,7 +62,7 @@ public class OAuthKeyAdminService {
     }
 
     /** The retired key, what the call did and when the key was retired. */
-    public record Retired(String keyId, RetireOutcome outcome, Instant retiredAt) {
+    public record Retired(String keyId, RetireOutcome outcome, @Nullable Instant retiredAt) {
     }
 
     private final OAuthSigningKeyRepository signingKeys;
@@ -72,12 +72,6 @@ public class OAuthKeyAdminService {
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
 
-    public OAuthKeyAdminService(OAuthSigningKeyRepository signingKeys, IdAllocator ids, OwnerAuditWriter audit,
-            Clock clock) {
-        this(signingKeys, null, ids, audit, clock);
-    }
-
-    @Autowired
     public OAuthKeyAdminService(OAuthSigningKeyRepository signingKeys, OAuthKeyRequestRepository keyRequests,
             IdAllocator ids, OwnerAuditWriter audit, Clock clock) {
         this.signingKeys = signingKeys;
@@ -96,7 +90,7 @@ public class OAuthKeyAdminService {
      *                           retirement of the same key that finished first); the transaction, with its audit number,
      *                           is rolled back
      */
-    public Retired retire(String keyId, OwnerIdentity actor) {
+    public Retired retire(@Nullable String keyId, OwnerIdentity actor) {
         if (keyId == null || keyId.isBlank()) {
             throw ValidationException.invalid("key_id", ValidationReason.REQUIRED);
         }
@@ -112,13 +106,14 @@ public class OAuthKeyAdminService {
             case ACTIVE -> throw ValidationException.invalid("key_id", ValidationReason.OAUTH_KEY_ACTIVE);
             case VERIFY_ONLY -> audit.recordFirst(actor, OwnerAction.OAUTH_KEY_RETIRED, key.keyId(), () -> {
                 ids.next(Counter.OAUTH_SIGNING_KEY);
-                Instant now = clock.instant();
-                if (!signingKeys.transitionState(key.keyId(), OAuthKeyState.VERIFY_ONLY, OAuthKeyState.RETIRED, now)) {
+                if (!signingKeys.transitionState(key.keyId(), OAuthKeyState.VERIFY_ONLY, OAuthKeyState.RETIRED,
+                        clock.instant())) {
                     // the transaction rolls back, so the audit row whose number was taken is not written either
                     throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
-                            List.of("oauth_signing_key " + key.keyId()));
+                            List.of("oauth_signing_key", key.keyId()));
                 }
-                return new Retired(key.keyId(), RetireOutcome.RETIRED, now);
+                return new Retired(key.keyId(), RetireOutcome.RETIRED,
+                        signingKeys.findByKeyId(key.keyId()).map(OAuthSigningKey::retiredAt).orElseThrow());
             }, done -> "retired_at=" + done.retiredAt());
         };
     }
@@ -128,7 +123,7 @@ public class OAuthKeyAdminService {
      * private key material in the admin web or CLI process. Rate-limited so at most one unfulfilled request can exist
      * and requests are spaced by {@link #ROTATION_COOLDOWN}.
      */
-    public OAuthKeyRequest requestRotation(String note, OwnerIdentity actor) {
+    public OAuthKeyRequest requestRotation(@Nullable String note, OwnerIdentity actor) {
         String trimmedNote = note == null || note.isBlank() ? null : note.strip();
         if (trimmedNote != null && trimmedNote.length() > NOTE_MAX) {
             throw ValidationException.invalid("note", ValidationReason.MUST_BE_AT_MOST_CHARS,
@@ -161,17 +156,11 @@ public class OAuthKeyAdminService {
 
     @Transactional(readOnly = true)
     public List<OAuthKeyRequest> listRecentRequests(int limit) {
-        if (keyRequests == null) {
-            return List.of();
-        }
-        return keyRequests.findRecent(Math.max(1, Math.min(limit, 50)));
+        return keyRequests.findRecent(Math.clamp(limit, 1, 50));
     }
 
     @Transactional(readOnly = true)
     public List<OAuthKeyRequest> listPendingRequests() {
-        if (keyRequests == null) {
-            return List.of();
-        }
         return keyRequests.findPending();
     }
 }

@@ -2,6 +2,7 @@
 
 package org.veridger.application.admin;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.SessionFilter;
 import org.veridger.database.repository.SessionSort;
@@ -24,7 +25,7 @@ final class SessionListing {
     }
 
     /** The place of the repository for {@code key}; {@code null} (the first page) stays {@code null}. */
-    static LedgerSessionRepository.SessionKey key(SessionListKey key) {
+    static LedgerSessionRepository.@Nullable SessionKey key(@Nullable SessionListKey key) {
         return key == null ? null : new LedgerSessionRepository.SessionKey(key.text(), key.time(), key.author());
     }
 

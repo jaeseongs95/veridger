@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
@@ -31,7 +32,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.TestCaseText;
 import org.veridger.domain.value.Tokens;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,26 +59,31 @@ public class CommonCodeService {
      * {@code atrb10} in slot order (fewer than ten leave the rest out): {@code null} keeps the slot of an existing code, a blank
      * value clears it; without the list every slot is kept. The slots that the group declares are checked by their format.
      */
-    public record CodeCommand(String group, String code, String nameKo, String nameEn, String descriptionKo,
-            String descriptionEn, Integer sortOrder, String state, String direction, List<String> attributes) {
+    public record CodeCommand(@Nullable String group, @Nullable String code, @Nullable String nameKo, @Nullable String nameEn,
+            @Nullable String descriptionKo, @Nullable String descriptionEn, @Nullable Integer sortOrder,
+            @Nullable String state, @Nullable String direction,
+            @Nullable List<@Nullable String> attributes) {
 
         public CodeCommand {
             if (attributes != null && attributes.size() > CodeAttributeSlot.SLOTS) {
                 throw ValidationException.invalid("attributes", ValidationReason.MUST_HOLD_ITEMS, "0",
                         Integer.toString(CodeAttributeSlot.SLOTS));
             }
+            // a null element is a value here (it keeps its slot), which List.copyOf refuses
             attributes = attributes == null ? null : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(attributes));
         }
 
         /** A command that does not name attributes. */
-        public CodeCommand(String group, String code, String nameKo, String nameEn, String descriptionKo,
-                String descriptionEn, Integer sortOrder, String state, String direction) {
+        public CodeCommand(@Nullable String group, @Nullable String code, @Nullable String nameKo, @Nullable String nameEn,
+                @Nullable String descriptionKo, @Nullable String descriptionEn, @Nullable Integer sortOrder,
+                @Nullable String state, @Nullable String direction) {
             this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction, null);
         }
 
         /** A command that does not name a direction. */
-        public CodeCommand(String group, String code, String nameKo, String nameEn, String descriptionKo,
-                String descriptionEn, Integer sortOrder, String state) {
+        public CodeCommand(@Nullable String group, @Nullable String code, @Nullable String nameKo, @Nullable String nameEn,
+                @Nullable String descriptionKo, @Nullable String descriptionEn, @Nullable Integer sortOrder,
+                @Nullable String state) {
             this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, null, null);
         }
     }
@@ -92,12 +98,6 @@ public class CommonCodeService {
     private final LinkRepository links;
     private final ProjectAttrRepository projectAttrs;
 
-    public CommonCodeService(CommonCodeRepository codes, CodeRevisionRepository revision, OwnerAuditWriter audit,
-            LinkRepository links) {
-        this(codes, revision, audit, links, null);
-    }
-
-    @Autowired
     public CommonCodeService(CommonCodeRepository codes, CodeRevisionRepository revision, OwnerAuditWriter audit,
             LinkRepository links, ProjectAttrRepository projectAttrs) {
         this.codes = codes;
@@ -137,10 +137,7 @@ public class CommonCodeService {
     public CodeResult set(CodeCommand command, boolean confirmReactivation, boolean confirmImpact,
             OwnerIdentity actor) {
         CodeGroup group = Tokens.parse("group", command.group(), CodeGroup.values());
-        if (group == CodeGroup.TEST_CASE_KIND) {
-            TestCaseText.requiredKindCode(command.code(), "code");
-        }
-        CodeValue code = CodeValue.of(command.code());
+        CodeValue code = codeOf(group, command);
         CodeState state = stateOf(command);
         return codes.findVersioned(group, code)
                 .map(existing -> {
@@ -165,10 +162,7 @@ public class CommonCodeService {
      */
     public Optional<CodeResult> addIfAbsent(CodeCommand command, OwnerIdentity actor) {
         CodeGroup group = Tokens.parse("group", command.group(), CodeGroup.values());
-        if (group == CodeGroup.TEST_CASE_KIND) {
-            TestCaseText.requiredKindCode(command.code(), "code");
-        }
-        CodeValue code = CodeValue.of(command.code());
+        CodeValue code = codeOf(group, command);
         if (codes.findVersioned(group, code).isPresent()) {
             return Optional.empty();
         }
@@ -193,8 +187,14 @@ public class CommonCodeService {
     }
 
     private static CodeState stateOf(CodeCommand command) {
-        return command.state() == null || command.state().isBlank() ? CodeState.ACTIVE
+        return VisibleText.isBlank("state", command.state()) ? CodeState.ACTIVE
                 : Tokens.parse("state", command.state(), CodeState.values());
+    }
+
+    /** The code the command names; a kind of test cases is part of their ids, so its form is narrower than that of other codes. */
+    private static CodeValue codeOf(CodeGroup group, CodeCommand command) {
+        return CodeValue.of(group == CodeGroup.TEST_CASE_KIND ? TestCaseText.requiredKindCode(command.code(), "code")
+                : command.code());
     }
 
     /**
@@ -207,13 +207,6 @@ public class CommonCodeService {
             OwnerIdentity actor) {
         if (group.closed()) {
             throw ValidationException.invalid("code", ValidationReason.CLOSED_CODE_GROUP, group.name());
-        }
-        if (group == CodeGroup.RELATION_KIND
-                && ("issue_rule".equals(code.value()) || "test_case_milestone".equals(code.value()))) {
-            throw ValidationException.invalid("code", ValidationReason.RESERVED_LINK_TOKEN, code.value());
-        }
-        if (group == CodeGroup.TEST_CASE_KIND) {
-            TestCaseText.requiredKindCode(code.value(), "code");
         }
         int sort = command.sortOrder() != null ? command.sortOrder() : DEFAULT_SORT_ORDER;
         CommonCode created = new CommonCode(group, code, command.nameKo(), command.nameEn(), command.descriptionKo(),
@@ -285,7 +278,7 @@ public class CommonCodeService {
     }
 
     private long affectedProjects(CodeGroup group, CodeValue code) {
-        return projectAttrs == null ? 0L : projectAttrs.countProjectsUsingCode(group, code);
+        return projectAttrs.countProjectsUsingCode(group, code);
     }
 
     /**
@@ -327,7 +320,7 @@ public class CommonCodeService {
 
     /** The direction the command names, or {@code current} when it names none (CANONICAL for a code that is new). */
     private static CodeDirection directionOf(CodeCommand command, CodeDirection current) {
-        if (command.direction() == null || command.direction().isBlank()) {
+        if (VisibleText.isBlank("direction", command.direction())) {
             return current;
         }
         return Tokens.parse("direction", command.direction(), CodeDirection.values());

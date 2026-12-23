@@ -18,6 +18,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.oauth.OAuthAccessTokenCodec.AccessTokenClaims;
@@ -53,7 +54,8 @@ public class OAuthTokenService {
             .getBytes(StandardCharsets.UTF_8);
 
     /** Client credentials extracted from HTTP Basic {@code Authorization} header and/or form parameters. */
-    public record ClientCredentials(String basicAuthorizationHeader, String formClientId, String formClientSecret) {
+    public record ClientCredentials(@Nullable String basicAuthorizationHeader, @Nullable String formClientId,
+            @Nullable String formClientSecret) {
     }
 
     /** Server policy configuration passed into token issuance and verification calls. */
@@ -67,17 +69,19 @@ public class OAuthTokenService {
     }
 
     /** Parameters of {@code POST /oauth/token} ({@code authorization_code} or {@code refresh_token}). */
-    public record TokenRequest(String grantType, String code, String redirectUri, String codeVerifier,
-            String refreshToken, String resource, String scope, ClientCredentials credentials, TokenPolicy policy) {
+    public record TokenRequest(@Nullable String grantType, @Nullable String code, @Nullable String redirectUri,
+            @Nullable String codeVerifier, @Nullable String refreshToken, @Nullable String resource,
+            @Nullable String scope, @Nullable ClientCredentials credentials, @Nullable TokenPolicy policy) {
     }
 
     /** Parameters of {@code POST /oauth/revoke} (RFC 7009). */
-    public record RevokeRequest(String token, String tokenTypeHint, ClientCredentials credentials, TokenPolicy policy) {
+    public record RevokeRequest(@Nullable String token, @Nullable String tokenTypeHint,
+            @Nullable ClientCredentials credentials, @Nullable TokenPolicy policy) {
     }
 
     /** Result of {@code POST /oauth/token}. */
     public sealed interface TokenOutcome {
-        record Issued(String accessToken, String tokenType, long expiresIn, String refreshToken, String scope)
+        record Issued(String accessToken, String tokenType, long expiresIn, @Nullable String refreshToken, String scope)
                 implements TokenOutcome {
         }
 
@@ -128,13 +132,14 @@ public class OAuthTokenService {
     }
 
     /** Handles both {@code authorization_code} and {@code refresh_token} grants on {@code POST /oauth/token}. */
-    public TokenOutcome exchange(TokenRequest request) {
-        if (request == null || request.policy() == null || request.grantType() == null || request.grantType().isBlank()) {
+    public TokenOutcome exchange(@Nullable TokenRequest request) {
+        TokenPolicy policy = request == null ? null : request.policy();
+        if (request == null || policy == null || request.grantType() == null || request.grantType().isBlank()) {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST);
         }
         ClientAuthResult auth = authenticateClient(request.credentials());
-        if (auth instanceof Failed failed) {
-            return new TokenOutcome.Rejected(failed.error());
+        if (auth instanceof Failed(OAuthProtocolError error)) {
+            return new TokenOutcome.Rejected(error);
         }
         ClientRow client = ((Authenticated) auth).client();
 
@@ -143,19 +148,19 @@ public class OAuthTokenService {
             return new TokenOutcome.Rejected(OAuthProtocolError.UNSUPPORTED_GRANT_TYPE);
         }
         return switch (grantType.orElseThrow()) {
-            case AUTHORIZATION_CODE -> exchangeAuthorizationCode(client, request);
-            case REFRESH_TOKEN -> exchangeRefreshToken(client, request);
+            case AUTHORIZATION_CODE -> exchangeAuthorizationCode(client, request, policy);
+            case REFRESH_TOKEN -> exchangeRefreshToken(client, request, policy);
         };
     }
 
     /** Handles RFC 7009 token revocation ({@code POST /oauth/revoke}). */
-    public RevokeOutcome revoke(RevokeRequest request) {
+    public RevokeOutcome revoke(@Nullable RevokeRequest request) {
         if (request == null || request.policy() == null || request.token() == null || request.token().isBlank()) {
             return new RevokeOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST);
         }
         ClientAuthResult auth = authenticateClient(request.credentials());
-        if (auth instanceof Failed failed) {
-            return new RevokeOutcome.Rejected(failed.error());
+        if (auth instanceof Failed(OAuthProtocolError error)) {
+            return new RevokeOutcome.Rejected(error);
         }
         ClientRow client = ((Authenticated) auth).client();
         String rawToken = request.token().strip();
@@ -194,7 +199,7 @@ public class OAuthTokenService {
      * read and write MCP tools).
      */
     @Transactional(readOnly = true)
-    public Optional<AuthenticatedOAuthCaller> authenticateAccessToken(String rawJwt, String expectedIssuer,
+    public Optional<AuthenticatedOAuthCaller> authenticateAccessToken(@Nullable String rawJwt, String expectedIssuer,
             String expectedResourceUri) {
         return authenticateAccessToken(rawJwt, expectedIssuer, expectedResourceUri, Duration.ZERO);
     }
@@ -204,12 +209,12 @@ public class OAuthTokenService {
      * that was retired less than the access-token lifetime ago, and issued before it was retired, is still accepted.
      */
     @Transactional(readOnly = true)
-    public Optional<AuthenticatedOAuthCaller> authenticateAccessToken(String rawJwt, TokenPolicy policy) {
+    public Optional<AuthenticatedOAuthCaller> authenticateAccessToken(@Nullable String rawJwt, TokenPolicy policy) {
         return authenticateAccessToken(rawJwt, policy.issuer(), policy.expectedResourceUri(),
                 policy.retiredKeyLifetime());
     }
 
-    private Optional<AuthenticatedOAuthCaller> authenticateAccessToken(String rawJwt, String expectedIssuer,
+    private Optional<AuthenticatedOAuthCaller> authenticateAccessToken(@Nullable String rawJwt, String expectedIssuer,
             String expectedResourceUri, Duration retiredKeyLifetime) {
         if (rawJwt == null || rawJwt.isBlank()) {
             return Optional.empty();
@@ -249,8 +254,7 @@ public class OAuthTokenService {
      * locks, for a stream that was authenticated when it opened.
      */
     @Transactional(readOnly = true)
-    public boolean isFamilyLive(String familyId, Duration accessTokenTtl) {
-        Objects.requireNonNull(accessTokenTtl, "accessTokenTtl");
+    public boolean isFamilyLive(@Nullable String familyId, Duration accessTokenTtl) {
         if (familyId == null || familyId.isBlank()) {
             return false;
         }
@@ -264,7 +268,7 @@ public class OAuthTokenService {
                 .isPresent();
     }
 
-    private TokenOutcome exchangeAuthorizationCode(ClientRow client, TokenRequest request) {
+    private TokenOutcome exchangeAuthorizationCode(ClientRow client, TokenRequest request, TokenPolicy policy) {
         if (request.code() == null || request.code().isBlank()
                 || request.codeVerifier() == null || !PKCE_VERIFIER.matcher(request.codeVerifier()).matches()
                 || request.redirectUri() == null || request.redirectUri().isBlank()) {
@@ -295,7 +299,7 @@ public class OAuthTokenService {
         }
 
         Optional<String> targetAudience = resolveTargetAudience(request.resource(), authCode.resourceUri(),
-                request.policy().expectedResourceUri());
+                policy.expectedResourceUri());
         if (targetAudience.isEmpty()) {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET);
         }
@@ -320,11 +324,11 @@ public class OAuthTokenService {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
 
-        Instant accessExpiresAt = now.plus(request.policy().accessTokenTtl());
+        Instant accessExpiresAt = now.plus(policy.accessTokenTtl());
         // the connection lasts as long as it can authenticate: with a refresh token for the refresh-token lifetime,
         // without one only as long as the access token issued here
         Instant familyExpiresAt = grantsRefresh(narrowedScopes.orElseThrow())
-                ? now.plus(request.policy().refreshTokenTtl()) : accessExpiresAt;
+                ? now.plus(policy.refreshTokenTtl()) : accessExpiresAt;
         OAuthTokenFamily family = new OAuthTokenFamily(
                 familyId,
                 client.clientId(),
@@ -343,7 +347,7 @@ public class OAuthTokenService {
         String rawRefresh = issueRefreshToken(familyId, narrowedScopes.orElseThrow(), now);
 
         String accessJwt = codec.mint(
-                request.policy().issuer(),
+                policy.issuer(),
                 targetAudience.orElseThrow(),
                 authCode.authorId(),
                 client.clientId(),
@@ -357,12 +361,12 @@ public class OAuthTokenService {
         return new TokenOutcome.Issued(
                 accessJwt,
                 "Bearer",
-                request.policy().accessTokenTtl().toSeconds(),
+                policy.accessTokenTtl().toSeconds(),
                 rawRefresh,
                 narrowedScopes.orElseThrow());
     }
 
-    private TokenOutcome exchangeRefreshToken(ClientRow client, TokenRequest request) {
+    private TokenOutcome exchangeRefreshToken(ClientRow client, TokenRequest request, TokenPolicy policy) {
         if (request.refreshToken() == null || request.refreshToken().isBlank()) {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST);
         }
@@ -391,7 +395,7 @@ public class OAuthTokenService {
         }
 
         Optional<String> targetAudience = resolveTargetAudience(request.resource(), family.resourceUri(),
-                request.policy().expectedResourceUri());
+                policy.expectedResourceUri());
         if (targetAudience.isEmpty()) {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET);
         }
@@ -412,13 +416,13 @@ public class OAuthTokenService {
 
         String nextRawRefresh = issueRefreshToken(family.familyId(), effectiveScopes.orElseThrow(), now);
 
-        Instant accessExpiresAt = now.plus(request.policy().accessTokenTtl());
+        Instant accessExpiresAt = now.plus(policy.accessTokenTtl());
         if (nextRawRefresh == null) {
             // the presented refresh token was the last one: the connection ends with the access token issued here
             tokens.capFamilyExpiry(family.familyId(), accessExpiresAt);
         }
         String accessJwt = codec.mint(
-                request.policy().issuer(),
+                policy.issuer(),
                 targetAudience.orElseThrow(),
                 family.authorId(),
                 client.clientId(),
@@ -431,7 +435,7 @@ public class OAuthTokenService {
         return new TokenOutcome.Issued(
                 accessJwt,
                 "Bearer",
-                request.policy().accessTokenTtl().toSeconds(),
+                policy.accessTokenTtl().toSeconds(),
                 nextRawRefresh,
                 effectiveScopes.orElseThrow());
     }
@@ -441,11 +445,11 @@ public class OAuthTokenService {
      * answers {@code null} (no refresh token in the response) when they do not: a refresh token is the offline access
      * that the scope names, so a client that did not ask for it, or narrowed it away, gets none.
      */
-    private String issueRefreshToken(String familyId, String grantedScopes, Instant now) {
+    private @Nullable String issueRefreshToken(String familyId, String grantedScopes, Instant now) {
         if (!grantsRefresh(grantedScopes)) {
             return null;
         }
-        String rawRefresh = randomUrlToken(32);
+        String rawRefresh = randomUrlToken();
         tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText(rawRefresh).hex(), familyId, now, null));
         return rawRefresh;
     }
@@ -455,7 +459,7 @@ public class OAuthTokenService {
         return OAuthUriPolicy.containsScope(grantedScopes, OAuthUriPolicy.SCOPE_OFFLINE_ACCESS);
     }
 
-    private ClientAuthResult authenticateClient(ClientCredentials credentials) {
+    private ClientAuthResult authenticateClient(@Nullable ClientCredentials credentials) {
         if (credentials == null) {
             return new Failed(OAuthProtocolError.INVALID_CLIENT);
         }
@@ -497,24 +501,21 @@ public class OAuthTokenService {
             }
         }
 
-        Optional<ClientRow> clientOpt = clients.findByClientId(resolvedClientId);
-        if (clientOpt.isEmpty() || clientOpt.orElseThrow().revokedAt() != null) {
-            MessageDigest.isEqual(DUMMY_SECRET_HASH, utf8(Sha256.ofText(String.valueOf(presentedSecret)).hex()));
-            return new Failed(OAuthProtocolError.INVALID_CLIENT);
+        OAuthClientAuthMethod method = presentedMethod;
+        Optional<ClientRow> known = clients.findByClientId(resolvedClientId)
+                .filter(row -> row.revokedAt() == null)
+                .filter(row -> row.authMethod() == method);
+        if (known.isPresent() && known.orElseThrow().authMethod() == OAuthClientAuthMethod.NONE) {
+            return new Authenticated(known.orElseThrow());
         }
-        ClientRow client = clientOpt.orElseThrow();
-        if (client.authMethod() != presentedMethod) {
-            MessageDigest.isEqual(DUMMY_SECRET_HASH, utf8(Sha256.ofText(String.valueOf(presentedSecret)).hex()));
-            return new Failed(OAuthProtocolError.INVALID_CLIENT);
+        // an unknown, revoked or mismatched client is compared with a dummy hash, so it takes as long as a wrong secret
+        byte[] expectedHash = known.map(row -> utf8(row.secretHash())).orElse(DUMMY_SECRET_HASH);
+        byte[] actualHash = utf8(Sha256.ofText(String.valueOf(presentedSecret)).hex());
+        boolean secretMatches = MessageDigest.isEqual(expectedHash, actualHash);
+        if (known.isPresent() && secretMatches) {
+            return new Authenticated(known.orElseThrow());
         }
-        if (client.authMethod() != OAuthClientAuthMethod.NONE) {
-            byte[] expectedHash = utf8(client.secretHash());
-            byte[] actualHash = utf8(Sha256.ofText(presentedSecret).hex());
-            if (!MessageDigest.isEqual(expectedHash, actualHash)) {
-                return new Failed(OAuthProtocolError.INVALID_CLIENT);
-            }
-        }
-        return new Authenticated(client);
+        return new Failed(OAuthProtocolError.INVALID_CLIENT);
     }
 
     private static Optional<BasicPair> parseBasicHeader(String header) {
@@ -560,7 +561,7 @@ public class OAuthTokenService {
         }
     }
 
-    private static Optional<String> resolveTargetAudience(String requestedResource, String boundResource,
+    private static Optional<String> resolveTargetAudience(@Nullable String requestedResource, String boundResource,
             String serverResourceUri) {
         Optional<String> canonicalServer = OAuthUriPolicy.canonicalHttpUri(serverResourceUri);
         if (canonicalServer.isEmpty() || !Objects.equals(canonicalServer.orElseThrow(), boundResource)) {
@@ -591,12 +592,12 @@ public class OAuthTokenService {
         }
     }
 
-    private static byte[] utf8(String text) {
+    private static byte[] utf8(@Nullable String text) {
         return text == null ? new byte[0] : text.getBytes(StandardCharsets.UTF_8);
     }
 
-    private String randomUrlToken(int byteLength) {
-        byte[] bytes = new byte[byteLength];
+    private String randomUrlToken() {
+        byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         return URL_ENCODER.encodeToString(bytes);
     }

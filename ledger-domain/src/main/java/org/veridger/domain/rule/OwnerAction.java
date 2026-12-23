@@ -4,7 +4,7 @@ package org.veridger.domain.rule;
 
 /**
  * What an owner operation did; the {@code operation} column of {@code owner_audit} holds the constant name (at most 20
- * characters, matching the DB CHECK constraint).
+ * characters, the length of the column).
  */
 public enum OwnerAction {
     GRANT_ISSUED,

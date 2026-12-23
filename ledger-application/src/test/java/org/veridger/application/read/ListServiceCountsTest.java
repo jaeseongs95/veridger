@@ -18,6 +18,8 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.read.ListService.IssuesQuery;
 import org.veridger.application.read.ListService.SpecsQuery;
@@ -43,6 +45,7 @@ import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 
 /** How the lists count the matching rows, and the edges of the cursors of the lists. */
+@VeridgerKind("UNIT")
 class ListServiceCountsTest {
 
     private static final Instant T1 = Instant.parse("2026-11-05T10:00:00Z");
@@ -54,6 +57,7 @@ class ListServiceCountsTest {
     private final ListService service = new ListService(mock(IssueQueryRepository.class), specs, tasks, criteria,
             new Cursors(), mock(MilestoneRepository.class), mock(EntityLookupRepository.class));
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1641")
     @Test
     @DisplayName("FUP-25: a spec list whose first page is the whole list counts its rows; a first page with more after it and "
             + "the page after it count the matching rows in the repository")
@@ -78,6 +82,7 @@ class ListServiceCountsTest {
         verify(specs, times(2)).count(eq(P1), any(), eq(DateQuery.NONE), isNull());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1639")
     @Test
     @DisplayName("FUP-25: a task list counts the matching rows in the repository when more follow its first page and on the "
             + "page after it")
@@ -98,6 +103,7 @@ class ListServiceCountsTest {
         verify(tasks, times(2)).count(eq(P1), any(), eq(DateQuery.NONE), isNull());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1640")
     @Test
     @DisplayName("FUP-25: a criteria list counts its rows when its first page is the whole list, and the repository on the "
             + "page after a cursor")
@@ -119,6 +125,7 @@ class ListServiceCountsTest {
                 .isEqualTo(9L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1638")
     @Test
     @DisplayName("FUP-25: a blank project is refused as required; the issue query without a task is the one with no task")
     void fup25_blankProjectAndShortIssueQuery() {
@@ -132,6 +139,7 @@ class ListServiceCountsTest {
                         "c"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1637")
     @Test
     @DisplayName("FUP-25: a blank cursor is the first page, a cursor without filter digest is one of other filters, and a "
             + "page that says more rows follow but holds none has no next cursor")

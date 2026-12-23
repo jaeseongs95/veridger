@@ -10,11 +10,15 @@ import java.io.Console;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 
+@VeridgerKind("UNIT")
 class ConsoleSecretInputTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6386")
     @Test
     @DisplayName("SEC-003 without an interactive terminal (piped stdin or no Console) the input is refused instead of read")
     void sec003_refusesWhenNotATerminal() {

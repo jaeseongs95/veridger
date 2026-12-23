@@ -30,7 +30,7 @@ public class LedgerHistoryTool implements ToolAdapter {
     }
 
     @McpTool(name = "ledger_history", description = "tool.ledger_history", generateOutputSchema = true)
-    public ReadOutputs.Items<ReadOutputs.History> history(
+    public ReadOutputs.HistoryItems history(
             @McpToolParam(description = "param.history_ids", required = false) List<Long> ids,
             @McpToolParam(description = "param.id_from", required = false) Long id_from,
             @McpToolParam(description = "param.id_to", required = false) Long id_to,
@@ -48,8 +48,8 @@ public class LedgerHistoryTool implements ToolAdapter {
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        return ReadOutputs.page(reads.history(_hostAttestation, new HistoryService.HistoryQuery(ids, id_from, id_to,
+        return ReadOutputs.history(reads.history(_hostAttestation, new HistoryService.HistoryQuery(ids, id_from, id_to,
                 entity, entity_id, project, op, author_id, at_from, at_to, include_before, max_rows, cursor, milestone,
-                milestone_id)), ReadOutputs.historyView(include_before));
+                milestone_id)), include_before);
     }
 }

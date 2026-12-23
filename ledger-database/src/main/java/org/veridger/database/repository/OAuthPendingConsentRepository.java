@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -11,11 +12,13 @@ import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.OAuthPendingConsent;
 
 /** Plain ANSI SQL persistence for pending OAuth consent bindings ({@code oauth_pending_consent}). */
 @Repository
+@Validated
 public class OAuthPendingConsentRepository {
 
     private static final String COLUMNS = "consent_id, client_id, owner_identity, redirect_uri, client_state, "
@@ -29,7 +32,7 @@ public class OAuthPendingConsentRepository {
         this.sql = sql;
     }
 
-    public void insert(OAuthPendingConsent consent) {
+    public void insert(@Valid OAuthPendingConsent consent) {
         jdbc.sql("INSERT INTO oauth_pending_consent (" + COLUMNS + ") VALUES (:consentId, :clientId, :ownerIdentity, "
                 + ":redirectUri, :clientState, :codeChallenge, :resourceUri, :grantedScopes, :createdAt, :expiresAt, "
                 + ":consumedAt)")
@@ -50,10 +53,8 @@ public class OAuthPendingConsentRepository {
     public Optional<OAuthPendingConsent> findByConsentId(String consentId) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_pending_consent WHERE consent_id = :id")
                 .param("id", consentId)
-                .query(OAuthPendingConsentRepository::readRow)
-                .list().stream()
-                .filter(row -> Objects.equals(consentId, row.consentId()))
-                .findFirst();
+                .query((rs, _) -> readRow(rs))
+                .optional();
     }
 
     public long countLive(Instant now) {
@@ -97,7 +98,7 @@ public class OAuthPendingConsentRepository {
         List<String> ids = jdbc.sql(selectSql)
                 .param("now", UtcTime.toDb(now))
                 .param("row_count", batchSize)
-                .query(String.class)
+                .query((rs, _) -> rs.getString(1))
                 .list();
         int deleted = 0;
         for (List<String> chunk : InLists.chunks(ids)) {
@@ -108,7 +109,7 @@ public class OAuthPendingConsentRepository {
         return deleted;
     }
 
-    private static OAuthPendingConsent readRow(ResultSet rs, int rowNum) throws SQLException {
+    private static OAuthPendingConsent readRow(ResultSet rs) throws SQLException {
         return new OAuthPendingConsent(
                 rs.getString("consent_id"),
                 rs.getString("client_id"),
@@ -118,8 +119,8 @@ public class OAuthPendingConsentRepository {
                 rs.getString("code_challenge"),
                 rs.getString("resource_uri"),
                 rs.getString("granted_scopes"),
-                UtcTime.read(rs, "created_at"),
-                UtcTime.read(rs, "expires_at"),
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "expires_at")),
                 UtcTime.read(rs, "consumed_at"));
     }
 }

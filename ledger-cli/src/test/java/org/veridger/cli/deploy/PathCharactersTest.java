@@ -18,6 +18,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.w3c.dom.Document;
@@ -28,11 +30,12 @@ import org.w3c.dom.Document;
  * definition, a command line or a unit file would read as syntax. The allowed characters are listed (letters, marks and digits
  * of Unicode, {@code . _ + - ( )}, and a space in the Java path of Windows); every other character is refused before anything is
  * written, so no character needs an escape to be safe: {@code " ' % & | ^ $ ! ; < > `} and the white space other than a space
- * stay refused. The WinSW file is XML in UTF-8 and escapes what it writes, as a second line of defence.
+ * stay refused. The WinSW file is XML in UTF-8 and escapes what it writes, as a second line of defense.
  */
+@VeridgerKind("UNIT")
 class PathCharactersTest {
 
-    private static final String KOREAN = "\ud55c\uae00 \ud3f4\ub354";
+    private static final String KOREAN = "한글 폴더";
 
     private static Map<String, String> personalPc(String home, String java) {
         Map<String, String> values = new HashMap<>();
@@ -56,11 +59,12 @@ class PathCharactersTest {
     static Stream<Arguments> acceptedWindowsPaths() {
         return Stream.of(
                 Arguments.of("C:/ProgramData/veridger", "C:/Program Files (x86)/Java/jdk-25/bin/java.exe"),
-                Arguments.of("C:/Users/\ud64d\uae38\ub3d9/\ubca0\ub9ac\uc800", "C:/" + KOREAN + "/jdk-25/bin/java.exe"),
+                Arguments.of("C:/Users/홍길동/베리저", "C:/" + KOREAN + "/jdk-25/bin/java.exe"),
                 Arguments.of("D:/Apps(2)/veridger", "C:/Program Files/Eclipse Adoptium/jdk-25.0.1+9 (LTS)/bin/java.exe"),
-                Arguments.of("C:/caf\u00e9/\u00fcber", "C:/jdk-\u00e9t\u00e9/bin/java.exe"));
+                Arguments.of("C:/café/über", "C:/jdk-été/bin/java.exe"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6317")
     @ParameterizedTest
     @MethodSource("acceptedWindowsPaths")
     @DisplayName("a Windows home and Java path with parentheses, letters outside ASCII and (Java only) spaces are accepted and rendered")
@@ -86,6 +90,7 @@ class PathCharactersTest {
                 "#", "=", ",", "\\", "\u202e", "\u200b");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6318")
     @ParameterizedTest
     @MethodSource("refusedCharacters")
     @DisplayName("every character that a service definition, a command line or a unit would read as syntax stays refused in the Windows home and in the Java path")
@@ -103,6 +108,7 @@ class PathCharactersTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6319")
     @ParameterizedTest
     @ValueSource(strings = { "C:/Apps/a b", "C:/Apps/x/../y", "C:/Apps/./y", "relative/path", "/opt/x", "C:" })
     @DisplayName("the home has no space and no dot segment, and is a drive path")
@@ -113,18 +119,19 @@ class PathCharactersTest {
                 e -> assertThat(e.arguments()).containsExactly(DeployOptions.HOME));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6320")
     @Test
     @DisplayName("a Linux Java path may have parentheses and letters outside ASCII too, and the unit file holds them unchanged; a space or a systemd specifier is still refused")
     void linuxPaths() {
         Map<String, String> values = new HashMap<>();
-        values.put(DeployOptions.JAVA, "/opt/\uc790\ubc14 (25)".replace(' ', '-') + "/bin/java");
+        values.put(DeployOptions.JAVA, "/opt/자바 (25)".replace(' ', '-') + "/bin/java");
         values.put(DeployOptions.JDBC_URL, "jdbc:postgresql://db.example.org:5432/ledger");
         values.put(DeployOptions.APP_ACCOUNT, "ledger_app");
 
         List<RenderedFile> files = DeployTestBeans.render(values);
 
         assertThat(file(files, "/etc/systemd/system/veridger.service"))
-                .contains("ExecStart=/opt/\uc790\ubc14-(25)/bin/java -Duser.timezone=UTC");
+                .contains("ExecStart=/opt/자바-(25)/bin/java -Duser.timezone=UTC");
         for (String bad : List.of("/opt/java 25/bin/java", "/opt/%h/java", "/opt/$HOME/java", "/opt/a\"b/java", "/opt/a;b/java")) {
             Map<String, String> refused = new HashMap<>(values);
             refused.put(DeployOptions.JAVA, bad);
@@ -134,12 +141,13 @@ class PathCharactersTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6321")
     @Test
     @DisplayName("the WinSW file escapes the characters of XML in what it writes (second line of defence: such a value does not pass the check)")
     void winswEscapesXml() throws Exception {
         DeployLayout layout = DeployLayout.windows("veridger", "C:/ProgramData/veridger");
         DeployParameters parameters = new DeployParameters(layout, "C:/a&b <c>\"d'/java.exe",
-                "jdbc:postgresql://127.0.0.1:5432/ledger", "ledger_app", null, 8864, 8865, null, null);
+                "jdbc:postgresql://127.0.0.1:5432/ledger", "ledger_app", "ledger", 8864, 8865, null, null);
 
         String configuration = WinswServices.configuration(parameters, Service.mcp(layout));
 
@@ -147,5 +155,18 @@ class PathCharactersTest {
         assertThat(document.getElementsByTagName("executable").item(0).getTextContent())
                 .isEqualTo("C:\\a&b <c>\"d'\\java.exe");
         assertThat(configuration).contains("<executable>C:\\a&amp;b &lt;c&gt;&quot;d&apos;\\java.exe</executable>");
+    }
+
+    @Test
+    @DisplayName("a character that XML cannot hold never gets into the WinSW file")
+    void winswRefusesWhatXmlCannotHold() {
+        DeployLayout layout = DeployLayout.windows("veridger", "C:/ProgramData/veridger");
+        for (String java : List.of("C:/a\u0001b/java.exe", "C:/a\uD83D/java.exe")) {
+            DeployParameters parameters = new DeployParameters(layout, java, "jdbc:postgresql://127.0.0.1:5432/ledger",
+                    "ledger_app", "ledger", 8864, 8865, null, null);
+
+            assertThatThrownBy(() -> WinswServices.configuration(parameters, Service.mcp(layout)))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("control character");
+        }
     }
 }

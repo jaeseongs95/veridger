@@ -5,14 +5,14 @@ package org.veridger.hookclient;
 import java.io.IOException;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.DirectoryStream;
-import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
+import org.veridger.files.PathGuards;
 
 /**
  * The copy of the resident program that actually runs. The running program keeps its jar open, and an open jar cannot be
@@ -51,22 +51,28 @@ public final class ResidentRuntime {
 
     /** The copy of the program of this build; made now if it does not exist. */
     public Path install(ResidentJar jar) throws IOException {
-        rejectLinkOrReparse(root);
         Path folder = root.resolve(jar.build());
-        rejectLinkOrReparse(folder);
         Path copy = folder.resolve(ResidentJar.FILE_NAME);
+        // the home of the user may be reached through a link, nothing that the product makes in it is one
+        for (Path own : new Path[] {root.getParent(), root, folder, copy}) {
+            PathGuards.readPlainIfPresent(own);
+        }
         if (isPlainRegularFile(copy)) {
             return copy;
         }
-        rejectLinkOrReparse(copy);
         files.createDirectories(folder);
         Path partial = folder
                 .resolve(ResidentJar.FILE_NAME + ".tmp-" + ProcessHandle.current().pid() + "-" + System.nanoTime());
         try {
             Files.copy(jar.file(), partial);
-            Files.move(partial, copy, StandardCopyOption.ATOMIC_MOVE);
+            // without ATOMIC_MOVE, which would replace the copy that another client made and may run already
+            Files.move(partial, copy);
         } catch (IOException failure) {
-            Files.deleteIfExists(partial);
+            try {
+                Files.deleteIfExists(partial);
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
             if (isPlainRegularFile(copy)) {
                 // another client made the copy first: it is complete, because it was moved into place in one step
                 return copy;
@@ -81,7 +87,7 @@ public final class ResidentRuntime {
      * one stays until the next start). Returns how many copies could not be removed.
      */
     public int pruneOtherBuilds(String keepBuild) throws IOException {
-        if (!isPlainDirectory(root)) {
+        if (notPlainDirectory(root.getParent()) || notPlainDirectory(root)) {
             return 0;
         }
         int kept = 0;
@@ -100,7 +106,7 @@ public final class ResidentRuntime {
         if (attributes == null) {
             return true;
         }
-        if (attributes.isSymbolicLink() || attributes.isOther() || !attributes.isDirectory()) {
+        if (PathGuards.isLinkOrReparse(attributes) || !attributes.isDirectory()) {
             return deleteWithBackoff(build);
         }
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(build)) {
@@ -147,24 +153,15 @@ public final class ResidentRuntime {
 
     private static boolean isPlainRegularFile(Path path) throws IOException {
         BasicFileAttributes attributes = readAttributesIfPresent(path);
-        return attributes != null && attributes.isRegularFile()
-                && !attributes.isSymbolicLink() && !attributes.isOther();
+        return attributes != null && attributes.isRegularFile() && !PathGuards.isLinkOrReparse(attributes);
     }
 
-    private static boolean isPlainDirectory(Path path) throws IOException {
+    private static boolean notPlainDirectory(Path path) throws IOException {
         BasicFileAttributes attributes = readAttributesIfPresent(path);
-        return attributes != null && attributes.isDirectory()
-                && !attributes.isSymbolicLink() && !attributes.isOther();
+        return attributes == null || !attributes.isDirectory() || PathGuards.isLinkOrReparse(attributes);
     }
 
-    private static void rejectLinkOrReparse(Path path) throws IOException {
-        BasicFileAttributes attributes = readAttributesIfPresent(path);
-        if (attributes != null && (attributes.isSymbolicLink() || attributes.isOther())) {
-            throw new FileSystemException(path.toString(), null, "symbolic link or reparse point");
-        }
-    }
-
-    private static BasicFileAttributes readAttributesIfPresent(Path path) throws IOException {
+    private static @Nullable BasicFileAttributes readAttributesIfPresent(Path path) throws IOException {
         try {
             return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         } catch (NoSuchFileException missing) {

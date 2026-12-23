@@ -5,8 +5,8 @@ package org.veridger.mcp.reflection;
 import java.util.List;
 
 /**
- * An argument of a tool that holds a value of a closed set: the parameter, the schema path of the value (an array
- * item ends in {@code []}) and the allowed values.
+ * An argument of a tool that holds a value of a closed set: the parameter, the schema path of the value
+ * ({@link SlotPath}: an array item ends in {@code []}, a variant of a union is named after it) and the allowed values.
  */
 public record ChoiceSlot(String parameter, String path, List<String> values) {
 

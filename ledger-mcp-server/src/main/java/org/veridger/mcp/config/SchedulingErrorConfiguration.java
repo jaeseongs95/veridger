@@ -17,7 +17,7 @@ public class SchedulingErrorConfiguration {
 
     /**
      * A {@code @Bean} method because the customizer is the one-method interface of Spring Boot, which the scheduler
-     * auto-configuration looks up by type; it is made from a lambda, not from a class.
+     * autoconfiguration looks up by type; it is made from a lambda, not from a class.
      */
     @Bean
     ThreadPoolTaskSchedulerCustomizer scheduledTaskErrorLogging() {
@@ -25,7 +25,7 @@ public class SchedulingErrorConfiguration {
     }
 
     /**
-     * Same error logging hook for the virtual-thread {@code SimpleAsyncTaskScheduler} auto-configured when
+     * Same error logging hook for the virtual-thread {@code SimpleAsyncTaskScheduler} autoconfigured when
      * {@code spring.threads.virtual.enabled=true}.
      */
     @Bean

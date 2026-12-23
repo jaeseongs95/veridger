@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -13,7 +14,8 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Antigravity PreToolUse. The host conversation id is {@code conversationId}. MCP calls arrive either directly
+ * Antigravity PreToolUse. The host conversation id is {@code conversationId}; a call of a subagent that only reads is signed
+ * for {@code rootConversationId} instead (see {@link #author}). MCP calls arrive either directly
  * (tool name {@code mcp:<server><sep>...}, arguments in {@code toolCall.args}) or wrapped in {@code call_mcp_tool},
  * whose {@code args} carry {@code ServerName}, {@code ToolName} and {@code Arguments} (an object or a JSON object
  * text). The server is the audience of the signature: only the shapes below are signed, for the server in the name or
@@ -68,17 +70,32 @@ record AntigravityDialect(JsonCodec codec) implements HostDialect {
         }
         String toolName = event.toolCall().name();
         JsonNode args = event.toolCall().args();
-        HostIdentity host = HostIdentity.of(event.conversationId());
         if (WRAPPER_TOOL.equals(toolName)) {
-            return readWrapped(args, host);
+            return readWrapped(args, event);
         }
         if (toolName.startsWith(DIRECT_PREFIX)) {
             return directName(toolName)
-                    .<Intake>map(called -> new Intake.Attest(args, host, Intake.ArgumentForm.DIRECT, called.tool(),
-                            called.server()))
+                    .<Intake>map(called -> new Intake.Attest(args, author(event, called.tool()), Intake.ArgumentForm.DIRECT,
+                            called.tool(), called.server()))
                     .orElseGet(Intake.Skip::new);
         }
         return new Intake.Skip();
+    }
+
+    /**
+     * The conversation that the call is signed for. A subagent has its own {@code conversationId}, to which nobody grants
+     * anything, so its reads use the grants of the root conversation; the direct parent would not do, as it can be a subagent
+     * too. Everything else stays with the conversation that makes the call: the server keeps apart who wrote and who reviewed,
+     * and a subagent must not act as its root. An event without a valid root is signed for the calling conversation, and one
+     * without a valid {@code conversationId} is refused whatever its root says.
+     */
+    private static HostIdentity author(AntigravityEvent event, WriteTool tool) {
+        HostIdentity own = HostIdentity.of(event.conversationId());
+        return switch (tool.subagentAuthor()) {
+            case OWN -> own;
+            case ROOT -> own instanceof HostId && HostIdentity.of(event.rootConversationId()) instanceof HostId root
+                    ? root : own;
+        };
     }
 
     /** A direct MCP call: {@code mcp:<server><sep>[<server>_]<tool>}. */
@@ -88,8 +105,8 @@ record AntigravityDialect(JsonCodec codec) implements HostDialect {
     }
 
     /** {@code call_mcp_tool}: the {@code ServerName} and the {@code ToolName} of the envelope. */
-    private static Optional<McpToolName> envelopeName(String serverName, String toolName) {
-        if (!McpToolName.isServerName(serverName) || toolName == null) {
+    private static Optional<McpToolName> envelopeName(@Nullable String serverName, @Nullable String toolName) {
+        if (McpToolName.notServerName(serverName) || toolName == null) {
             return Optional.empty();
         }
         Matcher matcher = ENVELOPE_TOOL_NAME.matcher(toolName);
@@ -100,7 +117,7 @@ record AntigravityDialect(JsonCodec codec) implements HostDialect {
         return McpToolName.ofName(serverName, matcher.group(2));
     }
 
-    private Intake readWrapped(JsonNode args, HostIdentity host) {
+    private Intake readWrapped(@Nullable JsonNode args, AntigravityEvent event) {
         if (args == null || !args.isObject()) {
             return new Intake.Skip();
         }
@@ -111,8 +128,8 @@ record AntigravityDialect(JsonCodec codec) implements HostDialect {
             return new Intake.Skip();
         }
         return envelopeName(serverNode.stringValue(), toolNode.stringValue())
-                .flatMap(called -> codec.bindObject(args, WrapperCall.class)
-                        .map(wrapper -> attestEnvelope(wrapper, called, host)))
+                .flatMap(called -> codec.bindWrapper(args)
+                        .map(wrapper -> attestEnvelope(wrapper, called, author(event, called.tool()))))
                 .orElseGet(Intake.Skip::new);
     }
 

@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
@@ -52,7 +53,7 @@ public class AttachmentMaintenanceService {
     }
 
     /** Storage key status plus replacement timestamp (populated when {@link KeyState#REPLACED}). */
-    public record KeyUse(KeyState state, Instant replacedAt) {
+    public record KeyUse(KeyState state, @Nullable Instant replacedAt) {
     }
 
     /** Counter minus sum, in bytes, for the bytes of open uploads and for the bytes of kept files; both are 0 when they agree. */
@@ -64,7 +65,8 @@ public class AttachmentMaintenanceService {
     }
 
     /** One bundle file paired with its highest-rev storage copy; {@code file} or {@code current} is null if missing. */
-    public record StoredEntry(Attachment attachment, AttachmentFile file, AttachmentStorage current) {
+    public record StoredEntry(Attachment attachment, @Nullable AttachmentFile file,
+            @Nullable AttachmentStorage current) {
     }
 
     /** One page of {@link #storedEntriesAfter}: its entries, the number of bundles it holds and the id to continue after. */
@@ -225,7 +227,7 @@ public class AttachmentMaintenanceService {
      * {@code upload_staging}) instead of querying one key at a time.
      */
     @Transactional(readOnly = true)
-    public Map<StorageKey, KeyUse> keyUses(Collection<StorageKey> storageKeys) {
+    public Map<StorageKey, KeyUse> keyUses(@Nullable Collection<StorageKey> storageKeys) {
         if (storageKeys == null || storageKeys.isEmpty()) {
             return Map.of();
         }

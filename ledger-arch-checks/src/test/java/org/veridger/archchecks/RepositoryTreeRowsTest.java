@@ -13,12 +13,15 @@ import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ConflictCode;
 
 /**
@@ -26,6 +29,7 @@ import org.veridger.domain.error.ConflictCode;
  * what the build settings and the guides say about the speed and the limits of the build (BLD-CC-01, BLD-CC-03, BLD-LIM-01,
  * BLD-DOC-01). The files are read as text from the root of the repository.
  */
+@VeridgerKind("UNIT")
 class RepositoryTreeRowsTest {
 
     private static final Path ROOT = BuildScriptRulesTest.repoRoot();
@@ -89,7 +93,33 @@ class RepositoryTreeRowsTest {
     // ---- ARC-026 -------------------------------------------------------------------------------------------------------
 
     private static final Pattern RETIRED_RUNTIME = Pattern.compile("(?i)\\b(node|nodejs|npm|npx|dbhub)\\b");
+    private static final String REPOSITORY_CHECKS_WORKFLOW = ".github/workflows/repository-checks.yml";
+    private static final Set<String> ALLOWED_JS_ADAPTER_CI_LINES = Set.of(
+            "- name: Set up Node.js",
+            "node-version: \"22\"",
+            "run: node adapters/js/test_adapters.js",
+            "node adapters/js/test_adapters.js");
+    private static final Pattern ALLOWED_SETUP_NODE_ACTION = Pattern.compile(
+            "^uses: actions/setup-node@[0-9a-f]{40} # v\\d+\\.\\d+\\.\\d+$");
 
+    /** Returns the first retired runtime match in {@code script}, excluding only the pinned JS adapter test lines in repository-checks.yml. */
+    static Optional<String> retiredRuntimeViolation(String script, String text) {
+        boolean allowJsAdapterCi = REPOSITORY_CHECKS_WORKFLOW.equals(script);
+        for (String line : text.lines().toList()) {
+            String stripped = line.strip();
+            if (allowJsAdapterCi && (ALLOWED_JS_ADAPTER_CI_LINES.contains(stripped)
+                    || ALLOWED_SETUP_NODE_ACTION.matcher(stripped).matches())) {
+                continue;
+            }
+            Matcher matcher = RETIRED_RUNTIME.matcher(line);
+            if (matcher.find()) {
+                return Optional.of(script + " names '" + matcher.group() + "'");
+            }
+        }
+        return Optional.empty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6034")
     @Test
     @DisplayName("ARC-026: the tree holds no *.mjs file and none of the removed 1.x paths, and no script, unit text or build file runs node, npm or dbhub")
     void theOneXToolchainIsGoneFromTheTree() {
@@ -107,10 +137,7 @@ class RepositoryTreeRowsTest {
             if (script.endsWith(".py") || script.endsWith(".pyc") || script.endsWith(".pyo")) {
                 continue;
             }
-            Matcher matcher = RETIRED_RUNTIME.matcher(read(script));
-            if (matcher.find()) {
-                problems.add(script + " names '" + matcher.group() + "'");
-            }
+            retiredRuntimeViolation(script, read(script)).ifPresent(problems::add);
         }
 
         assertThat(filesUnder(ROOT).stream().map(RepositoryTreeRowsTest::relative).filter(name -> name.endsWith(".mjs")))
@@ -127,6 +154,30 @@ class RepositoryTreeRowsTest {
         assertThat(problems).isEmpty();
     }
 
+    @Test
+    @DisplayName("ARC-026: only the pinned JS adapter test lines in repository-checks.yml are allowed; npm, unpinned setup-node, other node calls, and other files are rejected")
+    void retiredRuntimeScanAllowsOnlyPinnedJsAdapterCiLines() {
+        String allowed = """
+                      - name: Set up Node.js
+                        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+                        with:
+                          node-version: "22"
+                          package-manager-cache: false
+                      - name: Run JS adapter regression tests
+                        run: node adapters/js/test_adapters.js
+                        node adapters/js/test_adapters.js
+                """;
+        assertThat(retiredRuntimeViolation(REPOSITORY_CHECKS_WORKFLOW, allowed)).isEmpty();
+        assertThat(retiredRuntimeViolation(".github/workflows/main-checks.yml", allowed))
+                .hasValueSatisfying(value -> assertThat(value).contains("names 'Node'"));
+        assertThat(retiredRuntimeViolation(REPOSITORY_CHECKS_WORKFLOW, "uses: actions/setup-node@v6"))
+                .hasValueSatisfying(value -> assertThat(value).contains("names 'node'"));
+        assertThat(retiredRuntimeViolation(REPOSITORY_CHECKS_WORKFLOW, "run: npm ci"))
+                .hasValueSatisfying(value -> assertThat(value).contains("names 'npm'"));
+        assertThat(retiredRuntimeViolation(REPOSITORY_CHECKS_WORKFLOW, "run: node other.js"))
+                .hasValueSatisfying(value -> assertThat(value).contains("names 'node'"));
+    }
+
     // ---- M1X-004 -------------------------------------------------------------------------------------------------------
 
     private static final Pattern ORIGIN_COLUMN = Pattern.compile("(?i)\\borigin\\b");
@@ -139,6 +190,7 @@ class RepositoryTreeRowsTest {
         return keys;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6035")
     @Test
     @DisplayName("M1X-004: the body has no REQUEST_ID_LEGACY (no constant, no message in either language, no mention anywhere in a main source), no ReceiptOrigin, and V2__history_and_receipts.sql has no column origin and no legacy_ref")
     void theOneXReceiptsAreGoneFromTheBody() {
@@ -171,46 +223,9 @@ class RepositoryTreeRowsTest {
         assertThat(v2).doesNotContain("legacy_ref");
     }
 
-    // ---- MIG-034 -------------------------------------------------------------------------------------------------------
-
-    private static final List<String> IMPORT_CLASSES = List.of("LegacyImportService", "LegacySourceRepository");
-
-    @Test
-    @DisplayName("MIG-034: neither LegacyImportService nor LegacySourceRepository is in the main sources of the MCP server, the admin web or the CLI (nor of any other module of the body); both are in ledger-migrate-1x, which the import tool runs")
-    void theImportServiceBelongsToTheTool() throws ClassNotFoundException {
-        List<String> problems = new ArrayList<>();
-        for (Path module : modules()) {
-            if (module.getFileName().toString().contains("migrate-1x")) {
-                continue;
-            }
-            for (Path file : mainFiles(module)) {
-                String name = file.getFileName().toString();
-                for (String type : IMPORT_CLASSES) {
-                    if (name.startsWith(type + ".")) {
-                        problems.add(relative(file) + " is the class " + type);
-                    } else if ((name.endsWith(".java") || name.endsWith(".properties") || name.endsWith(".yaml")
-                            || name.endsWith(".yml")) && read(file).contains(type)) {
-                        problems.add(relative(file) + " names " + type);
-                    }
-                }
-            }
-        }
-        assertThat(problems).isEmpty();
-        assertThat(modules().stream().map(module -> module.getFileName().toString())).contains("ledger-mcp-server",
-                "ledger-admin-web", "ledger-cli", "ledger-migrate-1x");
-
-        assertThat(ROOT.resolve("ledger-migrate-1x/src/main/java/org/veridger/migrate1x/service/LegacyImportService.java"))
-                .isRegularFile();
-        assertThat(ROOT.resolve("ledger-migrate-1x/src/main/java/org/veridger/migrate1x/database/LegacySourceRepository.java"))
-                .isRegularFile();
-        assertThat(Class.forName("org.veridger.migrate1x.service.LegacyImportService").getPackageName())
-                .startsWith("org.veridger.migrate1x");
-        assertThat(Class.forName("org.veridger.migrate1x.database.LegacySourceRepository").getPackageName())
-                .startsWith("org.veridger.migrate1x");
-    }
-
     // ---- BLD-CC-01 -----------------------------------------------------------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6036")
     @Test
     @DisplayName("BLD-CC-01: gradle.properties sets org.gradle.configuration-cache=true, org.gradle.caching=true and org.gradle.parallel=true, and its org.gradle.jvmargs line is the one of the repository")
     void theBuildSpeedIsSwitchedOnInGradleProperties() {
@@ -286,21 +301,30 @@ class RepositoryTreeRowsTest {
     private static final Pattern TASK_ACTION_START = Pattern.compile("@TaskAction|\\bdoFirst\\b|\\bdoLast\\b");
     private static final Pattern READS_THE_BUILD = Pattern
             .compile("\\b(project|subprojects|allprojects|configurations|rootProject|Configuration|TaskProvider)\\b");
+    /** The same reads in the Java of the convention plugins (build-logic): the getters of Project and the types that hold the build. */
+    private static final Pattern JAVA_READS_THE_BUILD = Pattern.compile(
+            "\\b(getProject|getRootProject|getSubprojects|getAllprojects|getConfigurations|Project|Configuration|TaskProvider)\\b");
+    private static final String BUILD_LOGIC = "build-logic/src/main/java/org/veridger/gradle/";
 
+    /** The Java sources of the convention plugins of build-logic, relative to the root. */
+    private static List<String> buildLogicSources() {
+        return filesUnder(ROOT.resolve(BUILD_LOGIC)).stream().filter(file -> file.getFileName().toString().endsWith(".java"))
+                .map(RepositoryTreeRowsTest::relative).sorted().toList();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6037")
     @Test
-    @DisplayName("BLD-CC-03: no task action of a build script (@TaskAction, doFirst, doLast) reads project, subprojects, configurations, rootProject or a Configuration or TaskProvider, and the path of the PostgreSQL driver jar reaches the test JVM through an argument provider, not through a task action")
+    @DisplayName("BLD-CC-03: no task action of a build script or of a convention plugin of build-logic (@TaskAction, doFirst, doLast) reads project, subprojects, configurations, rootProject or a Configuration or TaskProvider, and the path of the PostgreSQL driver jar reaches the test JVM through an argument provider, not through a task action")
     void noTaskActionReadsTheBuild() {
         List<String> scripts = new ArrayList<>();
         scripts.add("build.gradle.kts");
         modules().forEach(module -> scripts.add(relative(module.resolve("build.gradle.kts"))));
 
         List<String> problems = new ArrayList<>();
-        int actions = 0;
         for (String script : scripts) {
             String code = codeOnly(read(script));
             Matcher start = TASK_ACTION_START.matcher(code);
             while (start.find()) {
-                actions++;
                 Matcher reads = READS_THE_BUILD.matcher(blockAfter(code, start.end()));
                 while (reads.find()) {
                     problems.add(script + ": a task action reads '" + reads.group() + "'");
@@ -308,11 +332,24 @@ class RepositoryTreeRowsTest {
             }
         }
 
-        assertThat(actions).as("the scan found the task actions of the root script").isGreaterThanOrEqualTo(2);
+        int javaActions = 0;
+        for (String source : buildLogicSources()) {
+            String code = codeOnly(read(source));
+            Matcher start = TASK_ACTION_START.matcher(code);
+            while (start.find()) {
+                javaActions++;
+                Matcher reads = JAVA_READS_THE_BUILD.matcher(blockAfter(code, start.end()));
+                while (reads.find()) {
+                    problems.add(source + ": a task action reads '" + reads.group() + "'");
+                }
+            }
+        }
+
+        assertThat(javaActions).as("the scan found the task actions of the convention plugins").isGreaterThanOrEqualTo(3);
         assertThat(problems).isEmpty();
-        String root = codeOnly(read("build.gradle.kts"));
-        assertThat(root).contains("CommandLineArgumentProvider", "jvmArgumentProviders.add(");
-        assertThat(read("build.gradle.kts")).contains("propertyName = \"ledger.test.postgres-jar\"")
+        assertThat(codeOnly(read(BUILD_LOGIC + "JarPathProperty.java"))).contains("implements CommandLineArgumentProvider");
+        assertThat(codeOnly(read(BUILD_LOGIC + "DatabaseTestsPlugin.java"))).contains("getJvmArgumentProviders().add(");
+        assertThat(read(BUILD_LOGIC + "DatabaseTestsPlugin.java")).contains("getPropertyName().set(\"ledger.test.postgres-jar\")")
                 .doesNotContain("systemProperty(\"ledger.test.postgres-jar\"");
     }
 
@@ -336,12 +373,15 @@ class RepositoryTreeRowsTest {
         return guides;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6038")
     @Test
     @DisplayName("BLD-LIM-01: no limit of a machine (workers, daemon, file watching, toolchain download, foojay, the three ledger.test limits) is set in gradle.properties, settings.gradle.kts or a build script, the three limits are read from a Gradle property that has no default, and the guides give them as command arguments and advise no --rerun-tasks, -x, --no-daemon or --stop")
     void noLimitOfAMachineIsARepositorySetting() {
         List<String> buildFiles = new ArrayList<>(List.of("gradle.properties", "settings.gradle.kts", "gradle/libs.versions.toml",
                 "build.gradle.kts"));
         modules().forEach(module -> buildFiles.add(relative(module.resolve("build.gradle.kts"))));
+        buildFiles.add("build-logic/settings.gradle.kts");
+        buildFiles.addAll(buildLogicSources());
         List<String> problems = new ArrayList<>();
         for (String file : buildFiles) {
             String text = read(file);
@@ -355,14 +395,17 @@ class RepositoryTreeRowsTest {
         }
         assertThat(problems).isEmpty();
 
-        // the build script reads each limit as an optional Gradle property: no default value, no other use of the name
-        String build = codeOnly(read("build.gradle.kts"));
-        String buildWithStrings = stripComments(read("build.gradle.kts"));
+        // the module convention reads each limit as an optional Gradle property: no default value, no other use of the name
+        String convention = stripComments(read(BUILD_LOGIC + "JavaModulePlugin.java"));
         for (String limit : LIMIT_PROPERTIES) {
-            assertThat(buildWithStrings).as("the build script reads %s only when it is given", limit)
-                    .contains("ledgerTestProperty(\"" + limit + "\")?.let");
+            Matcher read = Pattern.compile("ledgerTestProperty\\(project, \"" + Pattern.quote(limit) + "\"\\)\\s*\\.(\\w+)\\(")
+                    .matcher(convention);
+            assertThat(read.find()).as("the convention reads %s", limit).isTrue();
+            assertThat(read.group(1)).as("the convention uses %s only when it is given", limit).isEqualTo("ifPresent");
+            assertThat(read.find()).as("%s is read once", limit).isFalse();
         }
-        assertThat(build).contains("fun ledgerTestProperty(name: String): String? = providers.gradleProperty(name).orNull");
+        assertThat(codeOnly(read(BUILD_LOGIC + "BuildProperties.java")))
+                .contains("Optional.ofNullable(project.getProviders().gradleProperty(name).getOrNull())");
 
         // the limits are command arguments in the guide of the build, in both languages
         for (String guide : List.of("docs/development.md", "docs/development.ko.md")) {
@@ -440,6 +483,7 @@ class RepositoryTreeRowsTest {
         return spans;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6039")
     @Test
     @DisplayName("BLD-DOC-01: the section on the build speed of the development guide, in English and in Korean, says that the configuration cache, the build cache and parallel execution are on by default in gradle.properties, that the tests of the modules that use the database always run and are never taken from the build cache, and that the limits of a machine are command arguments, not repository settings; the code spans of the two languages are the same set")
     void theGuideTellsTheBuildSpeed() {
@@ -458,6 +502,7 @@ class RepositoryTreeRowsTest {
                 .contains("저장소 설정이 아니므로").contains("명령 인자로 줍니다");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6040")
     @Test
     @DisplayName("filesUnder skips __pycache__ directories containing binary .pyc bytecode files")
     void filesUnderSkipsPycacheBytecodeDirectories(@org.junit.jupiter.api.io.TempDir Path dir) throws IOException {

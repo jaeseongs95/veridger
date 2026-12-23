@@ -7,13 +7,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 
+@VeridgerKind("UNIT")
 class McpToolNamespaceTest {
 
     private static final List<String> REQUIRED = List.of("artifact_status", "artifact_chunk");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6352")
     @Test
     void resolvesDirectAndOnePortalNamespaceWithoutMixingThem() {
         McpToolNamespace direct = McpToolNamespace.require(REQUIRED, REQUIRED, "direct");
@@ -26,6 +30,7 @@ class McpToolNamespaceTest {
         assertThat(namespaced.tool("artifact_chunk")).isEqualTo("ledger_artifact_chunk");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6353")
     @Test
     void prefersACompleteDirectContractButRefusesTwoCompletePortalNamespaces() {
         List<String> directAndPortal = List.of("artifact_status", "artifact_chunk",
@@ -39,6 +44,7 @@ class McpToolNamespaceTest {
                         failure -> assertThat(failure.code()).isEqualTo(ErrorCode.MCP_TOOL_AMBIGUOUS));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6354")
     @Test
     void reportsCanonicalMissingNamesFromTheClosestNamespace() {
         assertThatThrownBy(() -> McpToolNamespace.require(List.of("ledger_artifact_status"), REQUIRED, "portal"))

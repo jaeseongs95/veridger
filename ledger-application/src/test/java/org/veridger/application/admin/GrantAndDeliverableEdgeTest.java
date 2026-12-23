@@ -13,6 +13,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -21,6 +22,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.admin.GrantService.SessionPage;
 import org.veridger.application.attachment.AttachmentPanels;
@@ -33,7 +36,6 @@ import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SessionGrantRepository;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.OwnerAction;
@@ -42,6 +44,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.TestOwners;
 
 /** The edges of the grants and deliverable screens and of the revocation of every grant of a session. */
+@VeridgerKind("UNIT")
 class GrantAndDeliverableEdgeTest {
 
     private static final Instant NOW = Instant.parse("2026-12-07T09:00:00Z");
@@ -49,8 +52,9 @@ class GrantAndDeliverableEdgeTest {
     private static final OwnerIdentity OWNER = TestOwners.OWNER;
 
     /** A failure page that keeps the page it is given and never reads it (the operation is refused before). */
-    private static final FailurePage<GrantScreens.Access> UNREAD = page -> { };
+    private static final FailurePage<GrantScreens.Access> UNREAD = _ -> { };
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1142")
     @Test
     @DisplayName("FUP-27: a revocation with a blank project and a blank permission revokes every live grant of the session, "
             + "leaves a session that is already closed as it is and writes one audit row for all of them")
@@ -72,40 +76,38 @@ class GrantAndDeliverableEdgeTest {
         verifyNoInteractions(pinner);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1141")
     @Test
-    @DisplayName("FUP-27: deleting a session is refused on the name to confirm when no name is typed or no session is named, "
-            + "and nothing is deleted")
+    @DisplayName("FUP-27: deleting a session is refused on the name to confirm when no name is typed, telling the name, and on "
+            + "the author when no session is named, and nothing is deleted")
     void fup27_deleteNeedsANameAndASession() {
         GrantService grants = mock(GrantService.class);
         SessionAliasService aliases = mock(SessionAliasService.class);
-        GrantScreens screens = new GrantScreens(grants, aliases, mock(ChoiceLists.class), mock(PageSessions.class));
+        GrantScreens screens = new GrantScreens(grants, aliases, mock(ChoiceLists.class), mock(PageSessions.class),
+                mock(GrantPresetService.class));
         when(aliases.sessionsFor(List.of(AUTHOR.value()))).thenReturn(List.of());
 
-        for (String author : new String[] {AUTHOR.value(), null}) {
-            String typed = author == null ? "anything" : null;
-            assertThatThrownBy(() -> screens.deleteSession(author, 1L, typed, GrantScreens.Narrowing.NONE, OWNER, UNREAD))
-                    .as(String.valueOf(author))
-                    .isInstanceOfSatisfying(ValidationException.class, invalid -> {
-                        assertThat(invalid.issues().getFirst().path()).isEqualTo("confirmName");
-                        assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_MATCH);
-                    });
-        }
+        assertThatThrownBy(() -> screens.deleteSession(AUTHOR.value(), 1L, null, GrantScreens.Narrowing.NONE, OWNER, UNREAD))
+                .satisfies(refusal("confirmName", ValidationReason.MUST_MATCH, AUTHOR.value()));
+        assertThatThrownBy(() -> screens.deleteSession(null, 1L, "anything", GrantScreens.Narrowing.NONE, OWNER, UNREAD))
+                .satisfies(refusal("author", ValidationReason.REQUIRED));
         verify(grants, never()).deleteSession(anyString(), anyLong(), any());
     }
 
     @Test
-    @DisplayName("FUP-27: a narrowing by permissions asks for the grants that hold each permission or its bundle, and the "
-            + "verification permission, which has no bundle, by itself")
-    void fup27_scopeNarrowingNamesTheBundles() {
+    @DisplayName("FUP-27: a narrowing by permissions asks for the grants of these permissions, in the order of the "
+            + "choices")
+    void fup27_scopeNarrowingNamesThePermissions() {
         GrantService grants = mock(GrantService.class);
         ChoiceLists choices = mock(ChoiceLists.class);
         PageSessions pageSessions = mock(PageSessions.class);
-        GrantScreens screens = new GrantScreens(grants, mock(SessionAliasService.class), choices, pageSessions);
+        GrantScreens screens = new GrantScreens(grants, mock(SessionAliasService.class), choices, pageSessions,
+                mock(GrantPresetService.class));
         when(choices.orderedProjects()).thenReturn(List.of());
         when(pageSessions.of(any())).thenReturn(List.of());
         when(grants.liveOf(any())).thenReturn(List.of());
         when(grants.sessionCountsByHost()).thenReturn(Map.of());
-        SessionListFilter wanted = new SessionListFilter(null, null, null, List.of("ISSUE_CREATE", "ISSUE", "VERIFY"), null);
+        SessionListFilter wanted = new SessionListFilter(null, null, null, List.of("ISSUE_CREATE", "VERIFY"), null);
         when(grants.sessionPage(wanted, SessionListSort.ALIAS, null, 10)).thenReturn(new SessionPage(List.of(), null));
 
         GrantScreens.Access access = screens.page(new GrantScreens.Narrowing(null, null, null,
@@ -116,6 +118,7 @@ class GrantAndDeliverableEdgeTest {
         verify(grants).sessionPage(wanted, SessionListSort.ALIAS, null, 10);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1139")
     @Test
     @DisplayName("FUP-28: the page of a deliverable whose target names no project shows no project name and asks for no "
             + "project; without an attachment it shows no panel and lists the recorder")
@@ -125,7 +128,7 @@ class GrantAndDeliverableEdgeTest {
         PageSessions pageSessions = mock(PageSessions.class);
         AttachmentPanels panels = mock(AttachmentPanels.class);
         DeliverableScreens screens = new DeliverableScreens(choices, deliverables, pageSessions, panels);
-        DeliverableView view = new DeliverableView(5L, "TEST", null, null, "ran", null, null, null, null, "claude:a", NOW);
+        DeliverableView view = new DeliverableView(5L, "TEST", "ref-1", null, "ran", null, null, null, null, "claude:a", NOW);
         when(deliverables.deliverable("5")).thenReturn(new DeliverableDetail("task", "PRJ-T-0001", null, "t", view));
         when(pageSessions.of(any())).thenReturn(List.of());
 

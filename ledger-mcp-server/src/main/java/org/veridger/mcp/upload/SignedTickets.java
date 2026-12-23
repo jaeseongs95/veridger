@@ -7,16 +7,20 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.util.Base64;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.ToLongFunction;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Signs and opens {@code base64url(json).base64url(hmac)} tickets with a key that is made at random for this instance and
  * never leaves the server process. Each kind of ticket owns one instance, so a ticket of one kind never verifies as another.
+ * A ticket is opened only in the one text that {@link #seal} writes: both parts must be canonical base64url (no padding, no
+ * stray bits in the last character), so no second text of the same bytes passes for it.
  */
 final class SignedTickets {
 
@@ -43,7 +47,7 @@ final class SignedTickets {
     }
 
     /** The claims of a ticket this instance signed that has not expired; empty for anything else. */
-    <T> Optional<T> open(String ticket, Class<T> type, ToLongFunction<T> expiry) {
+    <T> Optional<T> open(@Nullable String ticket, Class<T> type, ToLongFunction<T> expiry) {
         if (ticket == null || ticket.length() > MAX_TOKEN_LENGTH) {
             return Optional.empty();
         }
@@ -52,17 +56,24 @@ final class SignedTickets {
             return Optional.empty();
         }
         try {
-            byte[] payload = DECODER.decode(ticket.substring(0, split));
-            byte[] presented = DECODER.decode(ticket.substring(split + 1));
-            if (!MessageDigest.isEqual(signature(payload), presented)) {
+            Optional<byte[]> payload = canonical(ticket.substring(0, split));
+            Optional<byte[]> presented = canonical(ticket.substring(split + 1));
+            if (payload.isEmpty() || presented.isEmpty()
+                    || !MessageDigest.isEqual(signature(payload.orElseThrow()), presented.orElseThrow())) {
                 return Optional.empty();
             }
-            T claims = json.readValue(payload, type);
-            return claims != null && clock.instant().getEpochSecond() < expiry.applyAsLong(claims)
+            T claims = json.readValue(payload.orElseThrow(), type);
+            return clock.instant().getEpochSecond() < expiry.applyAsLong(claims)
                     ? Optional.of(claims) : Optional.empty();
         } catch (IllegalArgumentException | JacksonException invalid) {
             return Optional.empty();
         }
+    }
+
+    /** The bytes of {@code part} when it is their canonical base64url text, the one {@link #seal} writes; empty otherwise. */
+    private static Optional<byte[]> canonical(String part) {
+        byte[] bytes = DECODER.decode(part);
+        return Objects.equals(part, ENCODER.encodeToString(bytes)) ? Optional.of(bytes) : Optional.empty();
     }
 
     private byte[] signature(byte[] bytes) {

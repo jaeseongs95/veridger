@@ -29,7 +29,7 @@ public class LedgerIssuesTool implements ToolAdapter {
 
     @McpTool(name = "ledger_issues", description = "tool.ledger_issues", generateOutputSchema = true)
     public ReadOutputs.Items<ReadOutputs.IssueRow> issues(
-            @McpToolParam(description = "param.project", required = true) String project,
+            @McpToolParam(description = "param.project") String project,
             @McpToolParam(description = "param.issue_status", required = false)
             @Choice(from = IssueStatus.class) String status,
             @McpToolParam(description = "param.severity", required = false) String severity,

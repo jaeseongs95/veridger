@@ -17,9 +17,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The file system of the test host with other attribute views: how a test makes a Linux file system ({@code posix}) or a Windows one
- * ({@code acl}, {@code dos}) of the file system it runs on, so that the choice of each kind is tested on every host. Everything else
- * is the delegate's.
+ * The file system of the test host with the attribute views and the accounts of a Windows one ({@code acl}, {@code dos}), so that
+ * the choice of that kind is tested on every host. Everything else is the host's. The views of each kind of file system are
+ * also what a test gives to a file system in memory.
  */
 final class FileSystemWithViews extends FileSystem {
 
@@ -27,20 +27,11 @@ final class FileSystemWithViews extends FileSystem {
     static final Set<String> WINDOWS = Set.of("basic", "dos", "acl", "owner", "user");
     static final Set<String> NEITHER = Set.of("basic");
 
-    private final FileSystem delegate;
-    private final Set<String> views;
+    private final FileSystem delegate = FilesFixtures.HOST;
     private final UserPrincipalLookupService lookup;
 
-    FileSystemWithViews(FileSystem delegate, Set<String> views) {
-        this.delegate = delegate;
-        this.views = views;
-        this.lookup = delegate.getUserPrincipalLookupService();
-    }
-
-    /** As above, and the accounts of this file system are these (by name): the lookup of any other name is refused. */
-    FileSystemWithViews(FileSystem delegate, Set<String> views, Map<String, UserPrincipal> accounts) {
-        this.delegate = delegate;
-        this.views = views;
+    /** The accounts of this file system are these (by name): the lookup of any other name is refused. */
+    FileSystemWithViews(Map<String, UserPrincipal> accounts) {
         this.lookup = new UserPrincipalLookupService() {
             @Override
             public UserPrincipal lookupPrincipalByName(String name) throws IOException {
@@ -60,7 +51,7 @@ final class FileSystemWithViews extends FileSystem {
 
     @Override
     public Set<String> supportedFileAttributeViews() {
-        return views;
+        return WINDOWS;
     }
 
     @Override

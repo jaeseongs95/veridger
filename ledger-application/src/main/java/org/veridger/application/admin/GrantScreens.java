@@ -4,14 +4,13 @@ package org.veridger.application.admin;
 
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -25,7 +24,6 @@ import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.OwnerIdentity;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.GrantPresetService.CreateCommand;
@@ -61,16 +59,26 @@ public class GrantScreens {
      * @param cursor the cursor of the page ({@link SessionCursor}), or null for the first page
      * @param session the author of the selected session, or null
      */
-    public record Narrowing(String q, String host, String project, List<String> scopes, SessionListStatus status,
-            SessionListSort sort, int limit, String cursor, String session) {
+    public record Narrowing(@Nullable String q, @Nullable String host, @Nullable String project,
+            @Nullable List<String> scopes, SessionListStatus status, SessionListSort sort, int limit,
+            @Nullable String cursor, @Nullable String session) {
 
         /** The list without a narrowing, on its first page, in alias order, without a selected session. */
         public static final Narrowing NONE = new Narrowing(null, null, null, null, SessionListStatus.ANY,
                 SessionListSort.ALIAS, DEFAULT_LIMIT, null, null);
 
-        public Narrowing {
-            status = status == null ? SessionListStatus.ANY : status;
-            sort = sort == null ? SessionListSort.ALIAS : sort;
+        public Narrowing(@Nullable String q, @Nullable String host, @Nullable String project,
+                @Nullable List<String> scopes, @Nullable SessionListStatus status, @Nullable SessionListSort sort,
+                int limit, @Nullable String cursor, @Nullable String session) {
+            this.q = q;
+            this.host = host;
+            this.project = project;
+            this.scopes = scopes;
+            this.status = status == null ? SessionListStatus.ANY : status;
+            this.sort = sort == null ? SessionListSort.ALIAS : sort;
+            this.limit = limit;
+            this.cursor = cursor;
+            this.session = session;
         }
     }
 
@@ -91,17 +99,9 @@ public class GrantScreens {
      *        for their names
      */
     public record Access(ProjectChoice choice, List<ProjectView> allProjects, Map<String, String> projectNames,
-            List<ListedSession> page, String nextCursor, List<SessionGrant> live, Map<String, Integer> hostCounts,
-            int matchingCount, int grantedCount, List<ListedSession> selection, List<LedgerSession> sessions,
-            List<GrantPreset> presets) {
-
-        /** Backward-compatible view without custom presets. */
-        public Access(ProjectChoice choice, List<ProjectView> allProjects, Map<String, String> projectNames,
-                List<ListedSession> page, String nextCursor, List<SessionGrant> live, Map<String, Integer> hostCounts,
-                int matchingCount, int grantedCount, List<ListedSession> selection, List<LedgerSession> sessions) {
-            this(choice, allProjects, projectNames, page, nextCursor, live, hostCounts, matchingCount, grantedCount,
-                    selection, sessions, List.of());
-        }
+            List<ListedSession> page, @Nullable String nextCursor, List<SessionGrant> live,
+            Map<String, Integer> hostCounts, int matchingCount, int grantedCount, List<ListedSession> selection,
+            List<LedgerSession> sessions, List<GrantPreset> presets) {
 
         /** The selected session when the narrowing lets it through. */
         public Optional<ListedSession> selected() {
@@ -115,12 +115,6 @@ public class GrantScreens {
     private final PageSessions pageSessions;
     private final GrantPresetService presets;
 
-    public GrantScreens(GrantService grants, SessionAliasService aliases, ChoiceLists choices,
-            PageSessions pageSessions) {
-        this(grants, aliases, choices, pageSessions, null);
-    }
-
-    @Autowired
     public GrantScreens(GrantService grants, SessionAliasService aliases, ChoiceLists choices,
             PageSessions pageSessions, GrantPresetService presets) {
         this.grants = grants;
@@ -140,14 +134,15 @@ public class GrantScreens {
      * Issues grants to the session of the author as the owner; a name names the session, a blank one keeps the name the
      * session has (or leaves it without one).
      */
-    public void grant(GrantCommand command, String alias, Narrowing shown, OwnerIdentity actor,
+    public void grant(GrantCommand command, @Nullable String alias, Narrowing shown, OwnerIdentity actor,
             FailurePage<Access> failure) {
         failure.show(() -> access(shown, command.author()));
         aliases.grant(command, alias, actor);
     }
 
     /** Gives the session of the author another name as the owner. */
-    public void rename(String author, String alias, Narrowing shown, OwnerIdentity actor, FailurePage<Access> failure) {
+    public void rename(@Nullable String author, @Nullable String alias, Narrowing shown, OwnerIdentity actor,
+            FailurePage<Access> failure) {
         failure.show(() -> access(shown, author));
         aliases.rename(author, alias, actor);
     }
@@ -168,58 +163,47 @@ public class GrantScreens {
      * Deletes the generation of the session as the owner, once {@code confirmName} is the name of the session as the list shows
      * it (its alias, or its author where it has none); any other text refuses the deletion and changes nothing.
      */
-    public void deleteSession(String author, long sessionNo, String confirmName, Narrowing shown, OwnerIdentity actor,
-            FailurePage<Access> failure) {
+    public void deleteSession(@Nullable String author, long sessionNo, @Nullable String confirmName, Narrowing shown,
+            OwnerIdentity actor, FailurePage<Access> failure) {
         failure.show(() -> access(shown, author));
-        String name = nameOf(author);
+        String name = nameOf(Authors.of(author).value());
         if (confirmName == null || !Objects.equals(confirmName.strip(), name)) {
-            throw ValidationException.invalid("confirmName", ValidationReason.MUST_MATCH);
+            throw ValidationException.invalid("confirmName", ValidationReason.MUST_MATCH, name);
         }
         grants.deleteSession(author, sessionNo, actor);
     }
 
     /** Creates a custom reusable permission preset as the owner; never modifies existing session grants. */
-    public GrantPreset createPreset(CreateCommand command, Narrowing shown, OwnerIdentity actor,
+    public void createPreset(CreateCommand command, Narrowing shown, OwnerIdentity actor,
             FailurePage<Access> failure) {
         failure.show(() -> access(shown, null));
-        return requirePresets().create(command, actor);
+        presets.create(command, actor);
     }
 
     /** Updates a custom reusable permission preset as the owner with optimistic version locking. */
-    public GrantPreset updatePreset(UpdateCommand command, Narrowing shown, OwnerIdentity actor,
+    public void updatePreset(UpdateCommand command, Narrowing shown, OwnerIdentity actor,
             FailurePage<Access> failure) {
         failure.show(() -> access(shown, null));
-        return requirePresets().update(command, actor);
+        presets.update(command, actor);
     }
 
     /** Deletes a custom reusable permission preset as the owner; never modifies existing session grants. */
     public void deletePreset(DeleteCommand command, Narrowing shown, OwnerIdentity actor, FailurePage<Access> failure) {
         failure.show(() -> access(shown, null));
-        requirePresets().delete(command, actor);
-    }
-
-    private GrantPresetService requirePresets() {
-        if (presets == null) {
-            throw new IllegalStateException("GrantPresetService is not configured");
-        }
-        return presets;
+        presets.delete(command, actor);
     }
 
     /** The name the list shows for the session of the author: its alias, or the author where it has none. */
     private String nameOf(String author) {
-        if (author == null) {
-            return null;
-        }
-        String alias = aliases.sessionsFor(List.of(author)).stream().filter(row -> Objects.equals(author, row.author()))
+        return aliases.sessionsFor(List.of(author)).stream().filter(row -> Objects.equals(author, row.author()))
                 .max(Comparator.comparingLong(LedgerSession::number)).map(LedgerSession::alias).orElse(author);
-        return alias;
     }
 
     /**
      * Reads one page of the sessions and what the page shows beside it. {@code formAuthor} is the session a form that is shown
      * again names (null when there is none), read for its display name too.
      */
-    private Access access(Narrowing narrowing, String formAuthor) {
+    private Access access(Narrowing narrowing, @Nullable String formAuthor) {
         List<ProjectView> allProjects = choices.orderedProjects();
         ProjectChoice choice = ChoiceLists.activeOf(allProjects, null);
         Map<String, String> projectNames = projectNames(allProjects);
@@ -234,7 +218,7 @@ public class GrantScreens {
         List<LedgerSession> sessions = pageSessions.of(Stream.concat(authors.stream(), Stream.ofNullable(formAuthor)));
         int matchingCount = after.isEmpty() && page.next() == null ? page.sessions().size()
                 : grants.countSessions(query);
-        List<GrantPreset> presetList = presets == null ? List.of() : presets.list();
+        List<GrantPreset> presetList = presets.list();
         return new Access(choice, allProjects, projectNames, page.sessions(),
                 page.next() == null ? null : SessionCursor.encode(narrowing.sort(), page.next()), grants.liveOf(authors),
                 grants.sessionCountsByHost(), matchingCount, grants.countSessions(SessionListFilter.ALL.withStatus(
@@ -268,17 +252,10 @@ public class GrantScreens {
                 narrowing.status() == SessionListStatus.ANY ? null : narrowing.status());
     }
 
-    /** The stored names of the scopes a grant holds for the tokens: a token is held by its own grant or by its bundle. */
-    private static List<String> grantScopes(List<String> tokens) {
-        Set<String> names = new LinkedHashSet<>();
-        for (Scope candidate : Scope.assignable()) {
-            if (tokens.contains(candidate.token())) {
-                names.add(candidate.name());
-                if (candidate.bundledScope() != null) {
-                    names.add(candidate.bundledScope().name());
-                }
-            }
-        }
-        return names.isEmpty() ? null : List.copyOf(names);
+    /** The stored names of the scopes of the tokens; a text that is no token of a scope narrows nothing. */
+    private static @Nullable List<String> grantScopes(List<String> tokens) {
+        List<String> names = Scope.assignable().stream().filter(scope -> tokens.contains(scope.token())).map(Scope::name)
+                .toList();
+        return names.isEmpty() ? null : names;
     }
 }

@@ -1,14 +1,15 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
--- The read-only archive of the 12.x links of a release criterion to a version other than its own milestone. The milestone model
--- has no place for such a link (a criterion belongs to one milestone), so the upgrade to milestones could not carry it. The
--- owner's command ledger-cli criterion-version-links restore copies each such link here from a source the operator names (the
--- history rows of the upgrade decision, or a restored copy of the database from before the upgrade), with the milestone that
--- the version became. A row keeps the values of the link as they were and is only shown: it gives the criterion no place in
--- that milestone (no readiness, no rule of the milestone applies to it). The owner account writes the rows; the grant template
--- gives the application account SELECT only. One row per criterion and version name, so a run that finds a row in place
--- writes nothing.
--- The shared CHECK list below is written in full, with the values that earlier files added.
+-- This table is a read-only archive of 12.x links from a release criterion to a version outside its own milestone.
+-- The milestone model has no place for such a link because each criterion belongs to one milestone.
+-- The upgrade to milestones could not carry these links.
+-- The command ledger-cli criterion-version-links restore copies each link here from an operator-selected source.
+-- That source is either the upgrade-decision history rows or a restored pre-upgrade database copy.
+-- Each row records the milestone that the version became and keeps the original link values for display only.
+-- It gives the criterion no place in that milestone, so milestone readiness and rules do not apply to it.
+-- The owner account writes rows, and the grant template grants the application account SELECT only.
+-- There is one row per criterion and version name, so a rerun that finds an existing row writes nothing.
+-- The shared CHECK constraint below is written in full with values added by earlier files.
 
 CREATE TABLE criterion_version_link (
   project_id VARCHAR(64) NOT NULL,

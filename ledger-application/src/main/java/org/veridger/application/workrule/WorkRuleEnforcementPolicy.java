@@ -5,6 +5,7 @@ package org.veridger.application.workrule;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.repository.ProjectAttrRepository;
@@ -35,7 +36,7 @@ public class WorkRuleEnforcementPolicy {
 
     /** Validates a candidate {@code rules_enforce} code against the closed set. */
     @Transactional(readOnly = true)
-    public RulesEnforce parseCandidate(String raw) {
+    public RulesEnforce parseCandidate(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return RulesEnforce.NONE;
         }

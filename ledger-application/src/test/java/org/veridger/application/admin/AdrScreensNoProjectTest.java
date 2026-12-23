@@ -12,12 +12,16 @@ import static org.mockito.Mockito.when;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.AdrReadService;
 import org.veridger.application.write.AdrService;
 
 /** ADR-46: the decision record list of a console that has no active project reads no record and has no page. */
+@VeridgerKind("UNIT")
 class AdrScreensNoProjectTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6010")
     @Test
     @DisplayName("ADR-46: with no active project the list has the project choice only: no page, no session, and no record is read")
     void noProjectNoPage() {

@@ -11,56 +11,67 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
-/** Unit tests for {@link ProcStat} zombie and dead process detection. */
+/** The procfs stat reader that tells a zombie or dead child from a living one where ProcessHandle#isAlive still says true. */
+@VeridgerKind("UNIT")
 class ProcStatTest {
 
-    @Test
-    @DisplayName("isZombieOrDeadStat detects Z, X, and x states including spaces and nested parentheses in comm")
-    void parsesProcessStatesSafely() {
-        assertThat(ProcStat.isZombieOrDeadStat("42 (java) Z 1 2 3")).isTrue();
-        assertThat(ProcStat.isZombieOrDeadStat("42 (java) X 1 2 3")).isTrue();
-        assertThat(ProcStat.isZombieOrDeadStat("42 (java) x 1 2 3")).isTrue();
-        assertThat(ProcStat.isZombieOrDeadStat("42 (worker (sub) #1) Z 1 2")).isTrue();
-        assertThat(ProcStat.isZombieOrDeadStat("42 (worker (sub) #1)\t\nZ 1 2")).isTrue();
+    @ParameterizedTest
+    @ValueSource(strings = {"42 (java) Z 1 2 3", "42 (java) X 1 2 3", "42 (java) x 1 2 3", "42 (worker (sub) #1) Z 1 2",
+        "42 (worker (sub) #1)\t\nZ 1 2", ") Z", "(a)Z"})
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2274")
+    @DisplayName("the state after the last closing parenthesis is zombie or dead: Z, X or x, also after spaces and nested parentheses")
+    void zombieOrDeadStates(String stat) {
+        assertThat(ProcStat.isZombieOrDeadStat(stat)).isTrue();
+    }
 
-        assertThat(ProcStat.isZombieOrDeadStat("42 (java) S 1 2 3")).isFalse();
-        assertThat(ProcStat.isZombieOrDeadStat("42 (java) R 1 2 3")).isFalse();
-        assertThat(ProcStat.isZombieOrDeadStat("42 (java) T 1 2 3")).isFalse();
-        assertThat(ProcStat.isZombieOrDeadStat("42 (Z) S 1 2 3")).isFalse();
-        assertThat(ProcStat.isZombieOrDeadStat(null)).isFalse();
-        assertThat(ProcStat.isZombieOrDeadStat("")).isFalse();
-        assertThat(ProcStat.isZombieOrDeadStat("42 no-parens Z")).isFalse();
-        assertThat(ProcStat.isZombieOrDeadStat("42 (java)   ")).isFalse();
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5938")
+    @ParameterizedTest
+    @ValueSource(strings = {"42 (java) S 1 2 3", "42 (java) R 1 2 3", "42 (java) T 1 2 3", "42 (Z) S 1 2 3", "", "42 no-parens Z",
+        "42 (java)   ", "42 (java)"})
+    @NullSource
+    @DisplayName("a living state, a state that is only part of the command name, no parenthesis or no state at all is not zombie or dead")
+    void otherStates(String stat) {
+        assertThat(ProcStat.isZombieOrDeadStat(stat)).isFalse();
     }
 
     @Test
-    @DisplayName("isZombieOrDead decodes non-ASCII bytes in comm without failing and honors missingMeansDead")
-    void decodesNonAsciiCommAndHonorsMissingPolicy(@TempDir Path procRoot) throws IOException {
-        assertThat(ProcStat.isZombieOrDead(procRoot, 0, true)).isFalse();
-        assertThat(ProcStat.isZombieOrDead(procRoot, -5, true)).isFalse();
-        assertThat(ProcStat.isZombieOrDead(procRoot, 123, true)).isFalse();
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2275")
+    @DisplayName("a procfs root is read only when it has self/stat; a vanished process follows missingMeansDead; non-ASCII bytes in the "
+            + "command name are read; an unreadable stat and a pid of 0 or below are not dead")
+    void readsAProcRoot(@TempDir Path procRoot) throws IOException {
+        assertThat(ProcStat.isZombieOrDead(procRoot, 123, true)).as("no procfs").isFalse();
         Files.createDirectories(procRoot.resolve("self"));
         Files.writeString(procRoot.resolve("self").resolve("stat"), "1 (self) R 0\n", StandardCharsets.ISO_8859_1);
+        Files.write(Files.createDirectories(procRoot.resolve("500")).resolve("stat"),
+                new byte[] {'5', '0', '0', ' ', '(', (byte) 0xFF, (byte) 0xFE, (byte) 0x80, ')', ' ', 'Z', ' ', '1', '\n'});
+        Files.writeString(Files.createDirectories(procRoot.resolve("501")).resolve("stat"), "501 (chrome) S 1\n",
+                StandardCharsets.ISO_8859_1);
+        Files.createDirectories(procRoot.resolve("502").resolve("stat"));
 
         assertThat(ProcStat.isZombieOrDead(procRoot, 999, true)).isTrue();
         assertThat(ProcStat.isZombieOrDead(procRoot, 999, false)).isFalse();
-
-        Path zombieDir = Files.createDirectories(procRoot.resolve("500"));
-        byte[] raw = new byte[] { '5', '0', '0', ' ', '(', (byte) 0xFF, (byte) 0xFE, (byte) 0x80, ')', ' ', 'Z', ' ', '1', '\n' };
-        Files.write(zombieDir.resolve("stat"), raw);
         assertThat(ProcStat.isZombieOrDead(procRoot, 500, false)).isTrue();
-
-        Path aliveDir = Files.createDirectories(procRoot.resolve("501"));
-        Files.writeString(aliveDir.resolve("stat"), "501 (chrome) S 1\n", StandardCharsets.ISO_8859_1);
         assertThat(ProcStat.isZombieOrDead(procRoot, 501, true)).isFalse();
+        assertThat(ProcStat.isZombieOrDead(procRoot, 502, true)).as("a stat that cannot be read").isFalse();
+        assertThat(ProcStat.isZombieOrDead(procRoot, 0, true)).isFalse();
+        assertThat(ProcStat.isZombieOrDead(procRoot, -5, true)).isFalse();
+    }
 
-        // Directory at <pid>/stat triggers an unreadable IOException (not NoSuchFileException), returning false.
-        Files.createDirectories(procRoot.resolve("502").resolve("stat"));
-        assertThat(ProcStat.isZombieOrDead(procRoot, 502, true)).isFalse();
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5939")
+    @Test
+    @DisplayName("on the host a process that is not there is dead when missingMeansDead and the host has procfs, and this process is not")
+    void readsTheProcfsOfTheHost() {
+        boolean procfs = Files.isRegularFile(Path.of("/proc", "self", "stat"));
 
-        // Host procfs call with invalid pid never throws.
-        assertThat(ProcStat.isZombieOrDead(0, false)).isFalse();
+        assertThat(ProcStat.isZombieOrDead(Long.MAX_VALUE, true)).isEqualTo(procfs);
+        assertThat(ProcStat.isZombieOrDead(Long.MAX_VALUE, false)).isFalse();
+        assertThat(ProcStat.isZombieOrDead(ProcessHandle.current().pid(), true)).isFalse();
+        assertThat(ProcStat.isZombieOrDead(0, true)).isFalse();
     }
 }

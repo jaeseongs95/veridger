@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The folder where one resident hook program keeps what the clients need to find and to start it: the address file, the two
@@ -31,7 +32,7 @@ public record StateFolder(Path directory) {
      * @param keyFolderText the value of the key folder variable, {@code null} if it is not set
      * @throws IllegalArgumentException if the home folder is missing or not an absolute path
      */
-    public static StateFolder locate(String userHome, String keyFolderText) {
+    public static StateFolder locate(@Nullable String userHome, @Nullable String keyFolderText) {
         if (userHome == null || userHome.isBlank()) {
             throw new IllegalArgumentException("the home folder of the account is not known");
         }
@@ -46,7 +47,7 @@ public record StateFolder(Path directory) {
         }
     }
 
-    private static String nameOf(String keyFolderText) {
+    private static String nameOf(@Nullable String keyFolderText) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest((keyFolderText == null ? "" : keyFolderText).getBytes(StandardCharsets.UTF_8));

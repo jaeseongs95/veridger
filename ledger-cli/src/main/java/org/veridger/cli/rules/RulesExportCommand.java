@@ -2,20 +2,15 @@
 
 package org.veridger.cli.rules;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
-import java.nio.file.LinkOption;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -30,8 +25,10 @@ import org.veridger.cli.OperatorStepException;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.database.CliLedger;
 import org.veridger.cli.database.DatabaseBeans;
+import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.workrule.WorkRuleMarkdown;
 import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
 
 /**
  * {@code rules-export --project=<id> --out=<path> [--check] [--lang=<ko|en>] [--force]}: exports a project's
@@ -138,21 +135,21 @@ public class RulesExportCommand implements Command {
 
     private static Path parsePath(String raw) {
         try {
-            return Path.of(raw);
+            return PathGuards.userPath(raw);
         } catch (InvalidPathException invalid) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, invalid);
         }
     }
 
-    private static String parseLangOption(String raw) {
+    private static String parseLangOption(@Nullable String raw) {
         if (raw == null) {
             return WorkRuleMarkdown.LANG_EN;
         }
-        String trimmed = raw.strip();
-        if (WorkRuleMarkdown.LANG_EN.equals(trimmed) || WorkRuleMarkdown.LANG_KO.equals(trimmed)) {
-            return trimmed;
+        try {
+            return WorkRuleMarkdown.parseLang(raw);
+        } catch (ValidationException unknown) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, unknown);
         }
-        throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
     }
 
     private static void checkAncestorsAndParent(Path absolute, Path parent) {
@@ -177,41 +174,17 @@ public class RulesExportCommand implements Command {
     }
 
     private static byte[] readNoFollow(Path path) {
-        try (InputStream in = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int total = 0;
-            int n;
-            while ((n = in.read(buf)) >= 0) {
-                total += n;
-                if (total > MAX_EXISTING_READ_BYTES) {
-                    throw new FailureException(ErrorCode.RULES_FILE_INVALID, path.toString());
-                }
-                out.write(buf, 0, n);
-            }
-            return out.toByteArray();
+        try {
+            return PathGuards.readPlainFile(path, MAX_EXISTING_READ_BYTES);
         } catch (IOException failure) {
             throw new FailureException(ErrorCode.RULES_FILE_INVALID, failure, path.toString());
         }
     }
 
     private static void writeAtomically(Path parent, Path target, byte[] bytes) {
-        Path temp = null;
-        try {
-            temp = Files.createTempFile(parent, ".veridger-rules-", ".tmp");
-            try (OutputStream out = Files.newOutputStream(temp)) {
-                out.write(bytes);
-            }
-            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-            temp = null;
+        try (PinnedDirectory folder = PinnedDirectory.open(parent)) {
+            folder.writeAtomic(target.getFileName().toString(), bytes);
         } catch (IOException failure) {
-            if (temp != null) {
-                try {
-                    Files.deleteIfExists(temp);
-                } catch (IOException cleanupFailed) {
-                    failure.addSuppressed(cleanupFailed);
-                }
-            }
             throw new FailureException(ErrorCode.RULES_FILE_WRITE_FAILED, failure, target.toString(),
                     failure.getMessage() == null ? "I/O error" : failure.getMessage());
         }

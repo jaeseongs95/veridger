@@ -4,6 +4,7 @@ package org.veridger.application.attachment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -19,6 +20,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore.Page;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.application.support.StoreFixture.Written;
@@ -26,8 +29,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.veridger.files.FileModes;
@@ -35,6 +37,7 @@ import org.veridger.files.FileModes;
 /**
  * Exhaustive unit tests for {@link AttachmentStore} edge, validation, corruption, tail-recovery, rekey, and quarantine branches.
  */
+@VeridgerKind("UNIT")
 class AttachmentStoreEdgeUnitTest {
 
     private StoreFixture fixture;
@@ -51,6 +54,7 @@ class AttachmentStoreEdgeUnitTest {
         fixture.close();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0466")
     @Test
     @DisplayName("AST-01 Page value semantics and encryptedBytesUpperBound overflow boundaries")
     void pageSemanticsAndUpperBoundMath() {
@@ -60,24 +64,24 @@ class AttachmentStoreEdgeUnitTest {
         Page diffTotal = new Page(new byte[] {1, 2, 3}, 10L, 101L);
         Page diffData = new Page(new byte[] {1, 2, 4}, 10L, 100L);
 
-        boolean reflexive = a.equals(a);
-        assertThat(reflexive).isTrue();
-        assertThat(a)
-                .isEqualTo(b)
-                .hasSameHashCodeAs(b)
-                .isNotEqualTo(diffOffset)
-                .isNotEqualTo(diffTotal)
-                .isNotEqualTo(diffData)
-                .isNotEqualTo("not-a-page");
+        assertThat(List.of(a, b)).as("itself and a page of the same values").allMatch(a::equals);
+        assertThat(a).hasSameHashCodeAs(b);
+        assertThat(List.of(diffOffset, diffTotal, diffData, "not-a-page")).noneMatch(a::equals);
         assertThat(a.toString()).contains("offset=10").contains("totalSize=100");
+        assertThat(new Page(new byte[] {83, 69, 67, 82, 69, 84}, 0L, 6L).toString())
+                .as("the text of a page names how many bytes it holds and never what they are")
+                .isEqualTo("Page[data=6 bytes, offset=0, totalSize=6]").doesNotContain("83");
 
         assertThat(AttachmentStore.encryptedBytesUpperBound(0L, 1)).isEqualTo(SegmentCipher.OVERHEAD);
         assertThat(AttachmentStore.encryptedBytesUpperBound(-5L, 0)).isEqualTo(SegmentCipher.OVERHEAD);
         assertThat(AttachmentStore.encryptedBytesUpperBound(4096L, 1)).isGreaterThan(4096L);
         assertThat(AttachmentStore.encryptedBytesUpperBound(Long.MAX_VALUE, 1)).isEqualTo(Long.MAX_VALUE);
         assertThat(AttachmentStore.encryptedBytesUpperBound(Long.MAX_VALUE - 5L, 1)).isEqualTo(Long.MAX_VALUE);
+        assertThat(AttachmentStore.encryptedBytesUpperBound(Long.MAX_VALUE - 4000L, 1)).isEqualTo(Long.MAX_VALUE);
+        assertThat(AttachmentStore.encryptedBytesUpperBound(4097L, 1)).isEqualTo(4097L + 3 * SegmentCipher.OVERHEAD);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0467")
     @Test
     @DisplayName("AST-02 append validates data, handles missing/truncated/closed files, tail mismatches, and overlapping locks")
     void appendEdgeAndFailureBranches() throws IOException {
@@ -87,15 +91,12 @@ class AttachmentStoreEdgeUnitTest {
 
         // Invalid plain payloads
         assertThatThrownBy(() -> store.append(key, fixture.keyId(), 0L, 0L, null, chunkSha))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
         assertThatThrownBy(() -> store.append(key, fixture.keyId(), 0L, 0L, new byte[0], chunkSha))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
         assertThatThrownBy(() -> store.append(key, fixture.keyId(), 0L, 0L,
                 new byte[AttachmentProperties.CHUNK_BYTES + 1], chunkSha))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
 
         // Missing file for sequence > 0 -> ARTIFACT_CORRUPTED
         assertThatThrownBy(() -> store.append(key, fixture.keyId(), 100L, 1L, chunk, chunkSha))
@@ -132,7 +133,7 @@ class AttachmentStoreEdgeUnitTest {
 
         // Tail mismatch cases: wrong length header, corrupted body (tag failure), tail > MAX_SEGMENT
         try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
-            ch.write(ByteBuffer.allocate(8).putInt(999).putInt(0).flip(), size1);
+            assertThat(ch.write(ByteBuffer.allocate(8).putInt(999).putInt(0).flip(), size1)).isEqualTo(8);
         }
         assertThatThrownBy(() -> store.append(key, fixture.keyId(), size1, 1L, chunk, chunkSha))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -142,7 +143,7 @@ class AttachmentStoreEdgeUnitTest {
             ch.truncate(size1);
             byte[] badTail = new byte[4 + SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES + 4];
             ByteBuffer.wrap(badTail).putInt(badTail.length - 4);
-            ch.write(ByteBuffer.wrap(badTail), size1);
+            assertThat(ch.write(ByteBuffer.wrap(badTail), size1)).isEqualTo(badTail.length);
         }
         assertThatThrownBy(() -> store.append(key, fixture.keyId(), size1, 1L, chunk, chunkSha))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -150,7 +151,8 @@ class AttachmentStoreEdgeUnitTest {
 
         try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
             ch.truncate(size1);
-            ch.write(ByteBuffer.allocate(AttachmentProperties.CHUNK_BYTES + SegmentCipher.OVERHEAD + 5), size1);
+            int extra = AttachmentProperties.CHUNK_BYTES + SegmentCipher.OVERHEAD + 5;
+            assertThat(ch.write(ByteBuffer.allocate(extra), size1)).isEqualTo(extra);
         }
         assertThatThrownBy(() -> store.append(key, fixture.keyId(), size1, 1L, chunk, chunkSha))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -164,6 +166,7 @@ class AttachmentStoreEdgeUnitTest {
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0464")
     @Test
     @DisplayName("AST-03 finish handles missing/truncated/incomplete/mismatched/bad-endMark and idempotent sealed retries")
     void finishEdgeAndFailureBranches() throws IOException {
@@ -208,7 +211,7 @@ class AttachmentStoreEdgeUnitTest {
         try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
             byte[] wrongLenEnd = new byte[SegmentCipher.OVERHEAD];
             ByteBuffer.wrap(wrongLenEnd).putInt(1);
-            ch.write(ByteBuffer.wrap(wrongLenEnd), size1);
+            assertThat(ch.write(ByteBuffer.wrap(wrongLenEnd), size1)).isEqualTo(wrongLenEnd.length);
         }
         assertThatThrownBy(() -> store.finish(key, fixture.keyId(), size1, 1L, chunk.length, chunkSha))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -217,7 +220,7 @@ class AttachmentStoreEdgeUnitTest {
         try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
             byte[] wrongTagEnd = new byte[SegmentCipher.OVERHEAD];
             ByteBuffer.wrap(wrongTagEnd).putInt(SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES);
-            ch.write(ByteBuffer.wrap(wrongTagEnd), size1);
+            assertThat(ch.write(ByteBuffer.wrap(wrongTagEnd), size1)).isEqualTo(wrongTagEnd.length);
         }
         assertThatThrownBy(() -> store.finish(key, fixture.keyId(), size1, 1L, chunk.length, chunkSha))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -232,6 +235,7 @@ class AttachmentStoreEdgeUnitTest {
         assertThat(store.finish(key, fixture.keyId(), size1, 1L, chunk.length, chunkSha)).isEqualTo(finishedSize);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0468")
     @Test
     @DisplayName("AST-04 stream, read, verify, and rekey validate inputs, reject empty/missing/tampered files, and clean up failed rekeys")
     void streamReadVerifyAndRekeyBranches() throws IOException {
@@ -240,14 +244,11 @@ class AttachmentStoreEdgeUnitTest {
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
         assertThatThrownBy(() -> store.read(missing, fixture.keyId(), -1L, 10))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("offsetBytes", ValidationReason.MUST_NOT_BE_NEGATIVE));
         assertThatThrownBy(() -> store.read(missing, fixture.keyId(), 0L, 0))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("maxBytes", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
         assertThatThrownBy(() -> store.read(missing, fixture.keyId(), 0L, AttachmentProperties.CHUNK_BYTES + 1))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("maxBytes", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
         assertThatThrownBy(() -> store.read(missing, fixture.keyId(), 0L, 10))
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
@@ -327,6 +328,7 @@ class AttachmentStoreEdgeUnitTest {
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0465")
     @Test
     @DisplayName("AST-05 list, quarantine, restore, purgeQuarantine, remove, and PrivateFiles unsafe-directory checks")
     void folderOperationsAndPrivateFilesGuard() throws IOException {
@@ -346,7 +348,7 @@ class AttachmentStoreEdgeUnitTest {
         // No-op quarantine when source does not exist
         store.quarantine(a.key());
 
-        // Restore a, then create duplicate in quarantine and confirm move refuses overwrite
+        // Restore the first file, then plant a file of its name in the quarantine: the move refuses to overwrite it
         store.restore(a.key());
         assertThat(store.exists(a.key())).isTrue();
         Path dupQ = fixture.properties().directory().resolve("orphans").resolve(a.key().hex());

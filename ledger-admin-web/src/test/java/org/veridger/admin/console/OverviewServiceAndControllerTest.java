@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -14,12 +15,16 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.ResourceBundleMessageSource;
-import org.springframework.ui.ExtendedModelMap;
+import org.springframework.web.servlet.ModelAndView;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
@@ -42,8 +47,9 @@ import org.veridger.domain.rule.MilestoneStatus;
 
 /**
  * Verifies {@link OverviewService} (M-2 stats-derived attention counts, empty attention skip, H-1 scoped page sessions)
- * and {@link OverviewController} (backward-compatible 1-arg constructor and scoped 2-arg constructor).
+ * and {@link OverviewController} (scoped page sessions).
  */
+@VeridgerKind("UNIT")
 class OverviewServiceAndControllerTest {
 
     private static final Instant NOW = Instant.parse("2026-11-10T00:00:00Z");
@@ -56,6 +62,7 @@ class OverviewServiceAndControllerTest {
             AttentionKind.DONE_TESTS_WAIVED,
             AttentionKind.DONE_THEN_FAILED);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5993")
     @Test
     @DisplayName("OverviewService derives spec/task attention counts from Stats, skips attention query when all counts are 0, and caps at 1000")
     void overviewDerivesStatsAndSkipsEmptyAttention() {
@@ -64,7 +71,7 @@ class OverviewServiceAndControllerTest {
         MilestoneService milestones = mock(MilestoneService.class);
         StatsService stats = mock(StatsService.class);
         AttentionService attention = mock(AttentionService.class);
-        OverviewService service = new OverviewService(mcp, choices, milestones, stats, attention);
+        OverviewService service = service(mcp, choices, milestones, stats, attention, mock(PageSessions.class));
 
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
         when(choices.orderedProjects()).thenReturn(
@@ -121,8 +128,8 @@ class OverviewServiceAndControllerTest {
     }
 
     @Test
-    @DisplayName("OverviewService.page and OverviewController populate scoped PageSessions so SessionNames never calls all()")
-    void overviewControllerUsesScopedPageSessionsAndKeepsCompatibility() {
+    @DisplayName("OverviewService.page and OverviewController populate scoped PageSessions so SessionNames reads no session itself")
+    void overviewControllerUsesScopedPageSessions() {
         McpHealthClient mcp = mock(McpHealthClient.class);
         ChoiceLists choices = mock(ChoiceLists.class);
         MilestoneService milestones = mock(MilestoneService.class);
@@ -150,31 +157,26 @@ class OverviewServiceAndControllerTest {
         LedgerSession session = new LedgerSession("claude:s1", 1L, "Worker One", Flag.YES, Flag.NO, 0L, NOW);
         when(pageSessions.of(any())).thenReturn(List.of(session));
 
-        // 5-arg constructor preserves pageModel() and returns null sessions on page()
-        OverviewService legacyService = new OverviewService(mcp, choices, milestones, stats, attention);
-        assertThat(legacyService.pageModel("p1")).containsKeys("console", "overview", "projectNames", "milestoneReadiness");
-        assertThat(legacyService.page("p1").sessions()).isNull();
-
-        // 6-arg constructor + OverviewController + Pages populates SessionNames without calling aliasService.sessions()
-        OverviewService scopedService = new OverviewService(mcp, choices, milestones, stats, attention, pageSessions);
+        // the page of the service, through the controller and Pages, fills SessionNames, which then reads no session itself
+        OverviewService scopedService = service(mcp, choices, milestones, stats, attention, pageSessions);
         PageModel pageModel = scopedService.page("p1");
         assertThat(pageModel.sessions()).containsExactly(session);
 
         SessionNames sessionNames = new SessionNames(aliasService);
         OverviewController controller = new OverviewController(scopedService, new Pages(sessionNames, new SafeMarkdown()));
-        ExtendedModelMap model = new ExtendedModelMap();
-        assertThat(controller.page("p1", null, model)).isEqualTo("overview");
-        assertThat(model.asMap()).containsKeys("console", "overview", "projectNames", "milestoneReadiness");
+        ModelAndView one = controller.page("p1", null);
+        assertThat(one.getViewName()).isEqualTo("overview");
+        assertThat(one.getModel()).containsKeys("console", "overview", "projectNames", "milestoneReadiness");
         assertThat(sessionNames.label("claude:s1")).isEqualTo("Worker One");
-        verify(aliasService, never()).sessions();
+        verifyNoInteractions(aliasService);
 
-        // 1-arg backward-compatible OverviewController constructor still works
-        OverviewController legacyController = new OverviewController(scopedService);
-        ExtendedModelMap legacyModel = new ExtendedModelMap();
-        assertThat(legacyController.page(null, null, legacyModel)).isEqualTo("overview");
-        assertThat(legacyModel.asMap()).containsEntry("milestoneReadiness", List.of());
+        // all projects: no readiness of versions
+        ModelAndView all = controller.page(null, null);
+        assertThat(all.getViewName()).isEqualTo("overview");
+        assertThat(all.getModel()).containsEntry("milestoneReadiness", List.of());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5994")
     @Test
     @DisplayName("AWM-07: the overview puts blocked milestones first, then the newest by the order of the project (the highest sort order first, whatever the names), and the cap of six hides the oldest")
     void awm07_overviewOrdersTheNewestFirstByTheOrderOfTheProject() {
@@ -190,15 +192,17 @@ class OverviewServiceAndControllerTest {
         when(attention.counts("p1", 1000, QUERIED_KINDS)).thenReturn(Map.of());
         // sort orders that a name order would contradict: 1.0.10 is newer than 10.0.0 here
         when(milestones.readiness("p1", false)).thenReturn(List.of(ready("9.0.0", 1), ready("1.0.9", 2),
-                ready("10.0.0", 3), ready("v1.0.9", 4), blocked("b-blocked", 5), ready("1.0.10", 6), ready("v1.0.10", 7)));
+                ready("10.0.0", 3), ready("v1.0.9", 4), blocked(), ready("1.0.10", 6), ready("v1.0.10", 7)));
 
-        Map<String, Object> model = new OverviewService(mcp, choices, milestones, stats, attention).pageModel("p1");
+        Map<String, @Nullable Object> model = service(mcp, choices, milestones, stats, attention, mock(PageSessions.class))
+                .page("p1").attributes();
 
         assertThat((List<?>) model.get("milestoneReadiness")).extracting(m -> ((MilestoneService.Readiness) m).name())
                 .containsExactly("b-blocked", "v1.0.10", "1.0.10", "v1.0.9", "10.0.0", "1.0.9");
         assertThat(model).containsEntry("totalActiveMilestones", 7).containsEntry("hiddenMilestoneCount", 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5995")
     @Test
     @DisplayName("OverviewService defaults blank project to configured defaultProjectId, supports explicit all-projects sentinel without colliding with valid project IDs, filters attentionKind without wasted queries, and serves localized inline attentionDrilldown")
     void overviewDefaultProjectAllTokenAndInlineAttentionDrilldown() {
@@ -252,7 +256,8 @@ class OverviewServiceAndControllerTest {
 
             // Blank project resolves to defaultProjectId ("p1")
             PageModel defaultPage = service.page(null, null);
-            OverviewService.Overview ovDefault = (OverviewService.Overview) defaultPage.attributes().get("overview");
+            OverviewService.Overview ovDefault = Objects.requireNonNull(
+                    (OverviewService.Overview) defaultPage.attributes().get("overview"));
             assertThat(ovDefault.project()).isEqualTo("p1");
             assertThat(defaultPage.attributes()).containsEntry("defaultProjectId", "p1")
                     .containsEntry("allProjectsToken", OverviewService.ALL_PROJECTS);
@@ -260,7 +265,8 @@ class OverviewServiceAndControllerTest {
             // Explicit ALL_PROJECTS ("*") overrides defaultProjectId to show all projects
             assertThat(OverviewService.ALL_PROJECTS).isEqualTo("*");
             PageModel allPage = service.page(OverviewService.ALL_PROJECTS, null);
-            OverviewService.Overview ovAll = (OverviewService.Overview) allPage.attributes().get("overview");
+            OverviewService.Overview ovAll = Objects.requireNonNull(
+                    (OverviewService.Overview) allPage.attributes().get("overview"));
             assertThat(ovAll.project()).isNull();
 
             // A valid ProjectId named "__all__" is treated as a real project, not coerced to all-projects
@@ -303,13 +309,23 @@ class OverviewServiceAndControllerTest {
         }
     }
 
+    /** The service with real labels, links and names over the message bundles of the admin web. */
+    private static OverviewService service(McpHealthClient mcp, ChoiceLists choices, MilestoneService milestones,
+            StatsService stats, AttentionService attention, PageSessions pageSessions) {
+        ResourceBundleMessageSource bundle = new ResourceBundleMessageSource();
+        bundle.setBasename("messages/admin");
+        bundle.setDefaultEncoding("UTF-8");
+        return new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, new Labels(bundle, choices),
+                new Links(), new SessionNames(mock(SessionAliasService.class)), bundle);
+    }
+
     private static MilestoneService.Readiness ready(String name, long sortOrder) {
         return new MilestoneService.Readiness(name, name, null, MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                 MilestoneReadinessState.READY_TO_CLOSE, sortOrder);
     }
 
-    private static MilestoneService.Readiness blocked(String name, long sortOrder) {
-        return new MilestoneService.Readiness(name, name, null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                MilestoneReadinessState.BLOCKED, sortOrder);
+    private static MilestoneService.Readiness blocked() {
+        return new MilestoneService.Readiness("b-blocked", "b-blocked", null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                MilestoneReadinessState.BLOCKED, 5);
     }
 }

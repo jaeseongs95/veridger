@@ -5,6 +5,7 @@ package org.veridger.hook;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * An author as the ledger writes it: {@code <vendor>:<session id>} with a vendor of {@code [a-z][a-z0-9-]{0,31}} and a
@@ -39,7 +40,7 @@ record Author(String vendor, HostId session) {
     }
 
     /** The author that the whole text spells (no trimming), or empty if it is not one. */
-    static Optional<Author> parse(String text) {
+    static Optional<Author> parse(@Nullable String text) {
         if (text == null) {
             return Optional.empty();
         }

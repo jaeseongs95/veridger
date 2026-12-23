@@ -74,6 +74,7 @@
 
   .mcp-banner {
     margin-bottom: var(--space-4);
+    font-weight: var(--weight-bold);
   }
 
   .cockpit-tiles {
@@ -116,9 +117,9 @@
     }
   }
 
-  .cockpit-tile-alert { border-top-color: var(--danger-dot); }
-  .cockpit-tile-warn { border-top-color: var(--warning-dot); }
-  .cockpit-tile-info { border-top-color: var(--info-dot); }
+  .cockpit-tile[data-tone="alert"] { border-top-color: var(--danger-dot); }
+  .cockpit-tile[data-tone="warn"] { border-top-color: var(--warning-dot); }
+  .cockpit-tile[data-tone="info"] { border-top-color: var(--info-dot); }
 
   .cockpit-tile-head {
     display: flex;
@@ -141,9 +142,9 @@
     color: var(--text-primary);
   }
 
-  .cockpit-tile-alert .cockpit-tile-value { color: var(--danger-text); }
-  .cockpit-tile-warn .cockpit-tile-value { color: var(--warning-text); }
-  .cockpit-tile-info .cockpit-tile-value { color: var(--info-text); }
+  .cockpit-tile[data-tone="alert"] .cockpit-tile-value { color: var(--danger-text); }
+  .cockpit-tile[data-tone="warn"] .cockpit-tile-value { color: var(--warning-text); }
+  .cockpit-tile[data-tone="info"] .cockpit-tile-value { color: var(--info-text); }
 
   .cockpit-tile-links {
     display: flex;
@@ -296,11 +297,12 @@
     font-size: var(--text-sm);
   }
 
-  .attention-table td:first-child {
+  /* by the class of the cell, not its place: the columns of a grid can be moved */
+  .attention-table .cell-kind {
     word-break: keep-all;
   }
 
-  .attention-table td:nth-child(3) {
+  .attention-table .cell-id {
     word-break: break-all;
   }
 
@@ -347,13 +349,13 @@
     transition: border-color var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast) var(--ease-standard);
   }
 
-  .rollup-card-active {
+  .rollup-card:has(> .rollup-card-link[aria-current="page"]) {
     border-color: var(--accent);
     background: var(--accent-soft);
     box-shadow: inset 3px 0 0 var(--accent);
   }
 
-  .rollup-card-active :is(.rollup-pct, .rollup-meta) {
+  .rollup-card-link[aria-current="page"] :is(.rollup-pct, .rollup-meta) {
     color: var(--text-on-accent-soft);
   }
 
@@ -464,14 +466,6 @@
     flex-wrap: wrap;
     gap: var(--space-2);
     margin-bottom: var(--space-4);
-  }
-
-  .version-kinds [aria-current="page"] {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-weight: var(--weight-bold);
-    box-shadow: inset 0 -2px 0 var(--accent);
   }
 
   .version-entry summary {
@@ -940,8 +934,10 @@
     gap: var(--space-2);
   }
 
+  /* in a narrow column the id goes below its badge instead of out of the cell */
   .verification-target-item {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1);
     max-width: 100%;
@@ -981,12 +977,12 @@
   }
 
   .verifications-table .waiver-row td,
-  .verifications-table .waiver-row.waiver-inline-note {
+  .verifications-table .waiver-row[data-vg-waiver-note] {
     background: var(--warning-bg);
   }
 
   .verifications-table .waiver-row > td:first-child,
-  .verifications-table .waiver-row.waiver-inline-note {
+  .verifications-table .waiver-row[data-vg-waiver-note] {
     border-left: 3px solid var(--warning-dot);
   }
 
@@ -995,18 +991,18 @@
     overflow-wrap: anywhere;
   }
 
-  .verification-items tr.item-failed > *,
-  .verification-items .tabulator-row.item-failed,
-  .verification-items .tabulator-row.item-failed .tabulator-cell {
-    background: var(--danger-bg);
-  }
-
-  .verification-items tr.item-failed > td:first-child {
-    border-left: 3px solid var(--danger-dot);
-  }
-
+  .verification-items tr.item-failed,
   .verification-items .tabulator-row.item-failed {
+    background: var(--danger-bg);
     box-shadow: inset 3px 0 0 var(--danger-dot);
+  }
+
+  /* the row carries the color and the bar at its start, as a table, a grid or a card, and its cells let them through: a
+     translucent color laid twice would be darker */
+  .verification-items tr.item-failed > *,
+  .verification-items .tabulator-row.item-failed .tabulator-cell,
+  .tabulator-row.session-row.is-selected .tabulator-cell {
+    background: transparent;
   }
 
   .verification-card .verification-earlier {
@@ -1071,6 +1067,10 @@
 
   .project-attr {
     display: inline-flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
     gap: 4px;
   }
 
@@ -1107,11 +1107,6 @@
     border: 0;
     padding: 0;
     margin: 0;
-  }
-
-  .project-attributes [data-attr-name][hidden],
-  [data-code-slot] [hidden] {
-    display: none;
   }
 
   /* Work rules filter bar (/projects/{id}/rules, /rule-sets/{code}) */
@@ -1176,7 +1171,7 @@
     height: 0.42em;
     margin-inline-start: 4px;
     border: solid currentColor;
-    border-width: 0 1.75px 1.75px 0;
+    border-width: 0 0.135em 0.135em 0;
     transform: translateY(-20%) rotate(45deg);
     transition: transform var(--dur-fast) var(--ease-standard);
   }
@@ -1326,7 +1321,7 @@
   }
 
   .session-link .session-id {
-    font-family: var(--font-mono);
+    font-family: var(--font-mono), monospace;
     font-size: var(--text-xs);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1334,8 +1329,7 @@
   }
 
   .session-row.is-selected > :is(th, td),
-  .tabulator-row.session-row.is-selected,
-  .tabulator-row.session-row.is-selected .tabulator-cell {
+  .tabulator-row.session-row.is-selected {
     background: var(--accent-soft);
   }
 
@@ -1523,12 +1517,20 @@
     vertical-align: middle;
   }
 
+  .grant-matrix .matrix-preset {
+    display: block;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
   .grant-matrix .matrix-note {
     display: block;
     font-size: var(--text-xs);
     max-width: 12rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    /* the whole note is shown, wrapped (the cells of the matrix are not): a tooltip is out of reach of the keyboard and of
+       touch */
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .grant-matrix .is-all {
@@ -1759,10 +1761,6 @@
     margin: 0;
   }
 
-  .oauth-status-facts code {
-    overflow-wrap: anywhere;
-  }
-
   .oauth-howto {
     display: inline-block;
     margin-top: var(--space-1);
@@ -1795,8 +1793,6 @@
   }
 
   .oauth-howto pre {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
     font-size: var(--text-xs);
     margin: var(--space-2) 0;
   }
@@ -1843,24 +1839,6 @@
     flex-wrap: wrap;
     gap: var(--space-2);
     margin: var(--space-3) 0 var(--space-2);
-  }
-
-  .oauth-section-pill {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--control-h-sm);
-    padding: var(--space-1) var(--space-3);
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--border-control);
-    background: var(--bg-surface);
-    color: var(--text-primary);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-semibold);
-    text-decoration: none;
-    cursor: pointer;
-    transition: background-color var(--dur-fast) var(--ease-standard),
-      border-color var(--dur-fast) var(--ease-standard),
-      color var(--dur-fast) var(--ease-standard);
   }
 
   .oauth-filters {
@@ -2040,7 +2018,7 @@
   }
 
   .oauth-host {
-    font-family: var(--font-mono);
+    font-family: var(--font-mono), monospace;
     font-size: var(--text-lg);
     color: var(--text-primary);
     overflow-wrap: anywhere;
@@ -2062,6 +2040,11 @@
   main.narrow.oauth-consent-page {
     max-width: 47.5rem;
     container-type: inline-size;
+  }
+
+  /* a link inside a sentence is told by its line, not by its color alone */
+  .oauth-consent-page [data-consent-keeps] a {
+    text-decoration: underline;
   }
 
   .oauth-project-list {
@@ -2136,8 +2119,9 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2) var(--space-3);
-    margin: var(--space-4) calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
-    padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+    /* reaches the edges of its card at every width: the padding of the card (--card-pad) is taken back */
+    margin: var(--space-4) calc(-1 * var(--card-pad, var(--space-4))) calc(-1 * var(--card-pad, var(--space-4)));
+    padding: var(--space-3) var(--card-pad, var(--space-4)) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
     border-top: 1px solid var(--border-subtle);
     border-radius: 0 0 var(--radius-lg) var(--radius-lg);
     background: var(--bg-surface);
@@ -2175,11 +2159,6 @@
   }
 
   @container (min-width: 34rem) {
-    .oauth-consent-actions {
-      margin: var(--space-4) calc(-1 * var(--space-5)) calc(-1 * var(--space-5));
-      padding: var(--space-3) var(--space-5);
-    }
-
     .oauth-consent-actions .oauth-consent-summary {
       position: static;
       width: auto;
@@ -2371,7 +2350,7 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     background: var(--bg-surface-subtle);
-    font-family: var(--font-mono);
+    font-family: var(--font-mono), monospace;
     font-size: var(--text-sm);
   }
 
@@ -2528,16 +2507,23 @@
   @media (forced-colors: active) {
     .session-row.is-selected,
     .tabulator-row.session-row.is-selected,
-    .rollup-card-active {
+    .rollup-card:has(> .rollup-card-link[aria-current="page"]) {
       outline: 2px solid Highlight;
       outline-offset: -2px;
       border-color: Highlight;
     }
 
-    .version-kinds [aria-current="page"] {
-      outline: 2px solid Highlight;
+    /* the shaded background and the inset bar of a row are dropped: an edge all around marks the row, in a table, a grid and
+       a card, double for a failed check and dashed for an inactive project */
+    .verification-items tr.item-failed,
+    .verification-items .tabulator-row.item-failed {
+      outline: 4px double CanvasText;
+      outline-offset: -4px;
+    }
+
+    .project-row-inactive {
+      outline: 2px dashed CanvasText;
       outline-offset: -2px;
-      border-color: Highlight;
     }
 
     .gate-progress {

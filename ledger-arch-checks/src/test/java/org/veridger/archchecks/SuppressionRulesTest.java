@@ -17,6 +17,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Nothing in the repository switches an analysis off. A finding is repaired at its cause, never hidden: no
@@ -27,17 +29,25 @@ import org.junit.jupiter.api.Test;
  * the text of the files. Zero suppressing annotations are allowed anywhere in the repository, including
  * {@code @SuppressWarnings("restricted")} on any outer class, nested class, method, or field.
  */
+@VeridgerKind("UNIT")
 class SuppressionRulesTest {
 
     private static final Set<String> SKIPPED_DIRECTORIES = Set.of(".git", ".gradle", ".idea", ".kotlin", ".venv",
             "__pycache__", "build", "node_modules", "out");
     private static final Set<String> TEXT_EXTENSIONS = Set.of("java", "kt", "kts", "gradle", "properties", "yml", "yaml", "py",
-            "js", "html", "sh", "cmd", "ps1", "sql", "xml", "toml");
+            "js", "mjs", "cjs", "ts", "mts", "cts", "tsx", "css", "md", "html", "sh", "bash", "cmd", "bat", "ps1", "psm1", "sql",
+            "xml", "toml", "c", "h", "cc", "cpp", "hpp", "cs", "dockerfile");
+    /** Files that are known by their name or their folder: container builds and the Git hooks, which have no extension. */
+    private static final Pattern NAMED_TEXT_FILE = Pattern.compile("(?:.*/)?(?:Dockerfile|Containerfile)(?:\\.[^/]+)?|\\.githooks/.+");
 
     /** Markers that tell a tool to look away, in any text file (comments included). */
     private static final List<String> INLINE_MARKERS = List.of("NOSONAR", "noinspection", "@SuppressFBWarnings",
             "CHECKSTYLE:OFF", "spotless:off", "# noqa", "# nosec", "# pylint: disable", "# type: ignore",
-            "# pragma: no cover", "# pyright: ignore", "eslint-disable", "istanbul ignore", "c8 ignore", "v8 ignore");
+            "# pragma: no cover", "# pyright: ignore", "eslint-disable", "istanbul ignore", "c8 ignore", "v8 ignore",
+            "@ts-ignore", "@ts-expect-error", "@ts-nocheck", "node:coverage", "//nolint", "#[allow", "NOLINT",
+            "shellcheck disable", "hadolint ignore", "hadolint global ignore", "check=skip", "#pragma warning disable",
+            "#pragma warning(disable", "#pragma GCC diagnostic ignored", "#pragma clang diagnostic ignored", "SuppressMessage",
+            "yamllint disable", "zizmor: ignore", "stylelint-disable", "markdownlint-disable");
 
     /** SonarQube settings that keep code out of, or findings away from, the analysis. */
     private static final List<String> SONAR_SWITCHES = List.of("sonar.exclusions", "sonar.global.exclusions",
@@ -51,6 +61,8 @@ class SuppressionRulesTest {
             "\"\"\"[\\s\\S]*?\"\"\"|/\\*[\\s\\S]*?\\*/|//[^\\n]*|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])+'");
     private static final Pattern SUPPRESSING_ANNOTATION = Pattern.compile(
             "@\\s*(?:[A-Za-z_$][\\w$]*\\s*\\.\\s*)*Suppress\\w*");
+    /** A code span of a Markdown line: the document names what is in it, so no tool takes it as a marker. */
+    private static final Pattern CODE_SPAN = Pattern.compile("`[^`\\n]+`");
     private static final String SELF_RELATIVE_PATH =
             "ledger-arch-checks/src/test/java/org/veridger/archchecks/SuppressionRulesTest.java";
 
@@ -67,6 +79,16 @@ class SuppressionRulesTest {
         return SELF_RELATIVE_PATH.equals(relativePath);
     }
 
+    /**
+     * Whether the rules read the file of this path (relative to the root, with {@code /}). The start script of the Gradle wrapper
+     * ({@code gradlew}) is not among them: the {@code wrapper} task of Gradle writes it, the repository does not.
+     */
+    static boolean isRuleText(String relativePath) {
+        String name = relativePath.substring(relativePath.lastIndexOf('/') + 1);
+        int dot = name.lastIndexOf('.');
+        return dot >= 0 && TEXT_EXTENSIONS.contains(name.substring(dot + 1)) || NAMED_TEXT_FILE.matcher(relativePath).matches();
+    }
+
     static List<String> inlineMarkersIn(String text) {
         List<String> found = new ArrayList<>();
         for (String marker : INLINE_MARKERS) {
@@ -75,6 +97,11 @@ class SuppressionRulesTest {
             }
         }
         return found;
+    }
+
+    /** The text of a file in which a marker acts: all of it, but the code spans of a Markdown document. */
+    static String actingText(String fileName, String text) {
+        return fileName.endsWith(".md") ? CODE_SPAN.matcher(text).replaceAll(" ") : text;
     }
 
     private static List<Path> textFiles() {
@@ -88,11 +115,7 @@ class SuppressionRulesTest {
                     }
                 }
                 return Files.isRegularFile(path) && !isSelfPath(relative(root, path));
-            }).filter(path -> {
-                String name = path.getFileName().toString();
-                int dot = name.lastIndexOf('.');
-                return dot >= 0 && TEXT_EXTENSIONS.contains(name.substring(dot + 1));
-            }).sorted().toList();
+            }).filter(path -> isRuleText(relative(root, path))).sorted().toList();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -134,6 +157,7 @@ class SuppressionRulesTest {
         return found;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1715")
     @Test
     @DisplayName("No source in the repository has @SuppressWarnings or another suppressing annotation")
     void noSuppressingAnnotation() {
@@ -150,6 +174,7 @@ class SuppressionRulesTest {
         assertThat(problems).as("a suppressing annotation hides a finding; repair the cause").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1711")
     @Test
     @DisplayName("No file carries an inline marker that tells SonarQube or another tool to look away (NOSONAR, noinspection and the markers of other tools)")
     void noInlineMarker() {
@@ -157,7 +182,7 @@ class SuppressionRulesTest {
         List<String> problems = new ArrayList<>();
         for (Path file : textFiles()) {
             String text = read(file);
-            for (String marker : inlineMarkersIn(text)) {
+            for (String marker : inlineMarkersIn(actingText(file.getFileName().toString(), text))) {
                 problems.add(relative(root, file) + ": " + marker);
             }
         }
@@ -165,11 +190,57 @@ class SuppressionRulesTest {
     }
 
     @Test
+    @DisplayName("A document may name a marker in a code span, and a marker outside a code span, in a code block or in any other file is still found")
+    void aNameInACodeSpanOfADocumentIsNoMarker() {
+        assertThat(inlineMarkersIn(actingText("review.md", "Forbidden: `NOSONAR`, `eslint-disable` and `# noqa`."))).isEmpty();
+        assertThat(inlineMarkersIn(actingText("review.md", "`a` NOSONAR `b`"))).containsExactly("NOSONAR");
+        assertThat(inlineMarkersIn(actingText("review.md", "<!-- markdownlint-disable -->"))).containsExactly("markdownlint-disable");
+        assertThat(inlineMarkersIn(actingText("review.md", "one ` tick\nint a; // NOSONAR\nanother ` tick"))).containsExactly("NOSONAR");
+        assertThat(inlineMarkersIn(actingText("review.md", "```java\nint a; // NOSONAR\n```"))).containsExactly("NOSONAR");
+        assertThat(inlineMarkersIn(actingText("a.js", "`x` // `eslint-disable`"))).containsExactly("eslint-disable");
+    }
+
+    @Test
+    @DisplayName("The markers of the shell, container, C, C++, C# and PowerShell checkers are found too, and the scan reads the Dockerfile and the Git hooks, which have no extension")
+    void theScanCoversTheOtherLanguages() {
+        for (String line : List.of("# shellcheck disable=SC2086", "# hadolint ignore=DL3008", "# hadolint global ignore=DL3008",
+                "# check=skip=all", "#pragma warning disable CS0168", "#pragma warning(disable: 4996)",
+                "#pragma GCC diagnostic ignored \"-Wunused\"", "#pragma clang diagnostic ignored \"-Wunused\"",
+                "[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]")) {
+            assertThat(inlineMarkersIn(line)).as(line).hasSize(1);
+        }
+        assertThat(List.of("Dockerfile", "deploy/docker/Dockerfile.dev", "tools/web.dockerfile", ".githooks/commit-msg",
+                "deploy/docker/entrypoint.sh", "native/a.cs", "native/a.c")).allMatch(SuppressionRulesTest::isRuleText);
+        assertThat(List.of("LICENSE", "docs/images/a.png", "gradle/wrapper/gradle-wrapper.jar"))
+                .noneMatch(SuppressionRulesTest::isRuleText);
+        Path root = BuildScriptRulesTest.repoRoot();
+        assertThat(textFiles()).contains(root.resolve("Dockerfile"), root.resolve(".githooks/commit-msg"),
+                root.resolve("deploy/docker/entrypoint.sh"));
+    }
+
+    @Test
+    @DisplayName("The test task has every file of the repository as input but the folders the scan skips, so a cached result is never reused after a change of a scanned file")
+    void theInputsOfTheTaskAreTheScannedFiles() {
+        String script = read(BuildScriptRulesTest.repoRoot().resolve("ledger-arch-checks/build.gradle.kts"));
+        int start = script.indexOf("rootProject.fileTree(");
+        assertThat(start).as("the input tree of the repository").isNotNegative();
+        String tree = script.substring(start, script.indexOf("withPropertyName(\"repoWideArchInputs\")", start));
+
+        assertThat(tree).as("an include would leave scanned files out").doesNotContain("include(");
+        assertThat(Pattern.compile("\"([^\"]+)\"").matcher(tree).results().map(match -> match.group(1)).toList())
+                .containsExactlyInAnyOrderElementsOf(SKIPPED_DIRECTORIES.stream().map(name -> "**/" + name + "/**").toList());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1714")
+    @Test
     @DisplayName("No SonarQube exclusion, ignore or skip setting in a build script, a property file, a workflow or a script, and no sonar-project.properties")
     void noSonarExclusion() {
         Path root = BuildScriptRulesTest.repoRoot();
         List<String> problems = new ArrayList<>();
         for (Path file : textFiles()) {
+            if (file.getFileName().toString().endsWith(".md")) {
+                continue;
+            }
             String text = read(file);
             for (String setting : SONAR_SWITCHES) {
                 if (text.contains(setting)) {
@@ -181,6 +252,7 @@ class SuppressionRulesTest {
         assertThat(root.resolve("sonar-project.properties")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1716")
     @Test
     @DisplayName("No build script turns a javac lint category off or silences the compiler, not even -Xlint:-restricted")
     void noCompilerLintSwitchedOff() {
@@ -201,6 +273,7 @@ class SuppressionRulesTest {
         assertThat(problems).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1712")
     @Test
     @DisplayName("The scan reads code and not comments or literals, so it finds any suppressing annotation (including restricted on class, method, or nested class) and misses a word in a comment or a string")
     void scanTellsCodeFromText() {
@@ -211,9 +284,9 @@ class SuppressionRulesTest {
                 class A {
                     String s = "@SuppressWarnings(\\"b\\")";
                     char c = '@';
-                    String t = \"\"\"
+                    String t = \"""
                             @SuppressWarnings("restricted")
-                            \"\"\";
+                            \""";
                     @SuppressWarnings("unchecked")
                     void m() {
                     }
@@ -244,13 +317,15 @@ class SuppressionRulesTest {
                 .containsExactly("@java.lang.SuppressWarnings");
         assertThat(suppressingAnnotations("@edu.umd.cs.findbugs.annotations.SuppressFBWarnings\nclass F {}"))
                 .containsExactly("@edu.umd.cs.findbugs.annotations.SuppressFBWarnings");
-        assertThat(inlineMarkersIn("x = 1 # pragma: no cover\ny = 2 # pyright: ignore\n// eslint-disable\n/* istanbul ignore next */\n/* c8 ignore next */\n/* v8 ignore next */"))
+        assertThat(inlineMarkersIn("x = 1 # pragma: no cover\ny = 2 # pyright: ignore\n// eslint-disable\n/* istanbul ignore next */\n/* c8 ignore next */\n/* v8 ignore next */\n// @ts-ignore\n// @ts-expect-error\n// @ts-nocheck\n/* node:coverage disable */\n//nolint\n#[allow(dead_code)]\n// NOLINT"))
                 .containsExactly("# pragma: no cover", "# pyright: ignore", "eslint-disable",
-                        "istanbul ignore", "c8 ignore", "v8 ignore");
+                        "istanbul ignore", "c8 ignore", "v8 ignore",
+                        "@ts-ignore", "@ts-expect-error", "@ts-nocheck", "node:coverage", "//nolint", "#[allow", "NOLINT");
         assertThat(isSelfPath(SELF_RELATIVE_PATH)).isTrue();
         assertThat(isSelfPath("ledger-domain/src/main/java/org/veridger/domain/SuppressionRulesTest.java")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1713")
     @Test
     @DisplayName("No source of the repository calls a restricted method (libraryLookup, downcallHandle, upcallStub, reinterpret, System.load, System.loadLibrary, Runtime.getRuntime().load)")
     void noRestrictedMethodCalls() {
@@ -268,6 +343,7 @@ class SuppressionRulesTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1710")
     @Test
     @DisplayName("The scan of the restricted calls finds each restricted method anywhere in code and misses comments or strings")
     void restrictedCallScanFindsTheCalls() {

@@ -4,14 +4,19 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthUriPolicy;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -22,8 +27,10 @@ import org.veridger.domain.error.ValidationReason;
  * {@code http}; a redirect URI is a trimmed {@code https} or loopback {@code http} URI of at most 2000 characters
  * without user information or fragment; a scope is a space-delimited subset of the supported scopes.
  */
+@VeridgerKind("UNIT")
 class OAuthUriPolicyEdgeTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1122")
     @ParameterizedTest(name = "[{index}] {0}")
     @ValueSource(strings = {"", "   ", "http://[::1", "mcp.example.test/mcp", "https:///mcp", "https://u@mcp.example.test/mcp",
         "https://mcp.example.test/mcp?x=1", "https://mcp.example.test/mcp#f", "ftp://mcp.example.test/mcp"})
@@ -33,6 +40,7 @@ class OAuthUriPolicyEdgeTest {
         assertThat(OAuthUriPolicy.canonicalHttpUri(null)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1123")
     @Test
     @DisplayName("OAP-14: the path of a resource URI loses its trailing slashes; a root path is dropped")
     void resourcePaths() {
@@ -43,6 +51,7 @@ class OAuthUriPolicyEdgeTest {
                 .contains("https://mcp.example.test/a/b");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1125")
     @ParameterizedTest(name = "[{index}] {0}")
     @ValueSource(strings = {"", " ", " https://client.example.test/cb", "https://client.example.test/cb ",
         "https://client .example.test/cb", "client.example.test/cb", "https://u@client.example.test/cb",
@@ -54,6 +63,7 @@ class OAuthUriPolicyEdgeTest {
         assertThat(OAuthUriPolicy.redirectUriMatches(raw, "http://127.0.0.1:1/cb")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1126")
     @Test
     @DisplayName("OAP-14: a redirect URI longer than 2000 characters and a missing one are refused, and nothing matches a missing URI")
     void longAndMissingRedirectUris() {
@@ -66,6 +76,7 @@ class OAuthUriPolicyEdgeTest {
                 .isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1119")
     @Test
     @DisplayName("OAP-14: a list of redirect URIs holds 1 to 10 valid URIs and is answered without duplicates")
     void redirectUriLists() {
@@ -73,18 +84,16 @@ class OAuthUriPolicyEdgeTest {
                 "https://client.example.test/cb", "http://127.0.0.1/cb")))
                 .containsExactly("https://client.example.test/cb", "http://127.0.0.1/cb");
         List<String> eleven = new ArrayList<>(Collections.nCopies(11, "https://client.example.test/cb"));
-        for (List<String> wrongSize : List.of(List.<String>of(), eleven)) {
+        for (@Nullable List<String> wrongSize : Arrays.<@Nullable List<String>>asList(null, List.of(), eleven)) {
             assertThatThrownBy(() -> OAuthUriPolicy.requireValidRedirectUris(wrongSize))
-                    .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
-                            refused.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
+                    .satisfies(refusal("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10"));
         }
-        assertThatThrownBy(() -> OAuthUriPolicy.requireValidRedirectUris(null))
-                .isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> OAuthUriPolicy.requireValidRedirectUris(List.of("http://client.example.test/cb")))
                 .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
                         refused.issues().getFirst().reason()).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1120")
     @Test
     @DisplayName("OAP-14: a requested scope holds only supported scopes and always mcp:tools; a narrowed scope is a non-empty subset of the granted one")
     void scopes() {
@@ -107,6 +116,7 @@ class OAuthUriPolicyEdgeTest {
         assertThat(OAuthUriPolicy.containsScope(" ", "mcp:tools")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1121")
     @Test
     @DisplayName("manual redirect URI policy accepts bounded trailing single-segment HTTPS path wildcards and rejects broader or malformed wildcards")
     void manualWildcardRedirectUriValidation() {
@@ -135,7 +145,7 @@ class OAuthUriPolicyEdgeTest {
                 "https://example.com/r/**",
                 "http://127.0.0.1/r/*",
                 "http://localhost/r/*",
-                "http://example.com/r/*",
+                "http://client.example.test/r/*",
                 "https://user@example.com/r/*",
                 "https://example.com/r/?a=1/*",
                 "https://example.com/r/#frag/*",
@@ -162,23 +172,19 @@ class OAuthUriPolicyEdgeTest {
                 "https://client.example.test/cb")))
                 .containsExactly("https://oauth-redirect.googleusercontent.com/r/*", "https://client.example.test/cb");
 
-        assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(null))
-                .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
-                        refused.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
-        assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(List.of()))
-                .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
-                        refused.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
         List<String> tooMany = java.util.stream.IntStream.rangeClosed(1, 11)
                 .mapToObj(i -> "https://client.example.test/cb/" + i)
                 .toList();
-        assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(tooMany))
-                .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
-                        refused.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
+        for (@Nullable List<String> wrongSize : Arrays.<@Nullable List<String>>asList(null, List.of(), tooMany)) {
+            assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(wrongSize))
+                    .satisfies(refusal("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10"));
+        }
         assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(List.of("https://example.com/*")))
                 .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
                         refused.issues().getFirst().reason()).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1124")
     @Test
     @DisplayName("manual path wildcard matches only a single safe segment on the same HTTPS host, effective port, and fixed prefix")
     void manualWildcardRedirectUriMatching() {
@@ -206,11 +212,15 @@ class OAuthUriPolicyEdgeTest {
                 "https://user@oauth-redirect.googleusercontent.com/r/abc",
                 "https://other.googleusercontent.com/r/abc",
                 "https://oauth-redirect.googleusercontent.com:8443/r/abc",
-                "http://oauth-redirect.googleusercontent.com/r/abc",
                 "https://oauth-redirect.googleusercontent.com/other/abc",
                 "https://oauth-redirect.googleusercontent.com/r/" + "a".repeat(513))) {
             assertThat(OAuthUriPolicy.redirectUriMatches(pattern, rejected)).as(rejected).isFalse();
         }
+        // the same host and path over plain http is another address
+        assertThat(OAuthUriPolicy.redirectUriMatches("https://client.example.test/r/*", "https://client.example.test/r/abc"))
+                .isTrue();
+        assertThat(OAuthUriPolicy.redirectUriMatches("https://client.example.test/r/*", "http://client.example.test/r/abc"))
+                .isFalse();
 
         // Explicit non-default port matches only the same port
         assertThat(OAuthUriPolicy.redirectUriMatches("https://example.com:8443/r/*", "https://example.com:8443/r/id1"))

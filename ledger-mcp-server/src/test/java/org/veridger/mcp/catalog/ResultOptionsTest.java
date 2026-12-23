@@ -6,12 +6,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -21,6 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Unit tests covering argument parsing, boundary validation, subtree subsumption, automatic metadata preservation, and
  * edge-case projection branches of {@link ResultOptions}.
  */
+@VeridgerKind("UNIT")
 class ResultOptionsTest {
 
     private final JsonMapper mapper = JsonMapper.builder().build();
@@ -50,6 +54,7 @@ class ResultOptionsTest {
         return SchemaDocument.copyOf(Map.of("type", "object", "properties", properties));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6647")
     @Test
     @DisplayName("null arguments and absent options return default options that leave output untouched")
     void nullArgumentsAndDefaults() {
@@ -72,6 +77,7 @@ class ResultOptionsTest {
         assertThat(structuredFalse.structuredOnly()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6648")
     @Test
     @DisplayName("parse rejects invalid structured_only types, invalid fields container, count bounds, element types, syntax, length, and unknown paths")
     void parseValidationBoundaries() {
@@ -119,7 +125,7 @@ class ResultOptionsTest {
                             assertThat(issue.reasonArgs()).containsExactly("1", "16");
                         }));
 
-        assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", Arrays.asList((Object) null)), schema))
+        assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", Collections.singletonList(null)), schema))
                 .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).singleElement()
                         .satisfies(issue -> {
                             assertThat(issue.path()).isEqualTo("fields");
@@ -154,6 +160,7 @@ class ResultOptionsTest {
                         }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6649")
     @Test
     @DisplayName("selecting both a parent and its child path in either order projects the entire parent object")
     void parentSubsumesChildInEitherOrder() {
@@ -173,6 +180,7 @@ class ResultOptionsTest {
                 .isEqualTo(Map.of("nested", Map.of("child", "c", "other", 99)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6650")
     @Test
     @DisplayName("project preserves pagination, not_found, and artifact byte-window metadata according to selected fields")
     void projectMetadataPreservationRules() {
@@ -247,18 +255,19 @@ class ResultOptionsTest {
         assertThat(idOnlyTransfer.fields().project(unrelated, mapper)).isEqualTo(Map.of("attachmentId", "att-1"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6651")
     @Test
     @DisplayName("project handles null nested values, non-map scalar nested values, and absent optional properties")
     void projectEdgeValues() {
         SchemaDocument schema = sampleOutputSchema();
-        Map<String, Object> payload = new LinkedHashMap<>();
+        Map<String, @Nullable Object> payload = new LinkedHashMap<>();
         payload.put("id", "I-1");
         payload.put("nested", null);
         payload.put("meta", "scalar-instead-of-object");
 
         ResultOptions options = ResultOptions.parse(
                 Map.of("fields", List.of("id", "optionalField", "nested.child", "meta.sub")), schema);
-        Map<String, Object> expected = new LinkedHashMap<>();
+        Map<String, @Nullable Object> expected = new LinkedHashMap<>();
         expected.put("id", "I-1");
         expected.put("nested", null);
         expected.put("meta", Map.of());

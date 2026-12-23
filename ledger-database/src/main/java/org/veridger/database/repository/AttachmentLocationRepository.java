@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -16,19 +17,20 @@ public class AttachmentLocationRepository {
         this.jdbc = jdbc;
     }
 
-    public String active() {
+    public @Nullable String active() {
         List<String> selected = jdbc.sql(
                 "SELECT storage_directory FROM upload_quota_gate WHERE id = 1 AND storage_directory IS NOT NULL")
-                .query(String.class).list();
+                .query((rs, _) -> rs.getString(1)).list();
         return selected.isEmpty() ? null : selected.getFirst();
     }
 
     public List<String> registered() {
-        return jdbc.sql("SELECT directory FROM attachment_location ORDER BY directory").query(String.class).list();
+        return jdbc.sql("SELECT directory FROM attachment_location ORDER BY directory")
+                .query((rs, _) -> rs.getString(1)).list();
     }
 
     /** Called while holding the upload quota row lock. A null directory restores the installation default. */
-    public void select(String id, String directory) {
+    public void select(String id, @Nullable String directory) {
         if (directory != null && jdbc.sql("SELECT id FROM attachment_location WHERE id = ?")
                 .param(id).query(String.class).optional().isEmpty()) {
             jdbc.sql("INSERT INTO attachment_location (id, directory) VALUES (?, ?)")

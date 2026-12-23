@@ -15,31 +15,44 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.PropertySource;
 
 /**
- * Programmatic Logback setup for the resident hook program: matches {@code logback-spring.xml} (stderr
- * {@code ConsoleAppender}, UTF-8 pattern, root {@code WARN}) without loading Joran XML, {@code java.xml} SAX parsers,
- * {@code ApplicationConversionService}, or Logback's pattern compiler unless a log record is actually emitted. The levels
- * come from {@code logging.level.*} and {@code debug}, and, because the program is started by the light client, which cannot
- * hand it system properties, from the environment variables {@code LOGGING_LEVEL_<LOGGER>} and {@code DEBUG}.
+ * The one logging configuration of the resident hook program: a stderr {@code ConsoleAppender} with {@link #LOG_PATTERN} in
+ * UTF-8 and the root level {@code WARN}. There is no Logback or Spring Boot configuration file: {@code Main} starts the
+ * program without the logging listener of Spring Boot and, in the packaged jar, without {@code SpringApplication}, so a
+ * {@code logback-spring.xml} would never be read, and Joran XML, the {@code java.xml} SAX parsers and Logback's pattern
+ * compiler are not loaded unless a log record is actually emitted.
+ *
+ * <p>The levels come from {@code logging.level.<logger>} and, because the program is started by the light client, which
+ * cannot hand it system properties, from the environment variables {@code LOGGING_LEVEL_<LOGGER>}. A value that is not a
+ * level of Logback ({@code TRACE}, {@code DEBUG}, {@code INFO}, {@code WARN}, {@code ERROR}, {@code OFF}, {@code ALL}, in any
+ * case) stops the start with an {@link IllegalStateException} that names the setting, before any level is changed.
  */
 public final class HookLoggingSystem {
 
-    private static final String CONSOLE_APPENDER = "CONSOLE";
-    private static final String STDERR_TARGET = "System.err";
-    private static final String LOG_PATTERN = "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level %logger{36} - %msg%n";
+    /** The layout of every log line of the resident program; nothing else defines it. */
+    static final String LOG_PATTERN = "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level %logger{36} - %msg%n";
+    static final String CONSOLE_APPENDER = "CONSOLE";
+    static final String STDERR_TARGET = "System.err";
     private static final String LEVEL_PREFIX = "logging.level.";
     private static final String ROOT_SUFFIX = "root";
-    private static final String DEBUG_PROPERTY = "debug";
     private static final String LEVEL_VARIABLE_PREFIX = "LOGGING_LEVEL_";
+    private static final String ACCEPTED_LEVELS = "TRACE, DEBUG, INFO, WARN, ERROR, OFF, ALL";
 
     private HookLoggingSystem() {}
 
+    /**
+     * Attaches the console appender when the context has none and applies the levels of {@code sources}.
+     *
+     * @throws IllegalStateException when a level setting holds a value that is not a level; no level is changed then
+     */
     static void initialize(MutablePropertySources sources) {
+        List<LevelSetting> settings = levelSettings(sources);
         LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
         Logger root = context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
         if (root.getAppender(CONSOLE_APPENDER) == null) {
@@ -47,7 +60,10 @@ public final class HookLoggingSystem {
             context.reset();
             attachConsole(context);
         }
-        applyLevels(context, root, sources);
+        for (LevelSetting setting : settings) {
+            Logger target = ROOT_SUFFIX.equalsIgnoreCase(setting.logger()) ? root : context.getLogger(setting.logger());
+            target.setLevel(setting.level());
+        }
     }
 
     private static void attachConsole(LoggerContext context) {
@@ -79,19 +95,22 @@ public final class HookLoggingSystem {
         }
     }
 
-    private static void applyLevels(LoggerContext context, Logger root, MutablePropertySources sources) {
+    /** One level setting of one logger, as read from a property source. */
+    private record LevelSetting(String logger, Level level) {}
+
+    /**
+     * The level settings of {@code sources}, from the lowest precedence to the highest, so that applying them in order lets a
+     * {@code -D} system property win; every value is checked before any is applied.
+     */
+    private static List<LevelSetting> levelSettings(MutablePropertySources sources) {
         List<PropertySource<?>> ordered = new ArrayList<>();
         for (PropertySource<?> source : sources) {
             ordered.add(source);
         }
-        // Apply from lowest precedence to highest precedence so -D system properties win.
+        List<LevelSetting> settings = new ArrayList<>();
         for (int i = ordered.size() - 1; i >= 0; i--) {
             if (!(ordered.get(i) instanceof EnumerablePropertySource<?> enumerable)) {
                 continue;
-            }
-            Object debug = enumerable.getProperty(DEBUG_PROPERTY);
-            if (debug != null && "true".equalsIgnoreCase(debug.toString().strip())) {
-                root.setLevel(Level.DEBUG);
             }
             for (String name : enumerable.getPropertyNames()) {
                 String loggerName = loggerOf(name);
@@ -102,17 +121,27 @@ public final class HookLoggingSystem {
                 if (raw == null) {
                     continue;
                 }
-                Logger target = ROOT_SUFFIX.equalsIgnoreCase(loggerName) ? root : context.getLogger(loggerName);
-                target.setLevel(Level.toLevel(raw.toString().strip().toUpperCase(Locale.ROOT), Level.WARN));
+                settings.add(new LevelSetting(loggerName, levelOf(name, enumerable.getName(), raw.toString())));
             }
         }
+        return settings;
+    }
+
+    /** The Logback level that {@code value} names; anything else is refused with the setting and the accepted values. */
+    private static Level levelOf(String setting, String source, String value) {
+        Level level = Level.toLevel(value, null);
+        if (level == null) {
+            throw new IllegalStateException("The logging setting " + setting + " (" + source + ") has the value '" + value
+                    + "', which is not a log level; accepted (in any case): " + ACCEPTED_LEVELS);
+        }
+        return level;
     }
 
     /**
      * The logger a setting names: {@code logging.level.<logger>}, or the environment variable {@code LOGGING_LEVEL_<LOGGER>}
      * (relaxed binding: upper case, dots as underscores; package names have no underscore), or {@code null}.
      */
-    private static String loggerOf(String name) {
+    private static @Nullable String loggerOf(String name) {
         if (name.startsWith(LEVEL_PREFIX)) {
             return name.substring(LEVEL_PREFIX.length());
         }
@@ -125,14 +154,14 @@ public final class HookLoggingSystem {
     private static final class LazyPatternEncoder extends EncoderBase<ILoggingEvent> {
 
         private final LoggerContext loggerContext;
-        private PatternLayoutEncoder delegate;
+        private @Nullable PatternLayoutEncoder delegate;
 
         LazyPatternEncoder(LoggerContext loggerContext) {
             this.loggerContext = loggerContext;
         }
 
         @Override
-        public byte[] headerBytes() {
+        public byte @Nullable [] headerBytes() {
             return null;
         }
 
@@ -142,7 +171,7 @@ public final class HookLoggingSystem {
         }
 
         @Override
-        public byte[] footerBytes() {
+        public byte @Nullable [] footerBytes() {
             return null;
         }
 

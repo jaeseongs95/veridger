@@ -22,26 +22,22 @@ import org.springframework.stereotype.Service;
  * class and creates the driver), so the jar may come from one directory only, {@code ledger.admin.driver-directory}:
  * the path is resolved with {@link Path#toRealPath} (symbolic links and {@code ..} resolved) and must be inside the real
  * allowed directory ({@link Path#startsWith}) before any class is loaded. Then the jar and the driver class are checked
- * exactly as the products load them (absolute path, regular readable file, archive that opens, the class is a
- * {@code java.sql.Driver} that accepts the configured JDBC URL), the SHA-256 of the jar is taken, and only then the
- * registration file is replaced. A refused registration leaves the file as it was. The running pool does not change:
- * the new driver is used after the next start.
+ * exactly as the products load them: absolute path, regular readable file, archive that opens, the class is a
+ * {@code java.sql.Driver} that accepts the configured JDBC URL. Only after that, and after the SHA-256 of the jar is
+ * taken, is the registration file replaced. A refused registration leaves the file as it was. The running pool does not
+ * change: the new driver is used after the next start.
  *
  * <p>A jar path that contains a dollar sign followed by a left brace is refused: Spring would resolve it as a property
  * placeholder when the registration file is read back through the configuration.
  *
  * <p>Every refusal about the jar or the class (not in the allowed directory, missing, unreadable, not an archive, wrong
- * class, any failure of the loader) is the one {@link #REFUSED_REASON}, so that the web client learns nothing about
- * which files exist or why one is refused. The specific reason goes to the server log only.
+ * class, any failure of the loader) is the one {@link DriverRegistrar#REFUSED_REASON}. The web client so learns nothing
+ * about which files exist or why one is refused. The specific reason goes to the server log only.
  *
- * <p>Standard API: {@link Path#toRealPath} and {@link Path#startsWith}
- * (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Path.html).
+ * <p>Standard API: {@link Path#toRealPath} and {@link Path#startsWith}.
  */
 @Service
 public class DriverRegistrationService {
-
-    /** The one reason the client gets for a jar or class that cannot be used, whatever the cause is. */
-    public static final String REFUSED_REASON = DriverRegistrar.REFUSED_REASON;
 
     private static final Logger LOG = LoggerFactory.getLogger(DriverRegistrationService.class);
 
@@ -93,7 +89,7 @@ public class DriverRegistrationService {
      *
      * @param actor the owner who registers it ({@code token:owner}, or the OpenID Connect identity)
      * @throws InfrastructureException DRIVER_INVALID with the jar or the class missing from the form (naming the
-     *         field), or with {@link #REFUSED_REASON} when the jar or the class cannot be used; INTERNAL_ERROR when the
+     *         field), or with {@link DriverRegistrar#REFUSED_REASON} when the jar or the class cannot be used; INTERNAL_ERROR when the
      *         file cannot be written or cannot replace the old one
      */
     public DriverRegistration register(String jar, String className, OwnerIdentity actor) {
@@ -106,7 +102,8 @@ public class DriverRegistrationService {
             file.register(registration, () -> { });
             return registration;
         }
-        file.register(registration, () -> writer.recordRegistered(actor, registration.className(), detail));
+        String registeredClass = Objects.requireNonNull(registration.className(), "className");
+        file.register(registration, () -> writer.recordRegistered(actor, registeredClass, detail));
         return registration;
     }
 
@@ -116,7 +113,7 @@ public class DriverRegistrationService {
         DriverRegistration effective = jdbc.driver();
         boolean restartRequired = switch (registered) {
             case Registration.Present present -> !sameDriver(present.entry(), effective);
-            case Registration.None none -> false;
+            case Registration.None _ -> false;
         };
         return new State(effective, registered, restartRequired);
     }

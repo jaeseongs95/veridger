@@ -3,6 +3,7 @@
 package org.veridger.mcp.oauth;
 
 import java.util.Optional;
+import org.jspecify.annotations.NullMarked;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -25,11 +26,12 @@ import org.veridger.mcp.security.AgentTokenProvider;
 
 /**
  * Dual-path Bearer token authenticator for {@code /mcp}: verifies compact EdDSA access JWTs via
- * {@link OAuthTokenService#authenticateAccessToken} when OAuth 2.1 is enabled, and delegates non-JWS tokens to
+ * {@link OAuthTokenService#authenticateAccessToken(String, OAuthTokenService.TokenPolicy)} when OAuth 2.1 is enabled, and delegates non-JWS tokens to
  * {@link AgentTokenProvider} so local host-hook callers continue working identically. A valid access token whose
  * scopes do not hold {@code mcp:tools} is refused as {@code insufficient_scope} (RFC 6750 section 3.1).
  */
 @Component
+@NullMarked
 public final class McpBearerAuthenticationProvider implements AuthenticationProvider {
 
     private static final Logger LOG = LoggerFactory.getLogger(McpBearerAuthenticationProvider.class);

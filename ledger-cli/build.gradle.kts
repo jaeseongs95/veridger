@@ -1,7 +1,7 @@
-import java.io.StringReader
-import java.util.Properties
 
 plugins {
+    // the tests use the test PostgreSQL instance
+    id("veridger.database-tests")
     // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-cli.jar); version managed at the root.
     id("org.springframework.boot")
 }
@@ -20,33 +20,62 @@ dependencies {
     implementation(project(":ledger-attestation"))
     // Shared owner-only POSIX/ACL file protection, shared with the server and the hook.
     implementation(project(":ledger-files"))
+    // Release signature/checksum verification, SemVer, and bounded HTTPS downloader (shared with admin web).
+    implementation(project(":ledger-release"))
+    // The rules of a manifest (kinds, numbers, names) that the JUnit adapter, the static scanner and the other adapters share.
+    implementation(project(":ledger-test-adapter"))
     // The MCP Java SDK client of mcp-check (the SDK the server runs on) and the Jackson 3 mapper it writes JSON with (Boot BOM).
     implementation(libs.mcp.sdk)
     implementation("tools.jackson.core:jackson-databind")
     // Standard OAuth authorization-code/refresh grant clients; versions follow the Spring Boot BOM.
     implementation("org.springframework.security:spring-security-oauth2-client")
-    // The seed bundle (the initial data of a new installation) and its reader; the H2 driver that reads it comes with this
-    // module and is on the runtime class path of this tool only (the root build allows it nowhere else).
+    // The reader of the seed (the initial data of a new installation); the two text files of src/seed are packed below as its
+    // class path resources.
     implementation(project(":ledger-seed"))
 
-    testImplementation("org.springframework.boot:spring-boot-starter-test")
+    // The tests by size, each suite with what it needs:
+    //  - src/test (small): the commands, the secret store, the deploy files, the transfer clients and the scanners on plain values,
+    //    temporary directories and mocks, without the database, a Spring context, a child process or a socket; the readers of the
+    //    repository files that the scan and process tests share;
+    //  - src/integrationTest: the real command line application (CliExtension) and the light Spring contexts, on the test PostgreSQL
+    //    instance (a database copied from the migrated template of the test platform, or an empty schema for the tests of the
+    //    migration), the transfer and OAuth clients against a loopback HTTP server, and mcp-check against an MCP server in an
+    //    embedded Tomcat;
+    //  - src/processTest: the shipped installer, updater and signature scripts in child processes (cmd.exe, Windows PowerShell, sh) and
+    //    the child JVMs; they open no test database;
+    //  - src/repositoryScanTest: the architecture rules and the rules of the documents, the workflows and the sources of the repository.
+    for (suite in listOf("testImplementation", "integrationTestImplementation", "processTestImplementation",
+        "repositoryScanTestImplementation")) {
+        suite(project(":ledger-test-platform"))
+        // The child JVM, installer sandbox and contract vector fixtures.
+        suite(testFixtures(project(":ledger-attestation")))
+        // Shared test fixtures for directory links, host shell probes, and broad-access helpers.
+        suite(testFixtures(project(":ledger-files")))
+        // The values of the release options that every entry point must judge alike.
+        suite(testFixtures(project(":ledger-release")))
+        // OwnerOnlyFiles (owner-only file rights) needs a domain class, so it stays in the domain test fixtures.
+        suite(testFixtures(project(":ledger-domain")))
+        // Mockito, the output capture and the context runner of Spring Boot (versions of the Boot BOM).
+        suite("org.springframework.boot:spring-boot-starter-test")
+    }
+    // The scanner of the Java sources is compared with the discovery and a run of the JUnit adapter, which the test starts.
+    testImplementation("org.junit.platform:junit-platform-launcher")
+    integrationTestImplementation(project(":ledger-test-platform")) {
+        capabilities {
+            requireCapability("org.veridger:ledger-test-platform-database")
+        }
+    }
+    // The empty schemas of the migration tests, the scan filter of the product's data source and the driver registration.
+    integrationTestImplementation(testFixtures(project(":ledger-database")))
+    // The test MCP server of mcp-check: the MCP Java SDK server over Streamable HTTP in an embedded Tomcat. Only the test JVM has
+    // it; the shipped jar packs no servlet class, which CLI-002 checks on the jar. Boot excludes tomcat-annotations-api and uses
+    // the Jakarta annotations API instead; so does this.
+    integrationTestImplementation("org.apache.tomcat.embed:tomcat-embed-core") {
+        exclude(group = "org.apache.tomcat", module = "tomcat-annotations-api")
+    }
+    integrationTestImplementation("jakarta.annotation:jakarta.annotation-api")
     // ArchUnit 1.5.1: see gradle/libs.versions.toml
-    testImplementation(libs.archunit)
-    // The shared architecture and source rules (ARC-033: no operating system detection) live in the attestation test fixtures.
-    testImplementation(testFixtures(project(":ledger-attestation")))
-    // Shared test fixtures for directory links, host shell probes, and broad-access helpers.
-    testImplementation(testFixtures(project(":ledger-files")))
-    // OwnerOnlyFiles (owner-only file rights) needs a domain class, so it stays in the domain test fixtures.
-    testImplementation(testFixtures(project(":ledger-domain")))
-    // The test database support (the PostgreSQL of the test PC: settings, pools, schema per test, PostgreSQL driver).
-    testImplementation(testFixtures(project(":ledger-database")))
-}
-
-// The plain jar (the classes of this module with the classifier plain, which the Boot plugin gives it) stays enabled: the migration
-// tool (ledger-migrate-1x) is built on the command line machinery and the secret store of this module and takes its classes from
-// it, so its secret store cannot differ from this one. It takes no library of this module with it (isTransitive = false there).
-tasks.jar {
-    enabled = true
+    repositoryScanTestImplementation(libs.archunit)
 }
 
 tasks.bootJar {
@@ -59,105 +88,90 @@ tasks.bootJar {
     }
 }
 
-// The seed bundle: the build writes the H2 file ledger-seed.mv.db from the text files of src/seed with a Java program
-// (SeedBuilder of ledger-seed, run on the JVM of the build) and packs it with the tool as a resource. The binary is generated,
-// never committed; the text files are the source and the only place the defaults of an installation are written.
-val seedBuilder = configurations.create("seedBuilder") {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-}
-dependencies {
-    seedBuilder(platform(libs.spring.boot.bom))
-    seedBuilder(project(":ledger-seed"))
-}
+// The seed: the text files of src/seed are packed as they are into the tool, below org/veridger/seed/ (SeedBundle.RESOURCE_DIRECTORY
+// of ledger-seed), and read and checked from the class path when they are first asked for. They are the only place the default
+// issue categories and the defaults of an installation are written; the instance name reaches the configuration when the program
+// starts (HostDefaultsEnvironmentPostProcessor), not through the build, so the resources are copied as they are.
 val seedSources = layout.projectDirectory.dir("src/seed")
-val seedOutput = layout.buildDirectory.dir("generated/seed")
-val generateSeed = tasks.register<JavaExec>("generateSeed") {
-    group = "build"
-    description = "Writes the seed bundle ledger-seed.mv.db (H2) from the text files of src/seed."
-    classpath = seedBuilder
-    mainClass = "org.veridger.seed.SeedBuilder"
-    args(seedSources.asFile.absolutePath, seedOutput.get().asFile.absolutePath)
-    inputs.dir(seedSources).withPropertyName("seedSources")
-    outputs.dir(seedOutput).withPropertyName("seedOutput")
-}
-// The one place of the install defaults is src/seed/install-defaults.properties: the seed bundle carries it for the Java code, and
-// this puts the instance name into application.properties, whose placeholders are read before any bean exists.
-val installDefaultsFile = seedSources.file("install-defaults.properties")
-// The file is read through a provider, so that the configuration cache knows it as an input of the build and a change of it is seen.
-val installDefaultsInstanceName = providers.fileContents(installDefaultsFile).asBytes.map { bytes ->
-    Properties().apply { load(StringReader(String(bytes, Charsets.UTF_8))) }.getProperty("instance-name")
-}
-// the value is a local one: the action below must not hold the build script (the configuration cache stores the action)
-run {
-    val instanceName = installDefaultsInstanceName.get()
-    tasks.processResources {
-        from(generateSeed) {
-            include("ledger-seed.mv.db")
-        }
-        inputs.file(installDefaultsFile).withPropertyName("installDefaults")
-        filesMatching("application.properties") {
-            filter<org.apache.tools.ant.filters.ReplaceTokens>("tokens" to mapOf("instance-name" to instanceName))
-        }
+tasks.processResources {
+    from(seedSources) {
+        include("issue-categories.tsv", "install-defaults.properties")
+        into("org/veridger/seed")
+    }
+    // The scripts of the JS and Python adapters that tests-scan and tests-migrate run with the runtimes of their languages
+    // (LanguageDiscovery).
+    from(rootProject.layout.projectDirectory.dir("adapters")) {
+        include("js/veridger-js-discover.js", "js/veridger-js-migrate.js", "js/veridger-manifest.js", "js/veridger-sdk.js")
+        include("pytest/veridger_discover.py", "pytest/veridger_migrate.py", "pytest/veridger_pytest.py", "pytest/veridger_sdk.py")
+        into("org/veridger/cli/tests/discover")
     }
 }
 
-// The documentation tests read the READMEs, the release notes and the sources of the other modules as
-// text. The root of the repository is passed in, never guessed, and the files are inputs, so a change of a document or of
-// the code a document mirrors runs the tests again.
-val hostUpdateCliJar = tasks.bootJar.flatMap { it.archiveFile }
-// The tests that run the shipped installer scripts in child processes (cmd.exe, Windows PowerShell, sh) are tagged
-// "script" and run in a test task of their own. They open no test database, so that task does not hold the test database
-// (databaseFreeTestTasks in the root build): on Windows they start Windows PowerShell hundreds of times and take most of
-// the module's test time, and in the database task that time held back the tests of every other database module.
-val scriptTestTag = "script"
-tasks.test {
-    useJUnitPlatform { excludeTags(scriptTestTag) }
+// The DB-free helpers of the small tests (the recording output, the stored secrets, the readers of the repository files) are used by
+// the other suites too.
+for (suite in listOf("integrationTest", "processTest", "repositoryScanTest")) {
+    sourceSets.named(suite) {
+        compileClasspath += sourceSets.test.get().output
+        runtimeClasspath += sourceSets.test.get().output
+    }
 }
-val scriptTestTask = tasks.register<Test>("scriptTest") {
-    description = "Runs the tests that run the shipped installer scripts in child processes; they open no test database."
-    group = "verification"
-    testClassesDirs = sourceSets.test.get().output.classesDirs
-    classpath = sourceSets.test.get().runtimeClasspath
-    useJUnitPlatform { includeTags(scriptTestTag) }
+
+// The shared contract vectors of the test manifest (adapters/contract), which tests-scan is held to as every other producer: the
+// small tests read them for the Java scanner and the cleaning of a case, the process tests for the discoverers of JS and Python.
+sourceSets.test {
+    resources.srcDir(rootProject.layout.projectDirectory.dir("adapters/contract"))
 }
-tasks.named("check") { dependsOn(scriptTestTask) }
-tasks.withType<Test>().matching { it.name == "test" || it.name == "scriptTest" }.configureEach {
-    inputs.file(hostUpdateCliJar).withPropertyName("hostUpdateCliJar")
-    systemProperty("ledger.test.cli-jar", hostUpdateCliJar.get().asFile.absolutePath)
-    // Tests of effective Windows service account rights and well-known account SIDs call the Windows API via JNA, which
-    // Java 25 restricts unless native access is enabled; the executable jar allows it via manifest, while a test JVM receives the flag.
+
+// Tests of effective Windows service account rights and well-known account SIDs call the Windows API via JNA, which Java 25 restricts
+// unless native access is enabled; the executable jar allows it via manifest, while a test JVM receives the flag.
+tasks.withType<Test>().configureEach {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
-    systemProperty("ledger.docs.root", rootProject.layout.projectDirectory.asFile.absolutePath)
-    inputs.files(rootProject.fileTree(rootProject.layout.projectDirectory) {
-        include("README*.md", "docs/**/*.md", "clients/**", "settings.gradle.kts", "build.gradle.kts",
-            "ledger-*/src/main/java/**/*.java", "ledger-cli/src/seed/**", "ledger-database/src/main/resources/**",
-            "deploy/*", "ledger-*/build.gradle.kts", "ledger-*/src/test*/java/**/*.java", "bin/**", "web/**", "mcp/**",
-            "sql/**", "tests/**")
-    }).withPropertyName("documentationSources")
 }
 
-// mcp-check is tested against an MCP server started in the test: the MCP Java SDK server over Streamable HTTP in an embedded
-// Tomcat. Tomcat brings the servlet classes, and the tests of the CLI itself assert that the CLI has none, so these
-// tests have a source set and a test task of their own: it sees what the tests see (the test classes and their dependencies)
-// and adds Tomcat. Boot excludes tomcat-annotations-api and uses the Jakarta annotations API instead; so does this.
-val serverTest: SourceSet = sourceSets.create("serverTest") {
-    compileClasspath += sourceSets.main.get().output + sourceSets.test.get().output + configurations.testCompileClasspath.get()
-    runtimeClasspath += output + compileClasspath + configurations.testRuntimeClasspath.get()
-}
-configurations["serverTestImplementation"].extendsFrom(configurations.testImplementation.get())
-configurations["serverTestRuntimeOnly"].extendsFrom(configurations.testRuntimeOnly.get())
-dependencies {
-    "serverTestImplementation"("org.apache.tomcat.embed:tomcat-embed-core") {
-        exclude(group = "org.apache.tomcat", module = "tomcat-annotations-api")
+// The tests that read the repository get its root passed in, never guessed. The files each suite reads are its inputs, so a
+// change of one of them runs that suite again and a change of any other file does not. The repository scan reads the documents,
+// the workflows, the scripts and the sources of every module by design; the integration and process tests read a few named files.
+// The host update test and the web-less check (CLI-002) read the built command line jar.
+val hostUpdateCliJar = tasks.bootJar.flatMap { it.archiveFile }
+val repositoryRoot = rootProject.layout.projectDirectory
+val repositoryFiles = mapOf(
+    "repositoryScanTest" to listOf("README*.md", "docs/**/*.md", "clients/**", "settings.gradle.kts", "build.gradle.kts",
+        "ledger-*/src/main/java/**/*.java", "ledger-cli/src/seed/**", "ledger-database/src/main/resources/**",
+        "ledger-cli/src/main/resources/**",
+        "deploy/*", "ledger-*/build.gradle.kts", "ledger-*/src/test*/java/**/*.java", "ledger-*/src/*Test/java/**/*.java",
+        "bin/**", "web/**", "mcp/**", "sql/**", "tests/**", ".github/**", "gradle/**", "gradlew*", "adapters/**"),
+    // DPL-08 reads the build files of the programs, SET-009 and the platform rules read the sources of this module, the
+    // installer rules read the two installers.
+    "integrationTest" to listOf("deploy/install.cmd", "deploy/install.sh", "ledger-*/build.gradle.kts",
+        "ledger-cli/src/main/java/**/*.java"),
+    // The shipped scripts it runs.
+    "processTest" to listOf("deploy/**"),
+)
+for ((suite, files) in repositoryFiles) {
+    tasks.named<Test>(suite) {
+        systemProperty("ledger.docs.root", repositoryRoot.asFile.absolutePath)
+        inputs.files(rootProject.fileTree(repositoryRoot) { include(files) })
+            .withPropertyName("repositoryFiles").withPathSensitivity(PathSensitivity.RELATIVE)
     }
-    "serverTestImplementation"("jakarta.annotation:jakarta.annotation-api")
 }
-val serverTestTask = tasks.register<Test>("serverTest") {
-    description = "Runs the tests that need an MCP server (embedded Tomcat)."
-    group = "verification"
-    testClassesDirs = serverTest.output.classesDirs
-    classpath = serverTest.runtimeClasspath
-    shouldRunAfter(tasks.test)
+tasks.named<Test>("integrationTest") {
+    inputs.file(hostUpdateCliJar).withPropertyName("hostUpdateCliJar")
+    val cliJarFile = hostUpdateCliJar
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Dledger.test.cli-jar=${cliJarFile.get().asFile.absolutePath}")
+    })
 }
-tasks.named("check") { dependsOn(serverTestTask) }
+
+// The process tests spend their time waiting for the installers, updaters and child JVMs they start, and a few classes take minutes
+// while most take seconds. Gradle hands the classes to its test JVMs in turn when the task starts, so with several JVMs the long
+// classes can pile up in one of them while the others are idle. Instead, the classes run at the same time inside one test JVM, taken
+// from one queue by four threads; the methods of a class run one after the other. Each test works in a temporary folder of its own
+// and the classes share no state that changes.
+tasks.named<Test>("processTest") {
+    maxParallelForks = 1
+    systemProperty("junit.jupiter.execution.parallel.enabled", "true")
+    systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread")
+    systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent")
+    systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
+    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", "4")
+}

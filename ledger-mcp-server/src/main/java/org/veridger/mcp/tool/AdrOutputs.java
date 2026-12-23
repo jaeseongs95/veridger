@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.AdrReadService;
 import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteStatus;
@@ -25,7 +26,7 @@ public final class AdrOutputs {
             @JsonProperty("history_id") long historyId, @JsonProperty("author") String author,
             @JsonProperty("login") String login,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
-            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements WorkRuleOutputs.Noticeable<AdrSaved> {
 
         @Override
@@ -38,8 +39,8 @@ public final class AdrOutputs {
     /** One record of {@code ledger_adrs}. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record AdrRow(@JsonProperty("id") String id, @JsonProperty("title") String title,
-            @JsonProperty("status") String status, @JsonProperty("decided_at") Instant decidedAt,
-            @JsonProperty("superseded_by") String supersededBy, @JsonProperty("created_at") Instant createdAt,
+            @JsonProperty("status") String status, @JsonProperty("decided_at") @Nullable Instant decidedAt,
+            @JsonProperty("superseded_by") @Nullable String supersededBy, @JsonProperty("created_at") Instant createdAt,
             @JsonProperty("updated_at") Instant updatedAt) {
     }
 
@@ -52,7 +53,7 @@ public final class AdrOutputs {
     /** A record of the supersede chain: depth below 0 came before, 0 is the record read, above 0 came after. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ChainEntry(@JsonProperty("id") String id, @JsonProperty("title") String title,
-            @JsonProperty("status") String status, @JsonProperty("decided_at") Instant decidedAt,
+            @JsonProperty("status") String status, @JsonProperty("decided_at") @Nullable Instant decidedAt,
             @JsonProperty("depth") int depth) {
     }
 
@@ -62,10 +63,11 @@ public final class AdrOutputs {
             @JsonProperty("title") String title, @JsonProperty("status") String status,
             @JsonProperty("context") String context, @JsonProperty("decision") String decision,
             @JsonProperty("alternatives") String alternatives, @JsonProperty("consequences") String consequences,
-            @JsonProperty("decided_at") Instant decidedAt, @JsonProperty("superseded_by") String supersededBy,
+            @JsonProperty("decided_at") @Nullable Instant decidedAt,
+            @JsonProperty("superseded_by") @Nullable String supersededBy,
             @JsonProperty("supersedes") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> supersedes,
-            @JsonProperty("current") String current, @JsonProperty("owner_actor_id") String ownerActorId,
-            @JsonProperty("origin_ref") String originRef, @JsonProperty("version") long version,
+            @JsonProperty("current") @Nullable String current, @JsonProperty("owner_actor_id") @Nullable String ownerActorId,
+            @JsonProperty("origin_ref") @Nullable String originRef, @JsonProperty("version") long version,
             @JsonProperty("created_at") Instant createdAt, @JsonProperty("updated_at") Instant updatedAt,
             @JsonProperty("created_by") String createdBy,
             @JsonProperty("links") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Link> links,

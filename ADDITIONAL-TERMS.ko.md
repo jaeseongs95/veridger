@@ -14,7 +14,7 @@ GNU Affero General Public License 버전 3 제7조에 따라 `veridger`에는 �
 
 ## 상용 라이선스
 
-Copyright (C) 2026 Jaeseong Song. All rights reserved.
+Copyright © 2026 Jaeseong Song. All rights reserved.
 
 이 공개 저장소는 위 제7조 추가 조건이 적용되는 `AGPL-3.0-or-later`로 배포됩니다. `AGPL-3.0-or-later`의 의무(제13조 네트워크 서비스 해당 소스 코드 제공 의무 포함) 없이 `veridger`를 내장·수정·호스팅·재배포하고자 하는 조직이나 제품은 프로젝트의 GitHub 저장소(`https://github.com/jaeseongs95/veridger`)를 통해 저작권자(Jaeseong Song)에게 별도의 상용 라이선스를 문의할 수 있습니다.
 

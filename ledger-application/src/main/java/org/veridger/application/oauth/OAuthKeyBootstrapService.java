@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
@@ -38,11 +38,6 @@ public class OAuthKeyBootstrapService {
     private final IdAllocator ids;
     private final Clock clock;
 
-    public OAuthKeyBootstrapService(OAuthSigningKeyRepository signingKeys, IdAllocator ids, Clock clock) {
-        this(signingKeys, null, ids, clock);
-    }
-
-    @Autowired
     public OAuthKeyBootstrapService(OAuthSigningKeyRepository signingKeys, OAuthKeyRequestRepository keyRequests,
             IdAllocator ids, Clock clock) {
         this.signingKeys = signingKeys;
@@ -54,7 +49,7 @@ public class OAuthKeyBootstrapService {
     /** Whether at least one unfulfilled owner key-rotation request is queued. */
     @Transactional(readOnly = true)
     public boolean hasPendingRotationRequest() {
-        return keyRequests != null && !keyRequests.findPending().isEmpty();
+        return !keyRequests.findPending().isEmpty();
     }
 
     /**
@@ -62,7 +57,7 @@ public class OAuthKeyBootstrapService {
      * keys, demotes stale {@code ACTIVE} rows missing from disk to {@code VERIFY_ONLY}, and returns the active key. A
      * {@code RETIRED} row keeps its state: when no key on disk is live the reconciliation fails.
      */
-    public OAuthSigningKey reconcileDatabase(List<LoadedKey> diskKeys) {
+    public OAuthSigningKey reconcileDatabase(@Nullable List<LoadedKey> diskKeys) {
         return reconcileDatabase(diskKeys, null);
     }
 
@@ -71,7 +66,7 @@ public class OAuthKeyBootstrapService {
      * {@code diskKeys}, prior {@code ACTIVE} keys are demoted to {@code VERIFY_ONLY}, {@code forcedActiveKeyId} becomes
      * {@code ACTIVE}, and all pending {@code oauth_key_request} rows are marked fulfilled.
      */
-    public OAuthSigningKey reconcileDatabase(List<LoadedKey> diskKeys, String forcedActiveKeyId) {
+    public OAuthSigningKey reconcileDatabase(@Nullable List<LoadedKey> diskKeys, @Nullable String forcedActiveKeyId) {
         if (diskKeys == null || diskKeys.isEmpty()) {
             throw ValidationException.invalid("diskKeys", ValidationReason.REQUIRED);
         }
@@ -139,7 +134,7 @@ public class OAuthKeyBootstrapService {
             throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE,
                     List.of("oauth signing keys on disk are all retired"));
         }
-        if (forcingRotation && keyRequests != null) {
+        if (forcingRotation) {
             keyRequests.fulfillAllPending(now, chosenActive.keyId());
         }
         return chosenActive;

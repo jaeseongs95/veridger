@@ -7,7 +7,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * The clock of the tool, which every command may need whether or not a ledger database exists, so it has no condition. The
+ * The clock of the tool, which every command may need, with a ledger database or without one, so it has no condition. The
  * ledger database configuration of the tool ({@code CliLedgerConfiguration}) imports Spring Data JDBC without the clock
  * configuration of the database module, so there is exactly one {@link Clock}.
  */

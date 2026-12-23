@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.StepUpState;
@@ -27,20 +28,14 @@ public class OAuthPages {
         this.settings = settings;
     }
 
-    /** Backward-compatible overload assuming unverified step-up state. */
-    PageModel page(OAuthConsoleFilter filter, PageModel screen) {
-        return page(filter, screen, StepUpState.unverified(StepUpState.METHOD_UNKNOWN));
-    }
-
     /** The page of the screen with what the console shows beside it. */
     PageModel page(OAuthConsoleFilter filter, PageModel screen, StepUpState stepUp) {
-        StepUpState safeStepUp = stepUp == null ? StepUpState.unverified(StepUpState.METHOD_UNKNOWN) : stepUp;
-        Map<String, Object> model = new LinkedHashMap<>(screen.attributes());
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(screen.attributes());
         model.put("filter", filter);
         model.put("activeTab", filter.normalizedTab());
         model.put("tabHrefs", tabHrefs(filter));
-        model.put("stepUpVerified", safeStepUp.verified());
-        model.put("stepUpMethod", safeStepUp.signInMethod());
+        model.put("stepUpVerified", stepUp.verified());
+        model.put("stepUpMethod", stepUp.signInMethod());
         model.put("oauthEnabled", settings.enabled());
         model.put("enabledSetting", OAuthUiProperties.PREFIX + ".enabled");
         model.put("resourceSetting", OAuthUiProperties.PREFIX + ".mcp-resource-url");
@@ -55,7 +50,8 @@ public class OAuthPages {
         model.put("returnTo", filter.href());
         model.put("sizes", Paging.SIZES);
         Map<String, String> redirectsTextByClient = new LinkedHashMap<>();
-        for (Object item : (List<?>) model.getOrDefault("clients", List.of())) {
+        List<?> clients = model.get("clients") instanceof List<?> listed ? listed : List.of();
+        for (Object item : clients) {
             OAuthClient client = (OAuthClient) item;
             redirectsTextByClient.put(client.clientId(), String.join("\n", client.redirectUris()));
         }
@@ -69,10 +65,11 @@ public class OAuthPages {
      */
     PageModel recovery(OAuthConsoleFilter shown, PageModel screen, String formKey, Object form, StepUpState stepUp) {
         PageModel page = page(shown, screen, stepUp);
-        Map<String, Object> model = new LinkedHashMap<>(page.attributes());
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         model.put(formKey, form);
         if (form instanceof OAuthClientsController.RevokeClientForm revoke) {
-            model.put("revokeClientExpected", ((List<?>) model.getOrDefault("clients", List.of())).stream()
+            List<?> clients = model.get("clients") instanceof List<?> listed ? listed : List.of();
+            model.put("revokeClientExpected", clients.stream()
                     .filter(OAuthClient.class::isInstance)
                     .map(OAuthClient.class::cast)
                     .filter(client -> Objects.equals(client.clientId(), revoke.clientId()))

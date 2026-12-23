@@ -13,11 +13,14 @@ import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.files.FileKind;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.cli.CliOptions;
+import org.veridger.cli.CliPaths;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.deploy.DeployLayout.Platform;
@@ -54,7 +57,7 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
      * The Java runtime of Windows lives in a directory with a space and a parenthesis ({@code Program Files (x86)}); it is only
      * ever an XML element ({@link WinswServices}), where a space is as plain as a letter.
      */
-    private static final String JAVA = "[A-Za-z]:(?:/(?!\\.{1,2}(?:/|$))[ " + DeployForms.NAME_CHARACTERS + "]+)+";
+    private static final String JAVA = "[A-Za-z]:(?:/(?!\\.{1,2}(?:/|$))[ " + DeployForms.NAME_CHARACTER + "]+)+";
 
     private final HostAccounts accounts;
     private final ProcessUser processUser;
@@ -81,13 +84,13 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
      * {@code <root>/C/x}.
      */
     @Override
-    public Path hostPath(Path root, String path) {
+    public Path hostPath(@Nullable Path root, String path) {
         return root == null ? files.ownPath(path)
                 : root.resolve(path.replaceFirst("^([A-Za-z]):", "$1").replaceFirst("^/", ""));
     }
 
     @Override
-    public DeployLayout layout(String name, String home) {
+    public DeployLayout layout(String name, @Nullable String home) {
         if (home == null) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
@@ -115,34 +118,31 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
 
     @Override
     public List<Path> wrappers(ApplicationArguments arguments) {
-        return List.of(Path.of(CliOptions.required(arguments, DeployOptions.WINSW)));
+        return List.of(CliPaths.given(CliOptions.required(arguments, DeployOptions.WINSW), ErrorCode.INVALID_OPTION_VALUE));
     }
 
     @Override
-    public void prepare(DeployLayout layout, Path root, Path jars, Path driver, List<Path> wrappers) throws IOException {
+    public void prepare(DeployLayout layout, @Nullable Path root, Path jars, Path driver, List<Path> wrappers) throws IOException {
         Path winsw = wrappers.getFirst();
         Path lib = hostPath(root, layout.lib());
         Path etc = hostPath(root, layout.etc());
-        Path logs = hostPath(root, layout.logs());
+        Path logs = hostPath(root, Objects.requireNonNull(layout.logs()));
         FileSystem fileSystem = lib.getFileSystem();
-        host.requireKind(fileSystem, FileKind.ACL);
-        UserPrincipal system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
-        UserPrincipal administrators = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
-        UserPrincipal service = accounts.wellKnown(fileSystem, WellKnownAccount.SERVICE);
-        UserPrincipal installer = processUser.current(fileSystem);
         Path home = lib.getParent();
         Path drivers = etc.resolve("drivers");
         Path driverState = hostPath(root, layout.driverStateDirectory());
         Path update = hostPath(root, layout.updateDirectory());
         Path data = hostPath(root, layout.data());
         Path attachments = hostPath(root, layout.attachmentDirectory());
-        // the secret directory and one folder per use (SecretFolder), then the key folder of the attachments, which is beside them
-        // and in no folder that a process imports as a configuration tree
-        List<Path> secretFolders = new ArrayList<>(List.of(hostPath(root, layout.secretDirectory())));
-        for (SecretFolder folder : SecretFolder.all()) {
-            secretFolders.add(hostPath(root, layout.secretFolder(folder)));
-        }
-        secretFolders.add(hostPath(root, layout.attachmentKeyDirectory()));
+        List<Path> secretFolders = secretFolders(layout, root);
+        // every folder that the run protects is on a volume with ACLs, checked before an account is looked up or anything changed
+        List<Path> protectedFolders = new ArrayList<>(List.of(home, lib, etc, drivers, driverState, update, logs, data, attachments));
+        protectedFolders.addAll(secretFolders);
+        host.requireKind(protectedFolders, FileKind.ACL);
+        UserPrincipal system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
+        UserPrincipal administrators = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
+        UserPrincipal service = accounts.wellKnown(fileSystem, WellKnownAccount.SERVICE);
+        UserPrincipal installer = processUser.current(fileSystem);
         // The folders and what the service account may do in each; the secrets are not among them (see below). The settings
         // folder itself is read-only for the service account so it can never rewrite application.yaml or local.yaml; only the
         // dedicated driver-state and update subdirectories grant modify rights to the service account.

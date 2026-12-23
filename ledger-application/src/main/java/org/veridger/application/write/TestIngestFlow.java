@@ -4,6 +4,7 @@ package org.veridger.application.write;
 
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.tests.ingest.TestIngestStore;
@@ -31,7 +32,7 @@ public class TestIngestFlow {
     private final TestIngestSteps steps;
     private final TestIngestStore store;
 
-    public TestIngestFlow(TestIngestSteps steps, TestIngestStore store) {
+    TestIngestFlow(TestIngestSteps steps, TestIngestStore store) {
         this.steps = steps;
         this.store = store;
     }
@@ -46,18 +47,19 @@ public class TestIngestFlow {
     }
 
     /** Where the transfer of the file stands, verifying CI credential liveness when {@code ciCredentialId} is present. */
-    public Progress progress(AuthorId owner, String ingestId, String ciCredentialId) {
+    public Progress progress(AuthorId owner, String ingestId, @Nullable String ciCredentialId) {
         return steps.progress(owner, ingestId, ciCredentialId);
     }
 
     /** Receives chunk {@code sequence} of the file. */
-    public Progress receive(AuthorId owner, String ingestId, long sequence, byte[] plain, String chunkSha256) {
+    public Progress receive(AuthorId owner, String ingestId, long sequence, byte @Nullable [] plain,
+            @Nullable String chunkSha256) {
         return receive(owner, ingestId, sequence, plain, chunkSha256, null);
     }
 
     /** Receives chunk {@code sequence} of the file, verifying CI credential liveness when {@code ciCredentialId} is present. */
-    public Progress receive(AuthorId owner, String ingestId, long sequence, byte[] plain, String chunkSha256,
-            String ciCredentialId) {
+    public Progress receive(AuthorId owner, String ingestId, long sequence, byte @Nullable [] plain,
+            @Nullable String chunkSha256, @Nullable String ciCredentialId) {
         if (plain == null || plain.length < 1 || plain.length > AttachmentProperties.CHUNK_BYTES) {
             throw ValidationException.invalid("file", ValidationReason.OUT_OF_RANGE, "1",
                     Integer.toString(AttachmentProperties.CHUNK_BYTES));
@@ -86,7 +88,7 @@ public class TestIngestFlow {
         return recorded.progress();
     }
 
-    private static Sha256 chunkSha(String raw) {
+    private static Sha256 chunkSha(@Nullable String raw) {
         if (raw == null) {
             throw ValidationException.invalid("chunkSha256", ValidationReason.REQUIRED);
         }

@@ -2,6 +2,9 @@
 
 package org.veridger.admin.console;
 
+import static org.mockito.Mockito.mock;
+import org.veridger.application.admin.SessionAliasService;
+import java.util.Objects;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -12,15 +15,20 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.ui.ExtendedModelMap;
 import org.springframework.validation.MapBindingResult;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.web.FormErrors;
 import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
@@ -36,8 +44,10 @@ import org.veridger.domain.rule.MilestoneStatus;
  * flash sentence, the hand-over of a page and of the page that a refusal shows again, the check of an attachment identifier and
  * the answer of a download. None of these classes calls a service.
  */
+@VeridgerKind("UNIT")
 class ConsolePresentersTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0346")
     @Test
     @DisplayName("ATD-09: the page shows a refused name of a new place and a refused limit again, and neither once it was saved "
             + "(also when the place was already in use); the two forms of the storage card have names of their own")
@@ -46,18 +56,24 @@ class ConsolePresentersTest {
         assertThat(FlashKeys.rejectedName(Change.NOT_EMPTY, "taken")).isEqualTo("taken");
         assertThat(FlashKeys.rejectedName(Change.SAVED, "fresh")).isNull();
         assertThat(FlashKeys.rejectedName(Change.UNCHANGED, "same")).isNull();
-        assertThat(FlashKeys.rejectedLimit(false, 10_241)).isEqualTo(10_241);
-        assertThat(FlashKeys.rejectedLimit(false, null)).isNull();
-        assertThat(FlashKeys.rejectedLimit(true, 64)).isNull();
         assertThat(FlashKeys.STORAGE_SELECT_FORM).isNotEqualTo(FlashKeys.STORAGE_CREATE_FORM);
     }
 
+    @ParameterizedTest(name = "saved {0}, typed {1}: shown again {2}")
+    @CsvSource({"false, 10241, 10241", "false, , ", "true, 64, "})
+    @DisplayName("ATD-09: a refused limit is shown again as it was typed, and none once it was saved")
+    void atd09_aRefusedLimitIsKept(boolean saved, @Nullable Integer typed, @Nullable Integer shownAgain) {
+        assertThat(FlashKeys.rejectedLimit(saved, typed)).isEqualTo(shownAgain);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0342")
     @Test
     @DisplayName("the sentence after a synchronization is the unchanged one when nothing was added or revoked, else the synced one; the sentences of a place of attachments follow the answer")
     void flashKeys() {
-        assertThat(FlashKeys.grantSync(new SyncResult(0, 0))).isEqualTo("flash.grantUnchanged");
-        assertThat(FlashKeys.grantSync(new SyncResult(1, 0))).isEqualTo("flash.grantSynced");
-        assertThat(FlashKeys.grantSync(new SyncResult(0, 2))).isEqualTo("flash.grantSynced");
+        assertThat(FlashKeys.grantSync(new SyncResult(0, 0, 0))).isEqualTo("flash.grantUnchanged");
+        assertThat(FlashKeys.grantSync(new SyncResult(1, 0, 0))).isEqualTo("flash.grantSynced");
+        assertThat(FlashKeys.grantSync(new SyncResult(0, 2, 0))).isEqualTo("flash.grantSynced");
+        assertThat(FlashKeys.grantSync(new SyncResult(0, 0, 1))).isEqualTo("flash.grantSynced");
         assertThat(FlashKeys.storageChoice(Change.NOT_ALLOWED)).isEqualTo("attachments.storage.not_allowed");
         assertThat(FlashKeys.storageCreation(Change.SAVED)).isEqualTo("attachments.storage.created");
         assertThat(FlashKeys.storageCreation(Change.INVALID_NAME)).isEqualTo("attachments.storage.invalid_name");
@@ -68,7 +84,6 @@ class ConsolePresentersTest {
         assertThat(FlashKeys.storageSaved(Change.UNAVAILABLE)).isFalse();
         assertThat(FlashKeys.milestoneSingleStatus(true)).isEqualTo("milestones.statusSaved");
         assertThat(FlashKeys.milestoneSingleStatus(false)).isEqualTo("milestones.statusUnchanged");
-        assertThat(FlashKeys.milestoneTab(null)).isEqualTo("ACTIVE");
         assertThat(FlashKeys.milestoneTab("   ")).isEqualTo("ACTIVE");
         assertThat(FlashKeys.milestoneTab("all")).isEqualTo("ALL");
         assertThat(FlashKeys.milestoneTab("closed")).isEqualTo("CLOSED");
@@ -90,29 +105,35 @@ class ConsolePresentersTest {
         assertThat((Object[]) flash.getFlashAttributes().get("flashArgs")).containsExactly(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0343")
     @Test
-    @DisplayName("a page is put into the model with the sessions it carries (a page without sessions leaves the labels to read every session); the page of a refusal is registered, and an input failure that was found before is raised after the registration")
+    @DisplayName("a page is answered as its view and its model, with the sessions it carries (a page without sessions leaves the labels to read the authors they ask for); the page of a refusal is registered, and an input failure that was found before is raised after the registration")
     void pages() {
-        SessionNames names = new SessionNames(null);
+        // the page carries its sessions, so the service of every session is not asked
+        SessionNames names = new SessionNames(mock(SessionAliasService.class));
         Pages pages = new Pages(names, new SafeMarkdown());
-        ExtendedModelMap model = new ExtendedModelMap();
         LedgerSession session = new LedgerSession("claude:pages09", 1, "Pages nine", Flag.YES, Flag.NO, 0,
                 Instant.parse("2026-11-30T00:00:00Z"));
         MockHttpServletRequest request = new MockHttpServletRequest();
 
-        pages.fill(model, new PageModel(Map.of("alpha", 1), List.of(session)));
-        pages.fill(model, PageModel.of(Map.of("beta", 2)));
+        ModelAndView alpha = pages.page("alpha-view", new PageModel(Map.of("alpha", 1), List.of(session)));
+        ModelAndView beta = pages.page("beta-view", PageModel.of(Map.of("beta", 2, "markdown", "shadow")));
         pages.failure(request, "view").show(() -> PageModel.of(Map.of("gamma", 3)));
-        pages.failure(request, "view", Map.of("path", "input")).show(() -> PageModel.of(Map.of("gamma", 3)));
+        pages.failure(request, "view", Map.of("path", "input"))
+                .show(() -> PageModel.of(Map.of("gamma", 3, "markdown", "shadow")));
 
-        assertThat(model.asMap()).containsEntry("alpha", 1).containsEntry("beta", 2);
-        assertThat(model.asMap().get("markdown")).isInstanceOf(SafeMarkdown.class);
+        assertThat(alpha.getViewName()).isEqualTo("alpha-view");
+        assertThat(alpha.getModel()).containsEntry("alpha", 1);
+        assertThat(alpha.getModel().get("markdown")).isInstanceOf(SafeMarkdown.class);
+        assertThat(beta.getViewName()).isEqualTo("beta-view");
+        assertThat(beta.getModel()).containsEntry("beta", 2);
+        assertThat(beta.getModel().get("markdown")).isInstanceOf(SafeMarkdown.class);
         assertThat(names.label("claude:pages09")).isEqualTo("Pages nine");
         assertThat(Collections.list(request.getAttributeNames())).hasSize(1);
         // Verify the registered HtmlRecovery supplier for failure pages also injects SafeMarkdown
         Object recovery = request.getAttribute(request.getAttributeNames().nextElement());
         try {
-            var modelMethod = recovery.getClass().getDeclaredMethod("model");
+            var modelMethod = Objects.requireNonNull(recovery).getClass().getDeclaredMethod("model");
             modelMethod.setAccessible(true);
             var supplier = (java.util.function.Supplier<?>) modelMethod.invoke(recovery);
             Object failureModelObj = supplier.get();
@@ -131,6 +152,7 @@ class ConsolePresentersTest {
         assertThat(pages.<PageModel>failureFrom(request, "view", page -> page)).isNotNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0345")
     @Test
     @DisplayName("the pending failure of a form is raised only when the form did not bind")
     void pendingFailure() {
@@ -145,6 +167,7 @@ class ConsolePresentersTest {
         assertThatThrownBy(() -> forms.pending(failed).run()).isInstanceOf(ValidationException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0347")
     @Test
     @DisplayName("an attachment identifier is accepted as it came when it is a UUID, and refused as not found (404) when it is anything else")
     void attachmentIdentifier() {
@@ -156,6 +179,7 @@ class ConsolePresentersTest {
                         failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0344")
     @Test
     @DisplayName("the answer of a download is a file to save: status 200, application/octet-stream, the size, the file name as an attachment and nosniff, and the body goes to the stream of the answer")
     void downloadDelivery() throws IOException {

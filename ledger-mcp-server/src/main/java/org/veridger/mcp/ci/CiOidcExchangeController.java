@@ -5,22 +5,20 @@ package org.veridger.mcp.ci;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.veridger.application.ci.CiOidcExchangeService;
 import org.veridger.application.ci.CiOidcExchangeService.ExchangeResult;
-import org.veridger.domain.error.LedgerException;
-import org.veridger.domain.error.TrustCode;
 
 /**
- * Exchanges a vendor-neutral OIDC JWT for a short-lived database-verified CI credential ({@code vdc_}).
+ * Exchanges a vendor-neutral OIDC JWT for a short-lived database-verified CI credential ({@code vdc_}). A refusal is answered
+ * by {@link org.veridger.mcp.security.McpHttpExceptionAdvice}, as on every HTTP endpoint of the server.
  */
 @RestController
 public class CiOidcExchangeController {
@@ -28,9 +26,9 @@ public class CiOidcExchangeController {
     private static final String BEARER_PREFIX = "Bearer ";
 
     public record ExchangeRequest(
-            @JsonProperty("project_id") String projectId,
-            @JsonProperty("token") String token,
-            @JsonProperty("ttl_seconds") Integer ttlSeconds) {
+            @JsonProperty("project_id") @Nullable String projectId,
+            @JsonProperty("token") @Nullable String token,
+            @JsonProperty("ttl_seconds") @Nullable Integer ttlSeconds) {
     }
 
     public record ExchangeResponse(
@@ -40,9 +38,6 @@ public class CiOidcExchangeController {
             @JsonProperty("expires_at") Instant expiresAt,
             @JsonProperty("project_id") String projectId,
             @JsonProperty("scopes") List<String> scopes) {
-    }
-
-    public record CiErrorResponse(String code) {
     }
 
     private final CiOidcExchangeService exchangeService;
@@ -55,7 +50,7 @@ public class CiOidcExchangeController {
             consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ExchangeResponse> exchange(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
-            @RequestBody ExchangeRequest request) {
+            @RequestBody @Nullable ExchangeRequest request) {
         String rawJwt = extractBearer(authorization);
         if (rawJwt == null && request != null) {
             rawJwt = request.token();
@@ -70,32 +65,7 @@ public class CiOidcExchangeController {
                         result.expiresAt(), result.projectId(), result.scopes()));
     }
 
-    @ExceptionHandler(LedgerException.class)
-    ResponseEntity<CiErrorResponse> ledgerError(LedgerException error) {
-        HttpStatus status = mapStatus(error);
-        return ResponseEntity.status(status)
-                .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .body(new CiErrorResponse(error.code().token()));
-    }
-
-    static HttpStatus mapStatus(LedgerException error) {
-        if (error.code() == TrustCode.CI_CREDENTIAL_INVALID || error.code() == TrustCode.CI_OIDC_REJECTED) {
-            return HttpStatus.UNAUTHORIZED;
-        }
-        if (error.code() == TrustCode.CI_OIDC_RATE_LIMITED) {
-            return HttpStatus.TOO_MANY_REQUESTS;
-        }
-        return switch (error.category()) {
-            case TRUST -> HttpStatus.FORBIDDEN;
-            case LOOKUP -> HttpStatus.NOT_FOUND;
-            case VALIDATION -> HttpStatus.BAD_REQUEST;
-            case CONFLICT, TRANSITION -> HttpStatus.CONFLICT;
-            case INFRASTRUCTURE -> HttpStatus.SERVICE_UNAVAILABLE;
-            default -> HttpStatus.BAD_REQUEST;
-        };
-    }
-
-    static String extractBearer(String authorization) {
+    static @Nullable String extractBearer(@Nullable String authorization) {
         if (authorization == null) {
             return null;
         }

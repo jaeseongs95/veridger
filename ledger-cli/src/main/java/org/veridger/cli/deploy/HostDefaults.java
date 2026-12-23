@@ -6,6 +6,7 @@ import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Resolves the default host settings directory placeholders ({@code /etc/<name>} on POSIX hosts,
@@ -20,6 +21,8 @@ public final class HostDefaults {
     public static final String SETTINGS_PREFIX = "ledger.host.settings-prefix";
     /** The text that comes after the instance name in the settings directory of the host. */
     public static final String SETTINGS_SUFFIX = "ledger.host.settings-suffix";
+    /** The instance the program works for; its default is the instance name of the seed. */
+    public static final String INSTANCE = "ledger.secrets.instance";
 
     /** Stands for the instance name while the layout is asked for the form of its settings directory. */
     private static final String NAME = "{name}";
@@ -31,7 +34,7 @@ public final class HostDefaults {
      * Resolves the host settings placeholders from {@code programData} (supplied by Spring's environment) and the layout
      * directories present on {@code fileSystem}.
      */
-    public static Map<String, Object> settingsPlaceholders(FileSystem fileSystem, String programData) {
+    public static Map<String, Object> settingsPlaceholders(FileSystem fileSystem, @Nullable String programData) {
         boolean hasProgramDataEnv = programData != null && !programData.isBlank();
         boolean windowsLayout = hasProgramDataEnv || hasWindowsProgramDataRoot(fileSystem);
         return settingsPlaceholders(windowsLayout);

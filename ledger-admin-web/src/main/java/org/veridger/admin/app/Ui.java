@@ -3,6 +3,7 @@
 package org.veridger.admin.app;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -10,6 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.veridger.admin.console.OAuthUiProperties;
+import org.veridger.admin.reauth.StepUpRefusal;
 import org.veridger.admin.web.ViewMode;
 import org.veridger.admin.web.ViewModeService;
 
@@ -89,6 +91,12 @@ public class Ui {
         return viewModes.currentReturnPath(currentRequest());
     }
 
+    /** Message bundle key for a known step-up re-authentication failure query indicator, or {@code null}. */
+    public @Nullable String reauthErrorKey() {
+        HttpServletRequest request = currentRequest();
+        return request == null ? null : StepUpRefusal.messageKeyOf(request.getParameter(StepUpRefusal.PARAMETER));
+    }
+
     private ViewModeService.Resolution currentResolution() {
         HttpServletRequest request = currentRequest();
         if (request == null) {
@@ -102,7 +110,7 @@ public class Ui {
         return viewModes.resolve(request);
     }
 
-    private static HttpServletRequest currentRequest() {
+    private static @Nullable HttpServletRequest currentRequest() {
         if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
             return attrs.getRequest();
         }

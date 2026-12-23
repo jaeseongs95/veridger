@@ -1,28 +1,32 @@
 # Versions of everything that is not managed by the Spring Boot BOM. Each entry carries its reason.
 [versions]
-springBoot = "4.1.3"
-springAi = "2.0.3"
-# MCP Java SDK: the client of the CLI command mcp-check; this is the version that Spring AI 2.0.3 brings to the server (same SDK on both sides)
-mcpSdk = "2.1.0"
+springBoot = "4.1.4"
+springAi = "2.0.4"
+# MCP Java SDK: the client of the CLI command mcp-check; this is the version that Spring AI 2.0.4 brings to the server (same SDK on both sides)
+mcpSdk = "2.1.1"
 archunit = "1.5.1"
 
 # Spring Security WebAuthn (passkeys): the module is separate from spring-security-web and its version is that of the Spring
-# Security which Spring Boot 4.1.3 manages (7.1.3); it brings WebAuthn4J (webauthn4j-core 0.31.10.RELEASE, Apache-2.0) and, through it,
+# Security which Spring Boot 4.1.4 manages (7.1.4); it brings WebAuthn4J (webauthn4j-core 0.31.10.RELEASE, Apache-2.0) and, through it,
 # Jackson 3 (databind and CBOR) and SLF4J. All Apache-2.0 or MIT: no GPL or AGPL.
-springSecurity = "7.1.3"
+springSecurity = "7.1.4"
 
-# Jackson 3 family (tools.jackson): WebAuthn4J requires Jackson 3.2+ while the Boot 4.1.3 BOM manages 3.1.8.
-# Pinning jackson-bom 3.2.4 explicitly selects the patched 3.2.x line in one place.
-jackson = "3.2.4"
+# Jackson 3 family (tools.jackson): WebAuthn4J requires Jackson 3.2+ while the Boot 4.1.4 BOM manages 3.1.9.
+# The jackson-bom of this version is declared next to the Boot BOM and selects the patched line in one place.
+jackson = "3.3.1"
 
-# Apache Tomcat embedded modules: overrides the Boot 4.1.3 BOM baseline (11.0.27) to the patched 11.0.30 release.
+# Apache Tomcat embedded modules: overrides the Boot 4.1.4 BOM baseline (11.0.30) to keep the patched 11.0.30 release explicit.
 tomcat = "11.0.30"
 
-# Logback: overrides the Boot 4.1.3 BOM baseline (1.5.38) to the patched 1.6.8 release.
+# Logback: overrides the Boot 4.1.4 BOM baseline (1.5.38) to the patched 1.6.8 release.
 logback = "1.6.8"
 
-# PostgreSQL JDBC driver (test-only; never bundled on any runtime classpath): overrides the Boot 4.1.3 BOM baseline (42.7.14).
+# PostgreSQL JDBC driver (test-only; never bundled on any runtime classpath): matches the Boot 4.1.4 BOM baseline (42.7.15).
 postgresql = "42.7.15"
+
+# Objenesis (Mockito's instantiator, test-only): overrides the transitive 3.3 to 3.6, the release that fixes the type
+# confusion through the cache of class name instantiators (CVE-2026-116486, all versions before 3.6).
+objenesis = "3.6"
 spotless = "8.10.4"
 licenseReport = "3.1.5"
 sonarqube = "7.5.0.8588"
@@ -33,6 +37,13 @@ jna = "5.19.1"
 # CommonMark Java 0.33.0 (BSD-2-Clause, zero transitive dependencies): safe server-side GFM rendering in ledger-admin-web.
 commonmark = "0.33.0"
 
+# Apache Maven and the two plugins that the profiles of adapters/maven name (test-only; on no classpath): the process tests of
+# ledger-test-adapter run those profiles with them. The plugin versions are those of adapters/maven/veridger-profile.xml; what the
+# plugins need is listed in ledger-test-adapter/maven-test-repository.txt.
+maven = "3.10.3"
+mavenSurefire = "3.5.2"
+mavenExec = "3.6.4"
+
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "springBoot" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
@@ -41,24 +52,30 @@ sonarqube = { id = "org.sonarqube", version.ref = "sonarqube" }
 pitest = { id = "info.solidsoft.pitest", version.ref = "pitestPlugin" }
 
 [libraries]
+# The PIT Gradle plugin as a library: build-logic compiles its mutation-test convention against it (compileOnly; the root build applies the plugin).
+pitest-gradle-plugin = { module = "info.solidsoft.gradle.pitest:gradle-pitest-plugin", version.ref = "pitestPlugin" }
+# The SonarQube Gradle plugin as a library: build-logic compiles its module convention against it (compileOnly; the root build applies the plugin).
+sonarqube-gradle-plugin = { module = "org.sonarsource.scanner.gradle:sonarqube-gradle-plugin", version.ref = "sonarqube" }
 # The Jackson 3 BOM at the version of the comment of jackson above, declared next to the Boot BOM in build.gradle.kts.
 jackson-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson" }
-# Spring Security 7.1.3 WebAuthn support (sign-in, registration, the approval check): see the comment of springSecurity above.
+# Spring Security 7.1.4 WebAuthn support (sign-in, registration, the approval check): see the comment above the version of Spring Security.
 spring-security-webauthn = { module = "org.springframework.security:spring-security-webauthn", version.ref = "springSecurity" }
-# Patched Apache Tomcat embedded core (constraint applied across subprojects in build.gradle.kts).
+# Patched Apache Tomcat embedded core (constraint applied to every module by the java-module convention of build-logic).
 tomcat-embed-core = { module = "org.apache.tomcat.embed:tomcat-embed-core", version.ref = "tomcat" }
-# Patched Apache Tomcat embedded EL (constraint applied across subprojects in build.gradle.kts).
+# Patched Apache Tomcat embedded EL (constraint applied to every module by the java-module convention of build-logic).
 tomcat-embed-el = { module = "org.apache.tomcat.embed:tomcat-embed-el", version.ref = "tomcat" }
-# Patched Apache Tomcat embedded WebSocket (constraint applied across subprojects in build.gradle.kts).
+# Patched Apache Tomcat embedded WebSocket (constraint applied to every module by the java-module convention of build-logic).
 tomcat-embed-websocket = { module = "org.apache.tomcat.embed:tomcat-embed-websocket", version.ref = "tomcat" }
-# Patched Logback classic (constraint applied across subprojects in build.gradle.kts).
+# Patched Logback classic (constraint applied to every module by the java-module convention of build-logic).
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
-# Patched Logback core (constraint applied across subprojects in build.gradle.kts).
+# Patched Logback core (constraint applied to every module by the java-module convention of build-logic).
 logback-core = { module = "ch.qos.logback:logback-core", version.ref = "logback" }
 # Patched PostgreSQL JDBC driver (test-only).
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
+# Patched Objenesis (constraint applied to every module by the java-module convention of build-logic).
+objenesis = { module = "org.objenesis:objenesis", version.ref = "objenesis" }
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
-# Declared at the root for the later MCP modules; no module of this slice uses it yet.
+# The Spring AI BOM: the java-module convention of build-logic declares it on every source set, for the Spring AI starter of ledger-mcp-server.
 spring-ai-bom = { module = "org.springframework.ai:spring-ai-bom", version.ref = "springAi" }
 # ArchUnit 1.5.1: not in the Boot BOM; enforces the architecture rules (time API bans, reflection, history insert-only).
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
@@ -74,3 +91,11 @@ commonmark-ext-gfm-tables = { module = "org.commonmark:commonmark-ext-gfm-tables
 commonmark-ext-gfm-strikethrough = { module = "org.commonmark:commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
 # CommonMark GFM task list items extension (BSD-2-Clause).
 commonmark-ext-task-list-items = { module = "org.commonmark:commonmark-ext-task-list-items", version.ref = "commonmark" }
+# The Maven distribution (its bin zip), which the process tests of ledger-test-adapter run (Apache-2.0, test-only).
+maven-distribution = { module = "org.apache.maven:apache-maven", version.ref = "maven" }
+# The plugin that runs the tests in the profile veridger-tests of adapters/maven (Apache-2.0, test-only).
+maven-surefire-plugin = { module = "org.apache.maven.plugins:maven-surefire-plugin", version.ref = "mavenSurefire" }
+# The JUnit Platform provider that Surefire loads while it runs, so no POM names it (Apache-2.0, test-only).
+maven-surefire-junit-platform = { module = "org.apache.maven.surefire:surefire-junit-platform", version.ref = "mavenSurefire" }
+# The plugin that runs the discovery in the profile veridger-discover of adapters/maven (Apache-2.0, test-only).
+maven-exec-plugin = { module = "org.codehaus.mojo:exec-maven-plugin", version.ref = "mavenExec" }

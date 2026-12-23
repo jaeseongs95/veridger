@@ -4,6 +4,8 @@ package org.veridger.mcp.oauth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.function.Predicate;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
@@ -24,6 +26,7 @@ import org.veridger.mcp.security.NoStoredCsrfTokens;
  * Any other request meets a random token that it cannot present, and the filter answers it with 403 before the endpoint
  * runs. Nothing is read from the body or a parameter.
  */
+@NullMarked
 final class OAuthEndpointCsrf {
 
     private OAuthEndpointCsrf() {
@@ -48,7 +51,7 @@ final class OAuthEndpointCsrf {
         }
 
         @Override
-        public String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken csrfToken) {
+        public @Nullable String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken csrfToken) {
             return allowedOrigin.test(request) ? csrfToken.getToken() : null;
         }
     }

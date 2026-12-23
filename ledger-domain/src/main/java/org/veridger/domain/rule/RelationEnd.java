@@ -5,9 +5,9 @@ package org.veridger.domain.rule;
 import org.veridger.domain.value.Token;
 
 /**
- * One of the two ends of a relation between defects: {@link #A} is the defect named first (for a directed relation kind the
- * subject: in {@code caused_by} a is caused by b), {@link #B} the other one. The token is the name of the argument of the
- * link tool that carries the defect.
+ * One of the two ends of a relation between defects: {@link #A} is the defect named first, {@link #B} the other one. In a directed
+ * relation kind the first is the subject: in {@code caused_by} it is caused by the other one. The token is the name of the argument
+ * of the link tool that carries the defect.
  */
 public enum RelationEnd implements Token {
     A("a"), B("b");

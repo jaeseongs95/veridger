@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleModels;
 import org.veridger.application.workrule.WorkRuleNoticeService;
@@ -25,17 +26,16 @@ public class WorkRuleNoticeEnricher {
     }
 
     /** Enriches a write response DTO with fresh {@code rules_notice} entries when applicable; passes non-write DTOs through. */
-    public Object enrich(Object output, Map<String, Object> arguments) {
+    public Object enrich(Object output, @Nullable Map<String, Object> arguments) {
         if (!(output instanceof WorkRuleOutputs.Noticeable<?>)) {
             return output;
         }
-        String author = null;
         Set<String> projects = new LinkedHashSet<>();
         List<Long> historyIds = new ArrayList<>();
         Set<String> entities = new LinkedHashSet<>();
 
         extractFromOutput(output, projects, historyIds, entities);
-        author = authorOf(output);
+        String author = authorOf(output);
         extractExtraTargets(arguments, projects, entities);
 
         List<WorkRuleModels.RuleNotice> notices = noticeService.forHints(author, projects, historyIds, entities);
@@ -46,7 +46,7 @@ public class WorkRuleNoticeEnricher {
         return ((WorkRuleOutputs.Noticeable<?>) output).withRulesNotice(wire);
     }
 
-    private static String authorOf(Object output) {
+    private static @Nullable String authorOf(Object output) {
         return switch (output) {
             case WriteOutputs.Saved r -> r.author();
             case WriteOutputs.Transitioned r -> r.author();
@@ -142,7 +142,8 @@ public class WorkRuleNoticeEnricher {
         }
     }
 
-    private static void extractExtraTargets(Map<String, Object> arguments, Set<String> projects, Set<String> entities) {
+    private static void extractExtraTargets(@Nullable Map<String, Object> arguments, Set<String> projects,
+            Set<String> entities) {
         if (arguments == null) {
             return;
         }
@@ -165,19 +166,19 @@ public class WorkRuleNoticeEnricher {
         }
     }
 
-    private static void addHistory(List<Long> ids, Long id) {
+    private static void addHistory(List<Long> ids, @Nullable Long id) {
         if (id != null && id > 0) {
             ids.add(id);
         }
     }
 
-    private static void addText(Set<String> target, String text) {
+    private static void addText(Set<String> target, @Nullable String text) {
         if (text != null && !text.isBlank()) {
             target.add(text);
         }
     }
 
-    private static void addObjectText(Set<String> target, Object value) {
+    private static void addObjectText(Set<String> target, @Nullable Object value) {
         if (value instanceof String text && !text.isBlank()) {
             target.add(text);
         }

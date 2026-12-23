@@ -3,10 +3,11 @@
 package org.veridger.domain.model;
 
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 
 /** One generation of an agent session and the alias used to display its ledger entries. */
-public record LedgerSession(String author, long number, String alias, Flag useYn, Flag delYn,
-        long historyAfterId, Instant openedAt) {
+public record LedgerSession(String author, long number, @Nullable String alias, Flag useYn, Flag delYn,
+        long historyAfterId, @Nullable Instant openedAt) {
 
     public boolean enabled() {
         return useYn == Flag.YES;

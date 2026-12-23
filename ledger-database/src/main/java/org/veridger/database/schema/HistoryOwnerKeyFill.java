@@ -40,7 +40,7 @@ public final class HistoryOwnerKeyFill {
      * The fill statements of the file among {@code files} that adds the column, as {@link #statements()} reads them from the schema
      * files of the build.
      *
-     * @throws InfrastructureException SCHEMA_FILES_UNREADABLE when none of the files is that file or it has no fill statement
+     * @throws InfrastructureException SCHEMA_FILES_UNREADABLE when none of the files is that file, or it has no fill statement
      */
     public static List<String> statementsOf(List<MigrationFile> files) {
         return statementsOf(files, FILE_NAME_END, GUARD);

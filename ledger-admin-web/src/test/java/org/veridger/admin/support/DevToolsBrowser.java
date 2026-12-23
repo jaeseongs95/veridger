@@ -13,7 +13,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -26,14 +25,16 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.LockSupport;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
+import org.veridger.testing.Waits;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The headless Chrome or Edge of the script tests ({@link HeadlessBrowser}), driven over the Chrome DevTools Protocol with the
- * WebSocket client of the JDK: one page whose viewport, mobile/touch emulation, colour scheme and reduced motion can be switched
+ * WebSocket client of the JDK: one page whose viewport, mobile/touch emulation, color scheme and reduced motion can be switched
  * deterministically without restarting the browser. Used by both the responsive viewport matrix tests and README screenshot
  * capture. The browser and its profile are removed by {@link HeadlessBrowser#run} when the browser ends, which {@link #close}
  * asks for.
@@ -44,6 +45,11 @@ public final class DevToolsBrowser implements AutoCloseable {
     private static final Duration START = Duration.ofSeconds(30);
     private static final Duration CALL = Duration.ofSeconds(60);
     private static final Duration LIFETIME = Duration.ofMinutes(10);
+    /** The event of the browser that a page has loaded. */
+    private static final String LOADED = "Page.loadEventFired";
+    /** The lowest HTTP status of a refused request, and of a fault of the server. */
+    private static final int REFUSAL = 400;
+    private static final int SERVER_FAULT = 500;
     private static final String CSP_CAPTURE_INIT_SCRIPT = """
             (() => {
               if (window.__veridgerCspInstalled) { return; }
@@ -70,6 +76,12 @@ public final class DevToolsBrowser implements AutoCloseable {
     private final URI browserSocket;
     private int width;
     private boolean mobile;
+    /** The HTTP status from which the document that is waited for fails; set before the page is asked for. */
+    private volatile int failingStatus = SERVER_FAULT;
+    /** The address of the last document the server answered. */
+    private volatile String documentUrl = "";
+    /** Whether the page that is waited for was answered: a load before that is the late one of the page before it. */
+    private volatile boolean answered;
 
     private DevToolsBrowser(CompletableFuture<Void> process, HttpClient http, URI browserSocket, URI page, int width)
             throws InterruptedException, ExecutionException, TimeoutException {
@@ -83,16 +95,36 @@ public final class DevToolsBrowser implements AutoCloseable {
     /** Starts the browser with its profile in {@code work} and opens its one page at the given width and height. */
     public static DevToolsBrowser start(Path work, int width, int height) throws IOException, InterruptedException,
             ExecutionException, TimeoutException {
+        return start(work, width, height, "en-US", "en-US,en;q=0.9");
+    }
+
+    /** The same for a page in files of the test, whose script is a tree of modules ({@link HeadlessBrowser#dumpDom}). */
+    public static DevToolsBrowser startForFiles(Path work, int width, int height) throws IOException, InterruptedException,
+            ExecutionException, TimeoutException {
+        return start(work, width, height, "en-US", "en-US,en;q=0.9", List.of("--allow-file-access-from-files"));
+    }
+
+    /** Starts the browser with an explicit browser locale and {@code Accept-Language} header. */
+    public static DevToolsBrowser start(Path work, int width, int height, String locale, String acceptLanguage)
+            throws IOException, InterruptedException, ExecutionException, TimeoutException {
+        return start(work, width, height, locale, acceptLanguage, List.of());
+    }
+
+    private static DevToolsBrowser start(Path work, int width, int height, String locale, String acceptLanguage,
+            List<String> switches) throws IOException, InterruptedException, ExecutionException, TimeoutException {
         Path profile = work.resolve("profile");
         Files.createDirectories(profile);
-        List<String> command = List.of(HeadlessBrowser.executable(), "--headless=new", "--disable-gpu",
-                "--hide-scrollbars", "--force-device-scale-factor=1", "--force-color-profile=srgb", "--lang=en-US",
+        List<String> command = new ArrayList<>(List.of(HeadlessBrowser.executable(), "--headless=new", "--disable-gpu",
+                "--hide-scrollbars", "--force-device-scale-factor=1", "--force-color-profile=srgb",
+                "--lang=" + locale,
                 "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
                 "--window-size=" + width + "," + height, "--remote-debugging-address=127.0.0.1",
-                "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank");
+                "--remote-debugging-port=0", "--user-data-dir=" + profile));
+        command.addAll(switches);
+        command.add("about:blank");
         CompletableFuture<Void> process = CompletableFuture.runAsync(() -> {
             try {
-                HeadlessBrowser.run(command, work.resolve("browser.out"), work.resolve("browser.err"), profile, LIFETIME);
+                HeadlessBrowser.run(List.copyOf(command), work.resolve("browser.out"), work.resolve("browser.err"), profile, LIFETIME);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             } catch (InterruptedException e) {
@@ -108,7 +140,7 @@ public final class DevToolsBrowser implements AutoCloseable {
             URI page = pageSocket(http, port);
             URI browserSocket = URI.create("ws://127.0.0.1:" + port + active.get(1).strip());
             DevToolsBrowser browser = new DevToolsBrowser(process, http, browserSocket, page, width);
-            browser.prepare(height);
+            browser.prepare(height, locale, acceptLanguage);
             handedOff = true;
             return browser;
         } finally {
@@ -122,24 +154,32 @@ public final class DevToolsBrowser implements AutoCloseable {
      * The port the browser listens on and the path of its own socket, from the file it writes into its profile once it listens.
      * The browser writes the file after it has started, so it is read again until it holds both or the browser has ended.
      */
-    private static List<String> activePort(Path file, CompletableFuture<Void> process) {
-        Instant end = Instant.now().plus(START);
-        IOException lastError = null;
-        while (Instant.now().isBefore(end) && !process.isDone()) {
+    private static List<String> activePort(Path file, CompletableFuture<Void> process) throws InterruptedException {
+        AtomicReference<@Nullable List<String>> found = new AtomicReference<>();
+        AtomicReference<@Nullable IOException> lastError = new AtomicReference<>();
+        Waits.until(START, () -> {
+            if (process.isDone()) {
+                return true;
+            }
             try {
                 if (Files.isRegularFile(file)) {
                     List<String> lines = Files.readAllLines(file, StandardCharsets.US_ASCII);
                     if (lines.size() >= 2 && !lines.getFirst().isBlank() && lines.get(1).startsWith("/")) {
-                        return lines;
+                        found.set(lines);
+                        return true;
                     }
                 }
             } catch (IOException e) {
-                lastError = e;
+                lastError.set(e);
             }
-            LockSupport.parkNanos(Duration.ofMillis(100).toNanos());
+            return false;
+        });
+        List<String> lines = found.get();
+        if (lines != null) {
+            return lines;
         }
         process.join();
-        throw new IllegalStateException("the browser wrote no DevTools port within " + START, lastError);
+        throw new IllegalStateException("the browser wrote no DevTools port within " + START, lastError.get());
     }
 
     private static URI pageSocket(HttpClient http, int port) throws IOException, InterruptedException {
@@ -153,7 +193,7 @@ public final class DevToolsBrowser implements AutoCloseable {
         throw new IllegalStateException("the browser has no page: " + list.body());
     }
 
-    private void prepare(int height) {
+    private void prepare(int height, String locale, String acceptLanguage) {
         call("Page.enable", JSON.createObjectNode());
         call("Page.bringToFront", JSON.createObjectNode());
         call("Runtime.enable", JSON.createObjectNode());
@@ -161,10 +201,10 @@ public final class DevToolsBrowser implements AutoCloseable {
         call("Page.addScriptToEvaluateOnNewDocument", object().put("source", CSP_CAPTURE_INIT_SCRIPT));
         metrics(height);
         call("Emulation.setTimezoneOverride", object().put("timezoneId", "UTC"));
-        call("Emulation.setLocaleOverride", object().put("locale", "en-US"));
+        call("Emulation.setLocaleOverride", object().put("locale", locale));
         setColorScheme("light");
         ObjectNode headers = object();
-        headers.putObject("headers").put("Accept-Language", "en-US,en;q=0.9");
+        headers.putObject("headers").put("Accept-Language", acceptLanguage);
         call("Network.enable", JSON.createObjectNode());
         call("Network.setExtraHTTPHeaders", headers);
     }
@@ -231,9 +271,12 @@ public final class DevToolsBrowser implements AutoCloseable {
                 .put("deviceScaleFactor", 1).put("mobile", mobile));
     }
 
-    /** Opens the address and waits until the page has loaded and its fonts are ready. */
+    /**
+     * Opens the address and waits until the page has loaded and its fonts are ready. An address that the server refuses (4xx)
+     * shows its page; a fault of the server (5xx) or a page that breaks off fails at once.
+     */
     public void open(String url) {
-        CompletableFuture<JsonNode> loaded = next("Page.loadEventFired");
+        CompletableFuture<JsonNode> loaded = nextLoad(SERVER_FAULT);
         call("Page.navigate", object().put("url", url));
         await(loaded);
         settle();
@@ -241,7 +284,7 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     /** Reloads the current page and waits until load and layout settle. */
     public void reload() {
-        CompletableFuture<JsonNode> loaded = next("Page.loadEventFired");
+        CompletableFuture<JsonNode> loaded = nextLoad(SERVER_FAULT);
         call("Page.reload", JSON.createObjectNode());
         await(loaded);
         settle();
@@ -257,11 +300,59 @@ public final class DevToolsBrowser implements AutoCloseable {
         return answer.path("result").path("value");
     }
 
-    /** Runs a script that makes the page load another one (a form that is sent) and waits for that page. */
+    /**
+     * Runs a script that makes the page load another one (a form that is sent) and waits for that page. An answer with an
+     * HTTP error (4xx or 5xx) or a page that breaks off fails at once.
+     */
     public void submit(String script) {
-        CompletableFuture<JsonNode> loaded = next("Page.loadEventFired");
+        CompletableFuture<JsonNode> loaded = nextLoad(REFUSAL);
         evaluate(script);
         await(loaded);
+        settle();
+    }
+
+    /** A key that a test presses, with the code the browser knows it by. */
+    public enum Key {
+        ARROW_DOWN("ArrowDown", 40, ""), ARROW_UP("ArrowUp", 38, ""), TAB("Tab", 9, ""), ESCAPE("Escape", 27, ""),
+        ENTER("Enter", 13, "\r"), SPACE("Space", 32, " ");
+
+        private final String text;
+        private final int code;
+        /** The character that the key writes; empty for a key that writes none. */
+        private final String written;
+
+        Key(String text, int code, String written) {
+            this.text = text;
+            this.code = code;
+            this.written = written;
+        }
+    }
+
+    /** Presses and releases a key as a person does: the focused element of the page gets it with its default action. */
+    public void press(Key key) {
+        for (String type : List.of(key.written.isEmpty() ? "rawKeyDown" : "keyDown", "keyUp")) {
+            ObjectNode event = object().put("type", type).put("key", key == Key.SPACE ? key.written : key.text)
+                    .put("code", key.text).put("windowsVirtualKeyCode", key.code).put("nativeVirtualKeyCode", key.code);
+            if ("keyDown".equals(type)) {
+                event.put("text", key.written);
+            }
+            call("Input.dispatchKeyEvent", event);
+        }
+        settle();
+    }
+
+    /** Writes text into the focused input as a person does with the keys. */
+    public void type(String text) {
+        call("Input.insertText", object().put("text", text));
+        settle();
+    }
+
+    /** Clicks the point of the window as a person does: whatever lies on top there gets the click. */
+    public void click(double x, double y) {
+        for (String type : List.of("mousePressed", "mouseReleased")) {
+            call("Input.dispatchMouseEvent", object().put("type", type).put("x", x).put("y", y).put("button", "left")
+                    .put("clickCount", 1));
+        }
         settle();
     }
 
@@ -298,7 +389,9 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     /** Waits for the fonts, any Tabulator grids, and two frames, so that the layout and the scripts of the page have run. */
     public void settle() {
-        evaluate("Promise.all([document.fonts.ready, window.VeridgerGrid ? window.VeridgerGrid.ready() : Promise.resolve()])"
+        evaluate("Promise.all([document.fonts.ready, document.documentElement.dataset.vgGridsReady === \"false\""
+                + " ? new Promise((done) => document.addEventListener(\"veridger:grids-ready\", done, { once: true }))"
+                + " : Promise.resolve()])"
                 + ".then(() => new Promise((done) => requestAnimationFrame(() => "
                 + "requestAnimationFrame(() => done(true)))))");
     }
@@ -313,7 +406,7 @@ public final class DevToolsBrowser implements AutoCloseable {
         flushEvents();
         List<String> combined = new ArrayList<>();
         JsonNode pageEvents = evaluate("Array.isArray(window.__veridgerCspViolations) ? window.__veridgerCspViolations : []");
-        if (pageEvents != null && pageEvents.isArray()) {
+        if (pageEvents.isArray()) {
             for (JsonNode item : pageEvents) {
                 combined.add("dom: " + item.asString());
             }
@@ -382,10 +475,41 @@ public final class DevToolsBrowser implements AutoCloseable {
         return JSON.createObjectNode();
     }
 
-    private CompletableFuture<JsonNode> next(String event) {
+    /**
+     * Completes with the next {@code Page.loadEventFired} event, or fails as soon as the document is answered with the status
+     * {@code failsFrom} or a higher one, or cannot be read to its end (the browser may then never fire the event).
+     */
+    private CompletableFuture<JsonNode> nextLoad(int failsFrom) {
         CompletableFuture<JsonNode> future = new CompletableFuture<>();
-        events.put(event, future);
+        failingStatus = failsFrom;
+        answered = false;
+        events.put(LOADED, future);
         return future;
+    }
+
+    /** Fails the page that is waited for when its document is refused or breaks off; other requests are not looked at. */
+    private void checkDocument(String method, JsonNode params) {
+        if (!"Document".equals(params.path("type").asString(""))) {
+            return;
+        }
+        if ("Network.responseReceived".equals(method)) {
+            JsonNode response = params.path("response");
+            documentUrl = response.path("url").asString("");
+            answered = true;
+            int status = response.path("status").asInt();
+            if (status >= failingStatus) {
+                failLoad("HTTP " + status + " for " + documentUrl);
+            }
+        } else if ("Network.loadingFailed".equals(method) && !params.path("canceled").asBoolean(false)) {
+            failLoad(params.path("errorText").asString("") + " after the answer of " + documentUrl);
+        }
+    }
+
+    private void failLoad(String reason) {
+        CompletableFuture<JsonNode> waiting = events.remove(LOADED);
+        if (waiting != null) {
+            waiting.completeExceptionally(new IllegalStateException("the page did not load: " + reason));
+        }
     }
 
     private JsonNode call(String method, ObjectNode parameters) {
@@ -408,7 +532,9 @@ public final class DevToolsBrowser implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
-        } catch (ExecutionException | TimeoutException e) {
+        } catch (ExecutionException e) {
+            throw new IllegalStateException(e.getCause().getMessage(), e);
+        } catch (TimeoutException e) {
             throw new IllegalStateException("no answer of the browser within " + CALL, e);
         }
     }
@@ -442,7 +568,7 @@ public final class DevToolsBrowser implements AutoCloseable {
         private final StringBuilder text = new StringBuilder();
 
         @Override
-        public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+        public @Nullable CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
             text.append(data);
             if (last) {
                 JsonNode message = JSON.readTree(text.toString());
@@ -455,7 +581,8 @@ public final class DevToolsBrowser implements AutoCloseable {
                 } else {
                     String method = message.path("method").asString("");
                     recordObservedEvent(method, message.path("params"));
-                    CompletableFuture<JsonNode> waiting = events.remove(method);
+                    checkDocument(method, message.path("params"));
+                    CompletableFuture<JsonNode> waiting = LOADED.equals(method) && !answered ? null : events.remove(method);
                     if (waiting != null) {
                         waiting.complete(message);
                     }

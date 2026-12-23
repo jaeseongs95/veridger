@@ -3,7 +3,13 @@
 package org.veridger.domain.model;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 
 /**
  * Pending OAuth 2.1 consent binding ({@code oauth_pending_consent}): ties a rendered consent form to its exact
@@ -11,8 +17,8 @@ import java.util.Objects;
  * without consuming another consent.
  */
 public record OAuthPendingConsent(String consentId, String clientId, String ownerIdentity, String redirectUri,
-        String clientState, String codeChallenge, String resourceUri, String grantedScopes, Instant createdAt,
-        Instant expiresAt, Instant consumedAt) {
+        @Nullable String clientState, String codeChallenge, String resourceUri, String grantedScopes, Instant createdAt,
+        Instant expiresAt, @Nullable Instant consumedAt) implements SelfConsistent {
 
     public OAuthPendingConsent {
         Objects.requireNonNull(consentId, "consentId");
@@ -24,6 +30,13 @@ public record OAuthPendingConsent(String consentId, String clientId, String owne
         Objects.requireNonNull(grantedScopes, "grantedScopes");
         Objects.requireNonNull(createdAt, "createdAt");
         Objects.requireNonNull(expiresAt, "expiresAt");
+    }
+
+    @Override
+    public List<ValidationIssue> inconsistencies() {
+        return new Inconsistencies()
+                .when(!expiresAt.isAfter(createdAt), "expires_at", ValidationReason.MUST_EXCEED, "created_at")
+                .list();
     }
 
     public boolean isLive(Instant now) {

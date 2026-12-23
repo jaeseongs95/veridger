@@ -35,7 +35,7 @@ public class ArtifactReadTool implements ToolAdapter {
 
     @McpTool(name = "artifact_read", description = "tool.artifact_read", generateOutputSchema = true)
     public AttachmentOutputs.Download read(
-            @McpToolParam(description = "param.artifact_attachment_id", required = true) String attachmentId,
+            @McpToolParam(description = "param.artifact_attachment_id") String attachmentId,
             @McpToolParam(description = "param.artifact_seq", required = false) Integer seq,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return AttachmentOutputs.download(flow.requestDownload(_hostAttestation, attachmentId, seq), attachmentId,

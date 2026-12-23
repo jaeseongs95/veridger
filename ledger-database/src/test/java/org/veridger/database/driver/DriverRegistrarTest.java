@@ -4,9 +4,10 @@ package org.veridger.database.driver;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
-import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -20,6 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.fake.FakeDriverA;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -28,6 +31,7 @@ import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.OwnerOnlyFiles;
 
 /** Boundary tests for {@link DriverRegistrar} pre-I/O path validation and symlink/junction checks. */
+@VeridgerKind("UNIT")
 class DriverRegistrarTest {
 
     private static final Instant NOW = Instant.parse("2026-12-02T10:00:00Z");
@@ -63,12 +67,13 @@ class DriverRegistrarTest {
                 "bad\0driver.jar");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6520")
     @ParameterizedTest
     @MethodSource("uncAndDeviceInputs")
     @DisplayName("UNC, mixed-slash UNC, device paths, relative paths, and NUL bytes are refused rapidly before filesystem I/O")
     void uncMixedSlashAndDevicePathsAreRefusedBeforeIo(String candidate, @TempDir Path dir) throws IOException {
         Path allowed = Files.createDirectories(dir.resolve("allowed"));
-        DriverRegistrar registrar = new DriverRegistrar(null, JDBC_URL, allowed);
+        DriverRegistrar registrar = new DriverRegistrar(mock(DriverLoader.class), JDBC_URL, allowed);
 
         Instant start = Instant.now();
         InfrastructureException ex = catchThrowableOfType(InfrastructureException.class,
@@ -80,6 +85,7 @@ class DriverRegistrarTest {
         assertThat(ex.args()).containsExactly(DriverRegistrar.REFUSED_REASON);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6521")
     @Test
     @DisplayName("Reserved Windows device names, traversal, placeholders, and sibling prefixes are refused syntactically")
     void reservedNamesTraversalAndSiblingPrefixRefused(@TempDir Path dir) throws IOException {
@@ -108,7 +114,7 @@ class DriverRegistrarTest {
             assertThat(ex.args()).containsExactly(DriverRegistrar.REFUSED_REASON);
         }
 
-        DriverRegistrar nullLoaderRegistrar = new DriverRegistrar(null, JDBC_URL, allowed);
+        DriverRegistrar nullLoaderRegistrar = new DriverRegistrar(mock(DriverLoader.class), JDBC_URL, allowed);
         for (String paddedDevice : List.of("CON .jar", "NUL .jar", "COM1 .jar", "LPT9   .jar")) {
             Path resolved = allowed.resolve(paddedDevice).normalize();
             assertThat(DriverRegistrar.containsReservedDeviceName(resolved)).as(paddedDevice).isTrue();
@@ -130,16 +136,18 @@ class DriverRegistrarTest {
     }
 
     private static Path syntheticSingleSegmentPath(String segmentName) {
-        Path segment = (Path) Proxy.newProxyInstance(
-                DriverRegistrarTest.class.getClassLoader(),
-                new Class<?>[] { Path.class },
-                (proxy, method, args) -> "toString".equals(method.getName()) ? segmentName : null);
-        return (Path) Proxy.newProxyInstance(
-                DriverRegistrarTest.class.getClassLoader(),
-                new Class<?>[] { Path.class },
-                (proxy, method, args) -> "iterator".equals(method.getName()) ? List.of(segment).iterator() : null);
+        return syntheticPath(segmentName, List.of(syntheticPath(segmentName, List.of())));
     }
 
+    /** A path that shows {@code text} and iterates over {@code segments}, also where the host's file system refuses such a name. */
+    private static Path syntheticPath(String text, List<Path> segments) {
+        Path path = mock(Path.class);
+        when(path.iterator()).thenAnswer(_ -> segments.iterator());
+        when(path.toString()).thenReturn(text);
+        return path;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6522")
     @Test
     @DisplayName("Symlink or NTFS junction inside allowed directory pointing outside is still rejected after syntactic pre-check")
     void symlinkOrJunctionEscapeIsRejected(@TempDir Path dir) throws Exception {
@@ -159,6 +167,7 @@ class DriverRegistrarTest {
         assertThat(ex.args()).containsExactly(DriverRegistrar.REFUSED_REASON);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6523")
     @Test
     @DisplayName("Valid driver jar strictly inside allowed directory passes pre-checks and delegates to DriverLoader")
     void validJarInsideAllowedDirectorySucceeds(@TempDir Path dir) throws IOException {
@@ -174,6 +183,7 @@ class DriverRegistrarTest {
         assertThat(registration.sha256()).isEqualTo(Sha256.ofBytes(Files.readAllBytes(jar)).hex());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6524")
     @Test
     @DisplayName("Valid driver jar referenced through a linked allowed directory passes syntactic pre-check and resolves real path")
     void validJarInsideLinkedAllowedDirectorySucceeds(@TempDir Path dir) throws Exception {

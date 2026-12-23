@@ -1,0 +1,60 @@
+# The PostgreSQL of the module tests on a developer machine: the server image, accounts and database of the Ubuntu CI test
+# database (the workflow `repository-checks.yml`), on the address that the build uses by default (127.0.0.1:55432,
+# database ledger_test). Start it with `docker compose -f dev/test-db/compose.yaml up -d --wait`, or from the Services
+# tool window of IntelliJ IDEA; the tests, run by Gradle or from the IDE, then need no setting.
+#
+# The passwords in the *.pw files of this folder are test values, published like those of the CI workflow: the server
+# listens on the loopback address only and holds only the databases that the tests make. Never put real data in it.
+# The data lives in memory (tmpfs) with the durability settings off: a stopped container starts again empty, and the
+# init script makes the accounts and the database again.
+name: veridger-test-db
+
+services:
+  postgres:
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres
+      POSTGRES_DB: postgres
+      TZ: UTC
+      PGTZ: UTC
+    command:
+      - postgres
+      - -c
+      - fsync=off
+      - -c
+      - synchronous_commit=off
+      - -c
+      - full_page_writes=off
+      - -c
+      - max_connections=200
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - timezone=UTC
+      - -c
+      - log_timezone=UTC
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql
+    secrets:
+      - postgres
+      - ledger_owner
+      - ledger_app
+    volumes:
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "ledger_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+secrets:
+  postgres:
+    file: ./postgres.pw
+  ledger_owner:
+    file: ./owner.pw
+  ledger_app:
+    file: ./app.pw

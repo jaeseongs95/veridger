@@ -5,6 +5,7 @@ package org.veridger.application.admin;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.AdminSessionService.SessionsOverview;
@@ -21,7 +22,7 @@ import org.veridger.domain.value.OwnerIdentity;
 @Transactional
 public class SessionScreens {
 
-    public record PolicyForm(String ttlValue, String ttlUnit) {
+    public record PolicyForm(@Nullable String ttlValue, @Nullable String ttlUnit) {
     }
 
     private final AdminSessionService sessions;
@@ -31,7 +32,7 @@ public class SessionScreens {
     }
 
     @Transactional(readOnly = true)
-    public PageModel page(String currentFamilyId) {
+    public PageModel page(@Nullable String currentFamilyId) {
         return PageModel.of(model(currentFamilyId, null));
     }
 
@@ -41,7 +42,7 @@ public class SessionScreens {
      *
      * @return whether the caller's session family has ended under the new policy
      */
-    public boolean updatePolicy(PolicyForm form, String currentFamilyId, OwnerIdentity actor,
+    public boolean updatePolicy(PolicyForm form, @Nullable String currentFamilyId, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(model(currentFamilyId, form)));
         if (form.ttlValue() == null || form.ttlValue().isBlank()) {
@@ -57,23 +58,23 @@ public class SessionScreens {
         return sessions.hasEnded(currentFamilyId);
     }
 
-    public boolean revokeFamily(String familyId, String currentFamilyId, OwnerIdentity actor,
+    public boolean revokeFamily(@Nullable String familyId, @Nullable String currentFamilyId, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(model(currentFamilyId, null)));
         sessions.revokeFamily(familyId, actor);
         return currentFamilyId != null && familyId != null && Objects.equals(currentFamilyId, familyId.strip());
     }
 
-    public int revokeAll(OwnerIdentity actor) {
-        return sessions.revokeAll(actor);
+    public void revokeAll(OwnerIdentity actor) {
+        sessions.revokeAll(actor);
     }
 
-    private Map<String, Object> model(String currentFamilyId, PolicyForm form) {
+    private Map<String, @Nullable Object> model(@Nullable String currentFamilyId, @Nullable PolicyForm form) {
         SessionsOverview overview = sessions.overview(currentFamilyId);
         int ttlMinutes = overview.policy().ttlMinutes();
         PolicyForm resolvedForm = form != null ? form : defaultForm(ttlMinutes);
         PolicyForm display = defaultForm(ttlMinutes);
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("overview", overview);
         model.put("policy", overview.policy());
         model.put("activeSessions", overview.activeSessions());

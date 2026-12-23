@@ -3,6 +3,10 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.nio.file.Path;
 import java.security.SecureRandom;
@@ -13,11 +17,15 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.attachment.AttachmentPanels.Panel;
 import org.veridger.application.attachment.AttachmentPanels.State;
@@ -38,10 +46,12 @@ import org.veridger.domain.value.StorageKey;
  * Verifies {@link AttachmentPanels} bundle-level overall state aggregation when files within a multi-file attachment
  * bundle have mixed availability (e.g., first file unavailable, subsequent file text or downloadable).
  */
+@VeridgerKind("UNIT")
 class AttachmentPanelsUnitTest {
 
     private static final Instant NOW = Instant.parse("2026-11-27T00:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0281")
     @Test
     @DisplayName("ATA-PANEL-01: overall bundle state picks first available TEXT/DOWNLOAD file instead of masking with first UNAVAILABLE file")
     void mixedBundlePicksAvailableFileState(@TempDir Path work) {
@@ -103,59 +113,53 @@ class AttachmentPanelsUnitTest {
         assertThat(unconfiguredBatchCalls.get()).isZero();
     }
 
+    /** The reads of one attachment, counted; of any other attachment the service knows nothing. */
     private static AttachmentReadService stubRead(
             Attachment attachment, List<AttachmentFile> files, Map<Integer, AttachmentStorage> storages,
             AtomicInteger batchCalls, AtomicInteger singleCalls) {
-        return new AttachmentReadService(null, null, null) {
-            @Override
-            public Optional<Attachment> find(String attachmentId) {
-                return attachment.id().equals(attachmentId) ? Optional.of(attachment) : Optional.empty();
-            }
-
-            @Override
-            public List<AttachmentFile> filesOf(String attachmentId) {
-                return attachment.id().equals(attachmentId) ? files : List.of();
-            }
-
-            @Override
-            public Optional<AttachmentStorage> currentStorage(String attachmentId, int seq) {
-                singleCalls.incrementAndGet();
-                return Optional.ofNullable(storages.get(seq));
-            }
-
-            @Override
-            public Map<Integer, AttachmentStorage> currentStoragesOf(String attachmentId) {
-                batchCalls.incrementAndGet();
-                return attachment.id().equals(attachmentId) ? storages : Map.of();
-            }
-        };
+        AttachmentReadService read = mock(AttachmentReadService.class);
+        when(read.find(attachment.id())).thenReturn(Optional.of(attachment));
+        when(read.filesOf(attachment.id())).thenReturn(files);
+        when(read.currentStorage(eq(attachment.id()), anyInt())).thenAnswer(asked -> {
+            singleCalls.incrementAndGet();
+            return Optional.ofNullable(storages.get(asked.<Integer>getArgument(1)));
+        });
+        when(read.currentStoragesOf(attachment.id())).thenAnswer(_ -> {
+            batchCalls.incrementAndGet();
+            return storages;
+        });
+        return read;
     }
 
-    private static ObjectProvider<AttachmentStore> providerOf(AttachmentStore value) {
+    /** A provider of {@code value}, or of no store at all when it is {@code null}. */
+    private static ObjectProvider<AttachmentStore> providerOf(@Nullable AttachmentStore value) {
         return new ObjectProvider<>() {
             @Override
-            public AttachmentStore getObject(Object... args) {
+            public AttachmentStore getObject(@Nullable Object... args) {
+                return getObject();
+            }
+
+            @Override
+            public @Nullable AttachmentStore getIfAvailable() {
                 return value;
             }
 
             @Override
-            public AttachmentStore getIfAvailable() {
-                return value;
-            }
-
-            @Override
-            public AttachmentStore getIfUnique() {
+            public @Nullable AttachmentStore getIfUnique() {
                 return value;
             }
 
             @Override
             public AttachmentStore getObject() {
+                if (value == null) {
+                    throw new NoSuchBeanDefinitionException(AttachmentStore.class);
+                }
                 return value;
             }
 
             @Override
             public Stream<AttachmentStore> stream() {
-                return value == null ? Stream.empty() : Stream.of(value);
+                return Stream.ofNullable(value);
             }
         };
     }

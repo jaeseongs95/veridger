@@ -45,21 +45,29 @@ MEASURES = {metric: value for metric, value in PASSING.items()
             if metric not in (criteria.HOTSPOTS, criteria.ANALYSIS_WARNINGS) + criteria.SUPPRESSIONS}
 
 
+def failures(results):
+    """The descriptions of the criteria that failed; a measure that is only shown (None) is not one of them."""
+    return [description for passed, description in results if passed is False]
+
+
 class JudgeTest(unittest.TestCase):
-    def failed(self, **changes):
-        values = {**PASSING, **changes}
-        return [description for passed, description in criteria.judge(values) if not passed]
+    @staticmethod
+    def failed(**changes):
+        return failures(criteria.judge({**PASSING, **changes}))
 
     def test_every_criterion_at_its_passing_bound_passes(self):
         results = criteria.judge(PASSING)
         self.assertEqual(len(criteria.METRICS) + 2 + 3, len(results))
-        self.assertTrue(all(passed for passed, _ in results), results)
+        self.assertEqual([], failures(results))
+        self.assertEqual(len(results) - len(criteria.COVERAGE), sum(passed is True for passed, _ in results))
 
-    def test_coverage_below_95_fails_and_95_passes(self):
-        self.assertEqual(["coverage 94.9 (at least 95.0)"], self.failed(coverage="94.9"))
-        self.assertEqual(["new_coverage 94.9 (at least 95.0)"], self.failed(new_coverage="94.9"))
-        self.assertEqual([], self.failed(coverage="95.0", new_coverage="95"))
-        self.assertEqual([], self.failed(coverage="100.0"))
+    def test_coverage_is_shown_and_never_fails(self):
+        for overall, new, shown in (("41.5", "0.0", ("41.5", "0.0")), ("", None, ("missing", "missing"))):
+            with self.subTest(overall=overall, new=new):
+                results = criteria.judge({**PASSING, "coverage": overall, "new_coverage": new})
+                self.assertEqual([], failures(results))
+                self.assertEqual([(None, f"coverage {shown[0]} (not judged)"), (None, f"new_coverage {shown[1]} (not judged)")],
+                                 results[:2])
 
     def test_duplication_of_1_fails_and_below_passes(self):
         self.assertEqual(["duplicated_lines_density 1.0 (below 1.0)"], self.failed(duplicated_lines_density="1.0"))
@@ -100,60 +108,42 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual([], self.failed(analysis_scope_setting_names=""))
 
     def test_a_missing_or_unreadable_measure_fails(self):
-        for metric in criteria.METRICS + (criteria.HOTSPOTS, criteria.ANALYSIS_WARNINGS) + criteria.SUPPRESSIONS:
+        judged = criteria.DUPLICATION + criteria.ISSUES + (criteria.HOTSPOTS, criteria.ANALYSIS_WARNINGS) + criteria.SUPPRESSIONS
+        for metric in judged:
             with self.subTest(metric=metric):
                 values = dict(PASSING)
                 del values[metric]
-                failed = [description for passed, description in criteria.judge(values) if not passed]
+                failed = failures(criteria.judge(values))
                 self.assertEqual(1, len(failed))
                 self.assertTrue(failed[0].startswith(f"{metric} missing ("), failed)
         for text in ("", "NaN", "Infinity", "n/a", None, 95):
             with self.subTest(text=text):
-                self.assertEqual(["coverage missing (at least 95.0)"], self.failed(coverage=text))
+                self.assertEqual(["duplicated_lines_density missing (below 1.0)"], self.failed(duplicated_lines_density=text))
 
-    def without(self, *metrics, **changes):
+    @staticmethod
+    def without(*metrics, **changes):
         values = {**PASSING, **changes}
         for metric in metrics:
             del values[metric]
         return criteria.judge(values)
 
-    def test_new_code_without_lines_to_cover_passes_new_coverage_as_not_applicable(self):
-        results = self.without("new_coverage", new_lines_to_cover="0")
-        self.assertIn((True, "new_coverage not applicable (new_lines_to_cover 0)"), results)
-        self.assertTrue(all(passed for passed, _ in results), results)
-        # an explicit 0 also stands when SonarQube reports a coverage of the empty new code
-        self.assertIn((True, "new_coverage not applicable (new_lines_to_cover 0)"),
-                      criteria.judge({**PASSING, "new_lines_to_cover": "0", "new_coverage": "0.0"}))
-
     def test_new_code_without_lines_passes_new_duplication_as_not_applicable(self):
         results = self.without("new_duplicated_lines_density", new_lines="0")
         self.assertIn((True, "new_duplicated_lines_density not applicable (new_lines 0)"), results)
-        self.assertTrue(all(passed for passed, _ in results), results)
+        self.assertEqual([], failures(results))
+        # an explicit 0 also stands when SonarQube reports a duplication of the empty new code
+        self.assertIn((True, "new_duplicated_lines_density not applicable (new_lines 0)"),
+                      criteria.judge({**PASSING, "new_lines": "0", "new_duplicated_lines_density": "3.0"}))
 
-    def test_new_coverage_is_required_when_the_count_is_missing_unreadable_or_not_0(self):
-        cases = {
-            "the count is missing": {},
-            "the count is unreadable": {"new_lines_to_cover": ""},
-            "one line to cover": {"new_lines_to_cover": "1"},
-            "lines to cover under new_lines only": {"new_lines": "0"},
-        }
-        for case, changes in cases.items():
-            with self.subTest(case=case):
-                failed = [d for passed, d in self.without("new_coverage", **changes) if not passed]
-                self.assertEqual(["new_coverage missing (at least 95.0)"], failed)
-        failed = [d for passed, d in self.without(new_lines_to_cover="1", new_coverage="94.9") if not passed]
-        self.assertEqual(["new_coverage 94.9 (at least 95.0)"], failed)
-
-    def test_new_duplication_is_required_when_the_count_is_missing_or_not_0(self):
-        for changes in ({}, {"new_lines": "3"}, {"new_lines_to_cover": "0"}):
+    def test_new_duplication_is_required_when_the_count_is_missing_unreadable_or_not_0(self):
+        for changes in ({}, {"new_lines": ""}, {"new_lines": "3"}):
             with self.subTest(changes=changes):
-                failed = [d for passed, d in self.without("new_duplicated_lines_density", **changes) if not passed]
+                failed = failures(self.without("new_duplicated_lines_density", **changes))
                 self.assertEqual(["new_duplicated_lines_density missing (below 1.0)"], failed)
 
-    def test_no_count_exempts_the_overall_criteria(self):
-        failed = [d for passed, d in self.without("coverage", "duplicated_lines_density", new_lines_to_cover="0",
-                                                  new_lines="0") if not passed]
-        self.assertEqual(["coverage missing (at least 95.0)", "duplicated_lines_density missing (below 1.0)"], failed)
+    def test_no_count_exempts_the_overall_duplication(self):
+        self.assertEqual(["duplicated_lines_density missing (below 1.0)"],
+                         failures(self.without("duplicated_lines_density", new_lines="0")))
 
 
 class CheckTest(unittest.TestCase):
@@ -162,7 +152,7 @@ class CheckTest(unittest.TestCase):
             urllib.parse.urlsplit("https://sonar.example.invalid"), "analysis-token", "read-token", PROJECT,
         )
         self.request = self.enterContext(patch.object(sonar_badges, "request", side_effect=self.response))
-        self.task = {
+        self.task: dict[str, object] = {
             "id": "task", "type": "REPORT", "analysisId": "analysis", "status": "SUCCESS",
             "componentKey": PROJECT, "warningCount": 0, "warnings": [],
         }
@@ -176,6 +166,7 @@ class CheckTest(unittest.TestCase):
         self.calls = []
 
     def response(self, base, path, token, *, params, accept="application/json"):
+        self.assertEqual(("https://sonar.example.invalid", "application/json"), (base, accept))
         self.calls.append(path)
         match path:
             case "api/ce/task":
@@ -190,7 +181,7 @@ class CheckTest(unittest.TestCase):
                 return {"queue": self.queue, "current": {"analysisId": "analysis", "status": "SUCCESS"}}
             case "api/measures/component":
                 self.assertEqual("read-token", token)
-                self.assertEqual(list(criteria.METRICS) + ["new_lines_to_cover", "new_lines"],
+                self.assertEqual(list(criteria.METRICS) + ["new_lines"],
                                  params["metricKeys"].split(","))
                 return {"component": {"key": PROJECT, "measures": self.measures}}
             case "api/hotspots/search" if params.get("status") == "REVIEWED":
@@ -211,11 +202,11 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(list(criteria.EXCLUSION_SETTINGS), params["keys"].split(","))
                 return self.settings
             case _:
-                self.fail(f"Unexpected endpoint {path}")
+                raise self.failureException(f"Unexpected endpoint {path}")
 
     def test_the_measures_of_the_current_analysis_are_judged_between_two_confirmations(self):
         results = criteria.check(self.sonar, "task", SHA)
-        self.assertTrue(all(passed for passed, _ in results), results)
+        self.assertEqual([], failures(results))
         self.assertEqual(
             ["api/ce/task", "api/project_analyses/search", "api/ce/component", "api/measures/component",
              "api/hotspots/search", "api/issues/search", "api/hotspots/search", "api/settings/values",
@@ -266,7 +257,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(["analysis_warnings missing (exactly 0)"], self.failed_check())
 
     def failed_check(self):
-        return [d for passed, d in criteria.check(self.sonar, "task", SHA) if not passed]
+        return failures(criteria.check(self.sonar, "task", SHA))
 
     def test_issues_resolved_by_hand_fail(self):
         self.resolved = {"total": 3, "paging": {"pageIndex": 1, "pageSize": 1, "total": 3}, "issues": [{"key": "i"}]}
@@ -339,30 +330,30 @@ class CheckTest(unittest.TestCase):
 
     def test_new_code_measures_are_read_from_their_period(self):
         self.measures = [
-            {"metric": metric, "period": {"index": 1, "value": "94.9" if metric == "new_coverage" else value}}
+            {"metric": metric, "period": {"index": 1, "value": "1.5" if metric == "new_duplicated_lines_density" else value}}
             if metric.startswith("new_") else {"metric": metric, "value": value}
             for metric, value in MEASURES.items()
         ]
         self.measures.append({"metric": "new_lines", "periods": [{"index": 1, "value": "12"}]})
         self.measures.append({"metric": "ncloc"})
-        failed = [description for passed, description in criteria.check(self.sonar, "task", SHA) if not passed]
-        self.assertEqual(["new_coverage 94.9 (at least 95.0)"], failed)
+        results = criteria.check(self.sonar, "task", SHA)
+        self.assertEqual(["new_duplicated_lines_density 1.5 (below 1.0)"], failures(results))
+        self.assertIn((None, "new_coverage 99.6 (not judged)"), results)
 
     def test_empty_new_code_reported_by_period_passes_as_not_applicable(self):
-        self.measures = [m for m in self.measures if m["metric"] not in ("new_coverage", "new_duplicated_lines_density")]
-        self.measures += [{"metric": "new_lines_to_cover", "period": {"index": 1, "value": "0"}},
-                          {"metric": "new_lines", "period": {"index": 1, "value": "0"}}]
+        self.measures = [m for m in self.measures if m["metric"] != "new_duplicated_lines_density"]
+        self.measures.append({"metric": "new_lines", "period": {"index": 1, "value": "0"}})
         results = criteria.check(self.sonar, "task", SHA)
-        self.assertTrue(all(passed for passed, _ in results), results)
-        self.assertIn((True, "new_coverage not applicable (new_lines_to_cover 0)"), results)
+        self.assertEqual([], failures(results))
+        self.assertIn((True, "new_duplicated_lines_density not applicable (new_lines 0)"), results)
 
-        self.measures[-2] = {"metric": "new_lines_to_cover", "period": {"index": 1, "value": "1"}}
-        failed = [d for passed, d in criteria.check(self.sonar, "task", SHA) if not passed]
-        self.assertEqual(["new_coverage missing (at least 95.0)"], failed)
+        self.measures[-1] = {"metric": "new_lines", "period": {"index": 1, "value": "1"}}
+        self.assertEqual(["new_duplicated_lines_density missing (below 1.0)"],
+                         failures(criteria.check(self.sonar, "task", SHA)))
 
     def test_security_hotspots_to_review_are_counted_for_the_project(self):
         self.hotspots = {"paging": {"pageIndex": 1, "pageSize": 1, "total": 2}, "hotspots": [{"key": "h"}]}
-        failed = [d for passed, d in criteria.check(self.sonar, "task", SHA) if not passed]
+        failed = failures(criteria.check(self.sonar, "task", SHA))
         self.assertEqual(["security_hotspots_to_review 2 (exactly 0)"], failed)
 
     def test_an_unreported_hotspot_count_fails_and_no_measure_stands_in_for_it(self):
@@ -370,7 +361,7 @@ class CheckTest(unittest.TestCase):
         for answer in ({}, {"paging": None}, {"paging": {}}, {"paging": {"total": "0"}}, {"paging": {"total": False}}):
             with self.subTest(answer=answer):
                 self.hotspots = answer
-                failed = [d for passed, d in criteria.check(self.sonar, "task", SHA) if not passed]
+                failed = failures(criteria.check(self.sonar, "task", SHA))
                 self.assertEqual(["security_hotspots_to_review missing (exactly 0)"], failed)
 
     def test_a_task_of_another_project_or_without_an_analysis_fails(self):
@@ -431,10 +422,11 @@ class CommandTest(unittest.TestCase):
             "SONAR_TOKEN": "analysis-token",
         }, clear=False))
         os.environ.pop("SONAR_READ_TOKEN", None)
-        self.results = [(True, "coverage 96.5 (at least 95.0)")]
+        self.results = [(None, "coverage 41.5 (not judged)"), (True, "duplicated_lines_density 0.4 (below 1.0)")]
         self.check = self.enterContext(patch.object(criteria, "check", side_effect=lambda *args: self.results))
 
-    def run_command(self, *argv):
+    @staticmethod
+    def run_command(*argv):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = criteria.run(list(argv))
@@ -442,17 +434,18 @@ class CommandTest(unittest.TestCase):
 
     def test_passing_measures_exit_0_and_are_listed(self):
         code, out, err = self.run_command("--project", PROJECT, "--task-id", "task-1", "--revision", SHA)
-        self.assertEqual((0, "PASS coverage 96.5 (at least 95.0)\n", ""), (code, out, err))
+        self.assertEqual((0, "INFO coverage 41.5 (not judged)\nPASS duplicated_lines_density 0.4 (below 1.0)\n", ""),
+                         (code, out, err))
         sonar, task_id, sha = self.check.call_args.args
         self.assertEqual(("task-1", SHA, PROJECT), (task_id, sha, sonar.project))
         self.assertEqual(("analysis-token", "analysis-token"), (sonar.analysis_token, sonar.read_token))
 
     def test_a_failing_criterion_exits_1_and_names_it(self):
         os.environ["SONAR_READ_TOKEN"] = "read-token"
-        self.results = [(True, "coverage 96.5 (at least 95.0)"), (False, "new_coverage 94.9 (at least 95.0)")]
+        self.results = [(None, "coverage 41.5 (not judged)"), (False, "duplicated_lines_density 1.5 (below 1.0)")]
         code, out, err = self.run_command("--project", PROJECT, "--task-id", "task-1", "--revision", SHA)
         self.assertEqual(1, code)
-        self.assertIn("FAIL new_coverage 94.9 (at least 95.0)", out)
+        self.assertIn("FAIL duplicated_lines_density 1.5 (below 1.0)", out)
         self.assertIn("does not meet the quality criteria", err)
         self.assertEqual("read-token", self.check.call_args.args[0].read_token)
 

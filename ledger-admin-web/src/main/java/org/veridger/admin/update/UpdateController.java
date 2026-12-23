@@ -4,10 +4,10 @@ package org.veridger.admin.update;
 
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.domain.value.OwnerIdentity;
 
@@ -25,9 +25,8 @@ public class UpdateController {
     }
 
     @GetMapping("/updates")
-    String page(Model model) {
-        model.addAttribute("update", updates.inspect());
-        return "updates";
+    ModelAndView page() {
+        return new ModelAndView("updates", "update", updates.inspect());
     }
 
     @GetMapping(path = "/updates/status", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -37,8 +36,8 @@ public class UpdateController {
     }
 
     @PostMapping("/updates/apply")
-    String apply(OwnerIdentity actor, RedirectAttributes flash) {
+    ModelAndView apply(OwnerIdentity actor, RedirectAttributes flash) {
         UpdateMessages.after(flash, updates.startApplyLatest(actor));
-        return "redirect:/updates";
+        return new ModelAndView("redirect:/updates");
     }
 }

@@ -2,7 +2,9 @@
 
 package org.veridger.cli;
 
+import java.io.Serial;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A command was refused. The three permitted kinds decide the exit code in {@link CliErrorTranslator}; the arguments are
@@ -10,12 +12,13 @@ import java.util.List;
  */
 public abstract sealed class CliException extends RuntimeException permits UsageException, FailureException, OperatorStepException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     private final ErrorKey code;
     private final String[] arguments;
 
-    CliException(ErrorKey code, Throwable cause, String[] arguments) {
+    CliException(ErrorKey code, @Nullable Throwable cause, String[] arguments) {
         super(code.name(), cause);
         this.code = code;
         this.arguments = arguments.clone();

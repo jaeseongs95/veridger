@@ -1,4 +1,7 @@
 plugins {
+    // the tests use the test PostgreSQL instance
+    id("veridger.database-tests")
+    id("veridger.mutation-tests")
     `java-test-fixtures`
 }
 
@@ -17,17 +20,38 @@ dependencies {
     // YAML reader and writer (Jackson 3, Boot BOM) of the driver registration file that the admin web and the CLI write.
     api("tools.jackson.dataformat:jackson-dataformat-yaml")
 
+    // The tests by size, each suite with what it needs:
+    //  - src/test (small): the driver loader and registrar on fake drivers, the SQL splitter and the probes of plain values, without
+    //    the database and without Spring;
+    //  - src/integrationTest: the repositories, the migration and the driver on the test PostgreSQL instance, in databases copied from
+    //    the migrated template of the test platform (its feature "database");
+    //  - src/processTest: the zone of a child JVM;
+    //  - src/repositoryScanTest: the architecture rules and the rules of the SQL text of the schema files and the sources.
+    for (suite in listOf("testImplementation", "integrationTestImplementation", "processTestImplementation",
+        "repositoryScanTestImplementation")) {
+        suite(project(":ledger-test-platform"))
+    }
     testImplementation(testFixtures(project(":ledger-domain")))
     testImplementation(testFixtures(project(":ledger-files")))
+    // Mockito for the fakes of the JDBC interfaces (a connection, a driver) in the tests of the driver code; the starter brings it
+    // with the versions of the Boot BOM
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+
+    integrationTestImplementation(project(":ledger-test-platform")) {
+        capabilities {
+            requireCapability("org.veridger:ledger-test-platform-database")
+        }
+    }
+    integrationTestImplementation(testFixtures(project(":ledger-database")))
+    integrationTestImplementation(testFixtures(project(":ledger-domain")))
+    integrationTestImplementation(testFixtures(project(":ledger-files")))
+    integrationTestImplementation("org.springframework.boot:spring-boot-starter-test")
     // The test slices of Spring Boot 4 are modules of their own (version from the Boot BOM): @JdbcTest and @DataJdbcTest
-    // for the repository tests, on the local PostgreSQL instance (see the test fixtures below).
-    testImplementation("org.springframework.boot:spring-boot-starter-jdbc-test")
-    testImplementation("org.springframework.boot:spring-boot-starter-data-jdbc-test")
-    // JSON test data is written as records and serialised with Jackson 3 (Boot BOM)
-    testImplementation("tools.jackson.core:jackson-databind")
-    // ArchUnit: not in the Boot BOM, see gradle/libs.versions.toml
-    testImplementation(libs.archunit)
+    // for the repository tests, on a database copied from the template (see the test fixtures below).
+    integrationTestImplementation("org.springframework.boot:spring-boot-starter-jdbc-test")
+    integrationTestImplementation("org.springframework.boot:spring-boot-starter-data-jdbc-test")
+    // JSON test data is written as records and serialized with Jackson 3 (Boot BOM)
+    integrationTestImplementation("tools.jackson.core:jackson-databind")
 }
 
 // The test database support: the settings, the connection pools and the schema per test on the local PostgreSQL instance,
@@ -44,6 +68,29 @@ dependencies {
     testFixturesImplementation("tools.jackson.core:jackson-databind")
 }
 
-tasks.test {
+// The fake drivers and the driver loaders of the small tests are used by the integration tests of the driver as well.
+sourceSets.named("integrationTest") {
+    compileClasspath += sourceSets.test.get().output
+    runtimeClasspath += sourceSets.test.get().output
+}
+
+// the file protection of ledger-files looks up Windows accounts through its native boundary
+tasks.withType<Test>().configureEach {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
+
+// the documented table of the indexes is compared with the schema files
+tasks.named<Test>("repositoryScanTest") {
+    inputs.files(fileTree("../docs") { include("database-indexes*.md") })
+        .withPropertyName("indexDocuments").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+// The mutations are made in the logic of the driver, the schema migration, the JDBC configuration and the time conversion; the
+// repositories are mostly SQL text, which the integration tests prove against the database and a mutation of Java code does not
+// reach. PIT is set up only when a pitest task is asked for.
+pluginManager.withPlugin("info.solidsoft.pitest") {
+    configure<info.solidsoft.gradle.pitest.PitestPluginExtension> {
+        targetClasses.set(setOf("org.veridger.database.driver.*", "org.veridger.database.schema.*", "org.veridger.database.jdbc.*",
+            "org.veridger.database.time.*"))
+    }
 }

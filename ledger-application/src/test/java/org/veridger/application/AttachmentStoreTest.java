@@ -26,13 +26,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.SegmentCipher;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.application.support.StoreFixture.Written;
 import org.veridger.application.support.StoredFiles;
-import org.veridger.application.support.Uploads;
+import org.veridger.application.support.UploadBodies;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
@@ -46,6 +48,7 @@ import org.veridger.files.FileModes;
  * folder, with the real storage, cipher and key components and no database. The files are changed on the disk the way an attacker or a
  * failing disk would change them, and the read has to report the damage and return no page.
  */
+@VeridgerKind("UNIT")
 class AttachmentStoreTest {
 
     private static final int PAGE = AttachmentProperties.CHUNK_BYTES;
@@ -65,7 +68,7 @@ class AttachmentStoreTest {
     }
 
     private Written threeChunks() {
-        return fixture.write(fixture.keyId(), Uploads.body(100, 1), Uploads.body(200, 2), Uploads.body(50, 3));
+        return fixture.write(fixture.keyId(), UploadBodies.body(100, 1), UploadBodies.body(200, 2), UploadBodies.body(50, 3));
     }
 
     private void assertCorrupted(Written written) {
@@ -96,6 +99,7 @@ class AttachmentStoreTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-004
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1319")
     @Test
     @DisplayName("ATA-004: the file as it was written reads back whole")
     void ata004_theUntouchedFileReads() {
@@ -105,6 +109,7 @@ class AttachmentStoreTest {
         assertThat(store.verify(written.key(), written.keyId()).sha256()).isEqualTo(Sha256.ofBytes(written.plain()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1315")
     @Test
     @DisplayName("ATA-004: one changed byte of a ciphertext, of a tag, of an IV or of a length prefix is ARTIFACT_CORRUPTED")
     void ata004_aChangedByteIsCorrupted() {
@@ -126,6 +131,7 @@ class AttachmentStoreTest {
                 .isEqualTo(written.plain());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1314")
     @Test
     @DisplayName("ATA-004: two segments of different sizes swapped, and two of the same size swapped, are ARTIFACT_CORRUPTED")
     void ata004_swappedSegmentsAreCorrupted() {
@@ -134,13 +140,14 @@ class AttachmentStoreTest {
         StoredFiles.replace(fixture.fileOf(different.key()), joined(segments, 1, 0, 2, 3));
         assertCorrupted(different);
 
-        Written same = fixture.write(fixture.keyId(), Uploads.body(100, 4), Uploads.body(100, 5), Uploads.body(50, 6));
+        Written same = fixture.write(fixture.keyId(), UploadBodies.body(100, 4), UploadBodies.body(100, 5), UploadBodies.body(50, 6));
         List<byte[]> equal = StoredFiles.segments(StoredFiles.readAll(fixture.fileOf(same.key())));
         assertThat(equal.get(0)).hasSameSizeAs(equal.get(1));
         StoredFiles.replace(fixture.fileOf(same.key()), joined(equal, 1, 0, 2, 3));
         assertCorrupted(same);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1316")
     @Test
     @DisplayName("ATA-004: a cut tail (with the end mark segment, without it, in the middle of a segment, the whole file) and a removed end mark are ARTIFACT_CORRUPTED")
     void ata004_aCutTailIsCorrupted() {
@@ -162,6 +169,7 @@ class AttachmentStoreTest {
         assertCorrupted(written);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1313")
     @Test
     @DisplayName("ATA-004: a page that covers only an early segment is not returned when a later segment is damaged (the lengths are followed to the end mark)")
     void ata004_aDamagedTailFailsAnEarlyPageToo() {
@@ -178,11 +186,12 @@ class AttachmentStoreTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-005
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1321")
     @Test
     @DisplayName("ATA-005: the file of another attachment put under the name fails the tag (the storage key is in the AAD)")
     void ata005_theFileOfAnotherAttachmentUnderTheNameIsCorrupted() {
-        Written a = fixture.write(fixture.keyId(), Uploads.body(100, 10), Uploads.body(100, 11));
-        Written b = fixture.write(fixture.keyId(), Uploads.body(100, 12), Uploads.body(100, 13));
+        Written a = fixture.write(fixture.keyId(), UploadBodies.body(100, 10), UploadBodies.body(100, 11));
+        Written b = fixture.write(fixture.keyId(), UploadBodies.body(100, 12), UploadBodies.body(100, 13));
         byte[] fileOfB = StoredFiles.readAll(fixture.fileOf(b.key()));
 
         StoredFiles.replace(fixture.fileOf(a.key()), fileOfB);
@@ -193,6 +202,7 @@ class AttachmentStoreTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-006
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1324")
     @Test
     @DisplayName("ATA-006: the name is 32 hex characters in a two-character folder, with no extension and nothing of the file; the bytes hold no run of 8 plain bytes")
     void ata006_nothingOfTheFileShowsOnTheDisk() throws IOException {
@@ -219,20 +229,21 @@ class AttachmentStoreTest {
             byte[] run = Arrays.copyOfRange(sentence, start, start + 8);
             assertThat(StoredFiles.indexOf(raw, run)).as("run at %d is not in the file", start).isEqualTo(-1);
         }
-        assertThat(StoredFiles.indexOf(raw, Uploads.NAME.getBytes(StandardCharsets.UTF_8))).isEqualTo(-1);
+        assertThat(StoredFiles.indexOf(raw, UploadBodies.NAME.getBytes(StandardCharsets.UTF_8))).isEqualTo(-1);
     }
 
     // ------------------------------------------------------------------------------------------------ ATA-027
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1325")
     @Test
     @DisplayName("ATA-027: chunks of 10, 300 and 7 bytes are three segments of 4 + 12 + n + 16 bytes and the end mark; the 4-byte prefix is the length of what follows")
     void ata027_theSegmentsHaveTheirLengthPrefix() {
-        Written written = fixture.write(fixture.keyId(), Uploads.body(10, 21), Uploads.body(300, 22), Uploads.body(7, 23));
+        Written written = fixture.write(fixture.keyId(), UploadBodies.body(10, 21), UploadBodies.body(300, 22), UploadBodies.body(7, 23));
 
         byte[] raw = StoredFiles.readAll(fixture.fileOf(written.key()));
         List<byte[]> segments = StoredFiles.segments(raw);
         assertThat(segments).extracting(segment -> segment.length).containsExactly(4 + 12 + 10 + 16, 4 + 12 + 300 + 16,
-                4 + 12 + 7 + 16, 4 + 12 + 0 + 16);
+                4 + 12 + 7 + 16, 4 + 12 + 16);
         for (byte[] segment : segments) {
             assertThat(ByteBuffer.wrap(segment).getInt()).as("the prefix is big endian and counts what follows it")
                     .isEqualTo(segment.length - 4);
@@ -241,10 +252,11 @@ class AttachmentStoreTest {
         assertThat(SegmentCipher.OVERHEAD).isEqualTo(32);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1318")
     @Test
     @DisplayName("ATA-027: the body is read back in pages of other sizes than the chunks, and from offsets inside and on the boundaries of the segments")
     void ata027_anyPageSizeReadsTheBodyBack() {
-        Written written = fixture.write(fixture.keyId(), Uploads.body(10, 21), Uploads.body(300, 22), Uploads.body(7, 23));
+        Written written = fixture.write(fixture.keyId(), UploadBodies.body(10, 21), UploadBodies.body(300, 22), UploadBodies.body(7, 23));
         byte[] plain = written.plain();
 
         for (int pageBytes : new int[] {1, 7, 10, 13, 64, 100, 310, 317, 1000, PAGE}) {
@@ -269,12 +281,13 @@ class AttachmentStoreTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-029 (the store)
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1320")
     @Test
     @DisplayName("ATA-029: while the byte past the end is locked by another channel the append answers ARTIFACT_BUSY at once; after the lock is released the same chunk is appended")
     void ata029_aHeldLockMakesTheAppendBusy() throws IOException {
         StorageKey key = fixture.storageKeys().next();
-        byte[] first = Uploads.body(100, 31);
-        byte[] second = Uploads.body(100, 32);
+        byte[] first = UploadBodies.body(100, 31);
+        byte[] second = UploadBodies.body(100, 32);
         long stored = store.append(key, fixture.keyId(), 0, 0, first, Sha256.ofBytes(first));
         Path file = fixture.fileOf(key);
 
@@ -292,10 +305,11 @@ class AttachmentStoreTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-031 (the store)
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1322")
     @Test
     @DisplayName("ATA-031: a body written with key A is written again with key B under a new name; it reads with the same plain SHA-256 and the old file is untouched")
     void ata031_rekeyWritesANewFile() throws IOException {
-        Written old = fixture.write(fixture.keyId(), Uploads.body(100, 41), Uploads.body(250, 42), Uploads.body(9, 43));
+        Written old = fixture.write(fixture.keyId(), UploadBodies.body(100, 41), UploadBodies.body(250, 42), UploadBodies.body(9, 43));
         String keyB = fixture.newKey();
         StorageKey fresh = fixture.storageKeys().next();
         byte[] oldBytes = StoredFiles.readAll(fixture.fileOf(old.key()));
@@ -313,10 +327,11 @@ class AttachmentStoreTest {
         assertThat(listed).containsExactlyInAnyOrder(old.key(), fresh);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1317")
     @Test
     @DisplayName("ATA-031: a rekey of a file that does not pass leaves no new file behind")
     void ata031_aRekeyOfADamagedFileLeavesNothing() {
-        Written old = fixture.write(fixture.keyId(), Uploads.body(100, 44), Uploads.body(50, 45));
+        Written old = fixture.write(fixture.keyId(), UploadBodies.body(100, 44), UploadBodies.body(50, 45));
         String keyB = fixture.newKey();
         StorageKey fresh = fixture.storageKeys().next();
         List<byte[]> segments = StoredFiles.segments(StoredFiles.readAll(fixture.fileOf(old.key())));
@@ -329,14 +344,15 @@ class AttachmentStoreTest {
         assertThat(Files.exists(fixture.fileOf(fresh))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1323")
     @Test
-    @DisplayName("AttachmentStore.Page and UploadCommands.Page compare byte[] by content in equals/hashCode/toString")
+    @DisplayName("AttachmentStore.Page and UploadCommands.Page compare byte[] by content in equals/hashCode, and their text names the number of bytes, never the bytes")
     void pageRecordsUseContentEquality() {
         AttachmentStore.Page sp1 = new AttachmentStore.Page(new byte[] {1, 2, 3}, 0L, 3L);
         AttachmentStore.Page sp2 = new AttachmentStore.Page(new byte[] {1, 2, 3}, 0L, 3L);
         AttachmentStore.Page sp3 = new AttachmentStore.Page(new byte[] {1, 2, 4}, 0L, 3L);
         assertThat(sp1).isEqualTo(sp2).hasSameHashCodeAs(sp2).isNotEqualTo(sp3);
-        assertThat(sp1.toString()).contains("[1, 2, 3]");
+        assertThat(sp1.toString()).contains("data=3 bytes").doesNotContain("1, 2, 3");
 
         var up1 = new org.veridger.application.attachment.UploadCommands.Page(
                 "att-1", 0, 0L, 3L, 3, new byte[] {9, 8}, "text/plain", "a.txt");
@@ -345,6 +361,6 @@ class AttachmentStoreTest {
         var up3 = new org.veridger.application.attachment.UploadCommands.Page(
                 "att-1", 0, 0L, 3L, 3, new byte[] {9, 7}, "text/plain", "a.txt");
         assertThat(up1).isEqualTo(up2).hasSameHashCodeAs(up2).isNotEqualTo(up3);
-        assertThat(up1.toString()).contains("[9, 8]", "a.txt");
+        assertThat(up1.toString()).contains("data=2 bytes", "a.txt").doesNotContain("9, 8");
     }
 }

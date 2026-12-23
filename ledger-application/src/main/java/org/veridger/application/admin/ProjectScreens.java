@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectService.ActiveCommand;
 import org.veridger.application.admin.ProjectService.DefaultCommand;
 import org.veridger.application.admin.ProjectService.EditCommand;
@@ -17,12 +18,12 @@ import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.model.ProjectAttrValue;
 import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.workrule.WorkRuleText;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
@@ -55,7 +56,7 @@ public class ProjectScreens {
         }
 
         /** The values the form shows first: the typed ones after a refusal, else the default of the definition. */
-        public List<String> initial(Map<String, List<String>> typed) {
+        public List<String> initial(@Nullable Map<String, List<String>> typed) {
             if (typed != null && typed.containsKey(def.name())) {
                 return typed.get(def.name());
             }
@@ -82,12 +83,6 @@ public class ProjectScreens {
     private final WorkRuleReadService workRules;
 
     public ProjectScreens(ChoiceLists choices, ProjectService projects, ProjectAttributeService attributes,
-            CommonCodeService codes, JsonMapper json) {
-        this(choices, projects, attributes, codes, json, null);
-    }
-
-    @Autowired
-    public ProjectScreens(ChoiceLists choices, ProjectService projects, ProjectAttributeService attributes,
             CommonCodeService codes, JsonMapper json, WorkRuleReadService workRules) {
         this.choices = choices;
         this.projects = projects;
@@ -109,7 +104,7 @@ public class ProjectScreens {
         }
         java.util.Set<String> seen = new java.util.LinkedHashSet<>();
         for (String name : names) {
-            if (name == null || name.isBlank() || !seen.add(name.strip())) {
+            if (name.isBlank() || !seen.add(name.strip())) {
                 continue;
             }
             String attr = name.strip();
@@ -183,13 +178,13 @@ public class ProjectScreens {
 
     private String titleOf(String id) {
         return choices.projects().stream().filter(project -> Objects.equals(project.id(), id))
-                .map(project -> project.title()).findFirst().orElse("");
+                .map(ProjectView::title).findFirst().orElse("");
     }
 
-    private Map<String, Object> model(String formKey, Object form) {
+    private Map<String, @Nullable Object> model(@Nullable String formKey, @Nullable Object form) {
         var all = choices.projects();
         long activeCount = all.stream().filter(ProjectView::active).count();
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("projects", all);
         model.put("activeProjectCount", activeCount);
         model.put("inactiveProjectCount", all.size() - activeCount);
@@ -204,10 +199,8 @@ public class ProjectScreens {
         stored.forEach((id, attrs) -> attrJson.put(id, json.writeValueAsString(storedValues(attrs))));
         model.put("projectAttrJson", attrJson);
         Map<String, Integer> unackedCounts = new LinkedHashMap<>();
-        if (workRules != null) {
-            for (ProjectView p : all) {
-                unackedCounts.put(p.id(), workRules.unackedAuthorCount(p.id()));
-            }
+        for (ProjectView p : all) {
+            unackedCounts.put(p.id(), workRules.unackedAuthorCount(p.id()));
         }
         model.put("projectUnackedCounts", unackedCounts);
         model.put("minWorkRuleHookVersion", WorkRuleText.MIN_HOOK_VERSION);
@@ -242,7 +235,7 @@ public class ProjectScreens {
     private static Map<String, Object> storedValues(ProjectAttributes attrs) {
         Map<String, Object> values = new LinkedHashMap<>();
         for (ProjectAttrDef def : attrs.definitions()) {
-            List<String> stored = attrs.storedOf(def.name()).stream().map(v -> v.display()).toList();
+            List<String> stored = attrs.storedOf(def.name()).stream().map(ProjectAttrValue::display).toList();
             values.put(def.name(), stored.isEmpty() && def.defaultValue() != null ? List.of(def.defaultValue()) : stored);
             attrs.mainCode(def.name()).ifPresent(main -> values.put(def.name() + ".main", main));
         }

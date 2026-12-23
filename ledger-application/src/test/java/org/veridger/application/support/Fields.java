@@ -5,6 +5,7 @@ package org.veridger.application.support;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.FieldsInput;
 import org.veridger.domain.value.Patch;
 
@@ -22,7 +23,7 @@ public final class Fields {
     private Fields() {
     }
 
-    public static FieldsInput of(Map<String, String> raw) {
+    public static FieldsInput of(Map<String, ? extends @Nullable String> raw) {
         for (String key : raw.keySet()) {
             if (!KEYS.contains(key)) {
                 throw new IllegalArgumentException("not a key of FieldsInput: " + key);
@@ -51,13 +52,13 @@ public final class Fields {
                 patch(raw, "milestone_id"));
     }
 
-    public static FieldsInput of(String key, String value) {
-        Map<String, String> one = new HashMap<>();
+    public static FieldsInput of(String key, @Nullable String value) {
+        Map<String, @Nullable String> one = new HashMap<>();
         one.put(key, value);
         return of(one);
     }
 
-    private static Patch<String> patch(Map<String, String> raw, String key) {
+    private static @Nullable Patch<String> patch(Map<String, ? extends @Nullable String> raw, String key) {
         return raw.containsKey(key) ? Patch.set(raw.get(key)) : null;
     }
 }

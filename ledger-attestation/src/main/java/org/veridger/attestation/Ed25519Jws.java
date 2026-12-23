@@ -3,21 +3,19 @@
 package org.veridger.attestation;
 
 import java.nio.charset.StandardCharsets;
-import java.security.InvalidKeyException;
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
-import java.security.Signature;
-import java.security.SignatureException;
 import java.security.interfaces.EdECPublicKey;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Pure JDK Ed25519 JSON Web Signature (RFC 8032 / RFC 8037 {@code EdDSA}) compact serialization primitive.
@@ -38,8 +36,6 @@ public final class Ed25519Jws {
         0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00
     };
     private static final int RAW_PUBLIC_KEY_BYTES = 32;
-    private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
-    private static final Base64.Decoder URL_DECODER = Base64.getUrlDecoder();
 
     private Ed25519Jws() {
     }
@@ -54,7 +50,7 @@ public final class Ed25519Jws {
     public interface KeyLookup {
 
         /** Returns the public key to verify against, or {@code null} when unknown, retired or the header is refused. */
-        PublicKey resolve(byte[] headerBytes);
+        @Nullable PublicKey resolve(byte[] headerBytes);
     }
 
     /** Verified compact JWS header and payload bytes after Ed25519 signature verification succeeded. */
@@ -103,7 +99,7 @@ public final class Ed25519Jws {
     }
 
     /** Quick structural check whether a bearer token string has compact three-part JWS form ({@code a.b.c}). */
-    public static boolean looksLikeCompactJws(String token) {
+    public static boolean looksLikeCompactJws(@Nullable String token) {
         if (token == null || token.isEmpty() || token.length() > MAX_COMPACT_LENGTH) {
             return false;
         }
@@ -123,16 +119,18 @@ public final class Ed25519Jws {
         Objects.requireNonNull(headerJson, "headerJson");
         Objects.requireNonNull(payloadJson, "payloadJson");
         Objects.requireNonNull(privateKey, "privateKey");
-        String signingInput = URL_ENCODER.encodeToString(headerJson) + "." + URL_ENCODER.encodeToString(payloadJson);
-        byte[] signatureBytes = signAscii(signingInput, privateKey);
-        return signingInput + "." + URL_ENCODER.encodeToString(signatureBytes);
+        String signingInput = Ed25519.encode(headerJson) + "." + Ed25519.encode(payloadJson);
+        byte[] signatureBytes = Ed25519.sign(signingInput.getBytes(StandardCharsets.US_ASCII), privateKey);
+        return signingInput + "." + Ed25519.encode(signatureBytes);
     }
 
     /**
      * Parses and verifies a compact JWS string. Rejects padded or non-canonical base64url segments, wrong signature
-     * lengths, unknown keys, and invalid Ed25519 signatures.
+     * lengths, unknown keys, keys that are not Ed25519 public keys, and invalid Ed25519 signatures.
      *
-     * @throws AttestationException with {@code MALFORMED} or {@code SIGNATURE_INVALID}
+     * @throws AttestationException {@code MALFORMED} when the text is no canonical compact JWS, {@code SIGNATURE_INVALID} when
+     *     the lookup knows no key for the header or the signature does not match, {@code KEY_INVALID} when the key the lookup
+     *     gives is no Ed25519 public key
      */
     public static Verified verify(String compact, KeyLookup keys) {
         Objects.requireNonNull(keys, "keys");
@@ -145,9 +143,9 @@ public final class Ed25519Jws {
         String payloadSegment = compact.substring(first + 1, second);
         String signatureSegment = compact.substring(second + 1);
 
-        byte[] headerBytes = decodeCanonicalUrl(headerSegment);
-        byte[] payloadBytes = decodeCanonicalUrl(payloadSegment);
-        byte[] signatureBytes = decodeCanonicalUrl(signatureSegment);
+        byte[] headerBytes = decodeSegment(headerSegment);
+        byte[] payloadBytes = decodeSegment(payloadSegment);
+        byte[] signatureBytes = decodeSegment(signatureSegment);
         if (signatureBytes.length != SIGNATURE_BYTES) {
             throw new AttestationException(AttestationException.Reason.MALFORMED);
         }
@@ -157,9 +155,7 @@ public final class Ed25519Jws {
             throw new AttestationException(AttestationException.Reason.SIGNATURE_INVALID);
         }
         byte[] signingInput = compact.substring(0, second).getBytes(StandardCharsets.US_ASCII);
-        if (!verifyBytes(signingInput, signatureBytes, key)) {
-            throw new AttestationException(AttestationException.Reason.SIGNATURE_INVALID);
-        }
+        Ed25519.verify(signingInput, signatureBytes, key);
         return new Verified(headerBytes, payloadBytes);
     }
 
@@ -177,14 +173,20 @@ public final class Ed25519Jws {
         }
     }
 
-    /** Decodes a canonical PKCS#8 Ed25519 private key from standard base64. */
-    public static PrivateKey decodePrivateKey(String base64) {
+    /**
+     * Decodes a canonical PKCS#8 Ed25519 private key from exactly the text that {@link #encodePrivateKey} writes: white space
+     * around it is refused as well (the 48 bytes of such a key fill their base64 text, so one key has one text). A caller that
+     * reads the key from a line of a file takes the text out of the line itself.
+     *
+     * @throws AttestationException {@code KEY_INVALID} otherwise
+     */
+    public static PrivateKey decodePrivateKey(@Nullable String base64) {
         if (base64 == null) {
             throw new AttestationException(AttestationException.Reason.KEY_INVALID);
         }
         byte[] der = null;
         try {
-            der = Base64.getDecoder().decode(base64.strip());
+            der = Base64.getDecoder().decode(base64);
             PrivateKey key = KeyFactory.getInstance(ALGORITHM).generatePrivate(new PKCS8EncodedKeySpec(der));
             byte[] reencoded = key.getEncoded();
             try {
@@ -209,6 +211,16 @@ public final class Ed25519Jws {
     }
 
     /**
+     * Checks that {@code privateKey} and {@code publicKey} are one Ed25519 pair (a fixed message signed with the first verifies
+     * with the second), for a key file that holds both and is read back.
+     *
+     * @throws AttestationException {@code KEY_INVALID} when either is no Ed25519 key or the two do not belong together
+     */
+    public static void requirePair(PrivateKey privateKey, PublicKey publicKey) {
+        Ed25519.requirePair(Objects.requireNonNull(privateKey, "privateKey"), Objects.requireNonNull(publicKey, "publicKey"));
+    }
+
+    /**
      * Extracts the raw 32-byte RFC 8037 {@code x} coordinate in unpadded base64url from a canonical Ed25519
      * {@link PublicKey} for OKP JWKS publication ({@code kty: "OKP", crv: "Ed25519"}).
      */
@@ -227,7 +239,7 @@ public final class Ed25519Jws {
             throw new AttestationException(AttestationException.Reason.KEY_INVALID);
         }
         byte[] raw = Arrays.copyOfRange(spki, X509_ED25519_PREFIX.length, spki.length);
-        return URL_ENCODER.encodeToString(raw);
+        return Ed25519.encode(raw);
     }
 
     /** Computes the 32-character lowercase hex key identifier (first 128 bits of the public key SHA-256 fingerprint). */
@@ -235,47 +247,11 @@ public final class Ed25519Jws {
         return PublicKeys.fingerprint(Objects.requireNonNull(key, "key")).substring(0, 32);
     }
 
-    private static byte[] decodeCanonicalUrl(String segment) {
-        if (segment.isEmpty() || segment.indexOf('=') >= 0) {
+    /** A segment of a compact JWS: never empty, and the canonical base64url text of its bytes ({@link Ed25519#decodeCanonical}). */
+    private static byte[] decodeSegment(String segment) {
+        if (segment.isEmpty()) {
             throw new AttestationException(AttestationException.Reason.MALFORMED);
         }
-        byte[] decoded;
-        try {
-            decoded = URL_DECODER.decode(segment);
-        } catch (IllegalArgumentException invalid) {
-            throw new AttestationException(AttestationException.Reason.MALFORMED, invalid);
-        }
-        if (!Objects.equals(URL_ENCODER.encodeToString(decoded), segment)) {
-            throw new AttestationException(AttestationException.Reason.MALFORMED);
-        }
-        return decoded;
-    }
-
-    private static byte[] signAscii(String signingInput, PrivateKey key) {
-        try {
-            Signature signer = Signature.getInstance(ALGORITHM);
-            signer.initSign(key);
-            signer.update(signingInput.getBytes(StandardCharsets.US_ASCII));
-            return signer.sign();
-        } catch (NoSuchAlgorithmException failure) {
-            throw new IllegalStateException("This JDK has no Ed25519 signature", failure);
-        } catch (InvalidKeyException | SignatureException failure) {
-            throw new IllegalArgumentException("The key cannot sign a JWS", failure);
-        }
-    }
-
-    private static boolean verifyBytes(byte[] signingInput, byte[] signatureBytes, PublicKey key) {
-        try {
-            Signature verifier = Signature.getInstance(ALGORITHM);
-            verifier.initVerify(key);
-            verifier.update(signingInput);
-            return verifier.verify(signatureBytes);
-        } catch (NoSuchAlgorithmException failure) {
-            throw new IllegalStateException("This JDK has no Ed25519 signature", failure);
-        } catch (InvalidKeyException failure) {
-            throw new AttestationException(AttestationException.Reason.KEY_INVALID, failure);
-        } catch (SignatureException invalid) {
-            return false;
-        }
+        return Ed25519.decodeCanonical(segment);
     }
 }

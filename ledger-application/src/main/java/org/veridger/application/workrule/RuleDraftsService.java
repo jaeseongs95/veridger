@@ -40,7 +40,7 @@ public class RuleDraftsService {
     private final WorkRulePlanner planner;
     private final WorkRuleReadService readService;
 
-    public RuleDraftsService(WriteGate gate, ProjectRepository projects, WorkRuleReadRepository read,
+    RuleDraftsService(WriteGate gate, ProjectRepository projects, WorkRuleReadRepository read,
             WorkRulePlanner planner, WorkRuleReadService readService) {
         this.gate = gate;
         this.projects = projects;

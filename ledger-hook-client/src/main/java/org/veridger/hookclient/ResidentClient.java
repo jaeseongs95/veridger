@@ -2,7 +2,6 @@
 
 package org.veridger.hookclient;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -10,6 +9,7 @@ import java.net.ConnectException;
 import java.net.HttpRetryException;
 import java.net.HttpURLConnection;
 import java.net.Proxy;
+import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -27,7 +27,8 @@ import java.util.Base64;
  */
 public final class ResidentClient {
 
-    static final String HOST = "127.0.0.1";
+    /** The loopback, the one place that a request goes to; the port of the address follows. */
+    private static final String LOOPBACK = "http://127.0.0.1:";
     private static final String USER = "hook";
     private static final int CONNECT_TIMEOUT_MILLIS = 2_000;
     private static final int UNAUTHORIZED = 401;
@@ -58,9 +59,21 @@ public final class ResidentClient {
         } catch (IOException tooLarge) {
             throw new ResidentException("the call cannot be encoded", tooLarge);
         }
-        byte[] answer = post(address, "/call", body, budget);
+        return post(address, "/call", body, budget, this::answerOf);
+    }
+
+    /**
+     * The answer in the body of a response: a declared length beyond the limit is refused before the body is read, and the body
+     * is decoded as it arrives, each output checked against its own limit, so nothing is cut short and nothing is held twice.
+     */
+    private HookAnswer answerOf(InputStream body, long declaredLength) throws IOException, ResidentException {
         try {
-            return wire.decodeAnswer(new ByteArrayInputStream(answer));
+            return wire.decodeAnswer(body, declaredLength);
+        } catch (Wire.LimitExceededException tooLarge) {
+            throw new ResidentException("the resident hook program sent an answer larger than the client accepts: "
+                    + tooLarge.getMessage(), tooLarge);
+        } catch (SocketException | SocketTimeoutException transport) {
+            throw transport;
         } catch (IOException malformed) {
             throw new ResidentException("the resident hook program sent an answer that is not understood", malformed);
         }
@@ -73,7 +86,17 @@ public final class ResidentClient {
 
     /** {@link #stop(ResidentAddress)} within a budget. */
     void stop(ResidentAddress address, Deadline budget) throws ResidentException {
-        post(address, "/stop", new byte[0], budget);
+        // the status 200 is the whole answer to a stop: the program sends no content with it
+        post(address, "/stop", new byte[0], budget, (_, _) -> Boolean.TRUE);
+    }
+
+    /**
+     * What a request makes of the body of the response of the program once its status is 200, with the length its sender
+     * declared ({@code -1} when none). It sees the bytes only, never the connection: the socket stays with this class.
+     */
+    @FunctionalInterface
+    private interface ResponseReader<T> {
+        T read(InputStream body, long declaredLength) throws IOException, ResidentException;
     }
 
     /**
@@ -81,14 +104,15 @@ public final class ResidentClient {
      * connection is made (the JDK client applies it to the socket then), and a connection over the loopback is made, or
      * refused, at once. The read timeout bounds each read; the program writes its answer in one piece.
      */
-    private byte[] post(ResidentAddress address, String path, byte[] body, Deadline budget) throws ResidentException {
+    private <T> T post(ResidentAddress address, String path, byte[] body, Deadline budget, ResponseReader<T> reader)
+            throws ResidentException {
         long left = budget.remainingMillis(readTimeoutMillis);
         if (left <= 0) {
             throw new ResidentException("the hook call ran out of its time before the resident hook program was asked");
         }
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) URI.create("http://" + HOST + ":" + address.port() + path).toURL()
+            connection = (HttpURLConnection) URI.create(LOOPBACK + address.port() + path).toURL()
                     .openConnection(Proxy.NO_PROXY);
             connection.setRequestMethod("POST");
             connection.setConnectTimeout((int) Math.min(CONNECT_TIMEOUT_MILLIS, left));
@@ -111,7 +135,7 @@ public final class ResidentClient {
                 throw new ResidentException("the resident hook program answered with the status " + status);
             }
             try (InputStream in = connection.getInputStream()) {
-                return in.readNBytes(Wire.MAX_ANSWER_BYTES + 64);
+                return reader.read(in, connection.getContentLengthLong());
             }
         } catch (ConnectException | HttpRetryException unreachable) {
             // a refused connection, or the 401 of the streaming mode: the call was not taken

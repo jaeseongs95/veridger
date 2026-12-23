@@ -6,6 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists.MilestoneFilter;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.read.DateRange;
@@ -50,33 +52,36 @@ public class ListScreens {
      * @param page the page of rows; null when no project is selected, so there is nothing to list
      * @param sessions the sessions that name the authors of the rows, or null when the page loaded none
      */
-    public record ListScreen<T>(ProjectChoice choice, Map<String, Object> data, Page<T> page,
-            List<LedgerSession> sessions) {
+    public record ListScreen<T>(ProjectChoice choice, Map<String, @Nullable Object> data, @Nullable Page<T> page,
+            @Nullable List<LedgerSession> sessions) {
     }
 
     /** The narrowing and the page of the issue list; blank values are absent. */
-    public record IssueRequest(String project, String status, String severity, String category, String owner,
-            String attention, String taskId, String milestone, int limit, String cursor) {
+    public record IssueRequest(@Nullable String project, @Nullable String status, @Nullable String severity,
+            @Nullable String category, @Nullable String owner, @Nullable String attention, @Nullable String taskId,
+            @Nullable String milestone, int limit, @Nullable String cursor) {
     }
 
     /** The narrowing and the page of the specification list. */
-    public record SpecRequest(String project, String status, String priority, String owner, String attention,
-            String milestone, int limit, String cursor) {
+    public record SpecRequest(@Nullable String project, @Nullable String status, @Nullable String priority,
+            @Nullable String owner, @Nullable String attention, @Nullable String milestone, int limit,
+            @Nullable String cursor) {
     }
 
     /** The narrowing and the page of the task list. */
-    public record TaskRequest(String project, String state, String owner, String attention, String milestone,
-            int limit, String cursor) {
+    public record TaskRequest(@Nullable String project, @Nullable String state, @Nullable String owner,
+            @Nullable String attention, @Nullable String milestone, int limit, @Nullable String cursor) {
     }
 
     /** The narrowing and the page of the milestone criteria list. */
-    public record CriterionRequest(String project, String state, String milestone, int limit, String cursor,
-            boolean archived) {
+    public record CriterionRequest(@Nullable String project, @Nullable String state, @Nullable String milestone,
+            int limit, @Nullable String cursor, boolean archived) {
     }
 
     /** The narrowing and the page of the history; an absent project means every project. */
-    public record HistoryRequest(String project, String entity, String entityId, String op, String authorId,
-            String milestone, int limit, String cursor) {
+    public record HistoryRequest(@Nullable String project, @Nullable String entity, @Nullable String entityId,
+            @Nullable String op, @Nullable String authorId, @Nullable String milestone, int limit,
+            @Nullable String cursor) {
     }
 
     private final ChoiceLists choices;
@@ -92,74 +97,74 @@ public class ListScreens {
     }
 
     public ListScreen<IssueItem> issues(IssueRequest request, DateRange dates) {
-        ProjectChoice project = choices.project(request.project());
-        Map<String, Object> data = new LinkedHashMap<>();
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("severities", choices.codes(CodeGroup.ISSUE_SEVERITY));
         data.put("categories", choices.codes(CodeGroup.ISSUE_CATEGORY));
-        if (project.selected() == null) {
-            return new ListScreen<>(project, data, null, null);
-        }
-        MilestoneFilter milestoneFilter = choices.milestoneFilter(project.selected(), request.milestone());
-        putMilestoneFilter(data, milestoneFilter);
-        Page<IssueItem> page = !milestoneFilter.listed() ? emptyPage() : lists.issues(new IssuesQuery(project.selected(), request.status(), request.severity(),
-                request.category(), null, null, request.owner(), request.attention(), request.taskId(), null,
-                request.limit(), request.cursor(), request.milestone()), dates, true);
-        return new ListScreen<>(project, data, page, pageSessions.of(page.items().stream().map(IssueItem::owner)));
+        return itemScreen(request.project(), request.milestone(), data, IssueItem::owner,
+                project -> lists.issues(new IssuesQuery(project, request.status(), request.severity(), request.category(), null,
+                        null, request.owner(), request.attention(), request.taskId(), null, request.limit(), request.cursor(),
+                        request.milestone()), dates, true));
     }
 
     public ListScreen<SpecItem> specs(SpecRequest request, DateRange dates) {
-        ProjectChoice project = choices.project(request.project());
-        Map<String, Object> data = new LinkedHashMap<>();
-        if (project.selected() == null) {
-            return new ListScreen<>(project, data, null, null);
-        }
-        MilestoneFilter milestoneFilter = choices.milestoneFilter(project.selected(), request.milestone());
-        putMilestoneFilter(data, milestoneFilter);
-        Page<SpecItem> page = !milestoneFilter.listed() ? emptyPage() : lists.specs(new SpecsQuery(project.selected(), request.status(), null, request.priority(),
-                request.owner(), request.attention(), request.limit(), request.cursor(), request.milestone()),
-                dates, true);
-        return new ListScreen<>(project, data, page,
-                pageSessions.of(page.items().stream().map(SpecItem::ownerActorId)));
+        return itemScreen(request.project(), request.milestone(), new LinkedHashMap<>(), SpecItem::ownerActorId,
+                project -> lists.specs(new SpecsQuery(project, request.status(), null, request.priority(), request.owner(),
+                        request.attention(), request.limit(), request.cursor(), request.milestone()), dates, true));
     }
 
     public ListScreen<TaskItem> tasks(TaskRequest request, DateRange dates) {
-        ProjectChoice project = choices.project(request.project());
-        Map<String, Object> data = new LinkedHashMap<>();
-        if (project.selected() == null) {
-            return new ListScreen<>(project, data, null, null);
-        }
-        MilestoneFilter milestoneFilter = choices.milestoneFilter(project.selected(), request.milestone());
-        putMilestoneFilter(data, milestoneFilter);
-        Page<TaskItem> page = !milestoneFilter.listed() ? emptyPage() : lists.tasks(new TasksQuery(project.selected(), request.state(), request.owner(),
-                request.attention(), request.limit(), request.cursor(), request.milestone()), dates, true);
-        return new ListScreen<>(project, data, page,
-                pageSessions.of(page.items().stream().map(TaskItem::ownerActorId)));
+        return itemScreen(request.project(), request.milestone(), new LinkedHashMap<>(), TaskItem::ownerActorId,
+                project -> lists.tasks(new TasksQuery(project, request.state(), request.owner(), request.attention(),
+                        request.limit(), request.cursor(), request.milestone()), dates, true));
     }
 
     public ListScreen<CriterionItem> criteria(CriterionRequest request, DateRange dates) {
-        ProjectChoice project = choices.project(request.project());
-        Map<String, Object> data = new LinkedHashMap<>();
-        if (project.selected() == null) {
-            return new ListScreen<>(project, data, null, null);
+        return screen(request.project(), request.milestone(), new LinkedHashMap<>(), (choice, project, listed, data) -> {
+            Page<CriterionItem> page = listed ? lists.criteria(new CriteriaQuery(project, request.state(), request.milestone(),
+                    request.limit(), request.cursor(), request.archived()), dates, true) : emptyPage();
+            var rollups = !listed ? List.<MilestoneRollup>of()
+                    : lists.milestoneRollups(project, request.archived(), request.milestone());
+            var rawLinkCounts = lists.criterionLinkCounts(page.items().stream().map(CriterionItem::id).toList());
+            Map<String, CriterionLinkCounts> linkCounts = new LinkedHashMap<>();
+            for (CriterionItem item : page.items()) {
+                linkCounts.put(item.id(), rawLinkCounts.getOrDefault(item.id(), CriterionLinkCounts.ZERO));
+            }
+            boolean customMilestone = request.milestone() != null && !request.milestone().isBlank()
+                    && rollups.stream().noneMatch(rollup -> Objects.equals(rollup.milestone(), request.milestone()));
+            data.put("rollups", rollups);
+            data.put("customMilestone", customMilestone);
+            data.put("linkCounts", linkCounts);
+            return new ListScreen<>(choice, data, page, null);
+        });
+    }
+
+    /** What a list shows of the project that is chosen. */
+    @FunctionalInterface
+    private interface Narrowed<T> {
+        /** @param listed whether the project has the milestone that the list is narrowed to, if it is narrowed to one */
+        ListScreen<T> screen(ProjectChoice choice, String project, boolean listed, Map<String, @Nullable Object> data);
+    }
+
+    /** The screen of a list of one project, which is empty while none is chosen. */
+    private <T> ListScreen<T> screen(@Nullable String project, @Nullable String milestone, Map<String, @Nullable Object> data,
+            Narrowed<T> list) {
+        ProjectChoice choice = choices.project(project);
+        String selected = choice.selected();
+        if (selected == null) {
+            return new ListScreen<>(choice, data, null, null);
         }
-        MilestoneFilter milestoneFilter = choices.milestoneFilter(project.selected(), request.milestone());
+        MilestoneFilter milestoneFilter = choices.milestoneFilter(selected, milestone);
         putMilestoneFilter(data, milestoneFilter);
-        Page<CriterionItem> page = !milestoneFilter.listed() ? emptyPage() : lists.criteria(new CriteriaQuery(
-                project.selected(), request.state(), request.milestone(), request.limit(), request.cursor(),
-                request.archived()), dates, true);
-        var rollups = !milestoneFilter.listed() ? List.<MilestoneRollup>of()
-                : lists.milestoneRollups(project.selected(), request.archived(), request.milestone());
-        var rawLinkCounts = lists.criterionLinkCounts(page.items().stream().map(CriterionItem::id).toList());
-        Map<String, CriterionLinkCounts> linkCounts = new LinkedHashMap<>();
-        for (CriterionItem item : page.items()) {
-            linkCounts.put(item.id(), rawLinkCounts.getOrDefault(item.id(), CriterionLinkCounts.ZERO));
-        }
-        boolean customMilestone = request.milestone() != null && !request.milestone().isBlank()
-                && rollups.stream().noneMatch(rollup -> Objects.equals(rollup.milestone(), request.milestone()));
-        data.put("rollups", rollups);
-        data.put("customMilestone", customMilestone);
-        data.put("linkCounts", linkCounts);
-        return new ListScreen<>(project, data, page, null);
+        return list.screen(choice, selected, milestoneFilter.listed(), data);
+    }
+
+    /** The screen of a list whose rows have an owner. */
+    private <T> ListScreen<T> itemScreen(@Nullable String requested, @Nullable String milestone,
+            Map<String, @Nullable Object> given, Function<T, @Nullable String> owner, Function<String, Page<T>> read) {
+        return screen(requested, milestone, given, (choice, project, listed, data) -> {
+            Page<T> page = listed ? read.apply(project) : emptyPage();
+            return new ListScreen<>(choice, data, page, pageSessions.of(page.items().stream().map(owner)));
+        });
     }
 
     /** The history page (active projects in the selector, all display names preserved for history rows). */
@@ -167,10 +172,12 @@ public class ListScreens {
         MilestoneFilter milestoneFilter = choices.milestoneFilter(request.project(), request.milestone());
         // a milestone the project does not have (a stale link) shows an empty page with the filter marked, not an error
         boolean unknownMilestone = !milestoneFilter.listed() && request.project() != null && !request.project().isBlank();
-        Page<HistoryView> page = unknownMilestone ? emptyPage() : history.history(new HistoryQuery(null, null, null,
+        HistoryService.HistoryPage listed = unknownMilestone ? null : history.history(new HistoryQuery(null, null, null,
                 request.entity(), request.entityId(), request.project(), request.op(), request.authorId(), null, null,
                 null, request.limit(), request.cursor()), dates, true, request.milestone());
-        Map<String, Object> data = new LinkedHashMap<>();
+        Page<HistoryView> page = listed == null ? emptyPage() : listed.page();
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("defaultPeriod", listed != null && listed.period().defaulted());
         putMilestoneFilter(data, milestoneFilter);
         var meta = history.pageMeta(page.items());
         var allProjects = choices.projects();
@@ -189,7 +196,7 @@ public class ListScreens {
         return new Page<>(List.of(), false, null, 0L);
     }
 
-    private static void putMilestoneFilter(Map<String, Object> data, MilestoneFilter filter) {
+    private static void putMilestoneFilter(Map<String, @Nullable Object> data, MilestoneFilter filter) {
         data.put("milestoneOptions", filter.options());
         data.put("milestoneListed", filter.listed());
     }

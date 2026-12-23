@@ -4,17 +4,22 @@ package org.veridger.admin.reauth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import java.io.Serial;
+import java.io.Serializable;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
-import org.veridger.admin.security.AdminSecurityConfiguration;
+import org.jspecify.annotations.Nullable;
+import org.springframework.web.util.WebUtils;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * Session-scoped step-up re-authentication state shared by {@link ReauthService}, {@link StepUpReauthResolver}, and
- * {@link OidcReauthSupport}. Valid for {@link #REAUTH_TTL} and strictly bound to the owner's current sign-in method
+ * The one owner of the step-up re-authentication state of an owner HTTP session. A completed re-authentication
+ * ({@link ReauthService}, {@link OidcReauthSupport}) stores one {@link Proof} in the session; every sensitive action
+ * spends it through {@link StepUpState#requireAndConsume()}, so one re-authentication authorizes exactly one sensitive
+ * action. A proof is valid for {@link #REAUTH_TTL} and strictly bound to the owner's current sign-in method
  * ({@code passkey}, {@code token}, or {@code oidc}).
  */
 public final class ReauthSession {
@@ -22,22 +27,44 @@ public final class ReauthSession {
     /** Validity window of a completed step-up re-authentication in the current owner HTTP session. */
     public static final Duration REAUTH_TTL = Duration.ofMinutes(5);
 
-    public static final String VERIFIED_AT_ATTR = ReauthSession.class.getName() + ".verifiedAt";
-    public static final String VERIFIED_METHOD_ATTR = ReauthSession.class.getName() + ".verifiedMethod";
+    /** The session attribute that holds the {@link Proof} of the latest completed re-authentication. */
+    public static final String PROOF_ATTR = ReauthSession.class.getName() + ".proof";
     public static final String PASSKEY_OPTIONS_ATTR = ReauthSession.class.getName() + ".passkeyOptions";
-    public static final String OIDC_PENDING_ATTR = ReauthSession.class.getName() + ".oidcPending";
-    public static final String OIDC_RETURN_ATTR = ReauthSession.class.getName() + ".oidcReturnTo";
-    public static final String OIDC_ACTOR_ATTR = ReauthSession.class.getName() + ".oidcActor";
-    public static final String OIDC_STARTED_AT_ATTR = ReauthSession.class.getName() + ".oidcStartedAt";
+    /** The session attribute that holds the {@link PendingOidc} the next authorization request of the session takes. */
+    static final String OIDC_PENDING_ATTR = ReauthSession.class.getName() + ".oidcPending";
+
+    /**
+     * An OpenID Connect step-up the owner asked for and the browser has not started yet: who asked and the page to return
+     * to. One value, so no request can read the owner of one step-up with the page of another. Serializable because it
+     * lives in the HTTP session.
+     */
+    record PendingOidc(String actor, String returnTo) implements Serializable {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+    }
+
+    /**
+     * A completed step-up re-authentication: the sign-in method it used and when it completed. Serializable because it
+     * lives in the HTTP session.
+     */
+    public record Proof(String method, Instant verifiedAt) implements Serializable {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        /** Whether the proof was made with {@code currentMethod} and {@code now} lies in {@code [verifiedAt, verifiedAt + TTL)}. */
+        boolean freshFor(String currentMethod, Instant now) {
+            return Objects.equals(currentMethod, method) && !verifiedAt.isAfter(now)
+                    && now.isBefore(verifiedAt.plus(REAUTH_TTL));
+        }
+    }
 
     private ReauthSession() {
     }
 
     /** Extracts the canonical sign-in method token from an {@link OwnerIdentity} prefix. */
     public static String methodOf(OwnerIdentity actor) {
-        if (actor == null) {
-            return StepUpState.METHOD_UNKNOWN;
-        }
         String value = actor.value();
         if (value.startsWith("passkey:")) {
             return StepUpState.METHOD_PASSKEY;
@@ -51,40 +78,74 @@ public final class ReauthSession {
         return StepUpState.METHOD_UNKNOWN;
     }
 
-    /** Resolves whether {@code request} currently holds a fresh step-up verification matching {@code actor}'s sign-in method. */
-    public static StepUpState resolve(HttpServletRequest request, OwnerIdentity actor, Clock clock) {
+    /**
+     * The step-up state of {@code request} for {@code actor}: whether it holds a fresh proof matching {@code actor}'s
+     * sign-in method now, and the gate that spends that proof. The gate reads the session again when it is called, so a
+     * proof stored later in the same request can be spent, and a proof spent meanwhile by another request cannot.
+     */
+    public static StepUpState resolve(@Nullable HttpServletRequest request, OwnerIdentity actor, Clock clock) {
         String currentMethod = methodOf(actor);
         if (request == null || Objects.equals(StepUpState.METHOD_UNKNOWN, currentMethod)) {
             return StepUpState.unverified(currentMethod);
         }
-        HttpSession session = request.getSession(false);
-        if (session == null) {
-            return StepUpState.unverified(currentMethod);
+        StepUpState.Proof gate = () -> spend(request, currentMethod, clock);
+        Proof proof = freshProof(request.getSession(false), currentMethod, clock.instant());
+        if (proof == null) {
+            return new StepUpState(false, currentMethod, null, gate);
         }
-        Object atObj = session.getAttribute(VERIFIED_AT_ATTR);
-        Object methodObj = session.getAttribute(VERIFIED_METHOD_ATTR);
-        if (!(atObj instanceof Instant verifiedAt) || !(methodObj instanceof String verifiedMethod)) {
-            return StepUpState.unverified(currentMethod);
-        }
-        if (!Objects.equals(currentMethod, verifiedMethod)) {
-            return StepUpState.unverified(currentMethod);
-        }
-        Instant now = clock.instant();
-        if (verifiedAt.isAfter(now) || !now.isBefore(verifiedAt.plus(REAUTH_TTL))) {
-            return StepUpState.unverified(currentMethod);
-        }
-        return StepUpState.verified(currentMethod, verifiedAt);
+        return StepUpState.verified(currentMethod, proof.verifiedAt(), gate);
     }
 
-    /** Stamps a completed step-up verification onto {@code session}, including the single-use re-auth attribute. */
+    /** Stores a completed step-up re-authentication made with {@code method} at {@code now}, replacing an earlier one. */
     public static void markVerified(HttpSession session, String method, Instant now) {
-        session.setAttribute(VERIFIED_AT_ATTR, now);
-        session.setAttribute(VERIFIED_METHOD_ATTR, method);
-        session.setAttribute(AdminSecurityConfiguration.REAUTH_AT_ATTR, now);
+        synchronized (WebUtils.getSessionMutex(session)) {
+            session.setAttribute(PROOF_ATTR, new Proof(method, now));
+        }
+    }
+
+    /** Marks the session for an OpenID Connect step-up of {@code actor}, replacing one that was not started yet. */
+    static void requestOidc(HttpSession session, OwnerIdentity actor, @Nullable String returnTo) {
+        synchronized (WebUtils.getSessionMutex(session)) {
+            session.setAttribute(OIDC_PENDING_ATTR, new PendingOidc(actor.value(), safeReturnTo(returnTo)));
+        }
+    }
+
+    /** Takes the pending OpenID Connect step-up out of the session, so exactly one authorization request carries it. */
+    static @Nullable PendingOidc takeOidc(HttpSession session) {
+        synchronized (WebUtils.getSessionMutex(session)) {
+            if (!(session.getAttribute(OIDC_PENDING_ATTR) instanceof PendingOidc pending)) {
+                return null;
+            }
+            session.removeAttribute(OIDC_PENDING_ATTR);
+            return pending;
+        }
+    }
+
+    /** Removes a fresh proof atomically for the session, so two requests of one session cannot both spend it. */
+    private static boolean spend(HttpServletRequest request, String currentMethod, Clock clock) {
+        HttpSession session = request.getSession(false);
+        if (session == null) {
+            return false;
+        }
+        synchronized (WebUtils.getSessionMutex(session)) {
+            if (freshProof(session, currentMethod, clock.instant()) == null) {
+                return false;
+            }
+            session.removeAttribute(PROOF_ATTR);
+            return true;
+        }
+    }
+
+    private static @Nullable Proof freshProof(@Nullable HttpSession session, String currentMethod, Instant now) {
+        if (session != null && session.getAttribute(PROOF_ATTR) instanceof Proof proof
+                && proof.freshFor(currentMethod, now)) {
+            return proof;
+        }
+        return null;
     }
 
     /** Restricts post-reauth redirects to safe same-origin relative paths (default {@code /oauth}). */
-    public static String safeReturnTo(String raw) {
+    public static String safeReturnTo(@Nullable String raw) {
         if (raw == null || raw.isBlank() || raw.length() > 512) {
             return "/oauth";
         }

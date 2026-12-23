@@ -5,19 +5,57 @@ package org.veridger.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validation;
+import jakarta.validation.ValidatorFactory;
+import java.lang.annotation.Annotation;
+import java.util.List;
+import java.util.Locale;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.validation.Between;
+import org.veridger.domain.validation.Consistent;
+import org.veridger.domain.validation.SelfConsistent;
 
 /** Shared assertions of the domain tests. */
-final class Expect {
+public final class Expect {
 
     private Expect() {
     }
 
+    /** What the constraints say against a record that is about to be stored, as the ledger answers it; empty when it may be stored. */
+    public static List<ValidationIssue> brokenRules(Object record) {
+        try (ValidatorFactory validators = Validation.byDefaultProvider().configure()
+                .messageInterpolator(new ParameterMessageInterpolator()).buildValidatorFactory()) {
+            return validators.getValidator().validate(record).stream().flatMap(violation -> issues(violation).stream()).toList();
+        }
+    }
+
+    private static List<ValidationIssue> issues(ConstraintViolation<?> violation) {
+        Annotation constraint = violation.getConstraintDescriptor().getAnnotation();
+        if (constraint instanceof Consistent && violation.getLeafBean() instanceof SelfConsistent bean) {
+            return bean.inconsistencies();
+        }
+        if (constraint instanceof Between range) {
+            String property = violation.getPropertyPath().toString().replaceAll("([A-Z])", "_$1").toLowerCase(Locale.ROOT);
+            return List.of(new ValidationIssue(range.path().isEmpty() ? property : range.path(), ValidationReason.OUT_OF_RANGE,
+                    List.of(Long.toString(range.min()), Long.toString(range.max()))));
+        }
+        throw new AssertionError("a constraint that no test reads yet: " + constraint);
+    }
+
+    /** Asserts that a record may not be stored. */
+    public static void assertNotStorable(Object record) {
+        assertThat(brokenRules(record)).as("the constraints against %s", record).isNotEmpty();
+    }
+
     /** The call fails with a {@link LedgerException} that carries {@code code}. */
-    static LedgerException failsWith(ErrorCode code, ThrowingCallable call) {
+    public static LedgerException failsWith(ErrorCode code, ThrowingCallable call) {
         LedgerException[] caught = new LedgerException[1];
         assertThatThrownBy(call).isInstanceOfSatisfying(LedgerException.class, e -> {
             assertThat(e.code()).as("code of %s", e).isEqualTo(code);
@@ -26,7 +64,18 @@ final class Expect {
         return caught[0];
     }
 
-    static LedgerException invalid(ThrowingCallable call) {
+    /** Asserts that the call fails with a {@link LedgerException} that carries {@code code}. */
+    public static void assertFailsWith(ErrorCode code, ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(LedgerException.class,
+                e -> assertThat(e.code()).as("code of %s", e).isEqualTo(code));
+    }
+
+    public static LedgerException invalid(ThrowingCallable call) {
         return failsWith(ValidationCode.VALIDATION_FAILED, call);
+    }
+
+    /** Asserts that the call fails with {@link ValidationCode#VALIDATION_FAILED}. */
+    public static void assertInvalid(ThrowingCallable call) {
+        assertFailsWith(ValidationCode.VALIDATION_FAILED, call);
     }
 }

@@ -6,10 +6,13 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.KeywordMatch;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SearchQueryRepository;
@@ -42,7 +45,8 @@ public class SearchService {
     public static final int MAX_KEYWORDS = 20;
     public static final int MAX_KEYWORD_CHARS = 200;
 
-    private static final List<String> ALLOWED_KINDS = List.of("issue", "spec", "task", "criterion", "adr");
+    private static final List<String> ALLOWED_KINDS = Arrays.stream(SearchQueryRepository.Kind.values())
+            .map(SearchService::kindToken).toList();
     private static final Set<String> ALL_STATES = collectStates();
 
     private static Set<String> collectStates() {
@@ -65,20 +69,25 @@ public class SearchService {
         return Set.copyOf(out);
     }
 
-    public record SearchQuery(String project, List<String> entities,
-            @Size(max = MAX_KEYWORDS, message = "{reason.MUST_HOLD_ITEMS}") List<String> keywords,
-            String match, List<String> excludeStates, String createdFrom, String createdTo,
-            Number maxRows, String cursor, String milestone, String milestoneId) {
+    public record SearchQuery(@Nullable String project, @Nullable List<@Nullable String> entities,
+            @Size(max = MAX_KEYWORDS, message = "{reason.MUST_HOLD_ITEMS}") @Nullable List<@Nullable String> keywords,
+            @Nullable String match, @Nullable List<@Nullable String> excludeStates, @Nullable String createdFrom,
+            @Nullable String createdTo, @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone,
+            @Nullable String milestoneId) {
 
-        public SearchQuery(String project, List<String> entities, List<String> keywords, String match,
-                List<String> excludeStates, String createdFrom, String createdTo, Number maxRows, String cursor,
-                String milestone) {
+        public SearchQuery(@Nullable String project, @Nullable List<@Nullable String> entities,
+                @Nullable List<@Nullable String> keywords, @Nullable String match,
+                @Nullable List<@Nullable String> excludeStates, @Nullable String createdFrom,
+                @Nullable String createdTo, @Nullable Number maxRows, @Nullable String cursor,
+                @Nullable String milestone) {
             this(project, entities, keywords, match, excludeStates, createdFrom, createdTo, maxRows, cursor, milestone,
                     null);
         }
 
-        public SearchQuery(String project, List<String> entities, List<String> keywords, String match,
-                List<String> excludeStates, String createdFrom, String createdTo, Number maxRows, String cursor) {
+        public SearchQuery(@Nullable String project, @Nullable List<@Nullable String> entities,
+                @Nullable List<@Nullable String> keywords, @Nullable String match,
+                @Nullable List<@Nullable String> excludeStates, @Nullable String createdFrom,
+                @Nullable String createdTo, @Nullable Number maxRows, @Nullable String cursor) {
             this(project, entities, keywords, match, excludeStates, createdFrom, createdTo, maxRows, cursor, null);
         }
 
@@ -92,7 +101,8 @@ public class SearchService {
         }
     }
 
-    public record Hit(String entity, String id, String projectId, String title, String state, Instant createdAt) {
+    public record Hit(String entity, String id, String projectId, String title, String state,
+            @Nullable Instant createdAt) {
     }
 
     private final SearchQueryRepository queries;
@@ -109,13 +119,9 @@ public class SearchService {
         return search(q, null);
     }
 
-    public Page<Hit> search(@Valid SearchQuery q, Set<ProjectId> allowedProjects) {
+    public Page<Hit> search(@Valid SearchQuery q, @Nullable Set<ProjectId> allowedProjects) {
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
-        boolean narrowed = MilestoneFilters.named(q.milestoneId(), q.milestone());
-        if (narrowed && project == null) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET,
-                    q.milestoneId() != null ? MilestoneIds.FIELD : "milestone");
-        }
+        boolean narrowed = MilestoneFilters.narrows(project, q.milestoneId(), q.milestone());
         Set<SearchQueryRepository.Kind> kinds = parseKinds(q.entities());
         List<String> keywords = validateKeywords(q.keywords(), narrowed);
         KeywordMatch match = q.match() == null ? KeywordMatch.ANY
@@ -142,26 +148,16 @@ public class SearchService {
         return kind.name().toLowerCase(Locale.ROOT);
     }
 
-    private static SearchQueryRepository.Kind parseKind(String path, String raw) {
-        if ("issue".equals(raw)) {
-            return SearchQueryRepository.Kind.ISSUE;
-        }
-        if ("spec".equals(raw)) {
-            return SearchQueryRepository.Kind.SPEC;
-        }
-        if ("task".equals(raw)) {
-            return SearchQueryRepository.Kind.TASK;
-        }
-        if ("criterion".equals(raw)) {
-            return SearchQueryRepository.Kind.CRITERION;
-        }
-        if ("adr".equals(raw)) {
-            return SearchQueryRepository.Kind.ADR;
+    private static SearchQueryRepository.Kind parseKind(String path, @Nullable String raw) {
+        for (SearchQueryRepository.Kind kind : SearchQueryRepository.Kind.values()) {
+            if (Objects.equals(kindToken(kind), raw)) {
+                return kind;
+            }
         }
         throw ValidationException.invalid(path, ValidationReason.UNKNOWN_VALUE, ALLOWED_KINDS, String.valueOf(raw));
     }
 
-    private static Set<SearchQueryRepository.Kind> parseKinds(List<String> raw) {
+    private static Set<SearchQueryRepository.Kind> parseKinds(@Nullable List<@Nullable String> raw) {
         if (raw == null || raw.isEmpty()) {
             return Set.of(SearchQueryRepository.Kind.values());
         }
@@ -172,7 +168,7 @@ public class SearchService {
         return out;
     }
 
-    private static List<String> validateKeywords(List<String> raw, boolean versionScoped) {
+    private static List<String> validateKeywords(@Nullable List<@Nullable String> raw, boolean versionScoped) {
         if (raw == null || raw.isEmpty()) {
             if (versionScoped) {
                 return List.of();
@@ -194,7 +190,7 @@ public class SearchService {
         return out;
     }
 
-    private static Set<String> parseExcludedStates(List<String> raw) {
+    private static Set<String> parseExcludedStates(@Nullable List<@Nullable String> raw) {
         if (raw == null || raw.isEmpty()) {
             return Set.of();
         }
@@ -212,7 +208,7 @@ public class SearchService {
 
     private static String encodeSortKey(SearchQueryRepository.Hit hit) {
         Instant sortAt = hit.createdAt() == null ? Instant.EPOCH : hit.createdAt();
-        return new UtcInstant(sortAt).toString() + "|" + kindToken(hit.kind());
+        return new UtcInstant(sortAt) + "|" + kindToken(hit.kind());
     }
 
     private static SearchQueryRepository.Position toPosition(Cursors.Position pos) {

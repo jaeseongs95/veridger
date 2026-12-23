@@ -2,6 +2,7 @@
 
 package org.veridger.application.gate;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.McpCallerResolver.Proof;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.value.AuthorId;
@@ -25,13 +26,13 @@ public interface AttestationVerifier {
      * @param operationKey operation key of the call, or empty when none applies
      * @throws TrustException when {@code presented} is missing, unsigned, malformed or not proven
      */
-    Proof prove(String presented, ToolCall call, String operationKey);
+    Proof prove(@Nullable String presented, ToolCall call, @Nullable String operationKey);
 
     /** As {@link #prove}, with a malformed author refused as AUTHOR_ID_FORMAT: the author the attestation names. */
-    default AuthorId verify(String presented, ToolCall call, String operationKey) {
+    default AuthorId verify(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
         return prove(presented, call, operationKey).requireAuthor();
     }
 
     /** As {@link #verify}, for a call that writes, inside the transaction of the write. */
-    AuthorId verifyForWrite(String presented, ToolCall call, String operationKey);
+    AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey);
 }

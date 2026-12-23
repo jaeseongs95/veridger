@@ -2,6 +2,9 @@
 
 package org.veridger.application.oauth;
 
+import org.veridger.database.repository.OAuthSettingRepository;
+import org.veridger.database.repository.OwnerAuditQueryRepository;
+import org.veridger.application.admin.OwnerAuditWriter;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -16,6 +19,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.oauth.OAuthAdminService.ConsolePage;
 import org.veridger.database.repository.CreatedKey;
@@ -31,15 +36,16 @@ import org.veridger.domain.value.JsonDocument;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The reads of the OAuth console: the pages of clients, the clients of a page of connections and their counts. */
+@VeridgerKind("UNIT")
 class OAuthAdminReadsTest {
 
     private static final Instant NOW = Instant.parse("2026-12-07T09:00:00Z");
 
     private final OAuthClientRepository clients = mock(OAuthClientRepository.class);
     private final OAuthTokenRepository tokens = mock(OAuthTokenRepository.class);
-    private final OAuthAdminService service = new OAuthAdminService(clients, tokens,
-            new LedgerJson(JsonMapper.builder().build()), null, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final OAuthAdminService service = new OAuthAdminService(clients, tokens, new LedgerJson(JsonMapper.builder().build()), mock(OwnerAuditWriter.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class));
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0988")
     @Test
     @DisplayName("FUP-26: a page of clients reads one row more than it shows; the page after starts after the creation time "
             + "and id of its last client, the last page has none, and the counts are those of the whole list")
@@ -62,6 +68,7 @@ class OAuthAdminReadsTest {
         assertThat(last.next()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0989")
     @Test
     @DisplayName("FUP-26: the clients of a page of connections are read once each, by id; the live connections are counted "
             + "per client now; a client id is read without the spaces around it; every connection is listed in order")
@@ -81,11 +88,12 @@ class OAuthAdminReadsTest {
         verify(clients).findByClientIds(List.of("oc_1", "oc_2"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0987")
     @Test
     @DisplayName("FUP-26: a blank client id never reaches the repository")
     void fup26_blankClientIdReadsNothing() {
         OAuthClientRepository untouched = mock(OAuthClientRepository.class);
-        OAuthAdminService reads = new OAuthAdminService(untouched, tokens, null, null, Clock.fixed(NOW, ZoneOffset.UTC));
+        OAuthAdminService reads = new OAuthAdminService(untouched, tokens, mock(LedgerJson.class), mock(OwnerAuditWriter.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class));
 
         assertThat(reads.findClient(null)).isEmpty();
         assertThat(reads.findClient("  ")).isEmpty();

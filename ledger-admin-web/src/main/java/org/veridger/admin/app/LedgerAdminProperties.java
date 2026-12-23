@@ -11,20 +11,21 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
-import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.util.StringUtils;
 import org.springframework.util.unit.DataSize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.release.RepositorySlug;
+import org.veridger.web.RequestBodyLimit;
 
 /**
  * Settings of the admin web ({@code ledger.admin.*}). The two tokens are secrets: in a deployment they arrive through
  * the secret store (a configtree property source), so their values are never printed. Boot prints the rejected value
  * of a binding violation, so no constraint sits on a secret itself: the rules about the agent token are a boolean
- * ({@link #agentTokenUsable()}), whose failure names only the key, and {@code AdminTokenProvider} checks the admin
+ * ({@link #isAgentTokenUsable()}), whose failure names only the key, and {@code AdminTokenProvider} checks the admin
  * token the same way.
  *
  * @param token           the admin token of the owner (at least 16 characters)
@@ -44,17 +45,17 @@ import org.springframework.web.util.UriComponentsBuilder;
  * @param signIn          how the owner signs in, {@code token}, {@code oidc} or {@code passkey}; absent means {@code passkey} for a new
  *                        installation, and an installation that has OpenID Connect settings but no choice is refused at start
  *                        (nothing is guessed)
- * @param passkey         the relying party of the passkeys (owner sign-in and one-time enrollment registration)
+ * @param passkey         the site the passkeys are bound to (owner sign-in and one-time enrollment registration)
  */
 @Validated
 @ConfigurationProperties(prefix = "ledger.admin")
-public record LedgerAdminProperties(String token, String agentToken,
+public record LedgerAdminProperties(@Nullable String token, @Nullable String agentToken,
         @DefaultValue({"127.0.0.1", "localhost"}) @NotEmpty List<String> allowedHosts,
         @DefaultValue("64KB") DataSize maxRequestSize,
         @DefaultValue("/etc/veridger/driver-state/jdbc-driver.yaml") Path driverFile,
         @DefaultValue("/etc/veridger/drivers") Path driverDirectory,
         @DefaultValue @Valid Lockout lockout, @DefaultValue @Valid Oidc oidc, @DefaultValue @Valid Mcp mcp,
-        SignInMethod signIn, @DefaultValue @Valid Passkey passkey, @DefaultValue @Valid Update update) {
+        @Nullable SignInMethod signIn, @DefaultValue @Valid Passkey passkey, @DefaultValue @Valid Update update) {
 
     /** The shortest token that is accepted as a secret. */
     public static final int MIN_TOKEN_LENGTH = 16;
@@ -72,11 +73,15 @@ public record LedgerAdminProperties(String token, String agentToken,
                 + ", passkey=" + passkey + ", update=" + update + "]";
     }
 
-    /** The maximum request size must be at least 1 byte and fit in an in-memory buffer check ({@code maxBytes + 1}). */
-    @AssertTrue(message = "ledger.admin.max-request-size must be between 1B and 2147483646B")
+    /**
+     * The maximum request size is in the range that the request size filter can enforce ({@link RequestBodyLimit}), so a larger
+     * value stops the start instead of failing requests. It is never absent: an empty value converts to nothing, and the binder
+     * then takes the default.
+     */
+    @AssertTrue(message = "ledger.admin.max-request-size must be between " + RequestBodyLimit.MIN_BYTES + "B and "
+            + RequestBodyLimit.MAX_BYTES + "B")
     public boolean isMaxRequestSizeUsable() {
-        return maxRequestSize != null && maxRequestSize.toBytes() >= 1L
-                && maxRequestSize.toBytes() < Integer.MAX_VALUE;
+        return RequestBodyLimit.isUsable(maxRequestSize.toBytes());
     }
 
     /** The sign-in that is in force: the chosen one, {@code passkey} when none was chosen. */
@@ -136,20 +141,20 @@ public record LedgerAdminProperties(String token, String agentToken,
      * @param issuer     the {@code iss} of the ID token as the provider publishes it
      * @param ownerEmail the e-mail address of the owner (case ignored; the provider must have verified it)
      */
-    public record Oidc(String issuer, String ownerEmail) {
+    public record Oidc(@Nullable String issuer, @Nullable String ownerEmail) {
     }
 
     /**
-     * The relying party of the passkeys. A passkey is bound to a host name and to the origin the browser shows: both default to
+     * The site the passkeys are bound to. A passkey is bound to a host name and to the origin the browser shows: both default to
      * the one public host of the admin web (the one host of {@code allowed-hosts} that is not a loopback name, with
      * {@code https}), or to {@code localhost} and {@code http://localhost:<server.port>} when there is none. With several
      * public hosts, say which one in {@code rp-id} and list the origins. HTTPS is required for every origin but a loopback one.
      *
-     * @param rpId   the relying party id (a host name, never an address)
+     * @param rpId   the RP ID of WebAuthn (a host name, never an address)
      * @param origins the origins the browser may show (scheme, host and port as the address bar writes them)
      * @param rpName the name an authenticator shows
      */
-    public record Passkey(String rpId, @DefaultValue List<String> origins, @DefaultValue("Ledger admin") String rpName) {
+    public record Passkey(@Nullable String rpId, @DefaultValue List<String> origins, @DefaultValue("Ledger admin") String rpName) {
 
         public Passkey {
             origins = List.copyOf(origins);
@@ -160,7 +165,7 @@ public record LedgerAdminProperties(String token, String agentToken,
      * The health URL of the MCP server (http or https, without user information); absent means the overview shows
      * "not configured".
      */
-    public record Mcp(String healthUrl, @DefaultValue("2s") Duration timeout) {
+    public record Mcp(@Nullable String healthUrl, @DefaultValue("2s") Duration timeout) {
 
         /**
          * The URL is an http or https URL with a host and without user information: a password in a URL would be
@@ -192,23 +197,15 @@ public record LedgerAdminProperties(String token, String agentToken,
             @DefaultValue("/etc/veridger/update") Path directory,
             @DefaultValue("10s") Duration timeout,
             @DefaultValue("0.0.0") String currentVersion,
-            Path schemaMigrationMarker) {
+            @Nullable Path schemaMigrationMarker) {
 
-        private static final Pattern REPOSITORY_PATTERN = Pattern.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$");
-
-        @ConstructorBinding
         public Update {
             allowedDownloadHosts = allowedDownloadHosts.stream().map(h -> h.toLowerCase(Locale.ROOT)).toList();
         }
 
-        public Update(boolean enabled, String repository, String apiBaseUrl, List<String> allowedDownloadHosts,
-                Path directory, Duration timeout, String currentVersion) {
-            this(enabled, repository, apiBaseUrl, allowedDownloadHosts, directory, timeout, currentVersion, null);
-        }
-
         @AssertTrue(message = "ledger.admin.update.repository must be of the form owner/repo")
         public boolean isRepositoryUsable() {
-            return StringUtils.hasText(repository) && REPOSITORY_PATTERN.matcher(repository).matches();
+            return RepositorySlug.isValid(repository);
         }
 
         @AssertTrue(message = "ledger.admin.update.api-base-url must be an http or https URL with a host and without "
@@ -229,7 +226,7 @@ public record LedgerAdminProperties(String token, String agentToken,
 
         @AssertTrue(message = "ledger.admin.update.timeout must be positive")
         public boolean isTimeoutUsable() {
-            return timeout != null && !timeout.isNegative() && !timeout.isZero();
+            return !timeout.isNegative() && !timeout.isZero();
         }
     }
 }

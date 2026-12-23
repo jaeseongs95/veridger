@@ -5,6 +5,7 @@ package org.veridger.mcp.security;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Predicate;
+import org.jspecify.annotations.NullMarked;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.veridger.mcp.upload.AttachmentUploadTickets;
@@ -33,6 +34,7 @@ import org.springframework.security.web.access.intercept.RequestAuthorizationCon
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnAttachments
+@NullMarked
 public class AttachmentTransferSecurityConfiguration {
 
     static final String DOWNLOAD_PATH = "/attachments/download";
@@ -46,8 +48,7 @@ public class AttachmentTransferSecurityConfiguration {
     @Bean
     @Order(1)
     SecurityFilterChain attachmentTransferSecurity(HttpSecurity http, TransportOriginAuthorization origin,
-            AttachmentDownloadTickets downloads, AttachmentUploadTickets uploads, TestIngestTickets testFiles)
-            throws Exception {
+            AttachmentDownloadTickets downloads, AttachmentUploadTickets uploads, TestIngestTickets testFiles) {
         Predicate<String> upload = value -> uploads.verify(value).isPresent();
         Predicate<String> testFile = value -> testFiles.verify(value).isPresent();
         return http
@@ -73,7 +74,7 @@ public class AttachmentTransferSecurityConfiguration {
 
     private static AuthorizationManager<RequestAuthorizationContext> ticket(String header,
             Predicate<String> valid) {
-        return (authentication, context) -> {
+        return (ignored, context) -> {
             List<String> values = Collections.list(context.getRequest().getHeaders(header));
             return new AuthorizationDecision(values.size() == 1 && valid.test(values.getFirst()));
         };

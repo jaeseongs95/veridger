@@ -2,13 +2,14 @@
 
 package org.veridger.admin.console;
 
+import java.io.Serial;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
+import java.util.ResourceBundle;
 import java.util.Set;
+import java.util.stream.IntStream;
 import org.commonmark.Extension;
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension;
 import org.commonmark.ext.gfm.tables.TableBlock;
@@ -16,19 +17,22 @@ import org.commonmark.ext.gfm.tables.TableCell;
 import org.commonmark.ext.gfm.tables.TablesExtension;
 import org.commonmark.ext.task.list.items.TaskListItemMarker;
 import org.commonmark.ext.task.list.items.TaskListItemsExtension;
-import org.commonmark.node.Code;
 import org.commonmark.node.Heading;
 import org.commonmark.node.Image;
 import org.commonmark.node.Link;
 import org.commonmark.node.Node;
-import org.commonmark.node.Text;
 import org.commonmark.parser.Parser;
 import org.commonmark.renderer.NodeRenderer;
 import org.commonmark.renderer.html.AttributeProvider;
 import org.commonmark.renderer.html.HtmlNodeRendererContext;
 import org.commonmark.renderer.html.HtmlRenderer;
 import org.commonmark.renderer.html.HtmlWriter;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Safe server-side CommonMark (GFM) renderer exposed to Thymeleaf via model attribute {@code markdown}
@@ -43,14 +47,17 @@ import org.springframework.stereotype.Component;
  *   <li>Markdown images never emit {@code <img>} tags or clickable tracker links (preventing remote tracking and CSP
  *       {@code img-src} violations); they fall back to escaped plain alt text only.</li>
  *   <li>Inline {@code style} attributes are stripped on every element (strict CSP {@code style-src 'self'}); GFM table
- *       alignment is mapped to CSS classes ({@code md-align-left/center/right}).</li>
- *   <li>Headings are offset by +2 levels ({@code #} -&gt; {@code <h3>} .. {@code <h6>}) to preserve card {@code <h2>}
- *       accessibility hierarchy, and GFM tables are wrapped in {@code <div class="md-table-wrap">}.</li>
+ *       alignment becomes {@code data-align} with one of three fixed values ({@code left}, {@code center}, {@code right}).</li>
+ *   <li>Headings are offset by +2 levels ({@code #} becomes {@code <h3>}, {@code <h6>} is the deepest) to preserve card {@code <h2>}
+ *       accessibility hierarchy, or below a deeper section heading ({@link #renderBelow}), and GFM tables are wrapped in
+ *       {@code <div class="md-table-wrap">}.</li>
  *   <li>Single newlines render as {@code <br />\n} so existing plain-text records retain line breaks cleanly.</li>
  * </ol>
  */
 @Component("markdown")
 public class SafeMarkdown {
+
+    private static final Logger LOG = LoggerFactory.getLogger(SafeMarkdown.class);
 
     /** Maximum raw input length accepted by the full Markdown parser before falling back to escaped plain text. */
     static final int MAX_INPUT_CHARS = 65_536;
@@ -60,6 +67,9 @@ public class SafeMarkdown {
 
     /** Hard ceiling on rendered HTML output characters for a single Markdown field. */
     static final int MAX_OUTPUT_CHARS = 131_072;
+
+    /** The indentation from which a mark at the start of a line is text and starts no block. */
+    private static final int CODE_INDENT = 4;
 
     /** Minimum output budget granted to short inputs (so normal tags/links never hit the multiplier cap). */
     private static final int MIN_OUTPUT_BUDGET = 16_384;
@@ -80,6 +90,10 @@ public class SafeMarkdown {
             STRIKETHROUGH,
             TaskListItemsExtension.create());
 
+    /** The messages of the admin pages, without the fallback to the language of the machine. */
+    private static final ResourceBundle.Control MESSAGES_WITHOUT_FALLBACK =
+            ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES);
+
     private static final Parser PARSER = Parser.builder()
             .extensions(EXTENSIONS)
             .build();
@@ -88,69 +102,147 @@ public class SafeMarkdown {
             .extensions(NON_TABLE_EXTENSIONS)
             .build();
 
-    private static final HtmlRenderer RENDERER = HtmlRenderer.builder()
-            .nodeRendererFactory(SafeNodeRenderer::new)
-            .extensions(EXTENSIONS)
-            .escapeHtml(true)
-            .sanitizeUrls(true)
-            .softbreak("<br />\n")
-            .attributeProviderFactory(ctx -> new SafeAttributeProvider())
-            .build();
+    /** The level of the heading that a text sits under on a card: its own headings start one level below it. */
+    private static final int CARD_HEADING_LEVEL = 2;
+
+    /** The deepest heading a text may sit under: its own headings are then all {@code <h6>}. */
+    private static final int DEEPEST_HEADING_LEVEL = 5;
+
+    /** A renderer for each level of the heading a text sits under, from {@link #CARD_HEADING_LEVEL}. */
+    private static final List<HtmlRenderer> RENDERERS = IntStream.rangeClosed(CARD_HEADING_LEVEL, DEEPEST_HEADING_LEVEL)
+            .mapToObj(SafeMarkdown::renderer)
+            .toList();
+
+    private static HtmlRenderer renderer(int underLevel) {
+        return HtmlRenderer.builder()
+                .nodeRendererFactory(context -> new SafeNodeRenderer(context, underLevel))
+                .extensions(EXTENSIONS)
+                .escapeHtml(true)
+                .sanitizeUrls(true)
+                .softbreak("<br />\n")
+                .attributeProviderFactory(_ -> new SafeAttributeProvider())
+                .build();
+    }
 
     /**
      * Renders untrusted Markdown or plain text to CSP-safe HTML within strict input, table-cell, and output budgets;
      * returns {@code ""} for null or blank input and falls back to escaped plain text if any parser or output budget
      * is exceeded.
      */
-    public String render(String text) {
+    public String render(@Nullable String text) {
+        return renderBelow(text, CARD_HEADING_LEVEL);
+    }
+
+    /**
+     * {@link #render} for a text that sits under a heading of {@code headingLevel} (2 to 5): its own headings start one
+     * level below that heading, so that a heading of the text never ranks above the heading of its section.
+     */
+    public String renderBelow(@Nullable String text, int headingLevel) {
+        if (headingLevel < CARD_HEADING_LEVEL || headingLevel > DEEPEST_HEADING_LEVEL) {
+            throw new IllegalArgumentException("headingLevel must be from " + CARD_HEADING_LEVEL + " to "
+                    + DEEPEST_HEADING_LEVEL + ": " + headingLevel);
+        }
         if (text == null || text.isBlank()) {
             return "";
         }
-        String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
-        if (normalized.length() > MAX_INPUT_CHARS) {
+        return withoutDisallowed(html(withLineFeeds(text), headingLevel));
+    }
+
+    /**
+     * {@code html} without the characters that no field of the ledger may hold: the parser has decoded the entities that spell
+     * them.
+     */
+    private static String withoutDisallowed(String html) {
+        StringBuilder kept = new StringBuilder(html.length());
+        html.codePoints().filter(cp -> !VisibleText.isDisallowedMultiLine(cp)).forEach(kept::appendCodePoint);
+        return kept.toString();
+    }
+
+    private static String html(String normalized, int headingLevel) {
+        Node document = parse(normalized);
+        if (document == null) {
             return renderPlainText(normalized);
         }
-        int outputBudget = outputBudgetFor(normalized.length());
-        Parser parser = exceedsTableCellBudget(normalized) ? NO_TABLES_PARSER : PARSER;
         try {
-            Node document = parser.parse(normalized);
-            BoundedAppendable out = new BoundedAppendable(outputBudget);
-            RENDERER.render(document, out);
+            BoundedAppendable out = new BoundedAppendable(outputBudgetFor(normalized.length()));
+            RENDERERS.get(headingLevel - CARD_HEADING_LEVEL).render(document, out);
             return out.toString();
-        } catch (OutputBudgetExceededException | IllegalArgumentException ex) {
+        } catch (OutputBudgetExceededException _) {
+            LOG.debug("the rendered Markdown is over its output budget and is shown as plain text");
             return renderPlainText(normalized);
         }
     }
 
+    /**
+     * The text a reader sees of {@code text} once rendered, on one line ({@link MarkdownText}). A text that is not parsed (over
+     * a budget of the parser) or shows nothing but formatting is given as it is written, on one line.
+     */
+    static String plainText(String text) {
+        String normalized = withLineFeeds(text);
+        Node document = parse(normalized);
+        String shown = document == null ? "" : MarkdownText.of(document);
+        return shown.isEmpty()
+                ? VisibleText.collapseInvisibleRuns(normalized.substring(0, Math.min(normalized.length(), MAX_INPUT_CHARS)))
+                : shown;
+    }
+
+    private static String withLineFeeds(String text) {
+        return text.replace("\r\n", "\n").replace('\r', '\n');
+    }
+
+    /**
+     * The one way untrusted text gets to the Markdown parser: within the input budget, and without tables when their cells are
+     * over the cell budget. Null when the text is over the input budget or the parser refuses it.
+     */
+    private static @Nullable Node parse(String normalized) {
+        if (normalized.length() > MAX_INPUT_CHARS) {
+            return null;
+        }
+        try {
+            return (exceedsTableCellBudget(normalized) ? NO_TABLES_PARSER : PARSER).parse(normalized);
+        } catch (IllegalArgumentException refused) {
+            LOG.warn("the Markdown parser refused a text of {} characters, which is shown as plain text",
+                    normalized.length(), refused);
+            return null;
+        }
+    }
+
     static int outputBudgetFor(int inputLength) {
-        long scaled = Math.max((long) MIN_OUTPUT_BUDGET, (long) inputLength * MAX_EXPANSION_FACTOR);
+        long scaled = Math.max(MIN_OUTPUT_BUDGET, (long) inputLength * MAX_EXPANSION_FACTOR);
         return (int) Math.min(MAX_OUTPUT_CHARS, scaled);
+    }
+
+    /** The name of the box of a task whose item has no text of its own, in the language of the page. */
+    static String unnamedTaskLabel(boolean checked) {
+        ResourceBundle messages = ResourceBundle.getBundle("messages/admin", LocaleContextHolder.getLocale(),
+                MESSAGES_WITHOUT_FALLBACK);
+        return messages.getString(checked ? "markdown.task.done" : "markdown.task.open");
     }
 
     /**
      * Linear-time pre-check that estimates total GFM table cells (columns x rows) across candidate tables. Prevents
      * CommonMark's table row-padding from amplifying small inputs into megabytes of HTML or throwing {@code maxCells}
-     * exceptions.
+     * exceptions. Every line that reads as a delimiter row counts, with the header above it and every following line of
+     * its block (up to the next line that {@link #endsBlock}), each padded to its columns: no line is skipped, so a
+     * delimiter-like line cannot hide a larger table further down the same block. Blocks that overlap count more than once,
+     * which only makes the estimate safer.
      */
     static boolean exceedsTableCellBudget(String normalized) {
         String[] lines = normalized.split("\n", -1);
+        int[] blockEnd = new int[lines.length + 1];
+        blockEnd[lines.length] = lines.length;
+        for (int i = lines.length - 1; i >= 0; i--) {
+            blockEnd[i] = endsBlock(lines[i]) ? i : blockEnd[i + 1];
+        }
         long estimatedCells = 0L;
         for (int i = 0; i < lines.length; i++) {
             int cols = delimiterRowColumns(lines[i]);
-            if (cols <= 0) {
-                continue;
+            if (cols > 0) {
+                estimatedCells += (long) cols * (blockEnd[i] - i + 1);
+                if (estimatedCells > MAX_TABLE_CELLS) {
+                    return true;
+                }
             }
-            int rows = 1;
-            int j = i + 1;
-            while (j < lines.length && !stripQuotePrefix(lines[j]).isBlank()) {
-                rows++;
-                j++;
-            }
-            estimatedCells += (long) cols * rows;
-            if (estimatedCells > MAX_TABLE_CELLS) {
-                return true;
-            }
-            i = j - 1;
         }
         return false;
     }
@@ -214,6 +306,30 @@ public class SafeMarkdown {
         return true;
     }
 
+    /**
+     * Whether {@code line} is blank to the parser, which ends a table: only spaces, tabs and quote marks. Any other white space
+     * is text, and so is a quote mark behind four spaces or a tab: such a line continues the table above it as a row.
+     */
+    private static boolean endsBlock(String line) {
+        int spaces = 0;
+        for (int i = 0; i < line.length(); i++) {
+            switch (line.charAt(i)) {
+                case ' ' -> spaces++;
+                case '\t' -> spaces += CODE_INDENT;
+                case '>' -> {
+                    if (spaces >= CODE_INDENT) {
+                        return false;
+                    }
+                    spaces = 0;
+                }
+                default -> {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     private static String stripQuotePrefix(String line) {
         int i = 0;
         while (i < line.length()) {
@@ -227,30 +343,47 @@ public class SafeMarkdown {
         return i == 0 ? line : line.substring(i);
     }
 
+    /** Escaped plain text of {@code normalized}, cut with an ellipsis where the input or the output ceiling ends. */
     private static String renderPlainText(String normalized) {
         int limit = Math.min(normalized.length(), MAX_INPUT_CHARS);
+        // room for the closing ellipsis and paragraph tag, so the whole answer stays within MAX_OUTPUT_CHARS
+        int room = MAX_OUTPUT_CHARS - "…</p>\n".length();
         StringBuilder sb = new StringBuilder(Math.min(MAX_OUTPUT_CHARS, limit + 32));
         sb.append("<p>");
+        boolean cut = normalized.length() > MAX_INPUT_CHARS;
         for (int i = 0; i < limit; i++) {
-            char ch = normalized.charAt(i);
-            switch (ch) {
-                case '&' -> sb.append("&amp;");
-                case '<' -> sb.append("&lt;");
-                case '>' -> sb.append("&gt;");
-                case '"' -> sb.append("&quot;");
-                case '\'' -> sb.append("&#39;");
-                case '\n' -> sb.append("<br />\n");
-                default -> sb.append(ch);
+            String piece = escaped(normalized.charAt(i));
+            if (sb.length() + piece.length() > room) {
+                cut = true;
+                break;
             }
+            sb.append(piece);
         }
-        if (normalized.length() > MAX_INPUT_CHARS) {
+        if (cut) {
+            if (!sb.isEmpty() && Character.isHighSurrogate(sb.charAt(sb.length() - 1))) {
+                // never end on half of a character
+                sb.setLength(sb.length() - 1);
+            }
             sb.append("…");
         }
         sb.append("</p>\n");
         return sb.toString();
     }
 
+    private static String escaped(char ch) {
+        return switch (ch) {
+            case '&' -> "&amp;";
+            case '<' -> "&lt;";
+            case '>' -> "&gt;";
+            case '"' -> "&quot;";
+            case '\'' -> "&#39;";
+            case '\n' -> "<br />\n";
+            default -> String.valueOf(ch);
+        };
+    }
+
     private static final class OutputBudgetExceededException extends RuntimeException {
+        @Serial
         private static final long serialVersionUID = 1L;
     }
 
@@ -264,13 +397,13 @@ public class SafeMarkdown {
         }
 
         @Override
-        public Appendable append(CharSequence csq) {
+        public Appendable append(@Nullable CharSequence csq) {
             CharSequence seq = csq == null ? "null" : csq;
             return append(seq, 0, seq.length());
         }
 
         @Override
-        public Appendable append(CharSequence csq, int start, int end) {
+        public Appendable append(@Nullable CharSequence csq, int start, int end) {
             CharSequence seq = csq == null ? "null" : csq;
             int added = end - start;
             if (added > 0 && buffer.length() + added > maxChars) {
@@ -296,27 +429,30 @@ public class SafeMarkdown {
     }
 
     /** True only for {@code http://}, {@code https://}, or safe single-slash relative paths ({@code /...}). */
-    public static boolean isAllowedHref(String destination) {
+    public static boolean isAllowedHref(@Nullable String destination) {
         if (destination == null || destination.isBlank()) {
             return false;
         }
         String trimmed = destination.strip();
-        for (int i = 0; i < trimmed.length(); i++) {
-            char ch = trimmed.charAt(i);
-            if (ch <= 0x1F || ch == 0x7F || ch == '\\') {
-                return false;
-            }
+        if (trimmed.indexOf('\\') >= 0 || VisibleText.firstDisallowed(trimmed, false) >= 0) {
+            return false;
         }
-        String lower = trimmed.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("http://") || lower.startsWith("https://")) {
-            return trimmed.length() > (lower.startsWith("https://") ? 8 : 7);
+        int schemeEnd = httpSchemeEnd(trimmed);
+        if (schemeEnd > 0) {
+            return trimmed.length() > schemeEnd;
         }
         return trimmed.startsWith("/") && !trimmed.startsWith("//");
     }
 
     private static boolean isExternalHttp(String destination) {
-        String lower = destination.strip().toLowerCase(Locale.ROOT);
-        return lower.startsWith("http://") || lower.startsWith("https://");
+        return httpSchemeEnd(destination.strip()) > 0;
+    }
+
+    /** The length of the {@code http} or {@code https} scheme with its {@code ://} that starts {@code text} (any case); -1 for none. */
+    private static int httpSchemeEnd(String text) {
+        int separator = text.indexOf("://");
+        String scheme = separator < 0 ? "" : text.substring(0, separator);
+        return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme) ? separator + 3 : -1;
     }
 
     private static final class SafeAttributeProvider implements AttributeProvider {
@@ -326,13 +462,11 @@ public class SafeMarkdown {
             attributes.remove("style");
             attributes.remove("align");
             if (node instanceof TableCell cell && cell.getAlignment() != null) {
-                String alignClass = switch (cell.getAlignment()) {
-                    case LEFT -> "md-align-left";
-                    case CENTER -> "md-align-center";
-                    case RIGHT -> "md-align-right";
-                };
-                String existing = attributes.get("class");
-                attributes.put("class", existing == null || existing.isBlank() ? alignClass : existing + " " + alignClass);
+                attributes.put("data-align", switch (cell.getAlignment()) {
+                    case LEFT -> "left";
+                    case CENTER -> "center";
+                    case RIGHT -> "right";
+                });
             }
         }
     }
@@ -344,10 +478,12 @@ public class SafeMarkdown {
 
         private final HtmlNodeRendererContext context;
         private final HtmlWriter html;
+        private final int underLevel;
 
-        SafeNodeRenderer(HtmlNodeRendererContext context) {
+        SafeNodeRenderer(HtmlNodeRendererContext context, int underLevel) {
             this.context = context;
             this.html = context.getWriter();
+            this.underLevel = underLevel;
         }
 
         @Override
@@ -357,23 +493,22 @@ public class SafeMarkdown {
 
         @Override
         public void render(Node node) {
-            if (node instanceof Heading heading) {
-                renderHeading(heading);
-            } else if (node instanceof Link link) {
-                renderLink(link);
-            } else if (node instanceof Image image) {
-                renderImage(image);
-            } else if (node instanceof TableBlock table) {
-                renderTable(table);
-            } else if (node instanceof TaskListItemMarker marker) {
-                renderTaskMarker(marker);
+            switch (node) {
+                case Heading heading -> renderHeading(heading);
+                case Link link -> renderLink(link);
+                case Image image -> renderImage(image);
+                case TableBlock table -> renderTable(table);
+                case TaskListItemMarker marker -> renderTaskMarker(marker);
+                default -> {
+                    // only the types of getNodeTypes() reach this renderer
+                }
             }
         }
 
         private void renderTaskMarker(TaskListItemMarker marker) {
-            String label = extractSiblingText(marker);
+            String label = MarkdownText.ofItem(marker);
             if (label.isEmpty()) {
-                label = marker.isChecked() ? "Completed task" : "Open task";
+                label = unnamedTaskLabel(marker.isChecked());
             }
             Map<String, String> attrs = new LinkedHashMap<>();
             attrs.put("type", "checkbox");
@@ -386,28 +521,8 @@ public class SafeMarkdown {
             html.raw(" ");
         }
 
-        private static String extractSiblingText(TaskListItemMarker marker) {
-            StringBuilder out = new StringBuilder();
-            for (Node sib = marker.getNext(); sib != null; sib = sib.getNext()) {
-                collectPlainText(sib, out);
-            }
-            return out.toString().replaceAll("\\s+", " ").strip();
-        }
-
-        private static void collectPlainText(Node node, StringBuilder out) {
-            if (node instanceof Text t) {
-                out.append(t.getLiteral());
-            } else if (node instanceof Code c) {
-                out.append(c.getLiteral());
-            } else {
-                for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
-                    collectPlainText(child, out);
-                }
-            }
-        }
-
         private void renderHeading(Heading heading) {
-            int level = Math.min(6, Math.max(3, heading.getLevel() + 2));
+            int level = Math.clamp(heading.getLevel() + underLevel, underLevel + 1, 6);
             String tag = "h" + level;
             html.line();
             html.tag(tag, context.extendAttributes(heading, tag, Collections.emptyMap()));
@@ -438,10 +553,8 @@ public class SafeMarkdown {
 
         private void renderImage(Image image) {
             // Never emit <img> or clickable remote image URLs (prevents remote tracking / CSP violations).
-            String alt = collectPlainText(image);
-            String label = !alt.isBlank() ? alt : (image.getTitle() != null && !image.getTitle().isBlank()
-                    ? image.getTitle().strip() : "");
-            if (!label.isBlank()) {
+            String label = MarkdownText.of(image);
+            if (!label.isEmpty()) {
                 html.text(label);
             }
         }
@@ -462,24 +575,6 @@ public class SafeMarkdown {
                 Node next = child.getNext();
                 context.render(child);
                 child = next;
-            }
-        }
-
-        private static String collectPlainText(Node parent) {
-            StringBuilder sb = new StringBuilder();
-            appendPlainText(parent, sb);
-            return sb.toString().strip();
-        }
-
-        private static void appendPlainText(Node node, StringBuilder out) {
-            for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
-                if (child instanceof org.commonmark.node.Text t) {
-                    out.append(t.getLiteral());
-                } else if (child instanceof org.commonmark.node.Code c) {
-                    out.append(c.getLiteral());
-                } else if (Objects.nonNull(child.getFirstChild())) {
-                    appendPlainText(child, out);
-                }
             }
         }
     }

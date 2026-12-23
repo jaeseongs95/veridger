@@ -32,7 +32,7 @@ public class SessionTokenStateRepository {
                 + "AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > :now)")
                 .param("hash", tokenHash)
                 .param("now", UtcTime.toDb(now))
-                .query((rs, n) -> read(rs))
+                .query((rs, _) -> read(rs))
                 .list().stream().findFirst();
     }
 
@@ -42,14 +42,14 @@ public class SessionTokenStateRepository {
                 + "AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > :now) ORDER BY id")
                 .param("author", author.value())
                 .param("now", UtcTime.toDb(now))
-                .query((rs, n) -> read(rs))
+                .query((rs, _) -> read(rs))
                 .list();
     }
 
     /** All non-revoked tokens (ordered by author, id) for owner inspection. */
     public List<SessionToken> findAllUnrevoked() {
         return jdbc.sql("SELECT " + COLUMNS + " FROM session_token WHERE revoked_at IS NULL ORDER BY author_id, id")
-                .query((rs, n) -> read(rs))
+                .query((rs, _) -> read(rs))
                 .list();
     }
 
@@ -63,7 +63,9 @@ public class SessionTokenStateRepository {
 
     /** Revokes a live token; returns true if this call revoked it. */
     public boolean revoke(long id, Instant now) {
-        return jdbc.sql("UPDATE session_token SET revoked_at = :now WHERE id = :id AND revoked_at IS NULL")
+        // the end is never before the beginning: the clock may have been set back in between
+        return jdbc.sql("UPDATE session_token SET revoked_at = CASE WHEN issued_at > :now THEN issued_at ELSE :now END "
+                + "WHERE id = :id AND revoked_at IS NULL")
                 .param("now", UtcTime.toDb(now))
                 .param("id", id)
                 .update() == 1;
@@ -72,7 +74,7 @@ public class SessionTokenStateRepository {
     private static SessionToken read(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new SessionToken(rs.getLong("id"), AuthorId.of(rs.getString("author_id")),
                 rs.getString("token_hash"), rs.getString("token_prefix"), AuthorId.of(rs.getString("issued_by")),
-                UtcTime.read(rs, "issued_at"), UtcTime.read(rs, "expires_at"), UtcTime.read(rs, "revoked_at"),
+                UtcTime.readPresent(rs, "issued_at"), UtcTime.read(rs, "expires_at"), UtcTime.read(rs, "revoked_at"),
                 UtcTime.read(rs, "last_used_at"), rs.getString("note"));
     }
 }

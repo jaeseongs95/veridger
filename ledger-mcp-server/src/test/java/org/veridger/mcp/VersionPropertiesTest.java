@@ -8,9 +8,13 @@ import java.io.InputStream;
 import java.util.Properties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class VersionPropertiesTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6643")
     @Test
     @DisplayName("MCP-CFG-01: the packaged MCP server version is the Gradle project version")
     void packagedServerVersionMatchesProjectVersion() throws Exception {

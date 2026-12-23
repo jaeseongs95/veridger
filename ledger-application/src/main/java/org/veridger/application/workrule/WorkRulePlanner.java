@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleModels.DraftDiff;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
@@ -30,7 +31,6 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.workrule.WorkRuleCanonical;
-import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleLevel;
 import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleRole;
@@ -48,9 +48,9 @@ class WorkRulePlanner {
     static final Comparator<RuleEntry> RULE_ORDER = Comparator.comparingInt(RuleEntry::sortOrder)
             .thenComparing(RuleEntry::ruleId, WorkRuleCanonical.BYTE_ORDER);
 
-    record RuleEntry(String ruleId, long verNo, WorkRuleLevel level, WorkRuleRole role, String kindCode, String adrRef,
-            String sourceQuote, String overridesRuleId, int sortOrder, List<WorkRulePhase> phases, String title,
-            String body, boolean newVersion, boolean insertRuleRow) {
+    record RuleEntry(String ruleId, long verNo, WorkRuleLevel level, WorkRuleRole role, String kindCode,
+            @Nullable String adrRef, @Nullable String sourceQuote, @Nullable String overridesRuleId, int sortOrder,
+            List<WorkRulePhase> phases, String title, String body, boolean newVersion, boolean insertRuleRow) {
 
         WorkRuleCanonical.RuleEntry canonical() {
             return new WorkRuleCanonical.RuleEntry(ruleId, verNo, level, role, kindCode, adrRef, sourceQuote,
@@ -181,7 +181,7 @@ class WorkRulePlanner {
                 new SetSnapshot(setCode, nextRevNo, setSha, setBytes.length));
         List<String> affectedProjectIds = affectedProjectsOf(set);
 
-        Map<String, SetSnapshot> snapshotCache = new HashMap<>();
+        Map<String, @Nullable SetSnapshot> snapshotCache = new HashMap<>();
         snapshotCache.put(setCode, overrideSnapshots.get(setCode));
 
         List<ProjectComposition> compositions = new ArrayList<>(affectedProjectIds.size());
@@ -199,7 +199,7 @@ class WorkRulePlanner {
         boolean globalExceeded = set.allProjects() && maxBytes > WorkRuleText.MAX_CANONICAL_BYTES;
 
         for (String projectId : affectedProjectIds) {
-            ProjectComposition comp = computeProjectComposition(projectId, snapshotCache, Set.of(), Set.of(), null);
+            ProjectComposition comp = computeProjectComposition(projectId, snapshotCache, Set.of(), Set.of());
             compositions.add(comp);
             int totalRules = countRulesInComposition(comp, setCode, sortedActive.size());
             boolean over = comp.totalCanonicalBytes() > WorkRuleText.MAX_CANONICAL_BYTES;
@@ -217,15 +217,15 @@ class WorkRulePlanner {
 
     /** Computes the current published composition for {@code projectId} using current DB state. */
     ProjectComposition computeProjectComposition(String projectId) {
-        return computeProjectComposition(projectId, new HashMap<>(), Set.of(), Set.of(), null);
+        return computeProjectComposition(projectId, new HashMap<>(), Set.of(), Set.of());
     }
 
     /**
      * Computes a project's effective published composition with optional structural overrides (for previewing or
-     * applying link/unlink/reorder/all-projects changes).
+     * applying a change of the sets that every project has).
      */
-    ProjectComposition computeProjectComposition(String projectId, Map<String, SetSnapshot> snapshotCache,
-            Set<String> addGlobalSets, Set<String> removeGlobalSets, List<LinkedSetRow> overrideLinks) {
+    ProjectComposition computeProjectComposition(String projectId, Map<String, @Nullable SetSnapshot> snapshotCache,
+            Set<String> addGlobalSets, Set<String> removeGlobalSets) {
         List<SetRow> allGlobal = read.listAllProjectsSets();
         List<String> globalCodes = new ArrayList<>();
         for (SetRow row : allGlobal) {
@@ -248,8 +248,7 @@ class WorkRulePlanner {
             }
         }
 
-        List<LinkedSetRow> linked = overrideLinks != null ? overrideLinks : read.linkedSetsOfProject(projectId);
-        List<LinkedSetRow> sortedLinked = new ArrayList<>(linked);
+        List<LinkedSetRow> sortedLinked = new ArrayList<>(read.linkedSetsOfProject(projectId));
         sortedLinked.sort(Comparator.comparingInt(LinkedSetRow::sortOrder)
                 .thenComparing(LinkedSetRow::setCode, WorkRuleCanonical.BYTE_ORDER));
         for (LinkedSetRow link : sortedLinked) {
@@ -275,7 +274,7 @@ class WorkRulePlanner {
     }
 
     /** Computes canonical byte sum of published {@code all_projects = 1} sets alone (for 0-project limit check). */
-    int computeGlobalOnlyBytes(Map<String, SetSnapshot> snapshotCache, Set<String> addGlobalSets,
+    int computeGlobalOnlyBytes(Map<String, @Nullable SetSnapshot> snapshotCache, Set<String> addGlobalSets,
             Set<String> removeGlobalSets) {
         List<String> globalCodes = new ArrayList<>();
         for (SetRow row : read.listAllProjectsSets()) {
@@ -366,7 +365,7 @@ class WorkRulePlanner {
 
     List<String> affectedProjectsOf(SetRow set) {
         if (set.kind() == WorkRuleSetKind.PROJECT) {
-            return List.of(set.projectId());
+            return List.of(Objects.requireNonNull(set.projectId(), "project_id"));
         }
         if (set.allProjects()) {
             return read.allProjectIds();
@@ -374,7 +373,7 @@ class WorkRulePlanner {
         return read.linkedProjectsOfSet(set.setCode()).stream().map(LinkedSetRow::projectId).toList();
     }
 
-    Optional<SetSnapshot> snapshotOf(String setCode, Map<String, SetSnapshot> cache) {
+    Optional<SetSnapshot> snapshotOf(String setCode, Map<String, @Nullable SetSnapshot> cache) {
         if (cache.containsKey(setCode)) {
             return Optional.ofNullable(cache.get(setCode));
         }

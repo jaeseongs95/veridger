@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -21,6 +22,8 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.attachment.AttachmentLinks;
@@ -39,12 +42,10 @@ import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.EntityLookupRepository;
-import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.LinkRepository;
-import org.veridger.database.repository.MergeChainRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.TestCaseRepository;
@@ -57,7 +58,6 @@ import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Project;
@@ -88,10 +88,11 @@ import org.veridger.domain.value.TaskId;
 import org.veridger.domain.workrule.RulesEnforce;
 
 /**
- * Unit boundary tests for write-side helpers and operations: {@link BatchBuffer}, {@link BatchOpInput},
+ * Unit boundary tests for the helpers and operations that write: {@link BatchBuffer}, {@link BatchOpInput},
  * {@link IngestFileReader}, {@link ConsoleTransitionService}, {@link BatchLockPlanner}, {@link CorrectOperation},
  * {@link LinkOperation}, {@link RecordVerificationOperation}, and {@link TransitionOperation}.
  */
+@VeridgerKind("UNIT")
 class WriteOpsBoundaryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-13T10:00:00Z");
@@ -99,6 +100,7 @@ class WriteOpsBoundaryTest {
     private static final ProjectId P1 = ProjectId.of("P1");
     private static final AuthorId AUTHOR = AuthorId.of("claude:sess-1");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1060")
     @Test
     @DisplayName("BatchBuffer tracks recorded verification items and flushes non-deferred test and work-rule WriteResult variants")
     void batchBufferRecordsItemsAndFlushesAllResultVariants() {
@@ -118,7 +120,8 @@ class WriteOpsBoundaryTest {
                 WriteStatus.COMMITTED, "P1", "P1-TC-UNIT-0001", "UNIT", "Case 1", "ACTIVE", 0L, List.of("m-1"),
                 9L, AUTHOR.value(), "author");
         WriteResult.TestSyncResult syncRes = new WriteResult.TestSyncResult(
-                WriteStatus.COMMITTED, "P1", List.of("m-1"), 1, 1, 0, 1, 0, 0, 0, 10L, AUTHOR.value(), "author", null);
+                WriteStatus.COMMITTED, "P1", "backend", List.of("m-1"), 1, 1, 0, List.of(), 0, List.of(), 1, 0, 10L,
+                AUTHOR.value(), "author", null);
         WriteResult.TestResultsResult runRes = new WriteResult.TestResultsResult(
                 WriteStatus.COMMITTED, "P1", "m-1", "run-1", "rk-1", false,
                 1, 0, 0, 0, 0, 1, 1, 0, 11L, AUTHOR.value(), "author", "PUBLISHED", null);
@@ -156,6 +159,7 @@ class WriteOpsBoundaryTest {
         assertThat(rd.testsWaivedReason()).isEqualTo("tests-waived");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1061")
     @Test
     @DisplayName("IngestFileReader wraps IOException from reading chunk stream into UncheckedIOException")
     void ingestFileReaderWrapsIoException() {
@@ -172,11 +176,12 @@ class WriteOpsBoundaryTest {
                 "ing-1", "P1", "m-1", "run-1", "a".repeat(64), 10L, TestIngestFormat.JUNIT_XML, "1",
                 TestIngestState.STAGED, null, null, AUTHOR.value(), T0, T0.plusSeconds(60));
 
-        assertThatThrownBy(() -> IngestFileReader.read(store, List.of(chunk), ingest, opened -> {
+        assertThatThrownBy(() -> IngestFileReader.read(store, List.of(chunk), ingest, _ -> {
         })).isInstanceOf(UncheckedIOException.class)
                 .hasCauseInstanceOf(IOException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1063")
     @Test
     @DisplayName("ConsoleTransitionService handles non-issue/task rulesCheckStatus and unknown entity warning lookup")
     void consoleTransitionServiceCoversNonIssueTaskAndUnknownEntity() {
@@ -195,13 +200,15 @@ class WriteOpsBoundaryTest {
         assertThat(specStatus.hasMissing()).isFalse();
 
         // Unknown entity in change() passes null warning and delegates to TransitionOperation.runAsConsole
-        when(op.runAsConsole(any())).thenThrow(
-                ValidationException.invalid("entity", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "issue"));
+        ValidationException unknownEntity = ValidationException.invalid("entity",
+                ValidationReason.MUST_BE_EXACTLY_ONE_OF, "issue");
+        when(op.runAsConsole(any())).thenThrow(unknownEntity);
         assertThatThrownBy(() -> service.change(OwnerIdentity.of("token:owner"), "op-1", "not_stateful",
                 "X-1", 1L, "DONE", "reason", null, null))
-                .isInstanceOf(ValidationException.class);
+                .isSameAs(unknownEntity);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1065")
     @Test
     @DisplayName("BatchLockPlanner, CorrectOperation, and LinkOperation cover ISSUE_RULE and work-rule entity guards")
     void batchLockPlannerCorrectAndLinkCoverWorkRuleBranches() {
@@ -236,10 +243,11 @@ class WriteOpsBoundaryTest {
                 P1.value());
         when(historyRows.findById(99L)).thenReturn(Optional.of(ruleHistory));
         CorrectOperation correctOp = new CorrectOperation(gate, mock(ReceiptService.class), rows, historyRows,
-                mock(LinkRepository.class), mock(HistoryWriter.class), mock(AttachmentLinks.class),
+                mock(HistoryWriter.class), mock(AttachmentLinks.class),
                 mock(LedgerJson.class), mock(VerificationRepository.class), mock(AdrRepository.class), FIXED_CLOCK);
-        var resolution = correctOp.resolve(new CorrectCommand("op-c", 99L, "attempted correction reason")).find().get();
-        assertThat(resolution).isInstanceOf(Resolution.Unresolved.class);
+        var resolution = correctOp.resolve(new CorrectCommand("op-c", 99L, "attempted correction reason"));
+        assertThat(resolution.failure()).satisfies(refusal("history_id", ValidationReason.CANNOT_BE_SAVED, HistoryEntity.RULE.token()));
+        assertThat(resolution.found()).containsExactly(new Resolution.Found(P1, "history", "99"));
 
         // LinkOperation ISSUE_RULE with head.revNo() == 0 refuses with WORK_RULE_NOT_APPLICABLE
         WorkRuleReadRepository workRules = mock(WorkRuleReadRepository.class);
@@ -248,9 +256,11 @@ class WriteOpsBoundaryTest {
         when(ackGate.loadHead(P1)).thenReturn(new HeadSnapshot("P1", 0L, null, RulesEnforce.NONE, 0));
         LinkOperation linkOp = new LinkOperation(gate, mock(ReceiptService.class), rows, codes,
                 mock(LinkRepository.class), mock(MilestoneRepository.class), workRules, ackGate, historyRows,
-                mock(HistoryWriter.class), mock(TestCaseRepository.class), mock(TestRunRepository.class),
+                mock(HistoryWriter.class), mock(TestCaseRepository.class), mock(TestCaseSpecs.class),
+                mock(TestRunRepository.class),
                 mock(TestWaiverRepository.class), mock(TestMilestonePin.class), mock(TestMilestones.class),
-                mock(TestScopes.class), mock(TestStandings.class), mock(ProjectAttributeService.class), FIXED_CLOCK);
+                mock(TestScopes.class), mock(TestTags.class), mock(TestStandings.class),
+                mock(ProjectAttributeService.class), FIXED_CLOCK);
         WriteContext ctx = new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR),
                 new Reason("linking issue to work rule"), new OperationKey("op-l"),
                 new BatchBuffer(Set.of(), Set.of(issueId), Set.of(), Set.of(), Set.of(),
@@ -258,11 +268,10 @@ class WriteOpsBoundaryTest {
         LinkCommand linkCmd = new LinkCommand("op-l", "issue_rule", issueId.value(), "CORE-R-0001",
                 "linking issue to work rule", false);
         assertThatThrownBy(() -> linkOp.prepare(linkCmd).execute().apply(ctx))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(ex -> assertThat(((ValidationException) ex).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.WORK_RULE_NOT_APPLICABLE));
+                .satisfies(refusal("b", ValidationReason.WORK_RULE_NOT_APPLICABLE, "CORE-R-0001"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1064")
     @Test
     @DisplayName("RecordVerificationOperation validates blank ruleId, NA without actual, head rev 0, non-rule items, and inapplicable rules")
     void recordVerificationOperationCoversRuleValidationAndStampingBranches() {
@@ -296,9 +305,7 @@ class WriteOpsBoundaryTest {
                 List.of(new RecordVerificationCommand.ItemInput("rule check", null, null, null, "NA", "CORE-R-0001")),
                 "PASS", "verified boundary check", null, null, List.of());
         assertThatThrownBy(() -> op.prepare(naMissingActual))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(ex -> assertThat(((ValidationException) ex).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.WORK_RULE_NA_REASON_REQUIRED));
+                .satisfies(refusal("items[0].actual", ValidationReason.WORK_RULE_NA_REASON_REQUIRED, "CORE-R-0001"));
 
         // 2. Mixed items (blank ruleId + active ruleId) when project head rev == 0 -> WORK_RULE_NOT_APPLICABLE
         when(ackGate.loadHead(P1)).thenReturn(new HeadSnapshot("P1", 0L, null, RulesEnforce.NONE, 0));
@@ -313,9 +320,7 @@ class WriteOpsBoundaryTest {
                                 "CORE-R-0001")),
                 "PASS", "verified boundary check", null, null, List.of());
         assertThatThrownBy(() -> op.prepare(mixedInapplicable).execute().apply(ctxRev0))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(ex -> assertThat(((ValidationException) ex).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.WORK_RULE_NOT_APPLICABLE));
+                .satisfies(refusal("items[1].rule_id", ValidationReason.WORK_RULE_NOT_APPLICABLE, "CORE-R-0001"));
 
         // 3. Mixed items (blank ruleId + applicable ruleId) when project head rev > 0 stamps rule version
         when(ackGate.loadHead(P1)).thenReturn(new HeadSnapshot("P1", 2L, null, RulesEnforce.CHECK, 1));
@@ -331,29 +336,25 @@ class WriteOpsBoundaryTest {
         assertThat(recorded.result()).isEqualTo("PASS");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1062")
     @Test
     @DisplayName("TransitionOperation records test and work-rule waivers for both issue and task completions")
     void transitionOperationRecordsTestAndRuleWaiversOnIssueAndTask() {
         WriteGate gate = mock(WriteGate.class);
         Rows rows = mock(Rows.class);
-        DeliverableRepository deliverables = mock(DeliverableRepository.class);
-        IssueCaseRepository cases = mock(IssueCaseRepository.class);
-        MergeChainRepository mergeChain = mock(MergeChainRepository.class);
         MilestoneRepository milestones = mock(MilestoneRepository.class);
         HistoryRepository historyRows = mock(HistoryRepository.class);
-        HistoryQueryRepository historyQueries = mock(HistoryQueryRepository.class);
         HistoryWriter history = mock(HistoryWriter.class);
-        LedgerJson json = mock(LedgerJson.class);
         AttachmentLinks attachments = mock(AttachmentLinks.class);
         ReviewReversals reversals = mock(ReviewReversals.class);
         VerificationGate verificationGate = mock(VerificationGate.class);
         TestGate testGate = mock(TestGate.class);
         WorkRuleCheckGate workRuleCheckGate = mock(WorkRuleCheckGate.class);
+        WorkParticipants participants = mock(WorkParticipants.class);
 
         TransitionOperation op = new TransitionOperation(
-                gate, mock(ReceiptService.class), rows, deliverables, cases, mergeChain, milestones, historyRows,
-                historyQueries, history, json, attachments, reversals, verificationGate, testGate, workRuleCheckGate,
-                FIXED_CLOCK);
+                gate, mock(ReceiptService.class), rows, milestones, historyRows, history, attachments, reversals,
+                participants, verificationGate, testGate, workRuleCheckGate, FIXED_CLOCK);
 
         // 1. Issue transition OPEN -> RESOLVED with BOTH testsWaived and rulesWaived
         IssueId issueId = IssueId.of("P1-I-0001");
@@ -364,10 +365,8 @@ class WriteOpsBoundaryTest {
         when(rows.issueForWrite(issueId, 1L)).thenReturn(openIssue);
         when(rows.pinIssue(issueId)).thenReturn(true);
         when(rows.saveIssue(any())).thenReturn(resolvedIssue);
-        when(deliverables.findByTargetEntityAndTargetIdOrderById(DeliverableTarget.ISSUE, issueId.value()))
-                .thenReturn(List.of(Deliverable.record(
-                        1L, DeliverableTarget.ISSUE, issueId.value(), CodeValue.of("CODE_PATCH"), "ref",
-                        null, "sum", null, null, null, null, AUTHOR, T0)));
+        when(participants.deliverableContributors(DeliverableTarget.ISSUE, issueId.value()))
+                .thenReturn(List.of(AUTHOR.sessionKey()));
         when(verificationGate.requireForCompletion(any(), eq(HistoryEntity.ISSUE), eq(issueId.value()), eq(P1),
                 eq(IssueStatus.RESOLVED), any())).thenReturn(Optional.empty());
         TestGate.Status testWaiverStatus = new TestGate.Status(true, "m-1",

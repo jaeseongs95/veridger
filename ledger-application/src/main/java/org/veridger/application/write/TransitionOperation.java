@@ -8,26 +8,20 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentLinks;
-import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.CriterionHistory;
-import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.history.SpecHistory;
 import org.veridger.application.history.TaskHistory;
-import org.veridger.application.json.LedgerJson;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.WriteResult.TransitionResult;
-import org.veridger.database.repository.DeliverableRepository;
-import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
-import org.veridger.database.repository.IssueCaseRepository;
-import org.veridger.database.repository.MergeChainRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -40,7 +34,6 @@ import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.ReceiptOperation;
@@ -61,7 +54,6 @@ import org.veridger.domain.rule.SpecReports;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskReports;
 import org.veridger.domain.rule.TaskState;
-import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.EntityId;
@@ -73,6 +65,7 @@ import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
 /**
@@ -93,7 +86,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     static final String RULES_WAIVED = "rules_waived";
 
     /** The three waiver reasons of a call, each null when not given. */
-    private record Waivers(String verification, String tests, String rules) {
+    private record Waivers(@Nullable String verification, @Nullable String tests, @Nullable String rules) {
     }
 
     private static final HistoryEntity[] STATEFUL = {
@@ -108,39 +101,30 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
 
     private final WriteGate gate;
     private final Rows rows;
-    private final DeliverableRepository deliverables;
-    private final IssueCaseRepository cases;
-    private final MergeChainRepository mergeChain;
     private final MilestoneRepository milestones;
     private final HistoryRepository historyRows;
-    private final HistoryQueryRepository historyQueries;
     private final HistoryWriter history;
-    private final LedgerJson json;
     private final AttachmentLinks attachments;
     private final ReviewReversals reversals;
+    private final WorkParticipants participants;
     private final VerificationGate verificationGate;
     private final TestGate testGate;
     private final WorkRuleCheckGate workRuleCheckGate;
     private final Clock clock;
 
-    public TransitionOperation(WriteGate gate, ReceiptService receipts, Rows rows,
-            DeliverableRepository deliverables, IssueCaseRepository cases, MergeChainRepository mergeChain,
-            MilestoneRepository milestones, HistoryRepository historyRows, HistoryQueryRepository historyQueries,
-            HistoryWriter history, LedgerJson json, AttachmentLinks attachments, ReviewReversals reversals,
-            VerificationGate verificationGate, TestGate testGate, WorkRuleCheckGate workRuleCheckGate, Clock clock) {
+    TransitionOperation(WriteGate gate, ReceiptService receipts, Rows rows, MilestoneRepository milestones,
+            HistoryRepository historyRows, HistoryWriter history, AttachmentLinks attachments, ReviewReversals reversals,
+            WorkParticipants participants, VerificationGate verificationGate, TestGate testGate,
+            WorkRuleCheckGate workRuleCheckGate, Clock clock) {
         super(gate, receipts, ReceiptOperation.TRANSITION, TransitionResult.class);
         this.gate = gate;
         this.rows = rows;
-        this.deliverables = deliverables;
-        this.cases = cases;
-        this.mergeChain = mergeChain;
         this.milestones = milestones;
         this.historyRows = historyRows;
-        this.historyQueries = historyQueries;
         this.history = history;
-        this.json = json;
         this.attachments = attachments;
         this.reversals = reversals;
+        this.participants = participants;
         this.verificationGate = verificationGate;
         this.testGate = testGate;
         this.workRuleCheckGate = workRuleCheckGate;
@@ -148,65 +132,66 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     @Override
-    protected Lookup resolve(TransitionCommand c) {
+    protected Resolution resolve(TransitionCommand c) {
         return resolve(c, Channel.AUTHOR);
     }
 
     @Override
-    protected Lookup resolve(TransitionCommand c, Channel channel) {
-        return Lookup.verifiable(() -> Tokens.find(c.entity(), STATEFUL).map(entity -> switch (entity) {
-            case ISSUE -> IssueId.parse(c.id()).map(id -> rows.findIssue(id)
-                    .map(row -> issueTarget(row, c, channel))
-                    .orElseGet(() -> Resolution.unresolved(Rows.notFound("issue", id.value()))))
-                    .orElseGet(() -> Resolution.unresolved(IssueId.malformed()));
-            case SPEC -> SpecId.parse(c.id()).map(id -> rows.findSpec(id)
-                    .map(row -> target(entity, row.projectId(), row.status(), c, SpecStatus.values(), channel))
-                    .orElseGet(() -> Resolution.unresolved(Rows.notFound("spec", id.value()))))
-                    .orElseGet(() -> Resolution.unresolved(SpecId.malformed()));
-            case TASK -> TaskId.parse(c.id()).map(id -> rows.findTask(id)
-                    .map(row -> target(entity, row.projectId(), row.state(), c, TaskState.values(), channel))
-                    .orElseGet(() -> Resolution.unresolved(Rows.notFound("task", id.value()))))
-                    .orElseGet(() -> Resolution.unresolved(TaskId.malformed()));
-            case CRITERION -> CriterionId.parse(c.id()).map(id -> rows.findCriterion(id)
-                    .map(row -> target(entity, row.projectId(), row.state(), c, CriterionState.values(), channel))
-                    .orElseGet(() -> Resolution.unresolved(Rows.notFound("criterion", id.value()))))
-                    .orElseGet(() -> Resolution.unresolved(CriterionId.malformed()));
+    protected Resolution resolve(TransitionCommand c, Channel channel) {
+        return switch (Tokens.parse("entity", c.entity(), STATEFUL)) {
+            case ISSUE -> {
+                IssueId id = IssueId.of(c.id());
+                IssueStatus to = Tokens.parse("to", c.to(), IssueStatus.values());
+                Resolution issue = rows.findIssue(id).map(row -> target(HistoryEntity.ISSUE, id.value(), row.projectId(),
+                        row.status(), to, channel)).orElseGet(() -> missing(HistoryEntity.ISSUE, id.value()));
+                yield mergeTarget(to, c).map(target -> issue.and(rows.issueTarget(target, Scope.ISSUE_UPDATE))).orElse(issue);
+            }
+            case SPEC -> {
+                SpecId id = SpecId.of(c.id());
+                SpecStatus to = Tokens.parse("to", c.to(), SpecStatus.values());
+                yield rows.findSpec(id).map(row -> target(HistoryEntity.SPEC, id.value(), row.projectId(), row.status(), to,
+                        channel)).orElseGet(() -> missing(HistoryEntity.SPEC, id.value()));
+            }
+            case TASK -> {
+                TaskId id = TaskId.of(c.id());
+                TaskState to = Tokens.parse("to", c.to(), TaskState.values());
+                yield rows.findTask(id).map(row -> target(HistoryEntity.TASK, id.value(), row.projectId(), row.state(), to,
+                        channel)).orElseGet(() -> missing(HistoryEntity.TASK, id.value()));
+            }
+            case CRITERION -> {
+                CriterionId id = CriterionId.of(c.id());
+                CriterionState to = Tokens.parse("to", c.to(), CriterionState.values());
+                yield rows.findCriterion(id).map(row -> target(HistoryEntity.CRITERION, id.value(), row.projectId(),
+                        row.state(), to, channel)).orElseGet(() -> missing(HistoryEntity.CRITERION, id.value()));
+            }
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK,
-                    VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 throw new IllegalStateException("STATEFUL has no such entity");
-        }).orElseGet(() -> Resolution.unresolved(Tokens.unknown("entity", c.entity(), STATEFUL))));
+        };
     }
 
-    private Resolution issueTarget(Issue row, TransitionCommand c, Channel channel) {
-        return Tokens.find(c.to(), IssueStatus.values()).<Resolution>map(to -> {
-            List<Target> own = authorizationTargets(HistoryEntity.ISSUE, row.projectId(), row.status(), to, channel,
-                    isReversal(channel, HistoryEntity.ISSUE, row.id().value(), row.status(), to));
-            return new Resolution.Resolved(withMergeTarget(own, to, c));
-        }).orElseGet(() -> Resolution.unresolved(Tokens.unknown("to", c.to(), IssueStatus.values())));
+    private static Resolution missing(HistoryEntity entity, String id) {
+        return Resolution.failed(Rows.notFound(entity.token(), id));
+    }
+
+    private Resolution target(HistoryEntity entity, String id, ProjectId project, LifecycleState from, LifecycleState to,
+            Channel channel) {
+        return Resolution.found(project, entity.token(), id, authorizationTargets(entity, project, from, to, channel,
+                isReversal(channel, entity, id, from, to)).stream().map(Target::scope).toArray(Scope[]::new));
+    }
+
+    /** The issue that a merge names; none for any other move, whose rules refuse the field. */
+    private static Optional<IssueId> mergeTarget(LifecycleState to, TransitionCommand c) {
+        return Optional.ofNullable(c.mergedInto()).filter(text -> to == IssueStatus.MERGED && !VisibleText.isBlank("merged_into", text)).map(IssueId::of);
     }
 
     private List<Target> withMergeTarget(List<Target> own, LifecycleState to, TransitionCommand c) {
-        if (to != IssueStatus.MERGED) {
-            return own;
-        }
         List<Target> targets = new ArrayList<>(own);
-        mergeTargetProject(c).ifPresent(project -> targets.add(new Target(project, Scope.ISSUE_UPDATE)));
+        mergeTarget(to, c).flatMap(rows::findIssue)
+                .ifPresent(issue -> targets.add(new Target(issue.projectId(), Scope.ISSUE_UPDATE)));
         return targets;
-    }
-
-    private Optional<ProjectId> mergeTargetProject(TransitionCommand c) {
-        return Optional.ofNullable(c.mergedInto()).filter(text -> !text.isBlank()).flatMap(IssueId::parse)
-                .flatMap(rows::findIssue).map(Issue::projectId);
-    }
-
-    private <S extends Enum<S> & LifecycleState> Resolution target(HistoryEntity entity, ProjectId project,
-            S from, TransitionCommand c, S[] states, Channel channel) {
-        return Tokens.find(c.to(), states)
-                .<Resolution>map(to -> new Resolution.Resolved(authorizationTargets(entity, project, from, to, channel,
-                        isReversal(channel, entity, c.id(), from, to))))
-                .orElseGet(() -> Resolution.unresolved(Tokens.unknown("to", c.to(), states)));
     }
 
     /**
@@ -233,12 +218,12 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         if (c.expectedVersion() == null) {
             throw ValidationException.invalid("expected_version", ValidationReason.REQUIRED);
         }
-        EntityId.of(c.id());
+        String id = EntityId.of(c.id()).value();
         Evidence evidence = Evidence.of(c.evidenceUri(), c.evidenceSha256(), c.attachmentId());
         Waivers waiver = new Waivers(TextRule.VERIFICATION_WAIVED_REASON.optional(c.verificationWaivedReason()),
                 TextRule.TESTS_WAIVED_REASON.optional(c.testsWaivedReason()),
                 TextRule.RULES_WAIVED_REASON.optional(c.rulesWaivedReason()));
-        IssueId mergedInto = c.mergedInto() == null || c.mergedInto().isBlank() ? null
+        IssueId mergedInto = VisibleText.isBlank("merged_into", c.mergedInto()) ? null
                 : IssueId.of(c.mergedInto());
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("entity", entity.token())
                 .text("id", c.id()).text("v", Long.toString(c.expectedVersion())).text("to", c.to())
@@ -254,16 +239,16 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         return new Prepared<>(payload, ctx -> {
             attachments.requireOwnedBy(attachment, ctx.author());
             return switch (entity) {
-                case ISSUE -> issue(ctx, IssueId.of(c.id()), version,
+                case ISSUE -> issue(ctx, IssueId.of(id), version,
                         Tokens.parse("to", c.to(), IssueStatus.values()), evidence, mergedInto, attachment, waiver);
-                case SPEC -> spec(ctx, SpecId.of(c.id()), version,
+                case SPEC -> spec(ctx, SpecId.of(id), version,
                         Tokens.parse("to", c.to(), SpecStatus.values()), evidence, attachment);
-                case TASK -> task(ctx, TaskId.of(c.id()), version,
+                case TASK -> task(ctx, TaskId.of(id), version,
                         Tokens.parse("to", c.to(), TaskState.values()), evidence, attachment, waiver);
-                case CRITERION -> criterion(ctx, CriterionId.of(c.id()), version,
+                case CRITERION -> criterion(ctx, CriterionId.of(id), version,
                         Tokens.parse("to", c.to(), CriterionState.values()), evidence, attachment);
                 case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE,
-                        MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                        MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                         RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                     throw new IllegalStateException("Tokens.parse refused it");
             };
@@ -340,7 +325,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     private TransitionResult issue(WriteContext ctx, IssueId id, long expected, IssueStatus to, Evidence evidence,
-            IssueId mergedInto, String attachment, Waivers waiver) {
+            @Nullable IssueId mergedInto, @Nullable String attachment, Waivers waiver) {
         Instant now = clock.instant();
         ctx.requirePinnedIssue(id);
         if (to == IssueStatus.MERGED && mergedInto != null) {
@@ -393,29 +378,31 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
             authTargets.forEach(t -> gate.requireLive(ctx.author(), t));
         }
         List<SessionKey> contributors = reviewScoped || (sourceReady && targetReady && verifyReady)
-                ? deliverableContributors(DeliverableTarget.ISSUE, id.value())
+                ? participants.deliverableContributors(DeliverableTarget.ISSUE, id.value())
                 : List.of();
         DeliverableHistory delivHistory = new DeliverableHistory(contributors,
-                reviewScoped || (verifyReady && to == IssueStatus.VERIFIED) ? issueContributors(row) : List.of());
+                reviewScoped || (verifyReady && to == IssueStatus.VERIFIED) ? participants.ofIssueWork(row) : List.of());
         SessionKey actor = actorOf(ctx);
         requireIndependentReturn(reviewScoped, to, evidence, delivHistory.involves(actor));
         IssueStatus rulesFrom = to == IssueStatus.VERIFIED && reversal ? IssueStatus.valueOf(reported.orElseThrow())
                 : row.status();
         rulesFrom.requireTransitionTo(to, evidence, delivHistory, actor, id, target);
+        // the rule refuses MERGED without a target, so from here on a merge has one
+        IssueId mergedTo = to == IssueStatus.MERGED ? Objects.requireNonNull(target, "merge target").id() : null;
         requireEvidenceAttachment(ctx, evidence, row.status(), to, reviewScoped);
         Optional<String> waived = reversal ? Optional.empty()
                 : verificationGate.requireForCompletion(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), to,
                         waiver.verification());
         TestGate.Status testsWaived = reversal ? null
                 : testGate.waiverOf(HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver.tests());
-        Issue saved = rows.saveIssue(row.transitioned(to, to == IssueStatus.MERGED ? mergedInto : null, now));
+        Issue saved = rows.saveIssue(row.transitioned(to, mergedTo, now));
         if (!locked) {
             authorize(ctx, authTargets);
         }
         WorkRuleCheckGate.WaiverPlan rulesWaived = reversal ? null
                 : workRuleCheckGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver.rules());
-        ChangeSet changes = to == IssueStatus.MERGED
-                ? ChangeSet.empty().with("merged_into", null, mergedInto.value()) : ChangeSet.empty();
+        ChangeSet changes = mergedTo != null
+                ? ChangeSet.empty().with("merged_into", null, mergedTo.value()) : ChangeSet.empty();
         if (waived.isPresent()) {
             changes = changes.with(VERIFICATION_WAIVED, null, waived.orElseThrow());
         }
@@ -433,7 +420,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 row.projectId(), to.name(), reason));
         if (testsWaived != null) {
             testGate.recordWaiver(ctx, historyId, HistoryEntity.ISSUE, id.value(), row.projectId(), to.name(),
-                    waiver.tests(), testsWaived);
+                    Objects.requireNonNull(waiver.tests()), testsWaived);
         }
         if (rulesWaived != null) {
             workRuleCheckGate.recordWaiver(ctx, historyId, HistoryEntity.ISSUE, id.value(), row.projectId(), to.name(),
@@ -443,79 +430,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 historyId, reviewReturn, reversal);
     }
 
-    /**
-     * Collects every session that recorded or amended a deliverable on the target entity.
-     */
-    private List<SessionKey> deliverableContributors(DeliverableTarget target, String targetId) {
-        List<Deliverable> rowsOfTarget = deliverables.findByTargetEntityAndTargetIdOrderById(target, targetId);
-        List<SessionKey> contributors = new ArrayList<>();
-        List<String> delivHistoryIds = new ArrayList<>(rowsOfTarget.size());
-        for (Deliverable d : rowsOfTarget) {
-            contributors.add(d.recordedBy().sessionKey());
-            delivHistoryIds.add(HistoryKey.deliverableEntityId(target.token(), targetId, d.kind().value(),
-                    d.deliverableRef()));
-        }
-        historyQueries.authorsOfEntities(HistoryEntity.DELIVERABLE, delivHistoryIds)
-                .forEach(author -> contributors.add(author.sessionKey()));
-        return contributors;
-    }
-
-    /**
-     * Collects every session that ever owned the entity across its current row and historical before-snapshots so
-     * deliverable ownership changes cannot erase an earlier owner from self-verification checks. Reuses the already
-     * loaded {@code entries} to avoid a second full-CLOB {@code history} query.
-     */
-    private List<SessionKey> ownerContributors(HistoryEntity entity, ActorId currentOwner, List<HistoryEntry> entries) {
-        List<SessionKey> owners = new ArrayList<>();
-        if (currentOwner != null) {
-            owners.add(currentOwner.sessionKey());
-        }
-        for (HistoryEntry entry : entries) {
-            if (entry.beforeData() != null) {
-                String beforeOwner = switch (entity) {
-                    case ISSUE -> json.read(entry.beforeData(), Snapshot.IssueRow.class).ownerActorId();
-                    case SPEC -> json.read(entry.beforeData(), Snapshot.SpecRow.class).ownerActorId();
-                    case TASK -> json.read(entry.beforeData(), Snapshot.TaskRow.class).ownerActorId();
-                    default -> null;
-                };
-                if (beforeOwner != null && !beforeOwner.isBlank()) {
-                    owners.add(ActorId.ofStored(beforeOwner).sessionKey());
-                }
-            }
-        }
-        return owners;
-    }
-
-    /** Opening an issue is independent of the work that resolves it. */
-    private List<SessionKey> issueContributors(Issue row) {
-        List<Issue> sources = new ArrayList<>(List.of(row));
-        mergeChain.mergedInto(row.id()).forEach(merged -> sources.add(rows.issue(merged)));
-        List<SessionKey> reporters = new ArrayList<>();
-        for (Issue source : sources) {
-            if (!Objects.equals(source.id(), row.id())) {
-                reporters.addAll(deliverableContributors(DeliverableTarget.ISSUE, source.id().value()));
-            }
-            List<HistoryEntry> entries = historyRows.findByEntityAndEntityIdOrderById(HistoryEntity.ISSUE,
-                    source.id().value());
-            reporters.addAll(ownerContributors(HistoryEntity.ISSUE, source.ownerActorId(), entries));
-            for (HistoryEntry entry : entries) {
-                if (entry.authorId() == null) {
-                    continue;
-                }
-                if (entry.op() == HistoryOp.EDIT) {
-                    reporters.add(entry.authorId().sessionKey());
-                } else if (entry.op() == HistoryOp.TRANSITION && !ReviewReversals.isReversalRow(entry)
-                        && Objects.equals(IssueStatus.RESOLVED.name(), entry.toState())) {
-                    reporters.add(entry.authorId().sessionKey());
-                }
-            }
-            cases.findByIssueIdOrderById(source.id()).forEach(c -> reporters.add(c.recordedBy().sessionKey()));
-        }
-        return reporters;
-    }
-
     private TransitionResult spec(WriteContext ctx, SpecId id, long expected, SpecStatus to, Evidence evidence,
-            String attachment) {
+            @Nullable String attachment) {
         Instant now = clock.instant();
         ProjectId pinnedProject = ctx.pinSpec(rows, id);
         Spec row = rows.spec(id);
@@ -524,18 +440,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         boolean reversal = reported.isPresent();
         recheck(ctx, HistoryEntity.SPEC, pinnedProject, row.status(), to, reversal);
         Rows.requireVersion(HistoryEntity.SPEC.token(), id.value(), expected, row.version());
-        SpecReports reports = new SpecHistory(entries.stream().filter(e -> !ReviewReversals.isReversalRow(e)).toList())
-                .reports();
-        List<SessionKey> contributors = new ArrayList<>(deliverableContributors(DeliverableTarget.SPEC, id.value()));
-        contributors.addAll(ownerContributors(HistoryEntity.SPEC, row.ownerActorId(), entries));
-        if (row.createdBy() != null) {
-            contributors.add(row.createdBy().sessionKey());
-        }
-        for (HistoryEntry entry : entries) {
-            if (entry.op() == HistoryOp.EDIT && entry.authorId() != null) {
-                contributors.add(entry.authorId().sessionKey());
-            }
-        }
+        SpecReports reports = new SpecHistory(reversals.workRows(HistoryEntity.SPEC, id.value(), entries)).reports();
+        List<SessionKey> contributors = participants.ofSpec(row, entries);
         SessionKey actor = actorOf(ctx);
         boolean reviewReturn = isReviewReturn(ctx.session().channel(), row.status(), to);
         requireIndependentReturn(reviewReturn || reversal, to, evidence,
@@ -554,7 +460,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     private TransitionResult task(WriteContext ctx, TaskId id, long expected, TaskState to, Evidence evidence,
-            String attachment, Waivers waiver) {
+            @Nullable String attachment, Waivers waiver) {
         Instant now = clock.instant();
         ProjectId pinnedProject = ctx.pinTask(rows, id);
         Task row = rows.task(id);
@@ -563,18 +469,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         boolean reversal = reported.isPresent();
         recheck(ctx, HistoryEntity.TASK, pinnedProject, row.state(), to, reversal);
         Rows.requireVersion(HistoryEntity.TASK.token(), id.value(), expected, row.version());
-        TaskReports reports = new TaskHistory(entries.stream().filter(e -> !ReviewReversals.isReversalRow(e)).toList())
-                .reports();
-        List<SessionKey> registrants = new ArrayList<>(deliverableContributors(DeliverableTarget.TASK, id.value()));
-        registrants.addAll(ownerContributors(HistoryEntity.TASK, row.ownerActorId(), entries));
-        if (row.createdBy() != null) {
-            registrants.add(row.createdBy().sessionKey());
-        }
-        for (HistoryEntry entry : entries) {
-            if (entry.op() == HistoryOp.EDIT && entry.authorId() != null) {
-                registrants.add(entry.authorId().sessionKey());
-            }
-        }
+        TaskReports reports = new TaskHistory(reversals.workRows(HistoryEntity.TASK, id.value(), entries)).reports();
+        List<SessionKey> registrants = participants.ofTask(row, entries);
         SessionKey actor = actorOf(ctx);
         boolean reviewReturn = isReviewReturn(ctx.session().channel(), row.state(), to);
         requireIndependentReturn(reviewReturn || reversal, to, evidence,
@@ -606,7 +502,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 pinnedProject, to.name(), reason));
         if (testsWaived != null) {
             testGate.recordWaiver(ctx, historyId, HistoryEntity.TASK, id.value(), pinnedProject, to.name(),
-                    waiver.tests(), testsWaived);
+                    Objects.requireNonNull(waiver.tests()), testsWaived);
         }
         if (rulesWaived != null) {
             workRuleCheckGate.recordWaiver(ctx, historyId, HistoryEntity.TASK, id.value(), pinnedProject, to.name(),
@@ -617,7 +513,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     private TransitionResult criterion(WriteContext ctx, CriterionId id, long expected, CriterionState to,
-            Evidence evidence, String attachment) {
+            Evidence evidence, @Nullable String attachment) {
         ProjectId projectHint = rows.criterion(id).projectId();
         if (!ctx.isBatched()) {
             ctx.pinProject(rows, projectHint);
@@ -643,19 +539,13 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                         List.of(stored.name(), stored.status().name()));
             }
         }
-        CriterionReports reports = new CriterionHistory(
-                entries.stream().filter(e -> !ReviewReversals.isReversalRow(e)).toList()).reports();
-        List<SessionKey> contributors = new ArrayList<>();
-        if (row.createdBy() != null) {
-            contributors.add(row.createdBy().sessionKey());
-        }
-        for (HistoryEntry entry : entries) {
-            if (entry.op() == HistoryOp.EDIT && entry.authorId() != null) {
-                contributors.add(entry.authorId().sessionKey());
-            }
-        }
+        CriterionReports reports = new CriterionHistory(reversals.workRows(HistoryEntity.CRITERION, id.value(), entries))
+                .reports();
         SessionKey actor = actorOf(ctx);
         boolean reviewReturn = isReviewReturn(ctx.session().channel(), row.state(), to);
+        // only a judgement asks who took part, and it reads the history of every linked item
+        List<SessionKey> contributors = to.verification() || reviewReturn || reversal
+                ? participants.ofCriterion(row, entries) : List.of();
         requireIndependentReturn(reviewReturn || reversal, to, evidence,
                 contributors.contains(actor) || reports.completedBy(actor));
         row.state().requireTransitionTo(to, evidence, actor, contributors, reports);
@@ -674,7 +564,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
      * {@code entries} is the history of the record when the caller has read it, otherwise it is read here.
      */
     private Optional<String> reportedBy(WriteContext ctx, HistoryEntity entity, String id, LifecycleState from,
-            LifecycleState to, List<HistoryEntry> entries) {
+            LifecycleState to, @Nullable List<HistoryEntry> entries) {
         if (ctx.session().channel() != Channel.REVIEWER || !LifecycleState.isReviewReversal(from.name(), to.name())) {
             return Optional.empty();
         }

@@ -2,18 +2,13 @@
 
 package org.veridger.cli.rules;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Set;
 import org.springframework.beans.factory.ObjectProvider;
@@ -89,7 +84,7 @@ public class RulesImportCommand implements Command {
 
     private static Path parsePath(String raw) {
         try {
-            return Path.of(raw);
+            return PathGuards.userPath(raw);
         } catch (InvalidPathException invalid) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, invalid);
         }
@@ -98,25 +93,7 @@ public class RulesImportCommand implements Command {
     private static String readStrictUtf8NoFollow(Path path) {
         byte[] bytes;
         try {
-            PathGuards.requireNoLinkAncestors(path);
-            BasicFileAttributes attrs = PathGuards.requireNotLink(path);
-            if (!attrs.isRegularFile() || attrs.size() > MAX_IMPORT_BYTES) {
-                throw new FailureException(ErrorCode.RULES_FILE_INVALID, path.toString());
-            }
-            try (InputStream in = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                int total = 0;
-                int n;
-                while ((n = in.read(buf)) >= 0) {
-                    total += n;
-                    if (total > MAX_IMPORT_BYTES) {
-                        throw new FailureException(ErrorCode.RULES_FILE_INVALID, path.toString());
-                    }
-                    out.write(buf, 0, n);
-                }
-                bytes = out.toByteArray();
-            }
+            bytes = PathGuards.readPlainFile(path, MAX_IMPORT_BYTES);
         } catch (IOException failure) {
             throw new FailureException(ErrorCode.RULES_FILE_INVALID, failure, path.toString());
         }

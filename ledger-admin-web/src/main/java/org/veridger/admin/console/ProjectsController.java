@@ -12,11 +12,11 @@ import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /** The projects: the list and the form that adds one (stamped {@code user:owner} by the service, recorded with the signed-in owner). */
@@ -40,33 +40,29 @@ public class ProjectsController {
     }
 
     @GetMapping("/projects")
-    String page(Model model) {
-        pages.fill(model, screens.page());
-        return "projects";
+    ModelAndView page() {
+        return pages.page("projects", screens.page());
     }
 
     @PostMapping("/projects")
     String add(@ModelAttribute ProjectCommand command, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
         screens.add(command, request.getParameterMap(), actor, pages.failure(request, "projects", ADD_INPUTS));
-        flash.addFlashAttribute("flashKey", "flash.projectAdded");
-        return "redirect:/projects";
+        return FlashKeys.redirect(flash, "flash.projectAdded", "/projects");
     }
 
     @PostMapping("/projects/rename")
     String rename(@ModelAttribute RenameCommand command, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
         screens.rename(command, actor, pages.failure(request, "projects"));
-        flash.addFlashAttribute("flashKey", "flash.projectRenamed");
-        return "redirect:/projects";
+        return FlashKeys.redirect(flash, "flash.projectRenamed", "/projects");
     }
 
     @PostMapping("/projects/edit")
     String edit(@ModelAttribute EditCommand command, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
         screens.edit(command, request.getParameterMap(), actor, pages.failure(request, "projects", EDIT_INPUTS));
-        flash.addFlashAttribute("flashKey", "flash.projectEdited");
-        return "redirect:/projects";
+        return FlashKeys.redirect(flash, "flash.projectEdited", "/projects");
     }
 
     /** Turns on or off the rule that completions of the project need a passing verification record. */
@@ -74,23 +70,20 @@ public class ProjectsController {
     String setVerificationRequired(@RequestParam("id") String id, @RequestParam("required") boolean required,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         screens.setVerificationRequired(id, required, actor, pages.failure(request, "projects"));
-        flash.addFlashAttribute("flashKey", "flash.projectEdited");
-        return "redirect:/projects";
+        return FlashKeys.redirect(flash, "flash.projectEdited", "/projects");
     }
 
     @PostMapping("/projects/active")
     String setActive(@ModelAttribute ActiveCommand command, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
         screens.setActive(command, actor, pages.failure(request, "projects"));
-        flash.addFlashAttribute("flashKey", "flash.projectEdited");
-        return "redirect:/projects";
+        return FlashKeys.redirect(flash, "flash.projectEdited", "/projects");
     }
 
     @PostMapping("/projects/default")
     String setDefault(@ModelAttribute DefaultCommand command, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
         screens.setDefault(command, actor, pages.failure(request, "projects"));
-        flash.addFlashAttribute("flashKey", "flash.projectDefaultUpdated");
-        return "redirect:/projects";
+        return FlashKeys.redirect(flash, "flash.projectDefaultUpdated", "/projects");
     }
 }

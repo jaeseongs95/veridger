@@ -1,6 +1,34 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{rules.project.title(${project.displayName()})})}"></head>
+<!--/*@thymesVar id="acks" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.AckView>"*/-->
+<!--/*@thymesVar id="activeTab" type="java.lang.String"*/-->
+<!--/*@thymesVar id="availableSharedSets" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleSetView>"*/-->
+<!--/*@thymesVar id="decidedProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
+<!--/*@thymesVar id="draftCount" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="draftForm" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
+<!--/*@thymesVar id="drafts" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.DraftItemView>"*/-->
+<!--/*@thymesVar id="filter" type="org.veridger.application.admin.WorkRuleScreens.RuleFilter"*/-->
+<!--/*@thymesVar id="fromRev" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="hasLiveRulePublishGrant" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="kinds" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
+<!--/*@thymesVar id="levels" type="java.util.List<org.veridger.domain.workrule.WorkRuleLevel>"*/-->
+<!--/*@thymesVar id="linkedSetOrderCsv" type="java.lang.String"*/-->
+<!--/*@thymesVar id="linkedSets" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.LinkedSetView>"*/-->
+<!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
+<!--/*@thymesVar id="overriddenIds" type="java.util.Set<java.lang.String>"*/-->
+<!--/*@thymesVar id="pendingProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
+<!--/*@thymesVar id="phases" type="java.util.List<org.veridger.domain.workrule.WorkRulePhase>"*/-->
+<!--/*@thymesVar id="preview" type="org.veridger.application.workrule.WorkRuleModels.PublishPreview"*/-->
+<!--/*@thymesVar id="project" type="org.veridger.application.read.CatalogService.ProjectView"*/-->
+<!--/*@thymesVar id="publishReason" type="java.lang.String"*/-->
+<!--/*@thymesVar id="revDiff" type="org.veridger.application.workrule.WorkRuleModels.RuleChanges"*/-->
+<!--/*@thymesVar id="revisions" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.SetRevView>"*/-->
+<!--/*@thymesVar id="roles" type="java.util.List<org.veridger.domain.workrule.WorkRuleRole>"*/-->
+<!--/*@thymesVar id="ruleGroups" type="java.util.List<org.veridger.application.admin.WorkRuleScreens.RuleGroup>"*/-->
+<!--/*@thymesVar id="snapshot" type="org.veridger.application.workrule.WorkRuleModels.RulesSnapshot"*/-->
+<!--/*@thymesVar id="toRev" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="violations" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleViolationView>"*/-->
+<head th:replace="~{fragments :: head(#{rules.project.title(${project.displayName()})})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('projects')}"></th:block>
 <main id="main" class="record-page">
@@ -17,7 +45,7 @@
       <h1 th:text="#{rules.project.title(${project.displayName()})}">Work rules</h1>
       <div class="form-actions">
         <span class="badge" th:text="#{rules.summary.rev(${snapshot.rulesRev()})}">Rev 0</span>
-        <span class="badge" th:text="#{${'rules.enforce.' + snapshot.rulesEnforce().name()}}">NONE</span>
+        <span class="badge" th:text="${@labels.ruleEnforce(snapshot.rulesEnforce().name())}">NONE</span>
         <span class="badge" th:text="#{rules.summary.activeCount(${snapshot.rules().size()})}">0 rules</span>
       </div>
     </div>
@@ -46,7 +74,7 @@
 
   <!-- TAB 1: Effective Rules, Drafts, Shared Set Links -->
   <th:block th:if="${activeTab == 'rules'}">
-    <th:block th:replace="~{rule-fragments :: ruleFilterForm(@{/projects/{id}/rules(id=${project.id()})}, ${filter}, ${levels}, ${phases}, ${roles}, ${kinds}, @{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: ruleFilterForm(actionUrl=@{/projects/{id}/rules(id=${project.id()})}, ruleFilter=${filter}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds}, resetUrl=@{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
 
     <section class="card">
       <h2 th:text="#{rules.effective.title}">Effective published rules</h2>
@@ -63,7 +91,7 @@
           </h3>
           <a th:unless="${grp.projectOwned()}" class="button secondary btn-sm"
              th:href="@{/rule-sets/{code}(code=${grp.setCode()})}"
-             th:text="#{rules.set.openShared}">Manage shared set</a>
+             th:attr="aria-label=|#{rules.set.openShared}: ${grp.setCode()}|" th:text="#{rules.set.openShared}">Manage shared set</a>
         </div>
 
         <div class="deliverable-list">
@@ -72,24 +100,24 @@
               <div class="deliverable-card-badges">
                 <code th:text="${r.ruleId()}">R-1</code>
                 <span class="badge" th:text="|v${r.verNo()}|">v1</span>
-                <span class="badge" th:text="#{${'rules.level.' + r.level().name()}}">MUST</span>
-                <span class="badge" th:text="#{${'rules.role.' + r.role().name()}}">ALL</span>
+                <span class="badge" th:text="${@labels.ruleLevel(r.level().name())}">MUST</span>
+                <span class="badge" th:text="${@labels.ruleRole(r.role().name())}">ALL</span>
                 <span class="badge" th:text="${@labels.codeName('WORK_RULE_KIND', r.kindCode())}">PROCESS</span>
                 <span th:if="${overriddenIds.contains(r.ruleId())}" class="badge badge-WARNING"
                       th:text="#{rules.overridden}">Overridden</span>
               </div>
               <div class="deliverable-card-meta">
-                <span th:each="ph : ${r.phases()}" class="badge" th:text="#{${'rules.phase.' + ph.name()}}">GENERAL</span>
+                <span th:each="ph : ${r.phases()}" class="badge" th:text="${@labels.rulePhase(ph.name())}">GENERAL</span>
               </div>
             </div>
             <h4 th:text="${r.title()}">Rule title</h4>
-            <div class="md-prose" th:utext="${markdown.render(r.body())}">Rule body</div>
+            <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 4)}">Rule body</div>
             <p th:if="${r.overridesRuleId() != null}" class="hint">
               <span th:text="#{rules.field.overrides}">Overrides</span>:
               <code th:text="${r.overridesRuleId()}">OTHER-1</code>
             </p>
             <th:block th:if="${grp.projectOwned()}">
-              <th:block th:replace="~{rule-fragments :: ruleOwnerControls(${r}, @{/projects/{id}/rules/drafts(id=${project.id()})}, ${levels}, ${phases}, ${roles}, ${kinds})}"></th:block>
+              <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
             </th:block>
             <p th:unless="${grp.projectOwned()}" class="hint">
               <span th:text="#{rules.set.editInSharedHint}">Edit in shared set:</span>
@@ -100,8 +128,8 @@
       </div>
     </section>
 
-    <th:block th:replace="~{rule-fragments :: addDraftCard(@{/projects/{id}/rules/drafts(id=${project.id()})}, ${draftForm}, ${levels}, ${phases}, ${roles}, ${kinds})}"></th:block>
-    <th:block th:replace="~{rule-fragments :: draftsCard(${drafts}, @{/projects/{id}/rules/drafts/delete(id=${project.id()})}, @{/projects/{id}/rules(id=${project.id()},tab='publish')})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, draft=${draftForm}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: draftsCard(drafts=${drafts}, deleteAction=@{/projects/{id}/rules/drafts/delete(id=${project.id()})}, publishTabHref=@{/projects/{id}/rules(id=${project.id()},tab='publish')})}"></th:block>
 
     <section class="card">
       <h2 th:text="#{rules.linkedSets.title}">Linked shared rule sets</h2>
@@ -115,7 +143,8 @@
           </div>
           <form method="post" th:action="@{/projects/{id}/rules/sets/unlink(id=${project.id()})}">
             <input type="hidden" name="setCode" th:value="${ls.setCode()}">
-            <button type="submit" class="secondary btn-sm" th:text="#{rules.linkedSets.unlink}">Unlink</button>
+            <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.linkedSets.unlink}: ${ls.setCode()}|"
+                    th:text="#{rules.linkedSets.unlink}">Unlink</button>
           </form>
         </li>
       </ul>
@@ -151,17 +180,17 @@
 
   <!-- TAB 2: Publish -->
   <th:block th:if="${activeTab == 'publish'}">
-    <th:block th:replace="~{rule-fragments :: publishPanel(${preview}, @{/projects/{id}/rules/publish(id=${project.id()})}, ${hasLiveRulePublishGrant}, false, null, false, null, ${publishReason})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: publishPanel(preview=${preview}, publishAction=@{/projects/{id}/rules/publish(id=${project.id()})}, hasLiveDelegated=${hasLiveRulePublishGrant}, requireReauth=false, reauthMethod=null, reauthFresh=false, reauthReturnTo=null, publishReason=${publishReason})}"></th:block>
   </th:block>
 
   <!-- TAB 3: Revisions -->
   <th:block th:if="${activeTab == 'revisions'}">
-    <th:block th:replace="~{rule-fragments :: revisionsPanel(${revisions}, ${fromRev}, ${toRev}, ${revDiff}, ${draftCount}, @{/projects/{id}/rules(id=${project.id()})}, @{/projects/{id}/rules/revert(id=${project.id()})})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: revisionsPanel(revisionRows=${revisions}, fromRev=${fromRev}, toRev=${toRev}, revDiff=${revDiff}, draftCount=${draftCount}, tabUrl=@{/projects/{id}/rules(id=${project.id()})}, revertAction=@{/projects/{id}/rules/revert(id=${project.id()})})}"></th:block>
   </th:block>
 
   <!-- TAB 4: Proposals -->
   <th:block th:if="${activeTab == 'proposals'}">
-    <th:block th:replace="~{rule-fragments :: proposalsPanel(${pendingProposals}, ${decidedProposals}, '/projects/' + ${project.id()} + '/rules/proposals')}"></th:block>
+    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/projects/' + ${project.id()} + '/rules/proposals')}"></th:block>
   </th:block>
 
   <!-- TAB 5: Acknowledgements -->

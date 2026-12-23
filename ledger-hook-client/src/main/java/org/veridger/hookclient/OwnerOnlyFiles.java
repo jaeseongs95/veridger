@@ -18,7 +18,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.files.FileProtection;
+import org.veridger.files.PathGuards;
 
 /**
  * Creates the folders and files of the state folder so that no other account can reach them. The protection is the one of
@@ -40,19 +42,20 @@ public final class OwnerOnlyFiles {
     }
 
     /**
-     * The protection of this file system for the account {@code userName}.
+     * The protection, for the account {@code userName}, of what is made in {@code folder}: chosen by the volume that holds the
+     * folder (or would hold it), not by the file system as a whole.
      *
-     * @throws IOException if the file system has ACLs and the account is not known to it or none was given
+     * @throws IOException if the volume has ACLs and the account is not known to it or none was given, or the volume is not known
      */
-    public static OwnerOnlyFiles forFileSystem(FileSystem system, String userName) throws IOException {
-        // the choice is the one of ledger-files (FileProtection.select); the account is asked for only on a file system with ACLs.
+    public static OwnerOnlyFiles forFolder(Path folder, @Nullable String userName) throws IOException {
+        // the choice is the one of ledger-files (FileProtection.select); the account is asked for only on a volume with ACLs.
         // No lambda: the light client starts once per call of a host and a lambda costs an invokedynamic bootstrap.
-        Optional<FileProtection> chosen = FileProtection.select(system, new Account(userName));
+        Optional<FileProtection> chosen = FileProtection.select(folder, new Account(userName));
         return new OwnerOnlyFiles(chosen.orElse(new FileProtection.Unprotected()));
     }
 
     /** The ACL of the account {@code userName} on a file system with ACLs. */
-    private record Account(String userName) implements FileProtection.AclChoice {
+    private record Account(@Nullable String userName) implements FileProtection.AclChoice {
 
         @Override
         public FileProtection.Acl on(FileSystem fileSystem) throws IOException {
@@ -69,8 +72,12 @@ public final class OwnerOnlyFiles {
         return protection;
     }
 
-    /** The folder and the parents that are missing, each given the protection at creation. */
+    /**
+     * The folder and the parents that are missing, each given the protection at creation. A path whose {@code ..} steps back over
+     * a link is refused, and a new folder that could not be made private is deleted again: the next call would use it as it is.
+     */
     public void createDirectories(Path directory) throws IOException {
+        PathGuards.requirePlainStepsBack(directory);
         Path normalized = directory.toAbsolutePath().normalize();
         if (existingDirectory(normalized)) {
             return;
@@ -85,11 +92,17 @@ public final class OwnerOnlyFiles {
             Path next = missing.get(i);
             try {
                 Files.createDirectory(next, protection.directoryAttributes());
-                require(next);
             } catch (FileAlreadyExistsException existing) {
                 if (!Files.isDirectory(next, LinkOption.NOFOLLOW_LINKS)) {
                     throw existing;
                 }
+                continue;
+            }
+            try {
+                require(next);
+            } catch (IOException failure) {
+                deleteQuietly(next, failure);
+                throw failure;
             }
         }
     }
@@ -112,7 +125,11 @@ public final class OwnerOnlyFiles {
         try {
             try (FileChannel open = channel) {
                 require(file);
-                open.write(ByteBuffer.wrap(content));
+                ByteBuffer remaining = ByteBuffer.wrap(content);
+                long written = 0;
+                while (written < content.length) {
+                    written += open.write(remaining);
+                }
             }
         } catch (IOException failure) {
             deleteQuietly(file, failure);
@@ -138,15 +155,17 @@ public final class OwnerOnlyFiles {
         }
     }
 
-    /** An empty file at this path if there is none, created owner-only. */
-    public void createIfMissing(Path file) throws IOException {
-        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
-            try {
-                writeNew(file, new byte[0]);
-            } catch (FileAlreadyExistsException existing) {
-                // another process made it between the check and the creation: it is used as it is
-                return;
-            }
+    /** Creates an empty owner-only file at this path if there is none, and answers whether this call created it. */
+    public boolean createIfMissing(Path file) throws IOException {
+        if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        try {
+            writeNew(file, new byte[0]);
+            return true;
+        } catch (FileAlreadyExistsException existing) {
+            // another process made it between the check and the creation: it is used as it is
+            return false;
         }
     }
 

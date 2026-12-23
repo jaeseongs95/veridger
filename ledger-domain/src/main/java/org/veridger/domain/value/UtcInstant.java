@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -16,13 +17,14 @@ import org.veridger.domain.error.ValidationReason;
  */
 public record UtcInstant(Instant value) {
 
-    public UtcInstant {
+    public UtcInstant(@Nullable Instant value) {
         if (value == null) {
             throw ValidationException.invalid("instant", ValidationReason.REQUIRED);
         }
+        this.value = value;
     }
 
-    public static UtcInstant parse(String path, String text) {
+    public static UtcInstant parse(String path, @Nullable String text) {
         if (text == null) {
             throw ValidationException.invalid(path, ValidationReason.REQUIRED);
         }

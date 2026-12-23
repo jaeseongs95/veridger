@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -43,7 +44,7 @@ public final class OAuthUriPolicy {
      * loopback host ({@code localhost}, {@code 127.0.0.0/8}, {@code [::1]}), as RFC 8414 section 2 requires TLS for an
      * issuer. Returns empty when malformed or when a non-loopback host is not {@code https}.
      */
-    public static Optional<String> canonicalHttpUri(String raw) {
+    public static Optional<String> canonicalHttpUri(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return Optional.empty();
         }
@@ -80,7 +81,7 @@ public final class OAuthUriPolicy {
     }
 
     /** Extracts the normalized origin ({@code scheme://host[:nonDefaultPort]}) of a canonical HTTP(S) URI. */
-    public static Optional<String> originOf(String raw) {
+    public static Optional<String> originOf(@Nullable String raw) {
         Optional<String> canonical = canonicalHttpUri(raw);
         if (canonical.isEmpty()) {
             return Optional.empty();
@@ -99,7 +100,7 @@ public final class OAuthUriPolicy {
      * ({@code 127.0.0.1}, {@code [::1]}, {@code localhost}) without userinfo, {@code #fragment}, or wildcard
      * {@code '*'}.
      */
-    public static Optional<String> validateRedirectUri(String raw) {
+    public static Optional<String> validateRedirectUri(@Nullable String raw) {
         if (raw == null || raw.isBlank() || raw.length() > 2000 || raw.indexOf('*') >= 0) {
             return Optional.empty();
         }
@@ -133,7 +134,7 @@ public final class OAuthUriPolicy {
      * accepts, plus a tightly bounded trailing single-segment path wildcard ({@code https://<host>/<prefix>/*}) with at
      * least one fixed non-empty path segment and no userinfo, query, or fragment.
      */
-    public static Optional<String> validateManualRedirectUri(String raw) {
+    public static Optional<String> validateManualRedirectUri(@Nullable String raw) {
         if (raw == null || raw.isBlank() || raw.length() > 2000) {
             return Optional.empty();
         }
@@ -160,7 +161,7 @@ public final class OAuthUriPolicy {
                 || parsed.getRawQuery() != null || parsed.getRawFragment() != null) {
             return Optional.empty();
         }
-        if (!isValidWildcardPrefixPath(parsed.getRawPath()) || !isValidWildcardPrefixPath(parsed.getPath())) {
+        if (isInvalidWildcardPrefixPath(parsed.getRawPath()) || isInvalidWildcardPrefixPath(parsed.getPath())) {
             return Optional.empty();
         }
         return Optional.of(trimmed);
@@ -172,7 +173,7 @@ public final class OAuthUriPolicy {
      * path wildcard ({@code https://<host>/<prefix>/*}), or, for a loopback IP literal ({@code http://127.0.0.1} or
      * {@code http://[::1]}), by any port (RFC 8252 section 7.3).
      */
-    public static boolean redirectUriMatches(String registered, String requested) {
+    public static boolean redirectUriMatches(@Nullable String registered, @Nullable String requested) {
         if (registered == null || requested == null || validateRedirectUri(requested).isEmpty()) {
             return false;
         }
@@ -225,17 +226,17 @@ public final class OAuthUriPolicy {
         return port < 0 ? 443 : port;
     }
 
-    private static boolean isValidWildcardPrefixPath(String path) {
+    private static boolean isInvalidWildcardPrefixPath(String path) {
         if (path.length() <= 1 || path.contains("//")) {
-            return false;
+            return true;
         }
         String inner = path.substring(1, path.length() - 1);
         for (String segment : inner.split("/", -1)) {
             if (".".equals(segment) || "..".equals(segment)) {
-                return false;
+                return true;
             }
         }
-        return true;
+        return false;
     }
 
     private static Optional<URI> loopbackIpRedirect(String raw) {
@@ -251,7 +252,7 @@ public final class OAuthUriPolicy {
     }
 
     /** Validates and deduplicates a non-empty list of concrete redirect URIs. */
-    public static List<String> requireValidRedirectUris(List<String> uris) {
+    public static List<String> requireValidRedirectUris(@Nullable List<@Nullable String> uris) {
         if (uris == null || uris.isEmpty() || uris.size() > 10) {
             throw ValidationException.invalid("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10");
         }
@@ -269,7 +270,7 @@ public final class OAuthUriPolicy {
      * Validates and deduplicates a non-empty list of redirect URIs for manually registered clients (accepting bounded
      * trailing single-segment HTTPS path wildcards).
      */
-    public static List<String> requireValidManualRedirectUris(List<String> uris) {
+    public static List<String> requireValidManualRedirectUris(@Nullable List<@Nullable String> uris) {
         if (uris == null || uris.isEmpty() || uris.size() > 10) {
             throw ValidationException.invalid("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10");
         }
@@ -284,11 +285,12 @@ public final class OAuthUriPolicy {
     }
 
     /** Whether {@code raw} is a valid concrete redirect URI whose host is loopback ({@code 127.0.0.1}, {@code [::1]}, or {@code localhost}). */
-    public static boolean isLoopbackRedirectUri(String raw) {
-        if (validateRedirectUri(raw).isEmpty()) {
+    public static boolean isLoopbackRedirectUri(@Nullable String raw) {
+        Optional<String> checked = validateRedirectUri(raw);
+        if (checked.isEmpty()) {
             return false;
         }
-        URI parsed = URI.create(raw.strip());
+        URI parsed = URI.create(checked.orElseThrow());
         String host = parsed.getHost().toLowerCase(Locale.ROOT);
         return LOOPBACK_HOSTS.contains(host);
     }
@@ -299,11 +301,12 @@ public final class OAuthUriPolicy {
      * allowed; non-loopback {@code https} redirects are allowed only when their lowercased host is an exact entry in
      * {@code allowedHttpsHosts}. When {@code allowedHttpsHosts} is empty, only loopback redirects are allowed.
      */
-    public static boolean isAllowedDcrRedirectUri(String raw, List<String> allowedHttpsHosts) {
-        if (validateRedirectUri(raw).isEmpty()) {
+    public static boolean isAllowedDcrRedirectUri(@Nullable String raw, @Nullable List<String> allowedHttpsHosts) {
+        Optional<String> checked = validateRedirectUri(raw);
+        if (checked.isEmpty()) {
             return false;
         }
-        URI parsed = URI.create(raw.strip());
+        URI parsed = URI.create(checked.orElseThrow());
         String host = parsed.getHost().toLowerCase(Locale.ROOT);
         if (LOOPBACK_HOSTS.contains(host)) {
             return true;
@@ -315,7 +318,7 @@ public final class OAuthUriPolicy {
      * Validates an exact https hostname for the DCR redirect host allowlist (no scheme, port, path, wildcard, or
      * whitespace) and returns its canonical lowercase form.
      */
-    public static Optional<String> validateRedirectHost(String raw) {
+    public static Optional<String> validateRedirectHost(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return Optional.empty();
         }
@@ -343,24 +346,24 @@ public final class OAuthUriPolicy {
         if (len < 1 || len > 63) {
             return false;
         }
-        if (!isAsciiLowerAlnum(label.charAt(0)) || !isAsciiLowerAlnum(label.charAt(len - 1))) {
+        if (isNoAsciiLowerAlnum(label.charAt(0)) || isNoAsciiLowerAlnum(label.charAt(len - 1))) {
             return false;
         }
         for (int i = 1; i < len - 1; i++) {
             char c = label.charAt(i);
-            if (!isAsciiLowerAlnum(c) && c != '-') {
+            if (isNoAsciiLowerAlnum(c) && c != '-') {
                 return false;
             }
         }
         return true;
     }
 
-    private static boolean isAsciiLowerAlnum(char c) {
-        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+    private static boolean isNoAsciiLowerAlnum(char c) {
+        return (c < 'a' || c > 'z') && (c < '0' || c > '9');
     }
 
     /** Validates and deduplicates 0 to {@value #MAX_DCR_REDIRECT_HOSTS} exact DCR redirect hostnames. */
-    public static List<String> requireValidDcrRedirectHosts(List<String> hosts) {
+    public static List<String> requireValidDcrRedirectHosts(@Nullable List<@Nullable String> hosts) {
         if (hosts == null || hosts.isEmpty()) {
             return List.of();
         }
@@ -382,7 +385,7 @@ public final class OAuthUriPolicy {
     }
 
     /** Extracts the lowercased host of a valid redirect URI for prominent consent-screen display, or empty if invalid. */
-    public static String extractRedirectHost(String redirectUri) {
+    public static String extractRedirectHost(@Nullable String redirectUri) {
         if (redirectUri == null || redirectUri.isBlank()) {
             return "";
         }
@@ -399,7 +402,7 @@ public final class OAuthUriPolicy {
      * name must be 1..{@value #DCR_CLIENT_NAME_MAX} characters and contain no Unicode control ({@code Cc}), format /
      * bidirectional ({@code Cf}), surrogate ({@code Cs}), or line/paragraph separator ({@code Zl}/{@code Zp}) code points.
      */
-    public static boolean isValidDcrClientName(String raw) {
+    public static boolean isValidDcrClientName(@Nullable String raw) {
         if (raw == null) {
             return true;
         }
@@ -420,7 +423,7 @@ public final class OAuthUriPolicy {
      * Validates and canonicalizes a space-delimited OAuth {@code scope} parameter. Blank or omitted scope defaults to
      * {@code "mcp:tools offline_access"}. Any unsupported scope token returns empty.
      */
-    public static Optional<String> normalizeScopes(String rawScope) {
+    public static Optional<String> normalizeScopes(@Nullable String rawScope) {
         if (rawScope == null || rawScope.isBlank()) {
             return Optional.of(SCOPE_MCP_TOOLS + " " + SCOPE_OFFLINE_ACCESS);
         }
@@ -446,7 +449,7 @@ public final class OAuthUriPolicy {
     /**
      * Checks that {@code narrowedScope} is a valid subset of {@code grantedScopes} during refresh-token exchange.
      */
-    public static Optional<String> narrowScopes(String narrowedScope, String grantedScopes) {
+    public static Optional<String> narrowScopes(@Nullable String narrowedScope, String grantedScopes) {
         if (narrowedScope == null || narrowedScope.isBlank()) {
             return Optional.of(grantedScopes);
         }
@@ -493,14 +496,14 @@ public final class OAuthUriPolicy {
     }
 
     /** Whether a space-delimited scope string holds {@code scope} as one of its tokens. */
-    public static boolean containsScope(String scopes, String scope) {
+    public static boolean containsScope(@Nullable String scopes, String scope) {
         if (scopes == null || scopes.isBlank()) {
             return false;
         }
         return List.of(WHITESPACE.split(scopes.strip())).contains(scope);
     }
 
-    private static String normalizePath(String rawPath) {
+    private static String normalizePath(@Nullable String rawPath) {
         if (rawPath == null || rawPath.isEmpty() || "/".equals(rawPath)) {
             return "";
         }

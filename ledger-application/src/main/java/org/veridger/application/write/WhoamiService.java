@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.McpCallerResolver;
 import org.veridger.application.gate.ToolCall;
 import org.veridger.database.repository.GrantStateRepository;
@@ -22,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class WhoamiService {
 
     /** One live grant. */
-    public record GrantView(String project, String scope, Instant expiresAt) {
+    public record GrantView(String project, String scope, @Nullable Instant expiresAt) {
     }
 
     /**
@@ -52,11 +53,11 @@ public class WhoamiService {
      * @param actor the signed {@code _hostAttestation} token of the host (author {@code <vendor>:<session-id>}); null or blank is
      *              HOST_ATTESTATION_REQUIRED.
      */
-    public Whoami whoami(String actor, Channel channel) {
+    public Whoami whoami(@Nullable String actor, Channel channel) {
         return whoami(actor, channel, null);
     }
 
-    public Whoami whoami(String actor, Channel channel, String projectFilter) {
+    public Whoami whoami(@Nullable String actor, Channel channel, @Nullable String projectFilter) {
         ProjectId project = projectFilter == null ? null : ProjectId.of(projectFilter);
         return switch (callerResolver.prove(actor, ToolCall.current(), "")) {
             case McpCallerResolver.Proof.MalformedAuthor malformed ->

@@ -5,12 +5,13 @@ package org.veridger.cli.project;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.domain.model.ProjectAttrInput;
 
 /**
- * The values of project attributes on the command line: {@code <name>=<value>[,<value>...]}. The first value of an attribute
+ * The attributes of a project on the command line: {@code <name>=<value>[,<value>...]}. The first value of an attribute
  * that keeps one main value is its main value; {@code <name>=} with nothing after it clears the attribute, so its default is in
  * effect again. The ledger checks the names and the values; a text without {@code =} is refused here.
  */
@@ -19,7 +20,7 @@ final class AttributeArguments {
     private AttributeArguments() {
     }
 
-    static List<ProjectAttrInput> parse(List<String> texts) {
+    static List<ProjectAttrInput> parse(@Nullable List<@Nullable String> texts) {
         List<ProjectAttrInput> inputs = new ArrayList<>();
         if (texts == null) {
             return inputs;

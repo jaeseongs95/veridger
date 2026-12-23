@@ -10,9 +10,11 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.PasskeyCodeRepository;
 import org.veridger.database.repository.PasskeyRepository;
@@ -29,6 +31,7 @@ import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -91,7 +94,7 @@ public class PasskeyService {
      */
     public record NewPasskey(String credentialId, String userId, String publicKey, long signatureCount,
             int uvInitialized, int backupEligible, int backupState, String transports, String attestationObject,
-            String label) {
+            @Nullable String label) {
     }
 
     private final PasskeyRepository passkeys;
@@ -143,7 +146,7 @@ public class PasskeyService {
      *
      * @throws AdminException PASSKEY_CODE_INVALID when it is missing, unknown, expired or used
      */
-    public void spendCode(String code) {
+    public void spendCode(@Nullable String code) {
         if (!codes.spend(hash(code), clock.instant())) {
             throw new AdminException(AdminCode.PASSKEY_CODE_INVALID, List.of());
         }
@@ -201,7 +204,7 @@ public class PasskeyService {
      * @throws LookupException NOT_FOUND when no live passkey has this id
      * @throws AdminException PASSKEY_LAST_KEY
      */
-    public boolean revoke(String credentialId, String currentFamilyId, OwnerIdentity actor) {
+    public boolean revoke(String credentialId, @Nullable String currentFamilyId, OwnerIdentity actor) {
         // the fingerprint and the label of a credential never change (the history is append-only), so the audit row can be
         // written first, as the write that takes the row of the audit counter and serializes the owner's operations on the
         // passkeys; a refusal below rolls it back with the rest of the transaction
@@ -264,17 +267,13 @@ public class PasskeyService {
                 .collect(Collectors.joining("-"));
     }
 
-    private static String label(String given) {
-        String label = given == null || given.isBlank() ? PASSKEY_SUBJECT : given.strip();
-        if (label.length() > OwnerPasskey.LABEL_MAX_LENGTH || label.chars().anyMatch(Character::isISOControl)) {
-            throw ValidationException.invalid("label", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    String.valueOf(OwnerPasskey.LABEL_MAX_LENGTH));
-        }
-        return label;
+    private static String label(@Nullable String given) {
+        return Objects.requireNonNullElse(VisibleText.text("label", given, false, true, OwnerPasskey.LABEL_MAX_LENGTH),
+                PASSKEY_SUBJECT);
     }
 
     /** The code as it is stored: its SHA-256 over the characters of the alphabet in upper case (dashes and blanks ignored). */
-    static String hash(String code) {
+    static String hash(@Nullable String code) {
         String normal = code == null ? "" : code.replace("-", "").replace(" ", "").strip().toUpperCase(Locale.ROOT);
         return Sha256.ofText(normal).hex();
     }

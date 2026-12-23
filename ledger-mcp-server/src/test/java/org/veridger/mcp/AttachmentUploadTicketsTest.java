@@ -9,16 +9,20 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.veridger.mcp.upload.AttachmentUploadTickets;
 import tools.jackson.databind.json.JsonMapper;
 
+@VeridgerKind("UNIT")
 class AttachmentUploadTicketsTest {
 
     private static final String UPLOAD = "11111111-2222-3333-4444-555555555555";
     private static final String ATTACHMENT = "fe516cc0-f343-456e-98bf-dfef6fc499c4";
     private static final String SHA = "a".repeat(64);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6572")
     @Test
     void aTicketIsBoundToOneUploadAndOutlivesItsSessionByTheGraceOnly() {
         Instant now = Instant.parse("2026-11-10T00:00:00Z");
@@ -48,6 +52,7 @@ class AttachmentUploadTicketsTest {
         assertThat(signer.verify(ticket.value())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6573")
     @Test
     void aDownloadTicketIsNeverAnUploadTicketAndTheOtherWayAround() {
         Clock clock = mock(Clock.class);

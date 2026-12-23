@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.veridger.files.PathGuards;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccounts;
 
@@ -38,7 +39,7 @@ final class OAuthCacheAncestors {
 
     /** A real directory: neither a symbolic link nor a junction or another reparse point (reported as "other"). */
     static boolean plainDirectory(BasicFileAttributes attributes) {
-        return attributes.isDirectory() && !attributes.isSymbolicLink() && !attributes.isOther();
+        return attributes.isDirectory() && !PathGuards.isLinkOrReparse(attributes);
     }
 
     /** The account of this process, the system and the administrators may own an ancestor. */

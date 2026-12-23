@@ -28,6 +28,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.secret.SecretFolder;
 import org.veridger.files.PosixAccess;
@@ -38,6 +40,7 @@ import org.veridger.files.WellKnownAccount;
  * in which order, what it reads first so that a failed run can put it back, and what it puts back. The file operations are those of
  * {@link HostFiles} (a test double here, because only root may give a folder to another account); the accounts are played.
  */
+@VeridgerKind("UNIT")
 class LinuxPlatformPrepareTest {
 
     private static final UserPrincipal SERVICE_USER = () -> "veridger";
@@ -83,6 +86,7 @@ class LinuxPlatformPrepareTest {
         return changed;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6310")
     @Test
     @DisplayName("prepare makes the lib folder root's 0755, the settings folder the service group's 0750, the drivers folder 0755 and every secret, key, data and attachment folder the service user's alone 0700, then copies the jars")
     void prepareMakesTheFoldersAndCopiesTheJars(@TempDir Path root) throws IOException {
@@ -95,7 +99,8 @@ class LinuxPlatformPrepareTest {
 
         Path lib = linux.hostPath(root, layout.lib());
         Path etc = linux.hostPath(root, layout.etc());
-        order.verify(host).requireKind(lib.getFileSystem(), org.veridger.files.FileKind.POSIX);
+        order.verify(host).requireKind(org.mockito.ArgumentMatchers.argThat(paths -> paths.contains(lib) && paths.contains(etc)),
+                org.mockito.ArgumentMatchers.eq(org.veridger.files.FileKind.POSIX));
         order.verify(host).directory(lib, "rwxr-xr-x", null, null);
         order.verify(host).directory(etc, "rwxr-x---", null, SERVICE_GROUP);
         order.verify(host).directory(etc.resolve("drivers"), "rwxr-xr-x", null, null);
@@ -106,6 +111,7 @@ class LinuxPlatformPrepareTest {
         verify(host, never()).restore(any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6311")
     @Test
     @DisplayName("prepare reads what it will change first, in the order it changes it, and only what exists")
     void prepareReadsWhatItChangesFirst(@TempDir Path root) throws IOException {
@@ -122,6 +128,7 @@ class LinuxPlatformPrepareTest {
         assertThat(saved.getAllValues()).containsExactlyElementsOf(changed);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6312")
     @Test
     @DisplayName("a host without the service user is refused with nothing read and nothing done")
     void anUnknownServiceUserIsRefusedBeforeAnyChange(@TempDir Path root) throws IOException {
@@ -137,6 +144,7 @@ class LinuxPlatformPrepareTest {
         verify(host, never()).copyProduct(any(), any(), any(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6313")
     @Test
     @DisplayName("a file system that is not POSIX is refused by the host files before any account is looked up")
     void aFileSystemWithoutPosixPermissionsIsRefused(@TempDir Path root) throws IOException {
@@ -149,6 +157,7 @@ class LinuxPlatformPrepareTest {
         verify(host, never()).directory(any(), any(), any(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6314")
     @Test
     @DisplayName("a failed run puts back what it read, the last first, goes on when one cannot be put back and reports the failure of the run with that one attached")
     void aFailedRunPutsBackWhatItChanged(@TempDir Path root) throws IOException {
@@ -177,6 +186,7 @@ class LinuxPlatformPrepareTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6315")
     @Test
     @DisplayName("a failure while a folder is made also puts back what was read, and stops before the jars are copied")
     void aFailureWhileMakingAFolderStopsTheRun(@TempDir Path root) throws IOException {

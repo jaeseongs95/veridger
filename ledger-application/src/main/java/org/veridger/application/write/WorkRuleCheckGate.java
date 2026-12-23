@@ -5,17 +5,18 @@ package org.veridger.application.write;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.workrule.WorkRuleHeadCache.HeadSnapshot;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
+import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleAckRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
@@ -68,22 +69,53 @@ public class WorkRuleCheckGate {
         return evaluate(null, entity, targetId, projectId);
     }
 
-    RuleCheckStatus evaluate(WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId) {
+    RuleCheckStatus evaluate(@Nullable WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId) {
         HeadSnapshot head = ctx != null ? ctx.workRuleHead(projectId, ackGate::loadHead) : ackGate.loadHead(projectId);
         if (head.enforce() != RulesEnforce.CHECK || head.revNo() <= 0) {
             return new RuleCheckStatus(false, head.revNo(), List.of());
         }
-        List<RuleVerRow> allRules = read.rulesOfProjectRev(projectId.value(), head.revNo());
-        Set<String> present = new LinkedHashSet<>();
-        for (RuleVerRow r : allRules) {
-            present.add(r.ruleId());
+        List<RuleVerRow> required = requiredBeforeComplete(read.rulesOfProjectRev(projectId.value(), head.revNo()));
+        if (required.isEmpty()) {
+            return new RuleCheckStatus(true, head.revNo(), List.of());
         }
-        Set<String> overridden = new LinkedHashSet<>();
-        for (RuleVerRow r : allRules) {
-            if (r.overridesRuleId() != null && present.contains(r.overridesRuleId())) {
-                overridden.add(r.overridesRuleId());
+
+        VerificationGate.Status verStatus = verificationGate.status(entity, targetId, projectId, ctx);
+        String latestId = verStatus.latestId();
+        boolean verPassing = verStatus.missing() == null && latestId != null
+                && Objects.equals(VerificationVerdict.PASS.name(), verStatus.latestVerdict());
+        List<VerificationRepository.Item> items = List.of();
+        if (verPassing) {
+            Optional<List<VerificationRepository.Item>> batchItems = ctx == null
+                    ? Optional.empty() : ctx.batchVerificationItems(latestId);
+            items = batchItems.isPresent() ? batchItems.orElseThrow() : verifications.items(latestId);
+        }
+        return new RuleCheckStatus(true, head.revNo(), missingRules(required, items));
+    }
+
+    /** The required rules that {@code items} (the items of a passing verification, or none) do not check in their version. */
+    private static List<MissingRule> missingRules(List<RuleVerRow> required, List<VerificationRepository.Item> items) {
+        List<MissingRule> missing = new ArrayList<>();
+        for (RuleVerRow rule : required) {
+            boolean checked = false;
+            for (VerificationRepository.Item item : items) {
+                if (Objects.equals(rule.ruleId(), item.ruleId())
+                        && Objects.equals(rule.verNo(), item.ruleVerNo())
+                        && (item.outcome() == CheckOutcome.PASS || item.outcome() == CheckOutcome.NA)) {
+                    checked = true;
+                    break;
+                }
+            }
+            if (!checked) {
+                missing.add(new MissingRule(rule.ruleId(), rule.verNo(), rule.title()));
             }
         }
+        return List.copyOf(missing);
+    }
+
+    /** The MUST rules that an author checks before completion, without the rules that another rule of the revision overrides. */
+    private static List<RuleVerRow> requiredBeforeComplete(List<RuleVerRow> allRules) {
+        Set<String> overridden = WorkRuleReadService.overriddenRuleIds(allRules, RuleVerRow::ruleId,
+                RuleVerRow::overridesRuleId);
         List<RuleVerRow> required = new ArrayList<>();
         for (RuleVerRow r : allRules) {
             if (!overridden.contains(r.ruleId())
@@ -93,38 +125,7 @@ public class WorkRuleCheckGate {
                 required.add(r);
             }
         }
-        if (required.isEmpty()) {
-            return new RuleCheckStatus(true, head.revNo(), List.of());
-        }
-
-        VerificationGate.Status verStatus = verificationGate.status(entity, targetId, projectId, ctx);
-        boolean verPassing = verStatus.missing() == null && verStatus.latestId() != null
-                && Objects.equals(VerificationVerdict.PASS.name(), verStatus.latestVerdict());
-        List<VerificationRepository.Item> items = List.of();
-        if (verPassing) {
-            Optional<List<VerificationRepository.Item>> batchItems = ctx == null
-                    ? Optional.empty() : ctx.batchVerificationItems(verStatus.latestId());
-            items = batchItems.isPresent() ? batchItems.orElseThrow() : verifications.items(verStatus.latestId());
-        }
-
-        List<MissingRule> missing = new ArrayList<>();
-        for (RuleVerRow rule : required) {
-            boolean checked = false;
-            if (verPassing) {
-                for (VerificationRepository.Item item : items) {
-                    if (Objects.equals(rule.ruleId(), item.ruleId())
-                            && Objects.equals(rule.verNo(), item.ruleVerNo())
-                            && (item.outcome() == CheckOutcome.PASS || item.outcome() == CheckOutcome.NA)) {
-                        checked = true;
-                        break;
-                    }
-                }
-            }
-            if (!checked) {
-                missing.add(new MissingRule(rule.ruleId(), rule.verNo(), rule.title()));
-            }
-        }
-        return new RuleCheckStatus(true, head.revNo(), List.copyOf(missing));
+        return required;
     }
 
     /**
@@ -132,9 +133,9 @@ public class WorkRuleCheckGate {
      * (or for owner console transitions, which never block), returns a {@link WaiverPlan} when waived, or throws
      * {@code RULES_UNCHECKED}.
      */
-    WaiverPlan waiverOf(WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId,
-            LifecycleState to, String waiverReason) {
-        if (!VerificationGate.covers(entity, to)) {
+    @Nullable WaiverPlan waiverOf(@Nullable WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId,
+            LifecycleState to, @Nullable String waiverReason) {
+        if (VerificationGate.isExempt(entity, to)) {
             return null;
         }
         if (ctx != null && ctx.session().console()) {
@@ -153,7 +154,8 @@ public class WorkRuleCheckGate {
             details.put("rules_rev", List.of(Long.toString(status.rulesRev())));
             details.put("missing_rules", tokens);
             throw new TransitionException(TransitionCode.RULES_UNCHECKED,
-                    List.of(entity.token(), targetId, String.join(", ", tokens)), details);
+                    List.of(entity.token(), targetId, String.join(", ", tokens), Long.toString(status.rulesRev())),
+                    details);
         }
         return new WaiverPlan(status.rulesRev(), String.join(",", tokens), waiverReason);
     }
@@ -164,8 +166,9 @@ public class WorkRuleCheckGate {
         java.time.Instant now = clock.instant();
         String by = ctx.author().value();
         DeliverableTarget kind = DeliverableTarget.of(entity);
-        if (ctx.isBatched()) {
-            ctx.batch().afterHistory(historyId, realId -> ackRepo.insertWaiver(realId, projectId.value(), kind,
+        BatchBuffer batch = ctx.batch();
+        if (batch != null) {
+            batch.afterHistory(historyId, realId -> ackRepo.insertWaiver(realId, projectId.value(), kind,
                     targetId, toState, plan.rulesRev(), plan.missingRules(), plan.reason(), by, now));
         } else {
             ackRepo.insertWaiver(historyId, projectId.value(), kind, targetId, toState, plan.rulesRev(),

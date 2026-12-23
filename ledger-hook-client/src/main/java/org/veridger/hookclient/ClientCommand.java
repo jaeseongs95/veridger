@@ -26,8 +26,6 @@ public final class ClientCommand {
     static final String STOP = "stop";
     /** The word that starts the resident program of the key folder and waits until it is ready (the installation uses it). */
     static final String START = "start";
-    /** Upper bound on stdin bytes accepted from the host process to prevent unbounded heap allocation. */
-    static final int MAX_STDIN_BYTES = 32 * 1024 * 1024;
 
     /**
      * The most of the time before the first line of the client that a host call counts against its budget. The time is read off
@@ -44,7 +42,7 @@ public final class ClientCommand {
 
     /** A command whose host call begins when it runs ({@link System#nanoTime}). */
     public ClientCommand(HookClient hook) {
-        this(hook, MAX_STDIN_BYTES);
+        this(hook, Wire.MAX_STDIN_BYTES);
     }
 
     ClientCommand(HookClient hook, int maxStdinBytes) {
@@ -105,17 +103,18 @@ public final class ClientCommand {
             err.write(answer.stderr(), 0, answer.stderr().length);
             err.flush();
             if (answer.exit() == 0 && out.checkError()) {
-                // a write that failed (a closed pipe) turns a good answer into a failure, as it always did
+                // output that could not be written (a closed pipe) turns a good answer into a failure, as it always did
                 err.write(OUTPUT_FAILED, 0, OUTPUT_FAILED.length);
                 err.flush();
                 return EXIT_FAILED;
             }
             return answer.exit();
         } catch (ResidentException unavailable) {
-            return fail(err, "ledger: the hook program is not available: " + unavailable.getMessage());
+            report(err, "ledger: the hook program is not available: " + unavailable.getMessage());
         } catch (IOException failure) {
-            return fail(err, "ledger: hook I/O failure: " + failure.getClass().getSimpleName());
+            report(err, "ledger: hook I/O failure: " + failure.getClass().getSimpleName());
         }
+        return EXIT_FAILED;
     }
 
     private static byte[] readBounded(InputStream in, int limit) throws IOException {
@@ -126,10 +125,9 @@ public final class ClientCommand {
         return bytes;
     }
 
-    private static int fail(PrintStream err, String message) {
+    private static void report(PrintStream err, String message) {
         byte[] bytes = (message + "\n").getBytes(StandardCharsets.UTF_8);
         err.write(bytes, 0, bytes.length);
         err.flush();
-        return EXIT_FAILED;
     }
 }

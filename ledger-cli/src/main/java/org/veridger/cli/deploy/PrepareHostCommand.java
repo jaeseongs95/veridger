@@ -13,6 +13,7 @@ import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
+import org.veridger.cli.CliPaths;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -36,8 +37,8 @@ import org.springframework.stereotype.Component;
  * </ul>
  *
  * <p>Ownership and the modes of a directory are set with the attribute views of the file system, chosen by what the file
- * system supports (never by the name of the operating system), and a file system that has neither a view nor the other is
- * refused. An existing directory gets the same owner and mode as a new one (a re-run is an upgrade), a file that this command
+ * system supports (never by the name of the operating system). A file system that has neither the POSIX view nor the ACL view
+ * is refused. An existing directory gets the same owner and mode as a new one (a re-run is an upgrade). A file that this command
  * did not render and that a rendered file replaces is kept ({@link DeployFiles#BACKUP_SUFFIX}). {@code --root} puts everything below a directory (a test).
  * The Java 25 check is the JVM's own: the jars are compiled for Java 25 and another runtime refuses to load them.
  */
@@ -93,8 +94,8 @@ public class PrepareHostCommand implements Command {
         DeployLayout layout = parameters.layout();
         ServicePlatform platform = platforms.of(layout.platform());
         files.requireReachable(platform, input.root(), layout);
-        Path jars = Path.of(CliOptions.required(arguments, JARS));
-        Path driver = Path.of(CliOptions.required(arguments, DRIVER_JAR));
+        Path jars = CliPaths.given(CliOptions.required(arguments, JARS), ErrorCode.INVALID_OPTION_VALUE);
+        Path driver = CliPaths.given(CliOptions.required(arguments, DRIVER_JAR), ErrorCode.INVALID_OPTION_VALUE);
         List<Path> wrappers = platforms.capability(layout.platform(), ServiceWrappers.class)
                 .map(wrapping -> wrapping.wrappers(arguments)).orElseGet(() -> noWrapper(arguments));
         List<Path> sources = new ArrayList<>(List.of(jars.resolve(DeployLayout.CLI_JAR),

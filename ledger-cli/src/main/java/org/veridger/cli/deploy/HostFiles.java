@@ -3,7 +3,6 @@
 package org.veridger.cli.deploy;
 
 import java.io.IOException;
-import java.nio.file.FileSystem;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -11,9 +10,11 @@ import java.nio.file.Path;
 import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.files.FileKind;
@@ -35,7 +36,7 @@ final class HostFiles {
     }
 
     /** Creates the directory when it is not there and gives it the owner and the mode, as {@code install -d -m -o -g} did. */
-    void directory(Path path, String mode, UserPrincipal owner, GroupPrincipal group) throws IOException {
+    void directory(Path path, String mode, @Nullable UserPrincipal owner, @Nullable GroupPrincipal group) throws IOException {
         Files.createDirectories(path);
         PosixAccess.give(path, mode, owner, group);
     }
@@ -69,13 +70,18 @@ final class HostFiles {
     }
 
     /**
-     * The file system decides by the attribute views it supports ({@link FileKind}), never by the name of the operating system.
+     * Every one of {@code paths} is on a volume of {@code kind}: the volume of each path decides by the attribute views it
+     * supports ({@link FileKind}), never the name of the operating system nor the file system as a whole, since the folders of an
+     * installation can be on different volumes.
      *
      * @throws FailureException HOST_UNSUPPORTED naming the kind ({@code posix} or {@code acl})
+     * @throws IOException if the volume of a path cannot be found or read
      */
-    void requireKind(FileSystem fileSystem, FileKind kind) {
-        if (FileKind.of(fileSystem) != kind) {
-            throw new FailureException(ErrorCode.HOST_UNSUPPORTED, kind.name().toLowerCase(Locale.ROOT));
+    void requireKind(Collection<Path> paths, FileKind kind) throws IOException {
+        for (Path path : paths) {
+            if (FileKind.of(path) != kind) {
+                throw new FailureException(ErrorCode.HOST_UNSUPPORTED, kind.name().toLowerCase(Locale.ROOT));
+            }
         }
     }
 

@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.security.SecurityFailures;
@@ -123,7 +124,7 @@ public final class PasskeyEndpointGate extends OncePerRequestFilter {
     }
 
     /** The refusal of the storage in this failure or its causes, or null. */
-    private static AdminException alreadyRegistered(Throwable failure) {
+    private static @Nullable AdminException alreadyRegistered(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof AdminException admin && admin.code() == AdminCode.PASSKEY_ALREADY_REGISTERED) {
                 return admin;

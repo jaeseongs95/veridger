@@ -3,6 +3,7 @@
 package org.veridger.admin.passkey;
 
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.domain.model.PasskeyUser;
 import org.springframework.security.web.webauthn.api.Bytes;
@@ -12,7 +13,7 @@ import org.springframework.security.web.webauthn.management.PublicKeyCredentialU
 import org.springframework.stereotype.Component;
 
 /**
- * The user entity of WebAuthn on the ledger database: there is one owner, so there is one entity, whatever user name asks for
+ * The user entity of WebAuthn on the ledger database: there is one owner, so there is one entity, whatever username asks for
  * it (a passkey of the owner is found whether the owner is signed in with a code, with OpenID Connect or with a passkey). The
  * entity is made by the first registration and carries the fixed name {@link #OWNER}: the name a passkey sign-in loads the
  * account of ({@code OwnerAccounts}), never the name of the session that registered it. The framework's JDBC implementation is
@@ -21,7 +22,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class LedgerPublicKeyCredentialUserEntityRepository implements PublicKeyCredentialUserEntityRepository {
 
-    /** The user name of the one owner. */
+    /** The username of the one owner. */
     public static final String OWNER = "owner";
 
     private final PasskeyService passkeys;
@@ -31,7 +32,7 @@ public class LedgerPublicKeyCredentialUserEntityRepository implements PublicKeyC
     }
 
     @Override
-    public PublicKeyCredentialUserEntity findById(Bytes id) {
+    public @Nullable PublicKeyCredentialUserEntity findById(Bytes id) {
         Optional<PasskeyUser> found = passkeys.ownerById(id.toBase64UrlString());
         if (found.isEmpty()) {
             return null;
@@ -40,7 +41,7 @@ public class LedgerPublicKeyCredentialUserEntityRepository implements PublicKeyC
     }
 
     @Override
-    public PublicKeyCredentialUserEntity findByUsername(String username) {
+    public @Nullable PublicKeyCredentialUserEntity findByUsername(String username) {
         Optional<PasskeyUser> found = passkeys.owner();
         if (found.isEmpty()) {
             return null;

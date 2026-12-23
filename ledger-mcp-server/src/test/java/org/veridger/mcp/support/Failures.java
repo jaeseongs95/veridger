@@ -24,7 +24,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
-/** The business failures of the domain, made for every error code: the exception of its category with its arguments. */
+/** The business failures of the domain, made for every error code: its category names the exception class. */
 public final class Failures {
 
     /** More arguments than any message pattern has placeholders. */
@@ -40,7 +40,7 @@ public final class Failures {
                 .flatMap(Stream::of);
     }
 
-    /** The exception of the category of the code, with {@link #ARGS}. */
+    /** Makes the exception that the category of the code uses, with {@link #ARGS}. */
     public static LedgerException of(ErrorCode code) {
         return switch (code) {
             case TrustCode trust -> new TrustException(trust, ARGS, Map.of());

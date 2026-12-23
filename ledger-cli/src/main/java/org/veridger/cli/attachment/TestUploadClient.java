@@ -3,47 +3,31 @@
 package org.veridger.cli.attachment;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.time.Duration;
 import java.util.Objects;
-import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
-import org.veridger.domain.value.Sha256;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Sends a file of test results that {@code ledger_test_results} staged ({@code ledger-cli tests-upload send}) and reads where its
  * transfer stands ({@code ledger-cli tests-status}). The signed ticket of the staged file is the only credential: where the server
- * stands is read with {@code GET /tests/ingest-chunk} and every chunk is sent with {@code POST /tests/ingest-chunk}, so the bytes
+ * stands is read with {@code GET /tests/ingest-chunk} and every chunk is sent with {@code POST /tests/ingest-chunk} (the protocol of
+ * {@link TransferHttp}, the one of the attachment chunks: a busy server is asked again), so the bytes
  * of the file never pass through the context of a model. A transfer that stops is resumed by running the same command again, from
  * the chunk the server holds.
  */
 @Component
 public class TestUploadClient {
 
-    static final String PATH = "/tests/ingest-chunk";
-
-    private static final Duration CALL_TIMEOUT = Duration.ofSeconds(120);
-    /** An answer of this server is a few hundred bytes; anything much larger is not one. */
-    private static final int MAX_ANSWER_BYTES = 65_536;
-
     /** The staged file as the answer of {@code ledger_test_results} gives it, with the address the server gave or null. */
-    public record Staging(String ingestId, long size, String sha256, String ticket, String transferUrl) {
+    public record Staging(String ingestId, long size, String sha256, String ticket, @Nullable String transferUrl) {
 
         @Override
         public String toString() {
@@ -57,15 +41,15 @@ public class TestUploadClient {
     }
 
     private final TransferEndpoint endpoint;
-    private final JsonMapper json;
+    private final TransferHttp transfer;
 
-    TestUploadClient(TransferEndpoint endpoint, JsonMapper json) {
+    TestUploadClient(TransferEndpoint endpoint, TransferHttp transfer) {
         this.endpoint = endpoint;
-        this.json = json;
+        this.transfer = transfer;
     }
 
     /** Where the transfer of the staged file stands. */
-    public Progress progress(Staging staging, String urlOption) {
+    public Progress progress(Staging staging, @Nullable String urlOption) {
         URI base = endpoint.resolve(urlOption, staging.transferUrl());
         try (HttpClient client = TransferHttp.client()) {
             return checked(base, staging, readProgress(client, base, staging));
@@ -75,9 +59,9 @@ public class TestUploadClient {
     /**
      * Sends {@code file} to the staged file from the chunk the server holds; answers where the transfer stands once every byte is
      * there. The file has to be the one that was declared: its size and SHA-256 are checked before any byte is sent, and again after
-     * the last one.
+     * the last one, and the bytes are read from the file that was measured, never from another one that took its place.
      */
-    public Progress send(Path file, Staging staging, String urlOption) {
+    public Progress send(Path file, Staging staging, @Nullable String urlOption) {
         PreparedFile.Measure local = PreparedFile.measure(file);
         if (local.size() != staging.size() || !Objects.equals(local.sha256(), staging.sha256())) {
             throw new UsageException(ErrorCode.TESTS_UPLOAD_MISMATCH, file.toString());
@@ -88,10 +72,10 @@ public class TestUploadClient {
             if (!"STAGED".equals(at.state())) {
                 return at;
             }
-            try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
+            try (FileChannel channel = local.file().open(file)) {
                 while (at.received() < local.size()) {
                     int length = (int) Math.min(AttachmentProperties.CHUNK_BYTES, local.size() - at.received());
-                    byte[] data = readAt(file, channel, at.received(), length);
+                    byte[] data = TransferHttp.readChunk(channel, at.received(), length);
                     Progress next = checked(base, staging, sendChunk(client, base, staging, at.sequence(), data));
                     if (next.sequence() != at.sequence() + 1 || next.received() != at.received() + length) {
                         throw TransferHttp.failed(base, "InvalidChunkAcknowledgement");
@@ -119,57 +103,13 @@ public class TestUploadClient {
     }
 
     private Progress readProgress(HttpClient client, URI base, Staging staging) {
-        URI uri = TransferHttp.at(base, PATH + "?ingestId=" + URLEncoder.encode(staging.ingestId(), StandardCharsets.UTF_8));
-        HttpRequest request = TransferHttp.request(uri).timeout(CALL_TIMEOUT)
-                .header(TransferHttp.UPLOAD_HEADER, staging.ticket()).GET().build();
-        return read(base, TransferHttp.send(client, request, base).body());
+        return transfer.progress(client, base, TransferHttp.TEST_INGEST_PATH, "ingestId", staging.ingestId(),
+                staging.ticket(), Progress.class);
     }
 
+    /** Sends one chunk; a busy server is asked again ({@link TransferHttp#sendChunk}). */
     private Progress sendChunk(HttpClient client, URI base, Staging staging, int sequence, byte[] data) {
-        String boundary = UUID.randomUUID().toString();
-        ByteArrayOutputStream form = new ByteArrayOutputStream(data.length + 512);
-        field(form, boundary, "ingestId", staging.ingestId());
-        field(form, boundary, "sequence", Integer.toString(sequence));
-        field(form, boundary, "chunkSha256", Sha256.ofBytes(data).hex());
-        form.writeBytes(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.bin\"\r\n"
-                + "Content-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-        form.writeBytes(data);
-        form.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-        HttpRequest request = TransferHttp.request(TransferHttp.at(base, PATH)).timeout(CALL_TIMEOUT)
-                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .header(TransferHttp.UPLOAD_HEADER, staging.ticket())
-                .POST(HttpRequest.BodyPublishers.ofByteArray(form.toByteArray())).build();
-        return read(base, TransferHttp.send(client, request, base).body());
-    }
-
-    private static void field(ByteArrayOutputStream form, String boundary, String name, String value) {
-        form.writeBytes(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value
-                + "\r\n").getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static byte[] readAt(Path file, FileChannel channel, long offset, int length) throws IOException {
-        ByteBuffer buffer = ByteBuffer.allocate(length);
-        while (buffer.hasRemaining()) {
-            if (channel.read(buffer, offset + buffer.position()) < 0) {
-                throw new UsageException(ErrorCode.TESTS_UPLOAD_MISMATCH, file.toString());
-            }
-        }
-        return buffer.array();
-    }
-
-    private Progress read(URI base, InputStream body) {
-        try (body) {
-            byte[] answer = body.readNBytes(MAX_ANSWER_BYTES + 1);
-            if (answer.length > MAX_ANSWER_BYTES) {
-                throw TransferHttp.failed(base, "AnswerTooLarge");
-            }
-            Progress value = json.readValue(answer, Progress.class);
-            if (value == null) {
-                throw TransferHttp.failed(base, "EmptyAnswer");
-            }
-            return value;
-        } catch (IOException | JacksonException malformed) {
-            throw TransferHttp.failed(base, malformed.getClass().getSimpleName(), malformed);
-        }
+        return transfer.sendChunk(client, base, TransferHttp.TEST_INGEST_PATH, staging.ticket(),
+                new TransferHttp.Chunk("ingestId", staging.ingestId(), sequence, data), Progress.class);
     }
 }

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  The logging of the in-process tests: the contexts that the tests start outside of SpringApplication do not configure
+  The logging of the in-process tests: the contexts that the tests start outside SpringApplication do not configure
   Logback through Spring Boot, so without this file Logback logs everything from DEBUG on to the standard output of the test
-  JVM. The tests of the real jar use the logback-spring.xml of the application.
+  JVM. The real jar configures its logging in code only (HookLoggingSystem); this file is not in it.
 -->
 <configuration>
   <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">

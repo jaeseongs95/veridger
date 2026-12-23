@@ -29,15 +29,15 @@ public class LedgerLinkTool implements ToolAdapter {
 
     @McpTool(name = "ledger_link", description = "tool.ledger_link", generateOutputSchema = true)
     public WriteOutputs.Linked link(
-            @McpToolParam(description = "param.kind", required = true)
+            @McpToolParam(description = "param.kind")
             @CommonCode(group = CodeGroup.RELATION_KIND,
                     fixed = {"issue_task", "issue_spec", "spec_task", "criterion_task", "criterion_issue",
-                        "criterion_spec", "issue_rule", "test_case_milestone"}) String kind,
-            @McpToolParam(description = "param.link_a", required = true) String a,
-            @McpToolParam(description = "param.link_b", required = true) String b,
-            @McpToolParam(description = "param.reason", required = true) String reason,
+                        "criterion_spec", "issue_rule", "test_case_milestone", "test_case_spec"}) String kind,
+            @McpToolParam(description = "param.link_a") String a,
+            @McpToolParam(description = "param.link_b") String b,
+            @McpToolParam(description = "param.reason") String reason,
             @McpToolParam(description = "param.remove", required = false) Boolean remove,
-            @McpToolParam(description = "param.operation_key", required = true) String operationKey,
+            @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.linked(link.link(_hostAttestation,
                 new LinkCommand(operationKey, kind, a, b, reason, remove)));

@@ -12,14 +12,18 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection;
 
 /** Boundary tests for {@link Main#fallbackJava(String)} and {@link ResidentRuntime} backoff interruption. */
+@VeridgerKind("UNIT")
 class HookClientFallbackAndRuntimeBoundaryTest {
 
     @TempDir
     Path tempDir;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2441")
     @Test
     @DisplayName("Main.fallbackJava prefers bin/java when present and falls back to bin/java.exe otherwise")
     void fallbackJavaSelectsExistingUnixBinaryOrExeFallback() throws IOException {
@@ -33,6 +37,7 @@ class HookClientFallbackAndRuntimeBoundaryTest {
         assertThat(Main.fallbackJava(homeWithJava.toString())).isEqualTo(unixJava);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2440")
     @Test
     @DisplayName("ResidentRuntime.pruneOtherBuilds restores interrupt flag and keeps build when backoff sleep is interrupted")
     void pruneOtherBuildsRestoresInterruptFlagWhenDeleteBackoffInterrupted() throws IOException {
@@ -56,6 +61,11 @@ class HookClientFallbackAndRuntimeBoundaryTest {
             public void sleep(long millis) throws InterruptedException {
                 throw new InterruptedException("stop backoff");
             }
+
+            @Override
+            public java.io.Closeable awaitLock(Path file, long millis) {
+                throw new AssertionError("the prune of other builds takes no lock");
+            }
         };
         ResidentRuntime runtime = new ResidentRuntime(
                 fs.wrap(home), new OwnerOnlyFiles(new FileProtection.Unprotected()), interruptingTicker, 500L);
@@ -65,7 +75,7 @@ class HookClientFallbackAndRuntimeBoundaryTest {
             assertThat(kept).isEqualTo(1);
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
-            Thread.interrupted();
+            boolean _ = Thread.interrupted();
         }
     }
 }

@@ -2,12 +2,16 @@
 
 package org.veridger.attestation;
 
+import java.io.Serial;
+import org.jspecify.annotations.Nullable;
+
 /**
  * An attestation or a public key that cannot be used. The reason says which check failed; the message never carries
  * a token, a signature or any key material.
  */
 public final class AttestationException extends RuntimeException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /** Which check failed. */
@@ -16,7 +20,10 @@ public final class AttestationException extends RuntimeException {
         MALFORMED,
         /** The signature does not belong to the claims and the key. */
         SIGNATURE_INVALID,
-        /** The text is not an Ed25519 public key in X.509 form. */
+        /**
+         * A key cannot be used: a public key text that is no Ed25519 key in X.509 form, a private key text that is no canonical
+         * PKCS#8 Ed25519 key, a key object of another algorithm, or a private and a public key that are not one pair.
+         */
         KEY_INVALID,
         /** The text is meant as the block of the hook command host-key but is not one (a line is missing, repeated, unknown or empty, or the server is not a server name). */
         KEY_BLOCK_INVALID,
@@ -26,7 +33,7 @@ public final class AttestationException extends RuntimeException {
 
     private final Reason reason;
 
-    public AttestationException(Reason reason, Throwable cause) {
+    public AttestationException(Reason reason, @Nullable Throwable cause) {
         super(reason.name(), cause);
         this.reason = reason;
     }

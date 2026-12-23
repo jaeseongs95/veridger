@@ -13,7 +13,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.HttpHeaders;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
@@ -32,9 +31,11 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.mockito.InOrder;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -47,6 +48,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
@@ -54,12 +57,13 @@ import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * MSC (unit): a {@code list_changed} notification that a session could not receive (its listening stream was not open
- * yet, was released, or the send failed) is kept for the session, once per method with its latest params, and sent
- * when the session opens its listening stream; any other notification is not kept, and a sent one is not sent again.
- * The opening of a stream and a notification are ordered by the session, so a notification is either sent on the old
- * stream, sent on the new one, or kept for it, never lost in between.
+ * MSC (unit): a session misses a {@code list_changed} notification when its listening stream is not open yet, was
+ * released, or fails while the server writes to it. The notification is kept for the session, once per method with its
+ * latest params, and goes out when the session opens its next listening stream. No other notification is kept, and none
+ * goes out twice. The session orders the opening of a stream and a notification, so the notification reaches the old
+ * stream or the new one and is never lost in between.
  */
+@VeridgerKind("UNIT")
 class BoundedTransportMissedChangeTest {
 
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
@@ -69,37 +73,33 @@ class BoundedTransportMissedChangeTest {
     private static final Duration DEADLINE = Duration.ofSeconds(10);
 
     private final JsonMapper rawMapper = JsonMapper.builder().build();
-    private final JacksonMcpJsonMapper mcpMapper = new JacksonMcpJsonMapper(rawMapper);
+    @RegisterExtension
+    private final TransportFixture fixture = new TransportFixture(rawMapper);
     private final ServerResponse.Context sseContext = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
-
-    private BoundedStreamableServerTransportProvider transport;
-    private String lastIssuedSessionId;
+    private final BoundedStreamableServerTransportProvider transport = fixture.create(false, null,
+            Duration.ofSeconds(30), 4L, CLOCK);
+    private @Nullable String lastIssuedSessionId;
 
     @AfterEach
-    void tearDown() {
+    void clearCaller() {
         SecurityContextHolder.clearContext();
-        if (transport != null) {
-            transport.closeGracefully().block();
-            transport = null;
-        }
     }
 
     private void start(McpStreamableServerSession... sessions) {
-        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
-                Duration.ofSeconds(30), 4L, CLOCK);
         Queue<McpStreamableServerSession> queue = new ArrayDeque<>(List.of(sessions));
-        transport.setSessionFactory(initRequest -> new McpStreamableServerSession.McpStreamableServerSessionInit(
+        transport.setSessionFactory(_ -> new McpStreamableServerSession.McpStreamableServerSessionInit(
                 queue.remove(), Mono.just(McpSchema.InitializeResult.builder(ProtocolVersions.MCP_2025_03_26,
                         McpSchema.ServerCapabilities.builder().tools(true).build(),
                         McpSchema.Implementation.builder("veridger-test", "1.0.0").build()).build())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6683")
     @Test
     @DisplayName("MSC-01: list changes made before the listening stream opens are sent once it opens, once per list with the latest params; other notifications are not kept")
     void changesBeforeTheStreamAreSentWhenItOpens() throws Exception {
         McpStreamableServerSession session = session("s-early");
         start(session);
-        initialize(1);
+        initialize();
 
         transport.notifyClients(TOOLS_CHANGED, Map.of("n", 1)).block();
         transport.notifyClients(McpSchema.METHOD_NOTIFICATION_MESSAGE, Map.of("level", "info")).block();
@@ -119,12 +119,13 @@ class BoundedTransportMissedChangeTest {
         verify(session, never()).sendNotification(McpSchema.METHOD_NOTIFICATION_MESSAGE, Map.of("level", "info"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6684")
     @Test
     @DisplayName("MSC-01: a change sent on an open stream is not sent again when the stream is opened again; a stream opened with nothing missed gets nothing")
     void aSentChangeIsNotRepeated() throws Exception {
         McpStreamableServerSession session = session("s-open");
         start(session);
-        initialize(1);
+        initialize();
         openListening(session);
         verify(session, never()).sendNotification(anyString(), any());
 
@@ -137,6 +138,7 @@ class BoundedTransportMissedChangeTest {
         verify(session, times(1)).sendNotification(anyString(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6685")
     @Test
     @DisplayName("MSC-01: a change whose send fails, or that comes while the stream is released, is kept and sent on the next stream")
     void aFailedOrReleasedChangeIsKeptForTheNextStream() throws Exception {
@@ -148,7 +150,7 @@ class BoundedTransportMissedChangeTest {
                 .thenReturn(Mono.error(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR).message("gone").build()))
                 .thenReturn(Mono.empty());
         start(session);
-        initialize(1);
+        initialize();
         openListening(session);
 
         transport.notifyClients(TOOLS_CHANGED, Map.of("n", 1)).block();
@@ -168,6 +170,7 @@ class BoundedTransportMissedChangeTest {
         verify(session, times(5)).sendNotification(anyString(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6686")
     @Test
     @DisplayName("MSC-01: a missed change whose send fails on the new stream stays kept for the stream after it")
     void aMissedChangeThatFailsOnTheNewStreamStaysKept() throws Exception {
@@ -176,7 +179,7 @@ class BoundedTransportMissedChangeTest {
                 .thenReturn(Mono.error(new IllegalStateException("SSE stream already closed")))
                 .thenReturn(Mono.empty());
         start(session);
-        initialize(1);
+        initialize();
         transport.notifyClients(TOOLS_CHANGED, null).block();
 
         openListening(session);
@@ -187,14 +190,15 @@ class BoundedTransportMissedChangeTest {
         verify(session, times(2)).sendNotification(TOOLS_CHANGED, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6687")
     @Test
     @DisplayName("MSC-01: a change that finds the stream of a revoked token family releases it and is kept; the stream opened again with a live family gets it")
     void aChangeForARevokedStreamIsKeptForTheNextOne() throws Exception {
         McpStreamableServerSession session = session("s-revoked");
         start(session);
-        transport.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(transport, "fam-live"::equals);
         actAs("fam-gone");
-        initialize(1);
+        initialize();
         openListening(session);
         SecurityContextHolder.clearContext();
 
@@ -207,19 +211,20 @@ class BoundedTransportMissedChangeTest {
         verify(session).sendNotification(TOOLS_CHANGED, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6688")
     @Test
     @DisplayName("MSC-02: a stream that opens while a change is being sent on the old one waits for that send; when the send fails the change goes to the new stream")
     void aStreamOpeningDuringAFailingSendGetsTheChange() throws Exception {
         McpStreamableServerSession session = session("s-race-send");
         start(session);
-        initialize(1);
+        initialize();
         openListening(session);
         AtomicInteger sends = new AtomicInteger();
-        FutureTask<Void> reopen = new FutureTask<>(() -> {
+        FutureTask<@Nullable Void> reopen = new FutureTask<>(() -> {
             openListening(session);
             return null;
         });
-        when(session.sendNotification(TOOLS_CHANGED, null)).thenAnswer(invocation -> Mono.defer(() -> {
+        when(session.sendNotification(TOOLS_CHANGED, null)).thenAnswer(_ -> Mono.defer(() -> {
             if (sends.incrementAndGet() > 1) {
                 return Mono.empty();
             }
@@ -235,15 +240,16 @@ class BoundedTransportMissedChangeTest {
         verify(session, times(2)).listeningStream(any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6689")
     @Test
     @DisplayName("MSC-02: a change made while a stream is opening waits for the opening and is then sent on it, once")
     void aChangeDuringTheOpeningIsSentOnTheNewStream() throws Exception {
         AtomicBoolean listening = new AtomicBoolean();
         McpStreamableServerSession session = session("s-race-open", listening);
         start(session);
-        initialize(1);
-        FutureTask<Void> change = new FutureTask<>(() -> transport.notifyClients(TOOLS_CHANGED, null).block());
-        when(session.listeningStream(any())).thenAnswer(invocation -> {
+        initialize();
+        FutureTask<@Nullable Void> change = new FutureTask<>(() -> transport.notifyClients(TOOLS_CHANGED, null).block());
+        when(session.listeningStream(any())).thenAnswer(_ -> {
             awaitParked(Thread.ofPlatform().start(change));
             listening.set(true);
             return null;
@@ -273,8 +279,8 @@ class BoundedTransportMissedChangeTest {
                 AuthorId.of("oauth:stream"), "oc_client", family, "mcp:tools")));
     }
 
-    private void initialize(int id) throws Exception {
-        String body = "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":\"" + McpSchema.METHOD_INITIALIZE
+    private void initialize() throws Exception {
+        String body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"" + McpSchema.METHOD_INITIALIZE
                 + "\",\"params\":{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{},"
                 + "\"clientInfo\":{\"name\":\"stream-client\",\"version\":\"1.0\"}}}";
         MockHttpServletRequest request = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
@@ -306,7 +312,7 @@ class BoundedTransportMissedChangeTest {
     private static McpStreamableServerSession session(String id) {
         AtomicBoolean listening = new AtomicBoolean();
         McpStreamableServerSession session = session(id, listening);
-        when(session.listeningStream(any())).thenAnswer(invocation -> {
+        when(session.listeningStream(any())).thenAnswer(_ -> {
             listening.set(true);
             return null;
         });
@@ -317,8 +323,8 @@ class BoundedTransportMissedChangeTest {
         McpStreamableServerSession session = mock(McpStreamableServerSession.class);
         when(session.getId()).thenReturn(id);
         when(session.closeGracefully()).thenReturn(Mono.empty());
-        when(session.hasListeningStream()).thenAnswer(invocation -> listening.get());
-        doAnswer(invocation -> {
+        when(session.hasListeningStream()).thenAnswer(_ -> listening.get());
+        doAnswer(_ -> {
             listening.set(false);
             return null;
         }).when(session).releaseListeningStream();

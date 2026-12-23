@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
@@ -18,6 +19,7 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Gives every milestone a name that the milestone name rule ({@link TextRule#MILESTONE_NAME}) can address. Every read and write
@@ -75,7 +77,7 @@ public class MilestoneNameRepairService {
         }
         Map<String, List<String>> details = new LinkedHashMap<>();
         for (Renamed rename : renamed) {
-            details.computeIfAbsent(rename.projectId(), project -> new ArrayList<>())
+            details.computeIfAbsent(rename.projectId(), _ -> new ArrayList<>())
                     .add("milestone_id=" + rename.milestoneId() + " old_name=\"" + rename.oldName() + "\" new_name=\""
                             + rename.newName() + "\"");
         }
@@ -105,10 +107,18 @@ public class MilestoneNameRepairService {
         return renamed;
     }
 
-    /** The name stripped and cut to the limit of the rule (stripped again after the cut), or {@value #BLANK_NAME} when blank. */
-    static String normalized(String name) {
-        String stripped = name == null ? "" : name.strip();
-        if (stripped.isEmpty()) {
+    /**
+     * The name the rule addresses: without the characters the visible-text policy refuses in one line ({@link VisibleText}),
+     * stripped of invisible edges and cut to the limit of the rule (stripped again after the cut), or {@value #BLANK_NAME}
+     * when nothing visible is left.
+     */
+    static String normalized(@Nullable String name) {
+        StringBuilder kept = new StringBuilder();
+        (name == null ? "" : name).codePoints()
+                .filter(cp -> VisibleText.firstDisallowed(Character.toString(cp), false) < 0)
+                .forEach(kept::appendCodePoint);
+        String stripped = VisibleText.stripEdges(kept.toString());
+        if (!VisibleText.hasVisibleGlyph(stripped)) {
             return BLANK_NAME;
         }
         return cut(stripped, TextRule.MILESTONE_NAME.max());
@@ -133,6 +143,6 @@ public class MilestoneNameRepairService {
         if (text.codePointCount(0, text.length()) <= max) {
             return text;
         }
-        return text.substring(0, text.offsetByCodePoints(0, max)).strip();
+        return VisibleText.stripEdges(text.substring(0, text.offsetByCodePoints(0, max)));
     }
 }

@@ -5,6 +5,7 @@ package org.veridger.domain.value;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -21,16 +22,17 @@ public record IssueId(String value) {
     static final long MAX_NUMBER = 999_999_999_999_999_999L;
 
     /** Accepts native {@code -I-} ids and previously imported {@code -D-} ids without throwing on lookup. */
-    public static final Pattern FORMAT = Pattern.compile("([A-Z][A-Z0-9_]{0,31})-(?:I|D)-([0-9]{4," + MAX_DIGITS + "})");
+    public static final Pattern FORMAT = Pattern.compile("([A-Z][A-Z0-9_]{0,31})-[ID]-([0-9]{4," + MAX_DIGITS + "})");
 
-    public IssueId {
+    public IssueId(@Nullable String value) {
         if (value == null || !FORMAT.matcher(value).matches()) {
             throw malformed();
         }
+        this.value = value;
     }
 
     /** The id of a text, or empty when the text is not an issue id; nothing is thrown. */
-    public static Optional<IssueId> parse(String value) {
+    public static Optional<IssueId> parse(@Nullable String value) {
         return value != null && FORMAT.matcher(value).matches() ? Optional.of(new IssueId(value)) : Optional.empty();
     }
 
@@ -39,7 +41,7 @@ public record IssueId(String value) {
         return ValidationException.invalid("issue_id", ValidationReason.ISSUE_ID_FORMAT);
     }
 
-    public static IssueId of(String value) {
+    public static IssueId of(@Nullable String value) {
         return new IssueId(value);
     }
 

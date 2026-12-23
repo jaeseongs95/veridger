@@ -30,16 +30,9 @@ public class PasskeyCodeRepository {
     }
 
     /** Ends every code that is neither used nor expired: asking for a new code replaces the earlier one. */
-    public int expireOpen(Instant now) {
-        return jdbc.sql("UPDATE owner_passkey_code SET expires_at = :now WHERE used_at IS NULL AND expires_at > :now")
+    public void expireOpen(Instant now) {
+        jdbc.sql("UPDATE owner_passkey_code SET expires_at = :now WHERE used_at IS NULL AND expires_at > :now")
                 .param("now", UtcTime.toDb(now)).update();
-    }
-
-    /** Whether the code is unused and not expired at {@code now}. */
-    public boolean isOpen(String codeHash, Instant now) {
-        return jdbc.sql("SELECT COUNT(*) FROM owner_passkey_code WHERE code_hash = :hash AND used_at IS NULL "
-                + "AND expires_at > :now").param("hash", codeHash).param("now", UtcTime.toDb(now))
-                .query(Integer.class).single() > 0;
     }
 
     /** Spends the code; false when it is unknown, used or expired (no row was changed). */

@@ -2,9 +2,7 @@
 
 package org.veridger.hook.resident;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.nio.charset.StandardCharsets;
 import org.veridger.hook.HookCli;
 import org.veridger.hookclient.HookAnswer;
 import org.veridger.hookclient.HookCall;
@@ -18,10 +16,6 @@ import org.springframework.stereotype.Component;
 @Component
 public final class HookService {
 
-    private static final int EXIT_FAILED = 2;
-    private static final byte[] TOO_LARGE =
-            "ledger: the call is too large for the resident hook program\n".getBytes(StandardCharsets.UTF_8);
-
     private final HookCli cli;
 
     HookService(HookCli cli) {
@@ -32,12 +26,9 @@ public final class HookService {
     public HookAnswer answer(HookCall call) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
-        try {
-            int exit = cli.run(call.arguments().toArray(String[]::new), new ByteArrayInputStream(call.stdin()), out, err);
-            return new HookAnswer(exit, out.toByteArray(), err.toByteArray());
-        } catch (OutOfMemoryError tooLarge) {
-            // what the call needs does not fit in the memory of the program: this call fails, the program goes on
-            return new HookAnswer(EXIT_FAILED, new byte[0], TOO_LARGE);
-        }
+        // the memory of the call was admitted before its body was read (CallMemory); an OutOfMemoryError is not caught here, it
+        // ends the program (-XX:+ExitOnOutOfMemoryError), which the next client starts again
+        int exit = cli.run(call.arguments().toArray(String[]::new), call.stdin(), out, err);
+        return new HookAnswer(exit, out.toByteArray(), err.toByteArray());
     }
 }

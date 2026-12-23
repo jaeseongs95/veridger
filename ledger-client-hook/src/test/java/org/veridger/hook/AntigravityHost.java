@@ -4,6 +4,7 @@ package org.veridger.hook;
 
 import java.util.Map;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -17,13 +18,13 @@ final class AntigravityHost implements HostScenario {
 
     record Call(String name, Object args) {}
 
-    /** The host event; a null {@code conversationId} is left out, the sub-agent id is there to be ignored. */
-    record Event(Call toolCall, JsonNode conversationId, String agent_id) {}
+    /** The host event; a null id is left out, the {@code agent_id} is there to be ignored. */
+    record Event(Call toolCall, @Nullable JsonNode conversationId, @Nullable JsonNode rootConversationId) {}
 
     /** The {@code args} of a {@code call_mcp_tool} call; null components are left out (a missing field). */
-    record Envelope(Object ServerName, Object ToolName, Object Arguments, Object extra) {}
+    record Envelope(@Nullable Object ServerName, Object ToolName, Object Arguments, @Nullable Object extra) {}
 
-    record Answer(String decision, String reason, Object overwrite) {}
+    record Answer(String decision, @Nullable String reason, @Nullable Object overwrite) {}
 
     private AntigravityHost() {}
 
@@ -48,8 +49,14 @@ final class AntigravityHost implements HostScenario {
     }
 
     @Override
-    public byte[] event(String toolName, Object arguments, JsonNode hostId) {
-        return Json.bytes(new Event(new Call(toolName, arguments), hostId, "child-9999"));
+    public byte[] event(String toolName, Object arguments, @Nullable JsonNode hostId) {
+        return event(toolName, arguments, hostId, null);
+    }
+
+    /** An event of a conversation whose root the host names; a null id is left out. */
+    byte[] event(String toolName, Object arguments, @Nullable JsonNode conversationId, @Nullable JsonNode rootConversationId) {
+        return Json.bytes(Json.with(new Event(new Call(toolName, arguments), conversationId, rootConversationId),
+                "agent_id", "child-9999"));
     }
 
     /** A {@code call_mcp_tool} event whose {@code args} are the given envelope. */

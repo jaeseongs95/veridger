@@ -19,8 +19,9 @@ import org.veridger.domain.rule.Deprecation.Kind;
  */
 public final class Deprecations {
 
-    /** The deprecations of this release. 15.0.0 deprecates nothing. */
-    public static final Deprecations PRODUCT = new Deprecations(List.of());
+    /** The deprecations of this release. {@code tests-migrate} only brings the sources of 17.x over, so it goes with 18.x. */
+    public static final Deprecations PRODUCT = new Deprecations(List.of(new Deprecation(Kind.CLI_COMMAND, "tests-migrate",
+            "18.0.0", "@VeridgerCase, @VeridgerKind (docs/test-adapters.md)")));
 
     private final List<Deprecation> entries;
 

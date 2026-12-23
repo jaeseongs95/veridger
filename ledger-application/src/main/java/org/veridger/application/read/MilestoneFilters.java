@@ -4,6 +4,7 @@ package org.veridger.application.read;
 
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -23,12 +24,26 @@ final class MilestoneFilters {
     }
 
     /** Whether a milestone is named (the values are already trimmed to {@code null} when blank). */
-    static boolean named(String milestoneId, String name) {
+    static boolean named(@Nullable String milestoneId, @Nullable String name) {
         return milestoneId != null || name != null;
     }
 
+    /**
+     * Whether the read narrows to a milestone.
+     *
+     * @throws ValidationException REQUIRED_WHEN_SET on {@code project} when a milestone is named without its project
+     */
+    static boolean narrows(@Nullable ProjectId project, @Nullable String milestoneId, @Nullable String name) {
+        boolean narrowed = named(milestoneId, name);
+        if (narrowed && project == null) {
+            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET,
+                    milestoneId != null ? MilestoneIds.FIELD : "milestone");
+        }
+        return narrowed;
+    }
+
     /** The criteria of a cursor that narrows to the milestone, beside the other filters. */
-    static String cursorKey(String milestoneId, String name) {
+    static String cursorKey(@Nullable String milestoneId, @Nullable String name) {
         return Objects.toString(milestoneId, "") + "|" + Objects.toString(name, "");
     }
 
@@ -40,15 +55,18 @@ final class MilestoneFilters {
      *     name of the milestone of that id
      * @throws LookupException NOT_FOUND when the project has no milestone of that id or name
      */
-    static String resolve(MilestoneRepository milestones, ProjectId project, String milestoneId, String name) {
+    static @Nullable String resolve(MilestoneRepository milestones, @Nullable ProjectId project,
+            @Nullable String milestoneId, @Nullable String name) {
         if (!named(milestoneId, name)) {
             return null;
         }
+        ProjectId scoped = Objects.requireNonNull(project, "project");
         if (milestoneId == null) {
-            return milestones.find(project.value(), name).map(MilestoneRepository.Stored::id)
-                    .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", name)));
+            String requiredName = Objects.requireNonNull(name, "name");
+            return milestones.find(scoped.value(), requiredName).map(MilestoneRepository.Stored::id)
+                    .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", requiredName)));
         }
-        MilestoneRepository.Stored found = milestones.findById(project.value(), milestoneId)
+        MilestoneRepository.Stored found = milestones.findById(scoped.value(), milestoneId)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", milestoneId)));
         if (name != null && !Objects.equals(name, found.name())) {
             throw ValidationException.invalid(MilestoneIds.FIELD, ValidationReason.MUST_MATCH, found.name());

@@ -8,8 +8,10 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.admin.support.MutableClock;
+import org.veridger.admin.support.Seeds;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.GrantService;
@@ -22,7 +24,6 @@ import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.UploadCommands;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
-import org.veridger.application.write.FieldsInput;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RecordCaseCommand;
@@ -38,12 +39,12 @@ import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
-import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 
 /**
- * The demo ledger of the README screenshots: one fictional project (a harbour emergency drill) with two milestones, issues,
+ * The demo ledger of the README screenshots: one fictional project (a harbor emergency drill) with two milestones, issues,
  * specifications, tasks, release criteria, a decision record, verification records, deliverables and observed cases. Every row
  * is written through the services of the product, as the owner (project, categories, grants, milestones, the decision) or as an
  * agent session whose calls the signing hook of the test support signs: the rules of the states, the grants, the
@@ -173,7 +174,7 @@ class DemoLedger {
         later(Duration.ofHours(3));
 
         // the rehearsal: verified by a record, reported as done with its deliverable, waiting for the reviewer
-        verify(rehearse, "task", "Ran the handoff twice with both crews and read the radio log.", "PASS");
+        verify(rehearse, "task", "Ran the handoff twice with both crews and read the radio log.");
         later(Duration.ofMinutes(30));
         String log = attachment(WORKER, "drill-log.txt", "Backup channel handoff, two runs, both acknowledged.\n");
         deliverables.recordDeliverable(WORKER, new RecordDeliverableCommand(key(), "task", rehearse, "document",
@@ -183,7 +184,7 @@ class DemoLedger {
         later(Duration.ofHours(2));
 
         // the checklist issue: fixed, verified by a record, then confirmed by the independent reviewer
-        verify(handoff, "issue", "Compared the revised checklist with the drill log of both crews.", "PASS");
+        verify(handoff, "issue", "Compared the revised checklist with the drill log of both crews.");
         later(Duration.ofMinutes(20));
         String checklist = attachment(WORKER, "checklist.txt", "Revised recovery checklist with the acknowledgment step.\n");
         long resolved = deliverables.recordDeliverable(WORKER, new RecordDeliverableCommand(key(), "issue", handoff,
@@ -229,7 +230,7 @@ class DemoLedger {
     private void owner() {
         projects.add(new ProjectCommand(PROJECT, CODE, "Harbor Response Drill", "Harbor Response Drill"), TestOwners.OWNER);
         codes.set(new CodeCommand("ISSUE_CATEGORY", "OPS", "운영", "Operations", null, null, 2, "ACTIVE"), TestOwners.OWNER);
-        grants.grant(new GrantCommand(WORKER, PROJECT, List.of("issue", "spec", "task", "deliverable",
+        grants.grant(new GrantCommand(WORKER, PROJECT, GrantSets.tokens("issue", "spec", "task", "deliverable",
                 "verification_record", "adr_create", "adr_update"), null, "Drill coordinator"), TestOwners.OWNER);
         grants.grant(new GrantCommand(REVIEWER, PROJECT, List.of("verify", "issue_update"), null, "Independent reviewer"),
                 TestOwners.OWNER);
@@ -277,12 +278,12 @@ class DemoLedger {
         fields.put("code", code);
         fields.put("goal_label", goal);
         fields.put("criterion_text", text);
-        return saves.save(WORKER, new SaveCommand(key(), "criterion", CODE + "-C-00" + suffix, 0L, fields(fields),
+        return saves.save(WORKER, new SaveCommand(key(), "criterion", CODE + "-C-00" + suffix, 0L, Seeds.fieldsOf(fields),
                 "Agreed the release criterion with the drill lead.")).id();
     }
 
     private String save(String entity, Map<String, String> fields, String reason, String milestone) {
-        String id = saves.save(WORKER, new SaveCommand(key(), entity, null, 0L, fields(fields), reason, milestone)).id();
+        String id = saves.save(WORKER, new SaveCommand(key(), entity, null, 0L, Seeds.fieldsOf(fields), reason, milestone)).id();
         later(Duration.ofMinutes(5));
         return id;
     }
@@ -295,7 +296,7 @@ class DemoLedger {
      * Moves a record as the worker and returns its new version; evidence, when there is one, is an address and a sealed note
      * of the worker.
      */
-    private long move(String entity, String id, long version, String to, String reason, String evidence) {
+    private long move(String entity, String id, long version, String to, String reason, @Nullable String evidence) {
         String note = evidence == null ? null : attachment(WORKER, "evidence.txt", reason + "\n");
         long moved = transitions.transition(WORKER, new TransitionCommand(key(), entity, id, version, to, reason, evidence,
                 null, null, note)).version();
@@ -310,12 +311,13 @@ class DemoLedger {
         later(Duration.ofMinutes(10));
     }
 
-    private void verify(String id, String entity, String method, String result) {
+    /** Records a passed verification of the record as the worker. */
+    private void verify(String id, String entity, String method) {
         verifications.recordVerification(WORKER, new RecordVerificationCommand(key(), PROJECT,
                 List.of(new TargetInput(entity, id)), method,
                 List.of(new ItemInput("Each handoff is acknowledged", "Read the radio log of both runs",
-                        "An acknowledgment with time and both leads", "Found for every handoff", result)),
-                result, "Recorded the verification of the drill.", null, "Harbor drill, west pier", null));
+                        "An acknowledgment with time and both leads", "Found for every handoff", "PASS")),
+                "PASS", "Recorded the verification of the drill.", null, "Harbor drill, west pier", null));
     }
 
     /** The decision record of the procedure, proposed by the worker and accepted by the owner at the console. */
@@ -353,18 +355,5 @@ class DemoLedger {
     private String key() {
         operations++;
         return "demo-" + operations;
-    }
-
-    private static FieldsInput fields(Map<String, String> raw) {
-        return new FieldsInput(patch(raw, "project_id"), patch(raw, "parent_id"), patch(raw, "title"),
-                patch(raw, "category"), patch(raw, "severity"), patch(raw, "symptom"), patch(raw, "root_cause"),
-                patch(raw, "summary"), patch(raw, "acceptance_criteria"), patch(raw, "priority"),
-                patch(raw, "owner_actor_id"), patch(raw, "purpose"), patch(raw, "success_condition"),
-                patch(raw, "origin_ref"), patch(raw, "origin_quote"), patch(raw, "milestone_name"),
-                patch(raw, "goal_label"), patch(raw, "code"), patch(raw, "criterion_text"));
-    }
-
-    private static Patch<String> patch(Map<String, String> raw, String key) {
-        return raw.containsKey(key) ? Patch.set(raw.get(key)) : null;
     }
 }

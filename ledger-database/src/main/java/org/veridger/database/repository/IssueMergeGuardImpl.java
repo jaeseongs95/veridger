@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.IssueId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -22,25 +23,29 @@ public class IssueMergeGuardImpl implements IssueMergeGuard {
 
     @Override
     public boolean guardMergeSource(IssueId id) {
-        return jdbc.sql("UPDATE issue SET status = status WHERE id = :id AND status <> 'MERGED'")
-                .param("id", id.value()).update() == 1;
+        return jdbc.sql("UPDATE issue SET status = status WHERE id = :id AND status <> :merged")
+                .param("id", id.value()).param("merged", IssueStatus.MERGED.name()).update() == 1;
     }
 
     @Override
     public boolean guardMergeTarget(IssueId id) {
-        return jdbc.sql("UPDATE issue SET status = status WHERE id = :id AND status NOT IN ('MERGED', 'VERIFIED')")
-                .param("id", id.value()).update() == 1;
+        return jdbc.sql("UPDATE issue SET status = status WHERE id = :id AND status NOT IN (:merged, :verified)")
+                .param("id", id.value()).param("merged", IssueStatus.MERGED.name())
+                .param("verified", IssueStatus.VERIFIED.name()).update() == 1;
     }
 
     @Override
     public boolean guardVerifyCandidate(IssueId id) {
-        return jdbc.sql("UPDATE issue SET status = status WHERE id = :id AND status = 'RESOLVED'")
-                .param("id", id.value()).update() == 1;
+        return inStatus(id, IssueStatus.RESOLVED);
     }
 
     @Override
     public boolean guardReturnedCandidate(IssueId id) {
-        return jdbc.sql("UPDATE issue SET status = status WHERE id = :id AND status = 'OPEN'")
-                .param("id", id.value()).update() == 1;
+        return inStatus(id, IssueStatus.OPEN);
+    }
+
+    private boolean inStatus(IssueId id, IssueStatus status) {
+        return jdbc.sql("UPDATE issue SET status = status WHERE id = :id AND status = :status")
+                .param("id", id.value()).param("status", status.name()).update() == 1;
     }
 }

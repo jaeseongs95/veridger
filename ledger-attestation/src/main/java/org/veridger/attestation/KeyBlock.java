@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The block that the hook command {@code host-key <server>} prints for the owner: three lines
@@ -23,7 +24,7 @@ import java.util.regex.Pattern;
  * changed, or made up. It is not a substitute for the owner's comparison with what the session printed; the block comes
  * from the same place as the key.
  *
- * <p>Plain JDK: {@link String#lines()} splits the text (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html#lines()).
+ * <p>Plain JDK: {@link String#lines()} splits the text (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html#lines()">its documentation</a>).
  *
  * @param server      the MCP server name as the host names it ({@code A-Za-z0-9._-}, at most 100 characters)
  * @param publicKey   the public key in its canonical form (X.509 DER, standard base64)
@@ -38,7 +39,7 @@ public record KeyBlock(String server, String publicKey, String fingerprint) {
     private static final Pattern SERVER_NAME = Pattern.compile("[A-Za-z0-9._-]{1,100}");
 
     /** Whether the text is meant as a block: one of its lines starts with {@code public-key:}. */
-    public static boolean isBlock(String text) {
+    public static boolean isBlock(@Nullable String text) {
         return text != null && text.lines().anyMatch(line -> line.strip().startsWith(PUBLIC_KEY_LINE + ":"));
     }
 
@@ -48,7 +49,7 @@ public record KeyBlock(String server, String publicKey, String fingerprint) {
      * @throws AttestationException KEY_BLOCK_INVALID when the text is not a block, KEY_INVALID when its public key is not
      *         an Ed25519 public key, KEY_BLOCK_FINGERPRINT when its fingerprint line is not the fingerprint of its key
      */
-    public static KeyBlock parse(String text) {
+    public static KeyBlock parse(@Nullable String text) {
         if (text == null) {
             throw new AttestationException(AttestationException.Reason.KEY_BLOCK_INVALID);
         }

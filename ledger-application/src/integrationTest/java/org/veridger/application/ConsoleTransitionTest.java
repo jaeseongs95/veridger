@@ -1,0 +1,284 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.support.Expect;
+import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.Scenario;
+import org.veridger.application.write.ConsoleTransitionService;
+import org.veridger.application.write.RecordDeliverableCommand;
+import org.veridger.application.write.RecordDeliverableService;
+import org.veridger.application.write.ReviewService;
+import org.veridger.application.write.SaveService;
+import org.veridger.application.write.WriteResult.SaveResult;
+import org.veridger.application.write.WriteResult.TransitionResult;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.HistoryEntry;
+import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.OwnerIdentity;
+
+/**
+ * the owner signed in at the admin console moves an issue, specification, task or criterion to another state.
+ * It is the transition of the review tools with the rules of the states, recorded with the owner and the reason; the
+ * owner is the exception to the independent-session rule, an agent session is not.
+ */
+@VeridgerKind("INT")
+@LedgerServiceTest
+class ConsoleTransitionTest {
+
+    private static final OwnerIdentity PERSON = OwnerIdentity.of("passkey:owner");
+
+    private ConsoleTransitionService console(Scenario s) {
+        return s.bean(ConsoleTransitionService.class);
+    }
+
+    private TransitionResult move(Scenario s, HistoryEntity kind, String id, long version, String to) {
+        return console(s).change(PERSON, Scenario.uuid(), kind.token(), id, version, to, Scenario.REASON);
+    }
+
+    private String working(HistoryEntity kind) {
+        return kind == HistoryEntity.ISSUE ? "OPEN" : "ACTIVE";
+    }
+
+    private String reported(HistoryEntity kind) {
+        return kind == HistoryEntity.ISSUE ? "RESOLVED" : "COMPLETED";
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8173")
+    @Test
+    @DisplayName("the choices of each entity are the states its graph allows from where the record is")
+    void choices(Scenario s) {
+        var console = console(s);
+        SaveResult fresh = s.newIssue("fresh");
+        var open = console.choices("issue", fresh.id());
+        assertThat(open.targets()).containsExactly("NOT_AN_ISSUE", "DISPUTED");
+        assertThat(open.state()).isEqualTo("OPEN");
+        assertThat(open.version()).isEqualTo(1);
+        assertThat(open.reopen()).isNull();
+
+        SaveResult resolved = s.resolvedIssue("resolved");
+        assertThat(console.choices("issue", resolved.id()).targets()).containsExactly("OPEN", "VERIFIED",
+                "NOT_AN_ISSUE", "DISPUTED");
+
+        assertThat(console.choices("spec", s.newSpec("spec").id()).targets()).containsExactly("DRAFT", "ACTIVE",
+                "BLOCKED", "COMPLETED", "CANCELLED");
+        assertThat(console.choices("task", s.newTask("task").id()).targets()).containsExactly("ACTIVE", "BLOCKED",
+                "COMPLETED", "CANCELLED");
+        assertThat(console.choices("criterion", s.newCriterion("1", "m", "c").id()).targets())
+                .containsExactly("PLANNED", "ACTIVE", "COMPLETED", "MET", "NOT_MET");
+
+        Expect.refused(() -> console.choices("ticket", "x"), "entity", ValidationReason.UNKNOWN_VALUE, "ticket");
+        Expect.fails(() -> console.choices("issue", "no-such-issue"), LookupCode.NOT_FOUND);
+        Expect.fails(() -> console.choices("spec", "no-such-spec"), LookupCode.NOT_FOUND);
+        Expect.fails(() -> console.choices("task", "no-such-task"), LookupCode.NOT_FOUND);
+        Expect.fails(() -> console.choices("criterion", "no-such-criterion"), LookupCode.NOT_FOUND);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8174")
+    @ParameterizedTest
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
+    @DisplayName("the owner verifies what is reported, recorded as the reviewer with the owner and the reason")
+    void ownerVerifies(HistoryEntity kind, Scenario s) {
+        SaveResult record = s.reported(kind);
+        assertThat(console(s).choices(kind.token(), record.id()).targets()).contains("VERIFIED");
+
+        TransitionResult verified = move(s, kind, record.id(), 2, "VERIFIED");
+
+        assertThat(verified.from()).isEqualTo(reported(kind));
+        assertThat(verified.to()).isEqualTo("VERIFIED");
+        assertThat(verified.version()).isEqualTo(3);
+        assertThat(verified.author()).isEqualTo(AuthorId.OWNER.value());
+        assertThat(verified.login()).isEqualTo(Channel.REVIEWER.login());
+        assertThat(s.stateOf(kind, record.id())).isEqualTo("VERIFIED");
+        HistoryEntry row = s.historyRow(verified.historyId());
+        assertThat(row.login()).isEqualTo(Channel.REVIEWER.login());
+        assertThat(row.authorId().value()).isEqualTo(AuthorId.OWNER.value());
+        assertThat(row.reason()).isEqualTo(Scenario.REASON);
+        assertThat(row.evidenceUri()).isEqualTo(ConsoleTransitionService.EVIDENCE_PREFIX + PERSON.value());
+        assertThat(row.involvesVerification()).isTrue();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8175")
+    @ParameterizedTest
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
+    @DisplayName("the same verification by the session that did the work, over MCP, is refused as before")
+    void anAgentSessionKeepsTheRule(HistoryEntity kind, Scenario s) {
+        SaveResult record = s.reported(kind);
+        s.grant(Scenario.AUTHOR, s.projectId(), "verify");
+
+        Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
+                s.withEvidence(Scenario.AUTHOR, s.move(kind.token(), record.id(), 2, "VERIFIED", Scenario.EVIDENCE))),
+                TransitionCode.SAME_SESSION);
+        assertThat(s.stateOf(kind, record.id())).isEqualTo(reported(kind));
+        // the owner is no session of the work: the console verifies where the agent was refused
+        assertThat(move(s, kind, record.id(), 2, "VERIFIED").to()).isEqualTo("VERIFIED");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8176")
+    @Test
+    @DisplayName("the owner decides a release gate MET, and moves it on without evidence or attachment")
+    void criterion(Scenario s) {
+        SaveResult gate = s.newCriterion("1", "milestone", "criterion");
+
+        TransitionResult met = move(s, HistoryEntity.CRITERION, gate.id(), 1, "MET");
+
+        assertThat(met.to()).isEqualTo("MET");
+        assertThat(s.criterion(gate.id()).state().name()).isEqualTo("MET");
+        assertThat(console(s).choices("criterion", gate.id()).reopen()).isEqualTo("ACTIVE");
+        assertThat(move(s, HistoryEntity.CRITERION, gate.id(), 2, "ACTIVE").to()).isEqualTo("ACTIVE");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8177")
+    @ParameterizedTest
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
+    @DisplayName("the owner opens a verified record again, and the worker can write and report it again")
+    void reopen(HistoryEntity kind, Scenario s) {
+        SaveResult record = s.reported(kind);
+        move(s, kind, record.id(), 2, "VERIFIED");
+        var choices = console(s).choices(kind.token(), record.id());
+        assertThat(choices.reopen()).isEqualTo(working(kind));
+        assertThat(choices.targets()).contains(working(kind));
+        // while the verdict stands nobody writes to the record
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("title", "edited by the worker");
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+                s.edit(kind.token(), record.id(), 3, fields)), TransitionCode.VERIFIED_ENTITY);
+        if (kind == HistoryEntity.ISSUE) {
+            Expect.fails(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
+                    s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", record.id(),
+                            "code_change", Scenario.ref('c'), Scenario.REASON, "repo/e2e", "more", null, null, null,
+                            Boolean.FALSE, null))), TransitionCode.VERIFIED_ENTITY);
+        }
+
+        TransitionResult reopened = move(s, kind, record.id(), 3, working(kind));
+
+        assertThat(reopened.from()).isEqualTo("VERIFIED");
+        assertThat(reopened.to()).isEqualTo(working(kind));
+        assertThat(reopened.author()).isEqualTo(AuthorId.OWNER.value());
+        assertThat(s.historyRow(reopened.historyId()).reason()).isEqualTo(Scenario.REASON);
+        assertThat(s.historyRow(reopened.historyId()).involvesVerification()).isTrue();
+        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit(kind.token(), record.id(), 4, fields));
+        if (kind == HistoryEntity.ISSUE) {
+            s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
+                    new RecordDeliverableCommand(Scenario.uuid(), "issue", record.id(), "code_change",
+                            Scenario.ref('c'), Scenario.REASON, "repo/e2e", "more", null, null, null, Boolean.TRUE,
+                            null)));
+            assertThat(s.stateOf(kind, record.id())).isEqualTo("RESOLVED");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8178")
+    @Test
+    @DisplayName("the reason is required; a stale version, an unknown state and a refused move are refused as for an agent")
+    void refusals(Scenario s) {
+        SaveResult issue = s.resolvedIssue("refusals");
+        var console = console(s);
+        Expect.refused(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", null), "reason",
+                ValidationReason.REQUIRED);
+        Expect.refused(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", "  "), "reason",
+                ValidationReason.REQUIRED);
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", "short"),
+                ValidationCode.REASON_INVALID);
+        Expect.refused(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, null, Scenario.REASON), "to",
+                ValidationReason.REQUIRED);
+        Expect.refused(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "FIXED",
+                Scenario.REASON), "to", ValidationReason.UNKNOWN_VALUE, "FIXED");
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 1L, "VERIFIED",
+                Scenario.REASON), ConflictCode.VERSION_CONFLICT);
+        Expect.refused(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), null, "VERIFIED",
+                Scenario.REASON), "expected_version", ValidationReason.REQUIRED);
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", s.issueId(9999), 1L, "OPEN",
+                Scenario.REASON), LookupCode.NOT_FOUND);
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "RESOLVED",
+                Scenario.REASON), TransitionCode.TRANSITION_INVALID);
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "MERGED",
+                Scenario.REASON), TransitionCode.MERGE_TARGET_INVALID);
+        assertThat(s.issue(issue.id()).status().name()).isEqualTo("RESOLVED");
+
+        // a record that never reached the reported state cannot be verified: the rules are the rules of the agents
+        SaveResult fresh = s.newIssue("fresh");
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", fresh.id(), 1L, "VERIFIED",
+                Scenario.REASON), TransitionCode.TRANSITION_INVALID);
+        SaveResult task = s.newTask("task");
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "task", task.id(), 1L, "UNKNOWN",
+                Scenario.REASON), TransitionCode.TRANSITION_INVALID);
+        // an issue without a deliverable cannot be resolved, not even by the owner
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", fresh.id(), 1L, "RESOLVED",
+                Scenario.REASON), TransitionCode.DELIVERABLE_REQUIRED);
+        assertThat(s.issue(fresh.id()).status().name()).isEqualTo("OPEN");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8179")
+    @Test
+    @DisplayName("the same operation key answers the same result, and a changed request under it is refused")
+    void replay(Scenario s) {
+        SaveResult issue = s.resolvedIssue("replay");
+        String key = Scenario.uuid();
+        var console = console(s);
+
+        TransitionResult first = console.change(PERSON, key, "issue", issue.id(), 2L, "VERIFIED", Scenario.REASON);
+
+        assertThat(console.change(PERSON, key, "issue", issue.id(), 2L, "VERIFIED", Scenario.REASON)).isEqualTo(first);
+        Expect.fails(() -> console.change(PERSON, key, "issue", issue.id(), 2L, "OPEN", Scenario.REASON),
+                ConflictCode.OPERATION_CONFLICT);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8180")
+    @Test
+    @DisplayName("the owner verifies at once a record whose return stands; after a worker change it is not offered")
+    void reversal(Scenario s) {
+        SaveResult issue = s.resolvedIssue("reversal");
+        String reviewer = s.actorWith("verify");
+        s.bean(ReviewService.class).review(reviewer,
+                s.withEvidence(reviewer, s.move("issue", issue.id(), 2, "OPEN", Scenario.EVIDENCE)));
+        var console = console(s);
+        assertThat(console.choices("issue", issue.id()).targets()).contains("VERIFIED", "RESOLVED");
+
+        TransitionResult verified = console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 3L, "VERIFIED",
+                Scenario.REASON);
+
+        assertThat(verified.from()).isEqualTo("OPEN");
+        assertThat(verified.reviewReversal()).isTrue();
+        assertThat(verified.login()).isEqualTo(Channel.REVIEWER.login());
+
+        SaveResult edited = s.resolvedIssue("edited");
+        s.bean(ReviewService.class).review(reviewer,
+                s.withEvidence(reviewer, s.move("issue", edited.id(), 2, "OPEN", Scenario.EVIDENCE)));
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("title", "edited after the return");
+        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", edited.id(), 3, fields));
+        assertThat(console.choices("issue", edited.id()).targets()).doesNotContain("VERIFIED");
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", edited.id(), 4L, "VERIFIED",
+                Scenario.REASON), TransitionCode.TRANSITION_INVALID);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8181")
+    @Test
+    @DisplayName("the owner needs no grant and is no author of the work, so the console works on any project")
+    void noGrantIsNeeded(Scenario s) {
+        String other = s.otherProject();
+        s.grant(Scenario.AUTHOR, other, "issue_create", "issue_update");
+        Map<String, String> fields = s.issueFields("elsewhere");
+        fields.put("project_id", other);
+        SaveResult issue = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, fields));
+
+        assertThat(move(s, HistoryEntity.ISSUE, issue.id(), 1, "DISPUTED").to()).isEqualTo("DISPUTED");
+        assertThat(s.bean(ConsoleTransitionService.class).choices("issue", issue.id()).state()).isEqualTo("DISPUTED");
+    }
+}

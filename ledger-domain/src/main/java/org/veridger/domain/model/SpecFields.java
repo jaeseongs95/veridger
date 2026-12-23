@@ -2,12 +2,13 @@
 
 package org.veridger.domain.model;
 
-import org.veridger.domain.rule.HistoryEntity;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TextRule;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Editable fields of a domain-neutral specification ({@code spec}).
@@ -26,13 +27,8 @@ public record SpecFields(Patch<ProjectId> projectId, Patch<SpecId> parentId, Pat
                 originRef.map(TextRule.ORIGIN_REF::optional), originQuote.map(TextRule.ORIGIN_QUOTE::optional));
     }
 
-    private static SpecId specId(String raw) {
-        return raw == null || raw.isBlank() ? null : SpecId.of(raw);
-    }
-
-    @Override
-    public HistoryEntity entity() {
-        return HistoryEntity.SPEC;
+    private static @Nullable SpecId specId(@Nullable String raw) {
+        return VisibleText.isBlank("parent_id", raw) ? null : SpecId.of(raw);
     }
 
     @Override

@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import contextlib
+import inspect
 import io
 import re
 import runpy
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 import release_notes_links as links
 
@@ -57,8 +60,8 @@ class AbsoluteLinkTest(unittest.TestCase):
         self.assertEqual(absolute("/"), f"https://github.com/owner/name/tree/{TAG}/")
 
     def test_what_is_not_a_path_of_the_repository_stays(self):
-        for target in ("", "#heading", "https://example.com/a.md", "http://example.com", "mailto:a@example.com",
-                       "//example.com/a.md", "ftp://example.com/x", "?only=query"):
+        addresses = [f"{scheme}://example.com/a.md" for scheme in ("https", "http", "ftp")]
+        for target in (*addresses, "", "#heading", "mailto:a@example.com", "//example.com/a.md", "?only=query"):
             with self.subTest(target=target):
                 self.assertEqual(links.absolute_link(target, FOLDER, TAG, "owner/name"), target)
 
@@ -181,7 +184,7 @@ class RewriteTest(unittest.TestCase):
 class PublishedNotesTest(unittest.TestCase):
     """the release notes of the repository, with the links of the files that exist."""
 
-    LINK = re.compile(r"\]\((?P<target>https://github\.com/jaeseongs95/veridger/blob/v\d+\.\d+\.\d+/(?P<path>[^)#\s]+))")
+    LINK = re.compile(r"]\((?P<target>https://github\.com/jaeseongs95/veridger/blob/v\d+\.\d+\.\d+/(?P<path>[^)#\s]+))")
 
     def test_every_note_comes_out_without_a_relative_link_to_a_file_that_exists(self):
         notes = sorted((REPOSITORY_ROOT / FOLDER).glob("*.md"))
@@ -193,9 +196,20 @@ class PublishedNotesTest(unittest.TestCase):
                 out = fixed(text, tag="v" + note.stem)
                 for match in self.LINK.finditer(out):
                     converted += 1
-                    self.assertTrue((REPOSITORY_ROOT / match.group("path")).exists(), match.group("target"))
-                remaining = [m for m in re.finditer(r"\]\(([^)\s]+)", out)
-                             if not m.group(1).startswith(("http://", "https://", "#", "mailto:"))]
+                    rel = match.group("path")
+                    exists = (REPOSITORY_ROOT / rel).exists()
+                    if not exists and ("v" + note.stem) in PUBLISHED_AT:
+                        probe = subprocess.run(
+                            ["git", "cat-file", "-e", f"v{note.stem}:{rel}"],
+                            cwd=REPOSITORY_ROOT,
+                            check=False,
+                            capture_output=True,
+                        )
+                        exists = probe.returncode == 0
+                    self.assertTrue(exists, match.group("target"))
+                # What is left after the fix is an absolute URL (it has a scheme) or a fragment, never a relative path.
+                remaining = [m for m in re.finditer(r"]\(([^)\s]+)", out)
+                             if not urlsplit(m.group(1)).scheme and not m.group(1).startswith("#")]
                 self.assertEqual([], [m.group(1) for m in remaining])
                 self.assertEqual(fixed(out, tag="v" + note.stem), out)
         self.assertGreater(converted, 5)
@@ -385,7 +399,7 @@ class CommandLineTest(unittest.TestCase):
                          f"# veridger 11.0.2 (2026-11-30)\n\nSee [guide]({BASE}/docs/guide.md#start).\n")
 
     def test_the_script_runs_as_a_program(self):
-        script = Path(links.__file__)
+        script = Path(inspect.getfile(links))
         stdout = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
         with patch.object(sys, "argv", [str(script), str(self.note), TAG, "--root", str(self.root)]), \
                 patch.object(sys, "stdout", stdout), self.assertRaises(SystemExit) as stop:

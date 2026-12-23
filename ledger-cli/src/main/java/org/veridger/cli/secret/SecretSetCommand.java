@@ -14,7 +14,6 @@ import org.veridger.cli.Command;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
-import org.veridger.cli.UsageException;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 
@@ -57,14 +56,9 @@ public class SecretSetCommand implements Command {
 
     @Override
     public void run(List<String> operands, ApplicationArguments arguments) {
-        if (operands.isEmpty()) {
-            throw new UsageException(ErrorCode.MISSING_ARGUMENT);
-        }
-        if (operands.size() > 1) {
-            throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
-        }
+        String wanted = CliOptions.onlyOperand(operands);
         boolean fromStandardInput = CliOptions.flag(arguments, STDIN);
-        SecretName name = new SecretName(operands.getFirst());
+        SecretName name = new SecretName(wanted);
         store.check(name);
         // --if-absent: an installation that is run again asks for nothing it has (the secret is never replaced by it)
         if (CliOptions.flag(arguments, IF_ABSENT) && store.exists(name)) {

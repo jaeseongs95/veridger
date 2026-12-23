@@ -2,24 +2,27 @@
 
 package org.veridger.application.write;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Create (expected version absent or 0) or edit (expected version of the row) an issue, specification, task, or
  * milestone criterion. A new issue, specification or task can be linked to a milestone named by its name
  * ({@code milestone}), its id ({@code milestoneId}) or both (which must then name the same milestone).
  */
-public record SaveCommand(String operationKey, String entity, String id, Long expectedVersion,
-        FieldsInput fields, String reason, String milestone, String milestoneId) implements WriteCommand {
+public record SaveCommand(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
+        @Nullable FieldsInput fields, @Nullable String reason, @Nullable String milestone, @Nullable String milestoneId)
+        implements WriteCommand {
 
-    public SaveCommand(String operationKey, String entity, String id, Long expectedVersion, FieldsInput fields,
-            String reason) {
+    public SaveCommand(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
+            @Nullable FieldsInput fields, @Nullable String reason) {
         this(operationKey, entity, id, expectedVersion, fields, reason, null, null);
     }
 
-    public SaveCommand(String operationKey, String entity, String id, Long expectedVersion, FieldsInput fields,
-            String reason, String milestone) {
+    public SaveCommand(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
+            @Nullable FieldsInput fields, @Nullable String reason, @Nullable String milestone) {
         this(operationKey, entity, id, expectedVersion, fields, reason, milestone, null);
     }
 
@@ -30,14 +33,20 @@ public record SaveCommand(String operationKey, String entity, String id, Long ex
         return expectedVersion == null || expectedVersion == 0;
     }
 
-    public String requireId() {
-        if (id == null || id.isBlank()) {
-            throw ValidationException.invalid("id", ValidationReason.REQUIRED_TO_EDIT);
-        }
-        return id;
+    /** The id that the caller names, or {@code null} when it is absent or blank. */
+    @Nullable String explicitId() {
+        return VisibleText.isBlank("id", id) ? null : id;
     }
 
-    String mentionedProject() {
+    public String requireId() {
+        String explicit = explicitId();
+        if (explicit == null) {
+            throw ValidationException.invalid("id", ValidationReason.REQUIRED_TO_EDIT);
+        }
+        return explicit;
+    }
+
+    @Nullable String mentionedProject() {
         return fields == null ? null : fields.projectId().orNull();
     }
 }

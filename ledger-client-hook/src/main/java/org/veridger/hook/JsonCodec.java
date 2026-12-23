@@ -3,6 +3,7 @@
 package org.veridger.hook;
 
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -43,7 +44,7 @@ public final class JsonCodec {
      *
      * @throws JacksonException if the bytes are not exactly one valid JSON document
      */
-    <T> T readEvent(byte[] json, Class<T> type) throws JacksonException {
+    <T> @Nullable T readEvent(byte[] json, Class<T> type) throws JacksonException {
         try {
             return mapper.readValue(json, type);
         } catch (DatabindException notThisShape) {
@@ -55,12 +56,12 @@ public final class JsonCodec {
         }
     }
 
-    /** Binds a JSON object that is already a tree (the arguments of a wrapped call); empty if it is not an object. */
-    <T> Optional<T> bindObject(JsonNode node, Class<T> type) {
+    /** Binds the arguments of a wrapped call, a JSON object that is already a tree; empty if it is not an object. */
+    Optional<WrapperCall> bindWrapper(@Nullable JsonNode node) {
         if (node == null || !node.isObject()) {
             return Optional.empty();
         }
-        return Optional.ofNullable(mapper.treeToValue(node, type));
+        return Optional.of(mapper.treeToValue(node, WrapperCall.class));
     }
 
     /** Parses UTF-8 (or UTF-16/32 with a byte order mark) JSON text of the tool arguments into a tree. */

@@ -1,6 +1,17 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{adrs.title})}"></head>
+<!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="filter" type="org.veridger.admin.console.AdrsController.AdrFilter"*/-->
+<!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="page" type="org.veridger.application.read.Page<org.veridger.application.read.AdrReadService.AdrItem>"*/-->
+<!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="selectedStatus" type="java.lang.String"*/-->
+<!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
+<!--/*@thymesVar id="statusAll" type="java.lang.String"*/-->
+<!--/*@thymesVar id="statusValid" type="java.lang.String"*/-->
+<!--/*@thymesVar id="statuses" type="org.veridger.domain.rule.AdrStatus[]"*/-->
+<head th:replace="~{fragments :: head(#{adrs.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('adrs')}"></th:block>
 <main id="main" class="record-page">
@@ -23,10 +34,10 @@
           <label for="project" th:text="#{common.project}">Project</label>
           <select id="project" name="project">
             <option th:unless="${choice.listed()}" th:value="${choice.selected()}"
-                    th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${choice.selectedLabel()}"
+                    th:text="${choice.selectedInactive()} ? (${choice.selectedLabel()} + ' (' + #{projects.inactive} + ')') : ${choice.selectedLabel()}"
                     selected>Project</option>
             <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                    th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
+                    th:text="${p.defaultProject()} ? (${p.displayName()} + ' (' + #{overview.defaultTag} + ')') : ${p.displayName()}"
                     th:selected="${p.id() == choice.selected()}">p1</option>
           </select>
         </div>
@@ -58,7 +69,7 @@
       </div>
     </form>
 
-    <p th:replace="~{fragments :: listTotals(${page})}"></p>
+    <p th:replace="~{fragments :: listTotals(page=${page})}"></p>
     <div th:if="${!#lists.isEmpty(page.items())}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{adrs.title}">
       <table class="adrs-table adaptive-table" role="table">
         <caption class="sr-only" th:text="#{adrs.title}">Decision records</caption>
@@ -68,15 +79,17 @@
             <th scope="col" role="columnheader" class="col-p1" th:text="#{common.status}">Status</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{adrs.col.number}">Number</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{adrs.col.decided}">Decided</th>
+            <th scope="col" role="columnheader" class="col-time col-p3" th:text="#{col.created}">Registered</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="a : ${page.items()}" th:classappend="${a.supersededBy() != null} ? 'muted-row'" role="row">
+            <!--/*@thymesVar id="a" type="org.veridger.application.read.AdrReadService.AdrItem"*/-->
             <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Title</span><a th:href="@{/adrs/{id}(id=${a.id()})}" th:text="${a.title()}">Title</a></td>
             <td class="cell-nowrap col-p1" role="cell">
               <span class="cell-label" th:text="#{common.status}">Status</span>
               <span>
-                <span th:class="'badge badge-' + ${a.status()}" th:text="${@labels.adrStatus(a.status())}">Accepted</span>
+                <span class="badge" th:data-state="${a.status()}" th:text="${@labels.adrStatus(a.status())}">Accepted</span>
                 <a th:if="${a.supersededBy() != null}" class="code adr-successor" th:href="@{/adrs/{id}(id=${a.supersededBy()})}"
                    th:text="|&rarr; ${a.supersededBy()}|" th:attr="aria-label=#{adrs.supersededBy(${a.supersededBy()})}">&rarr; ID</a>
               </span>
@@ -89,6 +102,10 @@
                 <span th:if="${a.decidedAt() == null}" class="muted" th:text="#{common.noneValue}">-</span>
               </span>
             </td>
+            <td class="cell-time col-p3" role="cell">
+              <span class="cell-label" th:text="#{col.created}">Registered</span>
+              <span><time th:replace="~{fragments :: time(${a.createdAt()})}">t</time></span>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -97,7 +114,7 @@
     <div th:if="${#lists.isEmpty(page.items()) and !hasFilters}" class="empty-state">
       <p class="empty-state-title" th:text="#{adrs.empty}">No decision records yet.</p>
     </div>
-    <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+    <nav th:replace="~{fragments :: pager(pages=${paging})}"></nav>
   </th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>

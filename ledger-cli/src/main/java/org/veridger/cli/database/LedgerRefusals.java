@@ -21,7 +21,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * The one place where a refusal of the ledger becomes the refusal of the CLI. The kind of refusal is an exhaustive switch
- * over the sealed {@link LedgerException} (a new kind does not compile until it is dealt with here), and what the owner asked
+ * over the sealed {@link LedgerException} (a new kind does not compile until it is dealt with here). What the owner asked
  * for ({@link Context}) decides which CLI code a refusal of the host keys becomes. No value the owner typed is part of a
  * message.
  */
@@ -90,8 +90,11 @@ public final class LedgerRefusals {
         return generic(refused);
     }
 
-    /** LEDGER_REFUSED with the code and, for a validation failure, the first path and reason (never an input value). */
-    private static FailureException generic(LedgerException refused) {
+    /**
+     * LEDGER_REFUSED with the code and, for a validation failure, the first path and reason (never an input value): the answer to a
+     * refusal that means nothing more to the operator; public so that the migration tool answers such a refusal the same way.
+     */
+    public static FailureException generic(LedgerException refused) {
         String detail = refused.code().token();
         if (refused instanceof ValidationException invalid && !invalid.issues().isEmpty()) {
             ValidationIssue first = invalid.issues().getFirst();

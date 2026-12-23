@@ -1,10 +1,10 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
--- Verification records: how an issue, specification, or task was checked (the method, the check items with their
--- expected and actual values, the verdict, and sealed evidence attachments). A record is never changed: a new check is a
--- new record, and a record written in error is retracted by a correction row. The completion of an issue (RESOLVED) or a
--- task (COMPLETED) needs a passing latest record or a waiver reason, unless the project turns the rule off
--- (project.verify_required, on by default, also for the projects that exist before this file).
+-- Verification records capture how an issue, specification, or task was checked.
+-- They include the method, check items with expected and actual values, the verdict, and sealed evidence attachments.
+-- A record is never changed. A new check creates a new record, and a mistaken record is retracted by a correction row.
+-- Completing an issue (RESOLVED) or a task (COMPLETED) requires a latest passing record or a waiver reason.
+-- A project can disable this rule with project.verify_required (enabled by default, including for existing projects).
 
 ALTER TABLE project ADD COLUMN next_ver_no BIGINT DEFAULT 0 NOT NULL;
 ALTER TABLE project ADD COLUMN verify_required INTEGER DEFAULT 1 NOT NULL;

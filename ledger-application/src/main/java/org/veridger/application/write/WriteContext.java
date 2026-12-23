@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Target;
@@ -37,19 +38,19 @@ import org.veridger.domain.value.TaskId;
  * What the body of a write knows: the trusted session, the validated reason, the operation key, and an optional
  * {@link BatchBuffer} when running inside {@link BatchService#batch}.
  */
-public record WriteContext(GateSession session, Reason reason, OperationKey operationKey, BatchBuffer batch,
+public record WriteContext(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch,
         WorkRuleHeadCache workRuleHeads, boolean enforceRulesAck) {
 
     public WriteContext(GateSession session, Reason reason, OperationKey operationKey) {
         this(session, reason, operationKey, null, new WorkRuleHeadCache(), true);
     }
 
-    public WriteContext(GateSession session, Reason reason, OperationKey operationKey, BatchBuffer batch) {
+    WriteContext(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch) {
         this(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
                 true);
     }
 
-    public WriteContext(GateSession session, Reason reason, OperationKey operationKey, BatchBuffer batch,
+    WriteContext(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch,
             boolean enforceRulesAck) {
         this(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
                 enforceRulesAck);
@@ -64,7 +65,7 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
     }
 
     /** The authenticated CI caller context, or {@code null} for non-CI callers. */
-    public CiCaller ci() {
+    public @Nullable CiCaller ci() {
         return session.ci();
     }
 
@@ -72,10 +73,15 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
         return batch != null;
     }
 
+    /**
+     * Holds the row of the project. Inside a batch the planner pinned what was there when the batch began; of what it did not
+     * pin, a row that is not there is not found, and one that is came or changed since. The other pins do the same.
+     */
     void pinProject(Rows rows, ProjectId id) {
         if (batch == null) {
             rows.pinProject(id);
         } else if (!batch.hasPinnedProject(id)) {
+            rows.project(id);
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
         }
     }
@@ -96,43 +102,47 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
             if (!rows.pinIssue(id)) {
                 throw Rows.notFound(HistoryEntity.ISSUE.token(), id.value());
             }
-        } else {
-            requirePinnedIssue(id);
+            return rows.issue(id).projectId();
         }
-        return rows.issue(id).projectId();
+        ProjectId project = rows.issue(id).projectId();
+        requirePinnedIssue(id);
+        return project;
     }
 
     ProjectId pinSpec(Rows rows, SpecId id) {
         if (batch == null) {
             return rows.pinSpec(id);
         }
+        ProjectId project = rows.spec(id).projectId();
         if (!batch.hasPinnedSpec(id)) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
                     List.of(HistoryEntity.SPEC.token(), id.value()));
         }
-        return rows.spec(id).projectId();
+        return project;
     }
 
     ProjectId pinTask(Rows rows, TaskId id) {
         if (batch == null) {
             return rows.pinTask(id);
         }
+        ProjectId project = rows.task(id).projectId();
         if (!batch.hasPinnedTask(id)) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
                     List.of(HistoryEntity.TASK.token(), id.value()));
         }
-        return rows.task(id).projectId();
+        return project;
     }
 
     ProjectId pinCriterion(Rows rows, CriterionId id) {
         if (batch == null) {
             return rows.pinCriterion(id);
         }
+        ProjectId project = rows.criterion(id).projectId();
         if (!batch.hasPinnedCriterion(id)) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
                     List.of(HistoryEntity.CRITERION.token(), id.value()));
         }
-        return rows.criterion(id).projectId();
+        return project;
     }
 
     void markCreatedIssue(IssueId id) {

@@ -11,8 +11,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.LongConsumer;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.Target;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.history.EntryMilestones;
+import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.workrule.WorkRuleHeadCache;
@@ -52,22 +55,23 @@ final class BatchBuffer {
     record DeferredCase(long caseSlot, long historySlot) {
     }
 
-    private record PendingCase(WriteContext ctx, IssueId issueId, String observation, String evidence, String quote,
-            Instant observedAt, String attachment, ChangeSet changes, Instant now, int historyIndex,
-            String projectId) {
+    private record PendingCase(WriteContext ctx, IssueId issueId, String observation, @Nullable String evidence,
+            @Nullable String quote, @Nullable Instant observedAt, @Nullable String attachment, ChangeSet changes,
+            Instant now, int historyIndex, @Nullable String projectId) {
     }
 
     private static final class PendingHistory {
         private final WriteContext ctx;
-        private HistoryWriter.Entry entry;
+        private HistoryWriter.@Nullable Entry entry;
 
-        private PendingHistory(WriteContext ctx, HistoryWriter.Entry entry) {
+        private PendingHistory(WriteContext ctx, HistoryWriter.@Nullable Entry entry) {
             this.ctx = ctx;
             this.entry = entry;
         }
     }
 
-    private record PendingReceipt(boolean replayed, OperationKey operationKey, AuthorId author, WriteResult result) {
+    private record PendingReceipt(boolean replayed, @Nullable OperationKey operationKey, @Nullable AuthorId author,
+            WriteResult result) {
     }
 
     private record RecordedVerification(String id, VerificationVerdict verdict, long verNo,
@@ -99,6 +103,11 @@ final class BatchBuffer {
         this.pinnedCriteria = new HashSet<>(pinnedCriteria);
         this.authorizedGrants = Set.copyOf(authorizedGrants);
         this.heldRelationKinds = Map.copyOf(heldRelationKinds);
+    }
+
+    /** The buffer of a write that holds its rows itself and only writes its history together ({@link #appendHistory}). */
+    BatchBuffer() {
+        this(Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
     }
 
     /** Whether the code of the relation kind was held in this direction by the planner (Phase 1.6). */
@@ -163,13 +172,9 @@ final class BatchBuffer {
         return slot(index);
     }
 
-    DeferredCase deferCase(WriteContext ctx, IssueId issueId, String observation, String evidence, String quote,
-            Instant observedAt, String attachment, ChangeSet changes, Instant now) {
-        return deferCase(ctx, issueId, observation, evidence, quote, observedAt, attachment, changes, now, null);
-    }
-
-    DeferredCase deferCase(WriteContext ctx, IssueId issueId, String observation, String evidence, String quote,
-            Instant observedAt, String attachment, ChangeSet changes, Instant now, String projectId) {
+    DeferredCase deferCase(WriteContext ctx, IssueId issueId, String observation, @Nullable String evidence,
+            @Nullable String quote, @Nullable Instant observedAt, @Nullable String attachment, ChangeSet changes,
+            Instant now, @Nullable String projectId) {
         int historyIndex = pendingHistories.size();
         pendingHistories.add(new PendingHistory(ctx, null));
         int caseIndex = pendingCases.size();
@@ -203,7 +208,7 @@ final class BatchBuffer {
 
     /** Records a verification created inside this batch in operation order so later gate checks honor its exact sequence. */
     void recordVerification(String id, VerificationVerdict verdict, long verNo,
-            List<VerificationRepository.Target> targets, List<VerificationRepository.Item> items) {
+            List<VerificationRepository.Target> targets, @Nullable List<VerificationRepository.Item> items) {
         recordedVerifications.add(new RecordedVerification(id, verdict, verNo, List.copyOf(targets),
                 items == null ? List.of() : List.copyOf(items)));
     }
@@ -259,19 +264,16 @@ final class BatchBuffer {
                 cases.insert(IssueCase.observe(caseId, pc.issueId(), pc.observation(), pc.evidence(), pc.quote(),
                         pc.observedAt(), pc.ctx().author(), pc.now()));
                 caseIds[i] = caseId;
-                String entityId = pc.issueId().value() + "|" + caseId;
+                String entityId = HistoryKey.caseEntityId(pc.issueId().value(), caseId);
                 pendingHistories.get(pc.historyIndex()).entry = HistoryWriter.Entry
                         .of(HistoryEntity.ISSUE_CASE, entityId, HistoryOp.CREATE, pc.changes())
                         .withAttachment(pc.attachment())
                         .withOwner(pc.issueId().value())
-                        .withProject(pc.projectId());
+                        .withProject(pc.projectId())
+                        .withMilestonesOf(new EntryMilestones.Item(HistoryEntity.ISSUE, pc.issueId().value()));
             }
         }
-        List<HistoryWriter.BatchItem> historyItems = new ArrayList<>(pendingHistories.size());
-        for (PendingHistory ph : pendingHistories) {
-            historyItems.add(new HistoryWriter.BatchItem(ph.ctx, ph.entry));
-        }
-        long[] historyIds = history.appendAll(historyItems);
+        long[] historyIds = appendHistory(history);
         for (Map.Entry<Long, LongConsumer> pending : afterHistory) {
             pending.getValue().accept(resolve(pending.getKey(), historyIds));
         }
@@ -282,12 +284,22 @@ final class BatchBuffer {
                 results.add(pr.result());
             } else {
                 WriteResult resolved = patch(pr.result(), caseIds, historyIds);
-                toFinish.add(new ReceiptService.Finished(pr.operationKey(), pr.author(), resolved));
+                toFinish.add(new ReceiptService.Finished(Objects.requireNonNull(pr.operationKey()),
+                        Objects.requireNonNull(pr.author()), resolved));
                 results.add(resolved);
             }
         }
         receipts.finishAll(toFinish);
         return results;
+    }
+
+    /** Writes the deferred history rows in their order and returns their ids. */
+    long[] appendHistory(HistoryWriter history) {
+        List<HistoryWriter.BatchItem> items = new ArrayList<>(pendingHistories.size());
+        for (PendingHistory ph : pendingHistories) {
+            items.add(new HistoryWriter.BatchItem(ph.ctx, Objects.requireNonNull(ph.entry)));
+        }
+        return history.appendAll(items);
     }
 
     private static long slot(int index) {
@@ -298,7 +310,7 @@ final class BatchBuffer {
         return placeholder < 0 ? realIds[(int) (-placeholder - 1L)] : placeholder;
     }
 
-    private static Long resolveNullable(Long placeholder, long[] realIds) {
+    private static @Nullable Long resolveNullable(@Nullable Long placeholder, long[] realIds) {
         return placeholder == null ? null : resolve(placeholder, realIds);
     }
 
@@ -314,8 +326,8 @@ final class BatchBuffer {
                     r.author(), r.login());
             case RecordCaseResult r -> {
                 long caseId = resolve(r.caseId(), caseIds);
-                yield new RecordCaseResult(r.status(), r.entity(), r.issue() + "|" + caseId, caseId, r.issue(),
-                        resolve(r.historyId(), historyIds), r.author(), r.login());
+                yield new RecordCaseResult(r.status(), r.entity(), HistoryKey.caseEntityId(r.issue(), caseId), caseId,
+                        r.issue(), resolve(r.historyId(), historyIds), r.author(), r.login());
             }
             case LinkResult r -> new LinkResult(r.status(), r.entity(), r.id(), r.removed(),
                     resolve(r.historyId(), historyIds), r.author(), r.login());
@@ -336,6 +348,8 @@ final class BatchBuffer {
             case WriteResult.TestWaiverResult r -> new WriteResult.TestWaiverResult(r.status(), r.projectId(),
                     r.milestoneId(), r.waiverId(), r.caseId(), r.state(), r.version(), resolve(r.historyId(), historyIds),
                     r.author(), r.login());
+            case WriteResult.TestTagResult r -> new WriteResult.TestTagResult(r.status(), r.projectId(), r.code(),
+                    r.name(), r.state(), r.version(), resolve(r.historyId(), historyIds), r.author(), r.login());
             case WriteResult.RecordVerificationResult r -> new WriteResult.RecordVerificationResult(r.status(), r.id(),
                     r.projectId(), r.result(), r.targets(), resolve(r.historyId(), historyIds), r.author(), r.login());
             case WriteResult.RuleProposeResult r -> r;

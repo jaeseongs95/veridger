@@ -4,9 +4,10 @@ package org.veridger.hook;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
-/** The JSON document the hook writes to the host, serialised by Jackson; absent fields are left out. */
+/** The JSON document the hook writes to the host, serialized by Jackson; absent fields are left out. */
 sealed interface HostDocument {
 
     /** {@code {}}: the host carries on unchanged. */
@@ -19,13 +20,13 @@ sealed interface HostDocument {
          * @param updatedInput the model's arguments with the reserved key: the tree of the original arguments
          */
         @JsonInclude(JsonInclude.Include.NON_NULL)
-        record Specific(String hookEventName, String permissionDecision, String permissionDecisionReason,
-                JsonNode updatedInput) {}
+        record Specific(String hookEventName, @Nullable String permissionDecision,
+                @Nullable String permissionDecisionReason, @Nullable JsonNode updatedInput) {}
     }
 
     /** Antigravity: {@code decision} with a {@code reason} (deny) or an {@code overwrite} (allow). */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    record Decision(String decision, String reason, Overwrite overwrite) implements HostDocument {}
+    record Decision(String decision, @Nullable String reason, @Nullable Overwrite overwrite) implements HostDocument {}
 
     /** What the host merges into its tool args. */
     sealed interface Overwrite {

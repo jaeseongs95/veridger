@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.repository.CiExchangeTokenRepository;
@@ -47,13 +48,13 @@ public class CiAuthService {
     }
 
     /** Returns true when {@code rawToken} carries one of the CI credential prefixes ({@code vdu_} or {@code vdc_}). */
-    public static boolean looksLikeCiToken(String rawToken) {
+    public static boolean looksLikeCiToken(@Nullable String rawToken) {
         return rawToken != null
                 && (rawToken.startsWith(CiToken.PREFIX) || rawToken.startsWith(CiExchangeToken.PREFIX));
     }
 
     /** Authenticates a Bearer token from {@code /api/ci/**} against the database. */
-    public Optional<CiCaller> authenticateBearer(String rawToken) {
+    public Optional<CiCaller> authenticateBearer(@Nullable String rawToken) {
         if (rawToken == null || rawToken.isBlank()) {
             return Optional.empty();
         }
@@ -73,8 +74,8 @@ public class CiAuthService {
      * non-null).
      */
     @Transactional(readOnly = true)
-    public void requireLive(AuthorId author, String credentialId, String projectId, String milestoneId,
-            Scope requiredScope) {
+    public void requireLive(AuthorId author, @Nullable String credentialId, String projectId,
+            @Nullable String milestoneId, Scope requiredScope) {
         Instant now = clock.instant();
         String value = author.value();
         if (value.startsWith(AuthorId.CI_PREFIX)) {
@@ -84,7 +85,7 @@ public class CiAuthService {
                     .orElseThrow(() -> new TrustException(TrustCode.CI_CREDENTIAL_INVALID, List.of()));
             if (!Objects.equals(token.projectId(), projectId) || requiredScope != Scope.TEST_UPLOAD) {
                 throw new TrustException(TrustCode.CI_SCOPE_FORBIDDEN,
-                        List.of(requiredScope.token(), String.valueOf(projectId)));
+                        List.of(requiredScope.token(), projectId));
             }
             if (token.milestoneId() != null && milestoneId != null
                     && !Objects.equals(token.milestoneId(), milestoneId)) {
@@ -100,7 +101,7 @@ public class CiAuthService {
                     .orElseThrow(() -> new TrustException(TrustCode.CI_CREDENTIAL_INVALID, List.of()));
             if (!Objects.equals(policy.projectId(), projectId)) {
                 throw new TrustException(TrustCode.CI_SCOPE_FORBIDDEN,
-                        List.of(requiredScope.token(), String.valueOf(projectId)));
+                        List.of(requiredScope.token(), projectId));
             }
             boolean allowSync = policy.allowSyncFlag() == 1;
             if (credentialId != null && !credentialId.isBlank()) {
@@ -111,11 +112,11 @@ public class CiAuthService {
             }
             if (requiredScope == Scope.TEST_SYNC && !allowSync) {
                 throw new TrustException(TrustCode.CI_SCOPE_FORBIDDEN,
-                        List.of(requiredScope.token(), String.valueOf(projectId)));
+                        List.of(requiredScope.token(), projectId));
             }
             if (requiredScope != Scope.TEST_UPLOAD && requiredScope != Scope.TEST_SYNC) {
                 throw new TrustException(TrustCode.CI_SCOPE_FORBIDDEN,
-                        List.of(requiredScope.token(), String.valueOf(projectId)));
+                        List.of(requiredScope.token(), projectId));
             }
             return;
         }

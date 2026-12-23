@@ -2,6 +2,8 @@
 
 package org.veridger.application.ci;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Linear-time non-backtracking wildcard matcher ({@code *} matches zero or more characters, {@code ?} matches one
  * character). Runs in O(N*M) worst-case without regular expression compilation, eliminating catastrophic backtracking.
@@ -12,7 +14,7 @@ public final class GlobMatcher {
     }
 
     /** Returns {@code true} when {@code text} matches {@code pattern} under {@code *} / {@code ?} glob semantics. */
-    public static boolean matches(String pattern, String text) {
+    public static boolean matches(@Nullable String pattern, @Nullable String text) {
         if (pattern == null || text == null) {
             return false;
         }
@@ -45,7 +47,7 @@ public final class GlobMatcher {
     }
 
     /** Returns {@code true} when {@code pattern} contains only wildcard characters ({@code *}, {@code ?}) and whitespace. */
-    public static boolean isWildcardOnly(String pattern) {
+    public static boolean isWildcardOnly(@Nullable String pattern) {
         if (pattern == null || pattern.isBlank()) {
             return true;
         }

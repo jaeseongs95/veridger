@@ -3,14 +3,23 @@
 package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
+import io.modelcontextprotocol.server.McpSyncServer;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.mcp.annotation.McpTool;
+import org.springframework.context.support.MessageSourceAccessor;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.CommonCodeService;
+import org.veridger.mcp.catalog.DescriptionVersions;
 import org.veridger.mcp.catalog.ToolCatalog;
+import org.veridger.mcp.error.ToolResults;
 import org.veridger.mcp.reflection.ToolBindings;
 import org.veridger.mcp.tool.ToolAdapter;
+import org.veridger.mcp.tool.WorkRuleNoticeEnricher;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -18,24 +27,15 @@ import tools.jackson.databind.json.JsonMapper;
  * bean must declare a non-null {@link ToolAdapter#toolName()} and exactly one {@code @McpTool} method whose
  * explicit name matches {@code toolName()}, with no duplicate tool names across adapters.
  */
+@VeridgerKind("UNIT")
 class ToolCatalogAdapterValidationTest {
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     private static ToolCatalog catalogOf(List<ToolAdapter> adapters) {
-        return new ToolCatalog(null, adapters, new ToolBindings(MAPPER), null, null, null, null, MAPPER, null);
-    }
-
-    static final class NullNameAdapter implements ToolAdapter {
-        @Override
-        public String toolName() {
-            return null;
-        }
-
-        @McpTool(name = "null_tool", description = "null")
-        public String run() {
-            return "x";
-        }
+        return new ToolCatalog(mock(McpSyncServer.class), adapters, new ToolBindings(MAPPER),
+                mock(CommonCodeService.class), mock(ToolResults.class), mock(MessageSourceAccessor.class),
+                mock(DescriptionVersions.class), MAPPER, mock(WorkRuleNoticeEnricher.class));
     }
 
     static final class ZeroToolAdapter implements ToolAdapter {
@@ -52,13 +52,13 @@ class ToolCatalogAdapterValidationTest {
         }
 
         @McpTool(name = "first_tool", description = "first")
-        public String first() {
-            return "1";
+        public String first(String text) {
+            return text;
         }
 
         @McpTool(name = "second_tool", description = "second")
-        public String second() {
-            return "2";
+        public String second(String text) {
+            return text;
         }
     }
 
@@ -69,8 +69,8 @@ class ToolCatalogAdapterValidationTest {
         }
 
         @McpTool(name = "different_name", description = "mismatch")
-        public String run() {
-            return "ok";
+        public String run(String text) {
+            return text;
         }
     }
 
@@ -81,8 +81,8 @@ class ToolCatalogAdapterValidationTest {
         }
 
         @McpTool(description = "omitted explicit name")
-        public String run() {
-            return "ok";
+        public String run(String text) {
+            return text;
         }
     }
 
@@ -93,8 +93,8 @@ class ToolCatalogAdapterValidationTest {
         }
 
         @McpTool(name = "dup_tool", description = "a")
-        public String run() {
-            return "a";
+        public String run(String text) {
+            return text;
         }
     }
 
@@ -105,22 +105,25 @@ class ToolCatalogAdapterValidationTest {
         }
 
         @McpTool(name = "dup_tool", description = "b")
-        public String run() {
-            return "b";
+        public String run(String text) {
+            return text;
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6592")
     @Test
     @DisplayName("ToolCatalog refuses a ToolAdapter whose toolName() is null even when multiple adapters are sorted")
     void refusesNullToolName() {
-        ToolCatalog catalog = catalogOf(List.of(new ValidDuplicateA(), new NullNameAdapter()));
+        // a mock answers null for a name that nobody gave it, as an adapter that breaks the contract of toolName() does
+        ToolCatalog catalog = catalogOf(List.of(new ValidDuplicateA(), mock(ToolAdapter.class)));
 
         assertThatThrownBy(catalog::afterSingletonsInstantiated)
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("toolName of")
-                .hasMessageContaining("NullNameAdapter");
+                .hasMessageContaining(ToolAdapter.class.getSimpleName());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6593")
     @Test
     @DisplayName("ToolCatalog refuses a ToolAdapter declaring zero @McpTool methods")
     void refusesAdapterWithZeroTools() {
@@ -132,6 +135,7 @@ class ToolCatalogAdapterValidationTest {
                 .hasMessageContaining("found 0");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6594")
     @Test
     @DisplayName("ToolCatalog refuses a ToolAdapter declaring multiple @McpTool methods")
     void refusesAdapterWithMultipleTools() {
@@ -143,6 +147,7 @@ class ToolCatalogAdapterValidationTest {
                 .hasMessageContaining("found 2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6595")
     @Test
     @DisplayName("ToolCatalog refuses a ToolAdapter whose toolName() differs from @McpTool(name)")
     void refusesMismatchedToolName() {
@@ -154,6 +159,7 @@ class ToolCatalogAdapterValidationTest {
                 .hasMessageContaining("different_name");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6596")
     @Test
     @DisplayName("ToolCatalog refuses a ToolAdapter whose @McpTool omits explicit name (binding mismatch)")
     void refusesBlankMcpToolName() {
@@ -165,6 +171,7 @@ class ToolCatalogAdapterValidationTest {
                 .hasMessageContaining("run");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6597")
     @Test
     @DisplayName("ToolCatalog refuses duplicate toolName() across two ToolAdapter beans")
     void refusesDuplicateToolName() {

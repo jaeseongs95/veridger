@@ -1,8 +1,19 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${lang}">
+<!--/*@thymesVar id="actionHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="actionLabel" type="java.lang.String"*/-->
+<!--/*@thymesVar id="appName" type="java.lang.String"*/-->
+<!--/*@thymesVar id="backLabel" type="java.lang.String"*/-->
+<!--/*@thymesVar id="code" type="java.lang.String"*/-->
+<!--/*@thymesVar id="ctx" type="java.lang.String"*/-->
+<!--/*@thymesVar id="detail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="lang" type="java.lang.String"*/-->
+<!--/*@thymesVar id="status" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="title" type="java.lang.String"*/-->
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="veridger-base" th:content="${ctx + '/'}">
   <title th:text="${title + ' - ' + appName}">Error - Ledger admin</title>
   <link rel="icon" type="image/svg+xml" th:href="${ctx + '/favicon.svg'}">
   <script th:src="${ctx + '/js/theme-init.js'}"></script>
@@ -24,9 +35,10 @@
     <p class="alert alert-danger error" role="alert" th:text="${detail}">Detail</p>
     <div class="form-actions">
       <a class="button" th:href="${actionHref}" th:text="${actionLabel}">Sign in</a>
-      <a class="button secondary" th:href="${ctx + '/'}" th:text="${backLabel}">Go back</a>
+      <button type="button" class="secondary" data-go-back th:attr="data-fallback=${ctx + '/'}" th:text="${backLabel}">Go back</button>
     </div>
   </div>
 </main>
+<script type="module" th:src="${ctx + '/js/admin/main.js'}"></script>
 </body>
 </html>

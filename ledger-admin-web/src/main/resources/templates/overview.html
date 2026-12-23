@@ -1,6 +1,15 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{overview.title})}"></head>
+<!--/*@thymesVar id="allProjectsToken" type="java.lang.String"*/-->
+<!--/*@thymesVar id="console" type="org.veridger.admin.console.OverviewService.ConsoleOverview"*/-->
+<!--/*@thymesVar id="defaultProjectId" type="java.lang.String"*/-->
+<!--/*@thymesVar id="hiddenMilestoneCount" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="milestoneReadiness" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
+<!--/*@thymesVar id="overview" type="org.veridger.admin.console.OverviewService.Overview"*/-->
+<!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="selectedAttentionAllHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="selectedAttentionKind" type="java.lang.String"*/-->
+<head th:replace="~{fragments :: head(#{overview.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('overview')}"></th:block>
 <main id="main" class="overview-page">
@@ -9,10 +18,10 @@
       <h1 th:text="#{overview.title}">Overview</h1>
       <p class="hint" th:text="#{overview.subtitle}">Action queue and live readiness snapshot across your ledger projects.</p>
       <span th:if="${overview.mcp().state().name() != 'DOWN'}" id="mcp-status"
-            th:class="'mcp-pill status-' + ${overview.mcp().state()}"
+            class="mcp-pill"
             th:attr="aria-label=#{overview.mcp}">
         <span th:text="#{overview.mcp}">MCP server</span>
-        <span th:class="'badge badge-' + ${overview.mcp().state()}" th:text="#{'mcp.state.' + ${overview.mcp().state()}}">Up</span>
+        <span class="badge" th:data-state="${overview.mcp().state()}" th:text="${@labels.mcpState(overview.mcp().state().name())}">Up</span>
       </span>
     </div>
     <form th:if="${!#lists.isEmpty(overview.projects())}" method="get" th:action="@{/}" class="overview-scope">
@@ -23,7 +32,7 @@
           <option th:each="p : ${overview.projects()}"
                   th:if="${p.active() or p.id() == overview.project()}"
                   th:value="${p.id()}"
-                  th:text="${p.active()} ? (${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}) : |${p.displayName()} (#{projects.inactive})|"
+                  th:text="${p.active()} ? (${p.defaultProject()} ? (${p.displayName()} + ' (' + #{overview.defaultTag} + ')') : ${p.displayName()}) : (${p.displayName()} + ' (' + #{projects.inactive} + ')')"
                   th:selected="${p.id() == overview.project()}">p1</option>
         </select>
       </div>
@@ -36,13 +45,13 @@
     </form>
   </div>
 
-  <section th:if="${overview.mcp().state().name() == 'DOWN'}" id="mcp-status"
-           class="alert alert-danger mcp-banner status-DOWN" role="alert" th:attr="aria-label=#{overview.mcp}">
+  <section th:if="${overview.mcp().state().name() == 'DOWN'}" th:id="'mcp-status'"
+           class="alert alert-danger mcp-banner" role="alert" th:attr="aria-label=#{overview.mcp}">
     <div class="alert-title">
       <span th:text="#{overview.mcp}">MCP server</span>
-      <span class="badge badge-DOWN" th:text="#{'mcp.state.' + ${overview.mcp().state()}}">Down</span>
+      <span class="badge badge-DOWN" th:text="${@labels.mcpState(overview.mcp().state().name())}">Down</span>
     </div>
-    <p th:if="${overview.mcp().reason().name() != 'NONE'}" th:text="#{'mcp.reason.' + ${overview.mcp().reason()}}">reason</p>
+    <p th:if="${overview.mcp().reason().name() != 'NONE'}" th:text="${@labels.mcpReason(overview.mcp().reason().name())}">reason</p>
   </section>
 
   <!-- Empty state: zero projects -->
@@ -69,7 +78,7 @@
   <th:block th:if="${!#lists.isEmpty(overview.projects()) and console.totalItems() > 0}">
     <h2 class="overview-section-title" th:text="#{overview.workSummary}">Work summary</h2>
     <div class="cockpit-tiles">
-      <article th:class="${console.needsVerification() > 0} ? 'cockpit-tile cockpit-tile-info' : 'cockpit-tile'">
+      <article class="cockpit-tile" th:data-tone="${console.needsVerification() > 0} ? 'info'">
         <div class="cockpit-tile-head">
           <span class="cockpit-tile-label" th:text="#{overview.tile.needsVerification}">Needs verification</span>
         </div>
@@ -94,7 +103,7 @@
         </div>
       </article>
 
-      <a href="#attention" th:class="${console.hygieneAnomalies().count() > 0} ? 'cockpit-tile cockpit-tile-link cockpit-tile-warn' : 'cockpit-tile cockpit-tile-link'">
+      <a href="#attention" class="cockpit-tile cockpit-tile-link" th:data-tone="${console.hygieneAnomalies().count() > 0} ? 'warn'">
         <div class="cockpit-tile-head">
           <span class="cockpit-tile-label" th:text="#{overview.tile.hygiene}">Hygiene &amp; anomalies</span>
         </div>
@@ -104,7 +113,7 @@
         </div>
       </a>
 
-        <article th:class="${console.blockedDisputed() > 0} ? 'cockpit-tile cockpit-tile-alert' : 'cockpit-tile'">
+        <article class="cockpit-tile" th:data-tone="${console.blockedDisputed() > 0} ? 'alert'">
         <div class="cockpit-tile-head">
           <span class="cockpit-tile-label" th:text="#{overview.tile.blocked}">Blocked &amp; disputed</span>
         </div>
@@ -180,8 +189,8 @@
         <article class="version-readiness" th:each="m : ${milestoneReadiness}">
           <div class="milestone-card-head">
             <a th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${overview.project()})}" th:text="${m.name()}">1.0.0</a>
-            <span th:class="'badge badge-' + ${m.readinessState().name()}"
-                  th:text="#{${'milestones.readiness.' + m.readinessState().name()}}">Ready</span>
+            <span class="badge" th:data-state="${m.readinessState().name()}"
+                  th:text="${@labels.milestoneReadiness(m.readinessState().name())}">Ready</span>
           </div>
           <div class="version-readiness-gates">
             <span th:if="${m.criteriaTotal() == 0}" class="muted" th:text="#{overview.milestones.noGates}">No release criteria</span>
@@ -201,7 +210,7 @@
     </section>
 
     <!-- Needs Attention Queue -->
-    <section id="attention" th:if="${#lists.isEmpty(console.attentionItems()) and #lists.isEmpty(console.activeAttentionCounts())}" class="calm-banner" role="status">
+    <section th:id="'attention'" th:if="${#lists.isEmpty(console.attentionItems()) and #lists.isEmpty(console.activeAttentionCounts())}" class="calm-banner" role="status">
       <span th:text="#{overview.attention.none}">All clear — nothing needs immediate action.</span>
       <span th:if="${console.criteriaCompleted() > 0}" class="calm-banner-sub">
         <span th:text="#{overview.attention.pendingCriteria(${console.criteriaCompleted()})}">Pending criteria</span>
@@ -219,7 +228,8 @@
       <div class="card-header">
         <h2 th:text="#{overview.attention}">Needs attention</h2>
         <span id="attention-row-count" class="muted" aria-live="polite"
-              th:text="#{overview.attention.rowCountPattern(${console.attentionItems().size()} + (${overview.moreAttention()} ? '+' : ''))}">25 records</span>
+              th:with="rowCount=${console.attentionItems().size()} + (${overview.moreAttention()} ? '+' : '')"
+              th:text="#{overview.attention.rowCountPattern(${rowCount})}">25 records</span>
       </div>
       <p class="vg-attention-notice" role="note">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -230,10 +240,10 @@
       <ul th:if="${!#lists.isEmpty(console.activeAttentionCounts())}" class="counts-grid">
         <li th:each="c : ${console.activeAttentionCounts()}">
           <a th:href="${selectedAttentionKind == c.kind().name()} ? @{/(project=${overview.project() != null ? overview.project() : allProjectsToken})} + '#attention' : @{/(project=${overview.project() != null ? overview.project() : allProjectsToken}, attentionKind=${c.kind().name()})} + '#attention'"
-             th:class="${selectedAttentionKind == c.kind().name()} ? 'count-chip count-chip-active count-chip-selected' : 'count-chip count-chip-active'"
+             class="count-chip count-chip-active"
              data-attention-chip
              th:attr="data-attention-kind=${c.kind().name()},aria-current=${selectedAttentionKind == c.kind().name()} ? 'true'">
-            <span th:text="#{'attention.' + ${c.kind()}}">kind</span>
+            <span th:text="${@labels.attention(c.kind().name())}">kind</span>
             <strong th:text="${c.count()} + (${c.atLeast()} ? '+' : '')">0</strong>
           </a>
         </li>
@@ -242,11 +252,12 @@
         <span class="vg-attention-toolbar-info">
           <span class="muted" th:text="#{overview.attention.showingFilter}">Showing category:</span>
           <strong id="attention-filter-label"
-                  th:text="${selectedAttentionKind != null} ? #{'attention.' + ${selectedAttentionKind}} : ''"></strong>
+                  th:text="${selectedAttentionKind != null} ? ${@labels.attention(selectedAttentionKind)} : ''"></strong>
         </span>
         <div class="vg-attention-toolbar-actions">
           <a id="attention-filter-reset" class="button secondary btn-sm"
-             th:href="@{/(project=${overview.project() != null ? overview.project() : allProjectsToken})} + '#attention'"
+             th:with="allQueueHref=@{/(project=${overview.project() != null ? overview.project() : allProjectsToken})}"
+             th:href="${allQueueHref} + '#attention'"
              th:text="#{overview.attention.showAllQueue}">Show all (top 25)</a>
           <a id="attention-filter-open-list" class="button secondary btn-sm"
              th:href="${selectedAttentionAllHref != null ? selectedAttentionAllHref : '#'}"
@@ -270,12 +281,12 @@
           </thead>
           <tbody role="rowgroup">
             <tr th:each="item : ${console.attentionItems()}" role="row">
-              <td class="col-p1" role="cell"><span class="cell-label" th:text="#{col.kind}">Kind</span><span th:text="#{'attention.' + ${item.kind()}}">kind</span></td>
+              <td class="cell-kind col-p1" role="cell"><span class="cell-label" th:text="#{col.kind}">Kind</span><span th:text="${@labels.attention(item.kind())}">kind</span></td>
               <td class="cell-title col-p1" role="cell">
                 <span class="cell-label" th:text="#{col.title}">Title</span>
                 <a th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:title="${item.title()}"><th:block th:replace="~{fragments :: linkTextPreview(${item.title()}, 96)}"></th:block></a>
               </td>
-              <td class="cell-id col-p2" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">ID</a></td>
+              <td class="cell-id col-p2" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a class="code" th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">ID</a></td>
               <td class="cell-nowrap col-p2" role="cell"><span class="cell-label" th:text="#{col.entity}">Entity</span><span class="badge" th:text="${@labels.entity(item.entity())}">Issue</span></td>
               <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{common.owner}">Owner</span><span th:text="${item.owner() != null} ? ${@sessionNames.label(item.owner())} : #{common.noneValue}">owner</span></td>
               <td class="cell-time col-p3" role="cell">
@@ -306,7 +317,7 @@
             <div class="pill-list">
               <a th:each="e : ${console.nonZeroIssuesByStatus()}"
                  th:with="href=${@links.statHref(overview.project(), '/issues', 'status', e.key)}" th:href="${href}" class="stat-pill">
-                <span th:class="'badge badge-' + ${e.key}" th:text="${@labels.issueStatus(e.key)}">Open</span>
+                <span class="badge" th:data-state="${e.key}" th:text="${@labels.issueStatus(e.key)}">Open</span>
                 <strong th:text="${e.value}">0</strong>
               </a>
             </div>
@@ -316,7 +327,7 @@
             <div class="pill-list">
               <a th:each="e : ${console.nonZeroIssuesBySeverity()}"
                  th:with="href=${@links.statHref(overview.project(), '/issues', 'severity', e.key)}" th:href="${href}" class="stat-pill">
-                <span th:class="'badge badge-' + ${e.key}" th:attr="title=${e.key}" th:text="${@labels.codeName('ISSUE_SEVERITY', e.key)}">P1</span>
+                <span class="badge" th:data-state="${e.key}" th:attr="title=${e.key}" th:text="${@labels.codeName('ISSUE_SEVERITY', e.key)}">P1</span>
                 <strong th:text="${e.value}">0</strong>
               </a>
             </div>
@@ -332,7 +343,7 @@
           <div th:if="${!#maps.isEmpty(console.nonZeroSpecsByStatus())}" class="pill-list">
             <a th:each="e : ${console.nonZeroSpecsByStatus()}"
                th:with="href=${@links.statHref(overview.project(), '/specs', 'status', e.key)}" th:href="${href}" class="stat-pill">
-              <span th:class="'badge badge-' + ${e.key}" th:text="${@labels.specStatus(e.key)}">Draft</span>
+              <span class="badge" th:data-state="${e.key}" th:text="${@labels.specStatus(e.key)}">Draft</span>
               <strong th:text="${e.value}">0</strong>
             </a>
           </div>
@@ -347,7 +358,7 @@
           <div th:if="${!#maps.isEmpty(console.nonZeroTasksByState())}" class="pill-list">
             <a th:each="e : ${console.nonZeroTasksByState()}"
                th:with="href=${@links.statHref(overview.project(), '/tasks', 'state', e.key)}" th:href="${href}" class="stat-pill">
-              <span th:class="'badge badge-' + ${e.key}" th:text="${@labels.taskState(e.key)}">Active</span>
+              <span class="badge" th:data-state="${e.key}" th:text="${@labels.taskState(e.key)}">Active</span>
               <strong th:text="${e.value}">0</strong>
             </a>
           </div>
@@ -362,7 +373,7 @@
           <div th:if="${!#maps.isEmpty(console.nonZeroCriteriaByState())}" class="pill-list">
             <a th:each="e : ${console.nonZeroCriteriaByState()}"
                th:with="href=${@links.statHref(overview.project(), '/criteria', 'state', e.key)}" th:href="${href}" class="stat-pill">
-              <span th:class="'badge badge-' + ${e.key}" th:text="${@labels.criterionState(e.key)}">Met</span>
+              <span class="badge" th:data-state="${e.key}" th:text="${@labels.criterionState(e.key)}">Met</span>
               <strong th:text="${e.value}">0</strong>
             </a>
           </div>

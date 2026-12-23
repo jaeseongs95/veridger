@@ -2,8 +2,10 @@
 
 package org.veridger.domain.error;
 
+import java.io.Serial;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Root of every business failure. The message text is not carried here: it is resolved from the message bundle
@@ -13,13 +15,15 @@ public abstract sealed class LedgerException extends RuntimeException
         permits TrustException, ValidationException, TransitionException, ConflictException, LookupException,
         AdminException, InfrastructureException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     private final transient ErrorCode code;
     private final transient List<String> args;
     private final transient Map<String, List<String>> details;
 
-    protected LedgerException(ErrorCode code, List<String> args, Map<String, List<String>> details, Throwable cause) {
+    protected LedgerException(ErrorCode code, List<String> args, Map<String, List<String>> details,
+            @Nullable Throwable cause) {
         super(code.token() + " " + args, cause);
         this.code = code;
         this.args = List.copyOf(args);
@@ -39,7 +43,7 @@ public abstract sealed class LedgerException extends RuntimeException
         return args;
     }
 
-    /** Machine readable context (for example valid codes); values are always lists. */
+    /** Machine-readable context (for example valid codes); values are always lists. */
     public Map<String, List<String>> details() {
         return details;
     }
@@ -56,6 +60,6 @@ public abstract sealed class LedgerException extends RuntimeException
         return copy;
     }
 
-    /** A new exception of the same type with {@code newDetails} as its details. */
+    /** A new instance of the same exception type with {@code newDetails} as its details. */
     protected abstract LedgerException copyWith(Map<String, List<String>> newDetails);
 }

@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -24,12 +25,17 @@ import org.veridger.mcp.error.ToolErrorMapper;
 import org.veridger.mcp.support.Failures;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.ResourceBundleMessageSource;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Section 1.5, the error-token registry: for every constant of the seven code enums the failure of its category
  * becomes a tool error whose token is the constant, with an English message from the bundles. The mapper is the real
  * one on the real message bundles (nothing is stubbed).
  */
+@VeridgerKind("UNIT")
 class ToolErrorMapperTest {
 
     private static ToolErrorMapper mapper() {
@@ -43,6 +49,7 @@ class ToolErrorMapperTest {
         return Failures.allCodes();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6634")
     @ParameterizedTest(name = "{0}")
     @MethodSource("codes")
     @DisplayName("1.5: every error code is a tool error with the token of the code and an English message from the "
@@ -63,6 +70,7 @@ class ToolErrorMapperTest {
         return Failures.allCodes().filter(code -> !(code instanceof ValidationCode));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6635")
     @ParameterizedTest(name = "{0}")
     @MethodSource("validationCodes")
     @DisplayName("1.5: a failure of a validation code lists its issues with path and reason")
@@ -72,6 +80,7 @@ class ToolErrorMapperTest {
         assertThat(error.issues()).containsExactly(new ToolError.Issue("some.path", "is required", List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6636")
     @ParameterizedTest(name = "{0}")
     @MethodSource("otherCodes")
     @DisplayName("1.5: a failure of any other code lists no issues")
@@ -80,6 +89,7 @@ class ToolErrorMapperTest {
     }
 
     /** ATA-040 (design 3.2, edition 8): the tool error of an upload code carries details.retryable, by code and by the kind of limit. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6637")
     @ParameterizedTest(name = "{0} {1} -> {2}")
     @CsvSource(value = {"ARTIFACT_BUSY,-,true", "ARTIFACT_INCOMPLETE,-,false", "ARTIFACT_LIMIT,staging-budget,true",
             "ARTIFACT_LIMIT,open-uploads,true", "ARTIFACT_LIMIT,file-size,false", "ARTIFACT_LIMIT,attachment-budget,false",
@@ -100,6 +110,7 @@ class ToolErrorMapperTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6638")
     @ParameterizedTest(name = "{0}")
     @MethodSource("otherUploadCodes")
     @DisplayName("ATA-040: not found, corrupted, the storage and key failures and the unsupported purpose are not retryable")
@@ -115,6 +126,7 @@ class ToolErrorMapperTest {
                 InfrastructureCode.ARTIFACT_KEY_MISSING, ValidationCode.ARTIFACT_UNSUPPORTED_PURPOSE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6639")
     @ParameterizedTest(name = "{0}")
     @MethodSource("codes")
     @DisplayName("ATA-040: every code of the upload tools carries a retryable detail (common design 3.2, edition 9 supplement)")
@@ -124,12 +136,25 @@ class ToolErrorMapperTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6640")
     @ParameterizedTest(name = "{0}")
     @MethodSource("codes")
     @DisplayName("ATA-040: no other code of the ledger has a retryable detail")
     void ata040_noRetryableOnTheOtherCodes(ErrorCode code) {
         if (!code.name().startsWith("ARTIFACT_") && !"CHUNK_HASH_MISMATCH".equals(code.name())) {
             assertThat(mapper().map(Failures.of(code)).details()).doesNotContainKey("retryable");
+        }
+    }
+
+    @Test
+    @DisplayName("a deadlock or a lock wait that the database gave up is CONCURRENT_MODIFICATION (send the request again), with no text of the database")
+    void aLockFailureOfTheDatabaseIsAConcurrentModification() {
+        for (RuntimeException lock : List.of(new PessimisticLockingFailureException("deadlock detected SQL [UPDATE t]"),
+                new CannotAcquireLockException("lock timeout SQL [SELECT ...]"))) {
+            ToolError error = mapper().map(lock);
+
+            assertThat(error.code()).as(lock.toString()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION.name());
+            assertThat(error.message()).doesNotContain("SQL").doesNotContain("deadlock").doesNotContain("lock timeout");
         }
     }
 }

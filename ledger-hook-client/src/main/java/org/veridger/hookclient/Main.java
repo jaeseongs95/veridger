@@ -11,7 +11,8 @@ import java.nio.file.Path;
 /**
  * Entry point of {@code java -jar ledger-client-hook.jar <claude|codex|antigravity>}, {@code ... start} and {@code ... stop}: the one
  * class that reads the process (the properties, the environment, the standard streams) and hands the exit code to it.
- * It loads nothing but java.base and the classes of this module.
+ * A call to a running resident program loads nothing but {@code java.base}, the classes of this module and those of ledger-files; JNA
+ * is loaded only on Windows, when the resident program is started.
  */
 public final class Main {
 
@@ -20,14 +21,14 @@ public final class Main {
 
     private Main() {}
 
-    public static void main(String[] arguments) {
+    static void main(String[] arguments) {
         System.exit(run(arguments));
     }
 
     private static int run(String[] arguments) {
         try {
             HookClient hook = HookClient.of(environment());
-            return new ClientCommand(hook, ClientCommand.MAX_STDIN_BYTES, ClientCommand::processStarted).run(arguments, System.in,
+            return new ClientCommand(hook, Wire.MAX_STDIN_BYTES, ClientCommand::processStarted).run(arguments, System.in,
                     System.out, System.err);
         } catch (IOException | URISyntaxException | IllegalArgumentException unusable) {
             byte[] message = ("ledger: the hook program is not available: " + unusable.getMessage() + "\n")

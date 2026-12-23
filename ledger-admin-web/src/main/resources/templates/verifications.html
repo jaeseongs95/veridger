@@ -1,6 +1,18 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{verifications.title})}"></head>
+<!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="counts" type="org.veridger.application.read.VerificationReadService.ListPage"*/-->
+<!--/*@thymesVar id="filter" type="org.veridger.admin.console.VerificationsController.VerificationFilter"*/-->
+<!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="listHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="narrowed" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="page" type="org.veridger.application.read.Page<org.veridger.application.read.VerificationReadService.Row>"*/-->
+<!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="shows" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
+<!--/*@thymesVar id="targetKinds" type="java.util.List<java.lang.String>"*/-->
+<head th:replace="~{fragments :: head(#{verifications.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('verifications')}"></th:block>
 <main id="main" class="record-page">
@@ -39,7 +51,7 @@
         <select id="project" name="project">
           <option value="" th:text="#{common.allProjects}">All projects</option>
           <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                  th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
+                  th:text="${p.defaultProject()} ? (${p.displayName()} + ' (' + #{overview.defaultTag} + ')') : ${p.displayName()}"
                   th:selected="${p.id() == filter.project()}">p1</option>
         </select>
       </div>
@@ -113,14 +125,15 @@
       </thead>
       <tbody role="rowgroup">
         <th:block th:each="r, it : ${page.items()}">
+          <!--/*@thymesVar id="r" type="org.veridger.application.read.VerificationReadService.Row"*/-->
           <tr th:attr="data-verification-row=${r.kind()}" role="row"
               th:with="waiverId=${'waiver-' + it.index}">
             <td class="cell-nowrap col-p1" role="cell" th:attr="aria-describedby=${r.kind() == 'waiver'} ? ${waiverId}">
               <span class="cell-label" th:text="#{verifications.result}">Result</span>
               <span>
                 <span th:if="${r.kind() == 'waiver'}" class="badge badge-PENDING"><span aria-hidden="true">&#9888; </span><span th:text="#{verifications.show.WAIVED}">Waived</span></span>
-                <span th:if="${r.kind() != 'waiver'}" th:class="'badge badge-' + ${r.result()}"
-                      th:text="#{${'verification.result.' + r.result()}}">Passed</span>
+                <span th:if="${r.kind() != 'waiver'}" class="badge" th:data-state="${r.result()}"
+                      th:text="${@labels.verificationResult(r.result())}">Passed</span>
                 <span th:if="${r.retracted()}" class="badge badge-CANCELLED" th:text="#{verification.retracted}">Retracted</span>
               </span>
             </td>
@@ -131,18 +144,18 @@
                 <span class="verification-target-item verification-targets-primary">
                   <span class="badge" th:text="${@labels.entity(first.entity())}">Issue</span>
                   <a th:if="${first.found()}" class="code" th:with="targetHref=${@links.historyItemHref(first.entity(), first.id())}" th:href="@{${targetHref}}" th:text="${first.id()}">ID</a>
-                  <span th:unless="${first.found()}" class="code" th:text="|${first.id()} (#{verifications.targetMissing})|">ID</span>
+                  <span th:unless="${first.found()}" class="code" th:text="(${first.id()} + ' (' + #{verifications.targetMissing} + ')')">ID</span>
                 </span>
                 <button th:if="${extraCount > 0}" type="button" class="secondary btn-sm verification-targets-more"
                         data-open-verification-targets aria-haspopup="dialog" aria-controls="modal-verification-targets"
-                        th:attr="aria-label=#{verifications.targets.moreAria(${r.targets().size()})},
-                                 data-targets-meta=${(r.id() != null ? r.id() + ' · ' : '') + #messages.msg('verifications.targets.modalMeta', r.targets().size())}"
-                        th:text="#{verifications.targets.more(${extraCount})}">+1 more</button>
+                        th:attr="data-targets-meta=|${r.id() != null ? r.id() + ' · ' : ''}#{verifications.targets.modalMeta(${r.targets().size()})}|"><span
+                        th:text="#{verifications.targets.more(${extraCount})}">+1 more</span> <span class="sr-only"
+                        th:text="#{verifications.targets.showAll(${r.targets().size()})}">Show all 2 verification targets</span></button>
                 <ul th:if="${extraCount > 0}" class="verification-targets-full" hidden>
                   <li th:each="t : ${r.targets()}" class="verification-target-item">
                     <span class="badge" th:text="${@labels.entity(t.entity())}">Issue</span>
                     <a th:if="${t.found()}" class="code" th:with="targetHref=${@links.historyItemHref(t.entity(), t.id())}" th:href="@{${targetHref}}" th:text="${t.id()}">ID</a>
-                    <span th:unless="${t.found()}" class="code" th:text="|${t.id()} (#{verifications.targetMissing})|">ID</span>
+                    <span th:unless="${t.found()}" class="code" th:text="(${t.id()} + ' (' + #{verifications.targetMissing} + ')')">ID</span>
                   </li>
                 </ul>
               </div>
@@ -185,7 +198,7 @@
     <th:block th:if="${narrowed}"><th:block th:replace="~{fragments :: emptyState(${hasFilters}, ${resetHref})}"></th:block></th:block>
   </th:block>
   <th:block th:if="${!#lists.isEmpty(page.items()) or paging.hasPrevious() or paging.hasNext()}">
-    <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+    <nav th:replace="~{fragments :: pager(pages=${paging})}"></nav>
   </th:block>
 
   <dialog id="modal-verification-targets" class="modal-dialog" aria-labelledby="verification-targets-title">

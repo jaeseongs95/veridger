@@ -11,7 +11,7 @@ public enum IngestProblem {
     TOO_LARGE,
     /** The compressed file expands past {@link IngestLimits#MAX_EXPANSION_RATIO} or {@link IngestLimits#MAX_EXPANDED_BYTES}. */
     EXPANDS_TOO_MUCH,
-    /** The file is neither JUnit XML nor a manifest of format version 2, or its compression is damaged. */
+    /** The file is neither JUnit XML nor a manifest, or its compression is damaged. */
     UNKNOWN_SYNTAX,
     /** The XML declares a document type: no DTD and no entity is read. */
     DOCTYPE,
@@ -37,7 +37,10 @@ public enum IngestProblem {
     DUPLICATE_FIELD,
     /** A line has no {@code format_version}. */
     NO_FORMAT_VERSION,
-    /** A line has a {@code format_version} other than 2. */
+    /**
+     * A line has a {@code format_version} other than 3. A file of version 2 comes from an adapter or a command line client
+     * before 18.0.0, which must be updated.
+     */
     UNKNOWN_FORMAT_VERSION,
     /** The first line is not the header. */
     NO_HEADER,
@@ -49,23 +52,25 @@ public enum IngestProblem {
     PROJECT_FIELD,
     /** A field has a value of the wrong type or out of range. */
     BAD_FIELD,
-    /** A {@code test_ref} or {@code case_id} is empty, too long, holds a control character, or uses a ledger id as {@code test_ref}. */
+    /** A text that should be the number of a test case is not of its form. */
     BAD_KEY,
-    /** A {@code test_ref} or {@code case_id} is listed twice. */
+    /** A case number stands on two tests or has two results, or a test name is listed twice. */
     KEY_TWICE,
+    /** The kind in a case number is not the kind that the class of the test declares. */
+    KIND_MISMATCH,
     /** The file could not be read. */
     UNREADABLE,
     /** The file is not written in the format that was declared for it. */
     WRONG_FORMAT,
-    /** A file of results holds a line that is not a result (a case of a manifest). */
+    /** A file of results holds a line that is not a result (a test of a manifest). */
     NOT_RESULTS,
-    /** A file of results holds no result. */
+    /** A file of results holds no result of a case number. */
     NO_RESULTS,
-    /** A file of a manifest holds a line that is not a test case (a result). */
+    /** A file of a manifest holds a line that is not a test (a result). */
     NOT_MANIFEST,
-    /** A file of a manifest holds no test case. */
+    /** A file of a manifest holds no test. */
     NO_CASES,
-    /** A test case of the file is not a member of the revision of the plan the run is bound to. */
+    /** A test case of the file is not an active case linked to the milestone of the run. */
     NOT_IN_PLAN,
     /** The bytes received are not the file that was declared: their SHA-256 differs. */
     HASH_MISMATCH

@@ -4,6 +4,7 @@ package org.veridger.domain.value;
 
 import java.util.List;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 
@@ -30,26 +31,27 @@ public record AuthorId(String value) implements ActorId {
 
     private static final Pattern SESSION_FORMAT = Pattern.compile("[a-z][a-z0-9-]{0,31}:[A-Za-z0-9._-]{1,128}");
 
-    public AuthorId {
+    public AuthorId(@Nullable String value) {
         if (value == null) {
             throw new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of());
         }
         if (!matches(value)) {
             throw new TrustException(TrustCode.AUTHOR_ID_FORMAT, List.of(value));
         }
+        this.value = value;
     }
 
-    public static AuthorId of(String value) {
+    public static AuthorId of(@Nullable String value) {
         return new AuthorId(value);
     }
 
     /** True for {@code user:owner} and for session authors; {@code user:} is reserved for the owner. */
-    public static boolean matches(String value) {
-        return value != null && (OWNER_VALUE.equals(value) || isSessionId(value));
+    public static boolean matches(@Nullable String value) {
+        return OWNER_VALUE.equals(value) || isSessionId(value);
     }
 
     /** True only for {@code <vendor>:<session-id>} session authors; rejects {@code user:owner} and any {@code user:*}. */
-    public static boolean isSessionId(String value) {
+    public static boolean isSessionId(@Nullable String value) {
         return value != null && SESSION_FORMAT.matcher(value).matches() && !value.startsWith("user:");
     }
 
@@ -57,7 +59,7 @@ public record AuthorId(String value) implements ActorId {
      * True for the session authors of the client {@code oauth}: the owner gives them to OAuth connections at consent,
      * and only a verified OAuth access token acts as one. A host attestation cannot name them.
      */
-    public static boolean isOAuthSessionId(String value) {
+    public static boolean isOAuthSessionId(@Nullable String value) {
         return isSessionId(value) && value.startsWith(OAUTH_PREFIX);
     }
 
@@ -65,7 +67,7 @@ public record AuthorId(String value) implements ActorId {
      * True for the session authors reserved for CI upload tokens ({@code ci:<token-id>}) and CI OIDC exchange tokens
      * ({@code ci-oidc:<policy-id>}). Host attestations and OAuth consents cannot claim these namespaces.
      */
-    public static boolean isCiSessionId(String value) {
+    public static boolean isCiSessionId(@Nullable String value) {
         return isSessionId(value) && (value.startsWith(CI_PREFIX) || value.startsWith(CI_OIDC_PREFIX));
     }
 

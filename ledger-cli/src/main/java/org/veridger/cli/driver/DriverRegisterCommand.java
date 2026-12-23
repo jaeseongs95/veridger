@@ -4,6 +4,7 @@ package org.veridger.cli.driver;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import org.veridger.application.admin.DriverAuditService;
 import org.veridger.cli.CliCommand;
@@ -101,22 +102,22 @@ public class DriverRegisterCommand implements Command {
         String jar = CliOptions.required(arguments, JAR);
         String className = CliOptions.required(arguments, CLASS);
         OwnerIdentity owner = actor.current();
-        DriverRegistration registration;
+        CheckedDriver driver;
         try {
-            registration = registrar.check(jar, className, clock.instant());
+            driver = CheckedDriver.of(registrar.check(jar, className, clock.instant()));
         } catch (InfrastructureException refused) {
             throw new FailureException(ErrorCode.DRIVER_INVALID, refused, refused.args().getFirst());
         }
         boolean rowWritten;
         try {
-            rowWritten = register(registration, owner);
+            rowWritten = register(driver, owner);
         } catch (InfrastructureException failure) {
             throw new FailureException(ErrorCode.DRIVER_FILE_FAILED, failure, file.path().toString());
         } catch (DataAccessException | TransactionException failure) {
             throw new FailureException(ErrorCode.DATABASE_FAILED, failure);
         }
-        output.info(messages.get("driver-register.registered", registration.className(),
-                registration.jar().toString(), registration.sha256(), file.path().toString()));
+        output.info(messages.get("driver-register.registered", driver.className(), driver.jar(), driver.sha256(),
+                file.path().toString()));
         if (!rowWritten) {
             output.info(messages.get("driver-register.pending"));
         }
@@ -131,13 +132,14 @@ public class DriverRegisterCommand implements Command {
      *
      * @return whether the row of the audit trail was written
      */
-    private boolean register(DriverRegistration registration, OwnerIdentity owner) {
+    private boolean register(CheckedDriver driver, OwnerIdentity owner) {
         DriverAuditService writer = audit.getIfAvailable();
-        String detail = PendingDriverAudit.detail(registration.jar().toString(), registration.sha256());
+        DriverRegistration registration = driver.registration();
+        String detail = PendingDriverAudit.detail(driver.jar(), driver.sha256());
         if (writer == null) {
             file.register(registration, () -> LOG.info(
                     "driver registered by {}: {} {} (no ledger database is configured, so there is no row of the owner's "
-                            + "audit trail; migrate or setup records it)", owner.value(), registration.className(),
+                            + "audit trail; migrate or setup records it)", owner.value(), driver.className(),
                     DriverRegistrar.printable(detail)));
             return false;
         }
@@ -160,11 +162,24 @@ public class DriverRegisterCommand implements Command {
                 file.register(registration, () -> LOG.info(
                         "driver registered by {}: {} {} (the schema of the ledger database is not up to date, {}; migrate or "
                                 + "setup records the row of the owner's audit trail)", owner.value(),
-                        registration.className(), DriverRegistrar.printable(detail), notReady.code()));
+                        driver.className(), DriverRegistrar.printable(detail), notReady.code()));
                 return false;
             }
         }
-        file.register(registration, () -> writer.recordRegistered(owner, registration.className(), detail));
+        file.register(registration, () -> writer.recordRegistered(owner, driver.className(), detail));
         return true;
+    }
+
+    /**
+     * A driver that the registrar has accepted. A registration that is read from its file can miss any value, one that was
+     * checked has the jar, the class and the digest.
+     */
+    private record CheckedDriver(DriverRegistration registration, String jar, String className, String sha256) {
+
+        static CheckedDriver of(DriverRegistration checked) {
+            return new CheckedDriver(checked, Objects.requireNonNull(checked.jar(), "jar").toString(),
+                    Objects.requireNonNull(checked.className(), "className"),
+                    Objects.requireNonNull(checked.sha256(), "sha256"));
+        }
     }
 }

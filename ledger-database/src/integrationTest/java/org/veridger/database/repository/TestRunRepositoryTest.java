@@ -1,0 +1,418 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database.repository;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.database.repository.TestRunRepository.CaseResult;
+import org.veridger.database.repository.TestRunRepository.Result;
+import org.veridger.database.repository.TestRunRepository.Run;
+import org.veridger.database.support.DatabaseTest;
+import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.Parallel;
+import org.veridger.database.support.Seed;
+import org.veridger.domain.model.Project;
+import org.veridger.domain.rule.TestCasePriority;
+import org.veridger.domain.rule.TestCaseResult;
+import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestResultPart;
+import org.veridger.domain.rule.TestRunSource;
+import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.value.Sha256;
+
+/** The test runs of a milestone, their shards and results, the latest state of each case and the summary of the milestone, as they are listed and paged. */
+@VeridgerKind("INT")
+@DatabaseTest
+class TestRunRepositoryTest {
+
+    private static final Instant T0 = Instant.parse("2026-12-10T09:00:00.750000Z");
+    private static final String SHA = "b".repeat(64);
+
+    private LedgerTestContext ctx;
+    private TestRunRepository runs;
+    private String project;
+    private String code;
+    private String milestone;
+    private String later;
+    private List<String> cases;
+
+    @BeforeEach
+    void setUp(LedgerTestContext context) {
+        ctx = context;
+        runs = ctx.bean(TestRunRepository.class);
+        Project created = new Seed(ctx).project();
+        project = created.id().value();
+        code = created.code().value();
+        milestone = project + "|1.0";
+        later = project + "|2.0";
+        ctx.txVoid(() -> {
+            MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
+            milestones.insert(project, milestone, "1.0", "first");
+            milestones.insert(project, later, "2.0", "second");
+        });
+        cases = List.of(code + "-TC-UNIT-0001", code + "-TC-UNIT-0002", code + "-TC-UNIT-0003");
+        String[] titles = {"login works", "logout 100% clean", "search finds"};
+        List<TestCaseRepository.Case> rows = new ArrayList<>();
+        for (int n = 0; n < cases.size(); n++) {
+            String ref = "pkg.Suite.case" + (n + 1) + "()";
+            String hash = Sha256.ofText(ref).hex();
+            rows.add(new TestCaseRepository.Case(cases.get(n), project, "UNIT", n + 1, n + 1, titles[n], "purpose " + (n + 1), null, null,
+                    null, null, null, null, TestCasePriority.P2, ref, hash, hash, "junit5", "src/Suite.java", null, TestCaseState.ACTIVE, 0,
+                    Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
+        }
+        ctx.txVoid(() -> {
+            TestCaseRepository catalog = ctx.bean(TestCaseRepository.class);
+            catalog.insertCases(rows);
+            for (String each : List.of(milestone, later)) {
+                long seq = runs.ensureSummary(project, each).publishSeq();
+                catalog.linkCases(cases.stream().map(id -> new TestCaseRepository.MilestoneLink(project, id, each, false, seq,
+                        Seed.ALICE.value(), T0)).toList());
+            }
+        });
+    }
+
+    private Run run(long no, String milestoneId, TestRunSource source, TestRunState state) {
+        Run run = new Run(code + "-TR-" + String.format(Locale.ROOT, "%04d", no), project, milestoneId, no, "rk-" + no, SHA, "linux",
+                source, null, null, null, 1, state, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), T0.plusSeconds(no), null, 0);
+        ctx.txVoid(() -> runs.insertRun(run));
+        return run;
+    }
+
+    private Run published(long no, String milestoneId, List<Result> results) {
+        Run run = run(no, milestoneId, TestRunSource.LOCAL, TestRunState.OPEN);
+        ctx.txVoid(() -> {
+            runs.insertResults(run.id(), results);
+            long seq = runs.nextPublishSeq(runs.summary(project, milestoneId).orElseThrow());
+            runs.publish(run, seq, 0, 0, 0, 0, 0, T0.plusSeconds(100 + no));
+            runs.applyResults(project, milestoneId, run, results, seq, T0.plusSeconds(100 + no));
+        });
+        return run;
+    }
+
+    private Result result(int caseIndex, TestOutcome outcome) {
+        return new Result(cases.get(caseIndex), 1, outcome, false, 1, 10L, outcome == TestOutcome.PASS ? null : "it broke");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7470")
+    @Test
+    @DisplayName("a run is found by its key; a page of runs is the newest first, before a run number, filtered by milestone, state and "
+            + "source")
+    void runsArePaged() {
+        Run first = run(1, milestone, TestRunSource.LOCAL, TestRunState.OPEN);
+        run(2, milestone, TestRunSource.CI, TestRunState.SEALED);
+        run(3, later, TestRunSource.CI, TestRunState.OPEN);
+        run(4, milestone, TestRunSource.OAUTH, TestRunState.OPEN);
+
+        assertThat(runs.runByKey(project, "rk-1")).contains(first);
+        assertThat(runs.runByKey(project, "rk-9")).isEmpty();
+        assertThat(runs.runPage(project, milestone, Long.MAX_VALUE, 10)).extracting(Run::runNo).containsExactly(4L, 2L, 1L);
+        assertThat(runs.runPage(project, milestone, 4, 1)).extracting(Run::runNo).containsExactly(2L);
+        assertThat(runs.runPage(project, null, null, null, Long.MAX_VALUE, 10)).extracting(Run::runNo).containsExactly(4L, 3L, 2L, 1L);
+        assertThat(runs.runPage(project, null, TestRunState.OPEN, null, Long.MAX_VALUE, 10)).extracting(Run::runNo)
+                .containsExactly(4L, 3L, 1L);
+        assertThat(runs.runPage(project, null, null, TestRunSource.CI, Long.MAX_VALUE, 10)).extracting(Run::runNo)
+                .containsExactly(3L, 2L);
+        assertThat(runs.runPage(project, milestone, TestRunState.OPEN, TestRunSource.LOCAL, Long.MAX_VALUE, 10)).extracting(Run::runNo)
+                .containsExactly(1L);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7471")
+    @Test
+    @DisplayName("the shards of a run are recorded once each and listed in their order with their hash and row count")
+    void shardsOfARun() {
+        Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
+        ctx.spy().clear();
+        ctx.txVoid(() -> {
+            assertThat(runs.insertShard(run.id(), 2, "c".repeat(64), 5, "ci:1", T0)).isTrue();
+            assertThat(runs.insertShard(run.id(), 1, SHA, 3, "ci:1", T0)).isTrue();
+            assertThat(runs.insertShard(run.id(), 1, SHA, 3, "ci:1", T0)).isFalse();
+        });
+        assertThat(ctx.spy().statements()).as("one insert that skips a taken key per shard, no read of the key before it")
+                .filteredOn(sql -> sql.contains("test_run_shard")).hasSize(3)
+                .allSatisfy(sql -> assertThat(sql).startsWith("INSERT INTO test_run_shard").contains("ON CONFLICT"));
+
+        assertThat(runs.shardsOf(run.id())).containsExactly(new TestRunRepository.Shard(1, SHA, 3),
+                new TestRunRepository.Shard(2, "c".repeat(64), 5));
+        assertThat(runs.shards(run.id())).isEqualTo(2);
+        assertThat(runs.shardsOf("none")).isEmpty();
+    }
+
+    private static TestResultPart part(@Nullable String variant, @Nullable String name, TestOutcome outcome) {
+        return new TestResultPart(variant, name, outcome, false, 5L, outcome == TestOutcome.PASS ? null : name + " broke");
+    }
+
+    private static TestRunRepository.Shard shard(int number) {
+        return new TestRunRepository.Shard(number, SHA, 1);
+    }
+
+    private boolean addShard(Run run, int number, CaseResult... results) {
+        return ctx.tx(() -> runs.addShard(run.id(), shard(number), List.of(results), "ci:1", T0));
+    }
+
+    @Test
+    @DisplayName("a second file of a run is merged into its results: the graver outcome decides, the parts are joined and counted, "
+            + "and a case of the first file alone stays")
+    void aSecondFileIsMerged() {
+        Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
+        TestCaseResult linux = new TestCaseResult(TestOutcome.PASS, false, 1, 10L, null, 2,
+                List.of(part("linux", "[1]", TestOutcome.PASS), part("linux", "[2]", TestOutcome.PASS)));
+        TestCaseResult windows = new TestCaseResult(TestOutcome.FAIL, false, 1, 20L, "[2] broke", 2,
+                List.of(part("windows", "[1]", TestOutcome.PASS), part("windows", "[2]", TestOutcome.FAIL)));
+        TestCaseResult plain = TestCaseResult.single(null, TestOutcome.PASS, true, 2, null, null);
+
+        assertThat(addShard(run, 2, new CaseResult(cases.get(0), linux), new CaseResult(cases.get(1), plain))).isTrue();
+        assertThat(addShard(run, 1, new CaseResult(cases.get(0), windows), new CaseResult(cases.get(2), linux))).isTrue();
+
+        assertThat(runs.resultsAmong(run.id(), cases)).containsOnly(Map.entry(cases.get(0), linux.mergedWith(windows)),
+                Map.entry(cases.get(1), plain), Map.entry(cases.get(2), linux));
+        assertThat(runs.resultPage(run.id(), "", false, 10)).containsExactly(
+                new Result(cases.get(0), 1, TestOutcome.FAIL, false, 2, 30L, "[2] broke"),
+                new Result(cases.get(1), 2, TestOutcome.PASS, true, 2, null, null),
+                new Result(cases.get(2), 1, TestOutcome.PASS, false, 1, 10L, null));
+        assertThat(ctx.bean(JdbcClient.class).sql("SELECT COUNT(*) FROM test_result_part WHERE run_id = :run AND case_id = :case")
+                .param("run", run.id()).param("case", cases.get(1)).query(Long.class).single())
+                .as("a method that gave one result needs no part").isZero();
+    }
+
+    @Test
+    @DisplayName("a file that is sent again is not merged again, and the same part in two files counts once")
+    void aResentFileIsNotMerged() {
+        Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
+        TestCaseResult result = new TestCaseResult(TestOutcome.PASS, false, 1, 10L, null, 1, List.of(part(null, "[1]", TestOutcome.PASS)));
+        CaseResult sent = new CaseResult(cases.getFirst(), result);
+
+        assertThat(addShard(run, 1, sent)).isTrue();
+        assertThat(addShard(run, 1, sent)).isFalse();
+        assertThat(runs.resultsAmong(run.id(), cases)).containsOnly(Map.entry(cases.getFirst(), result));
+
+        assertThat(addShard(run, 2, sent)).isTrue();
+        assertThat(runs.resultsAmong(run.id(), cases).get(cases.getFirst()).partCount()).isEqualTo(1);
+        assertThat(runs.shards(run.id())).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("a merged result keeps the 200 gravest parts and the number of all of them, and a result of an earlier release is merged as one part")
+    void theGravestPartsAreStored() {
+        Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
+        ctx.txVoid(() -> runs.insertResults(run.id(), List.of(result(0, TestOutcome.SKIP))));
+        List<TestResultPart> passed = IntStream.range(0, 190).mapToObj(n -> part("linux", "[" + n + "]", TestOutcome.PASS)).toList();
+        List<TestResultPart> failed = IntStream.range(0, 30).mapToObj(n -> part("windows", "[" + n + "]", TestOutcome.FAIL)).toList();
+
+        addShard(run, 2, new CaseResult(cases.getFirst(), new TestCaseResult(TestOutcome.PASS, false, 1, null, null, 190, passed)));
+        addShard(run, 3, new CaseResult(cases.getFirst(), new TestCaseResult(TestOutcome.FAIL, false, 1, null, null, 30, failed)));
+
+        TestCaseResult stored = runs.resultsAmong(run.id(), cases).get(cases.getFirst());
+        assertThat(stored.outcome()).isEqualTo(TestOutcome.FAIL);
+        assertThat(stored.partCount()).isEqualTo(221);
+        assertThat(stored.parts()).hasSize(200).startsWith(failed.getFirst());
+        assertThat(stored.parts()).filteredOn(part -> part.outcome() == TestOutcome.FAIL).hasSize(30);
+        assertThat(stored.parts()).extracting(TestResultPart::outcome).as("the skipped one is cut first").doesNotContain(TestOutcome.SKIP);
+    }
+
+    @Test
+    @DisplayName("a run that is no longer open takes no file, and nothing of the file is stored")
+    void aSealedRunTakesNoFile() {
+        Run run = run(1, milestone, TestRunSource.CI, TestRunState.SEALED);
+        CaseResult sent = new CaseResult(cases.getFirst(), TestCaseResult.single(null, TestOutcome.PASS, false, 1, null, null));
+
+        assertThatIllegalStateException().isThrownBy(() -> addShard(run, 1, sent));
+
+        assertThat(runs.shards(run.id())).isZero();
+        assertThat(runs.resultsAmong(run.id(), cases)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("files of one run that arrive at the same time give the result that they give one after the other")
+    void filesAtTheSameTime() {
+        Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
+        List<TestCaseResult> files = List.of(
+                new TestCaseResult(TestOutcome.PASS, false, 1, 1L, null, 1, List.of(part("a", "[1]", TestOutcome.PASS))),
+                new TestCaseResult(TestOutcome.FAIL, false, 1, 2L, "x", 1, List.of(part("b", "[1]", TestOutcome.FAIL))),
+                new TestCaseResult(TestOutcome.ERROR, false, 1, 3L, "y", 1, List.of(part("a", "[1]", TestOutcome.ERROR))),
+                new TestCaseResult(TestOutcome.SKIP, false, 1, 4L, "z", 1, List.of(part("c", "[1]", TestOutcome.SKIP))));
+        List<Callable<Boolean>> uploads = new ArrayList<>();
+        for (int n = 0; n < files.size(); n++) {
+            int number = n + 1;
+            CaseResult sent = new CaseResult(cases.getFirst(), files.get(n));
+            uploads.add(() -> addShard(run, number, sent));
+        }
+
+        assertThat(Parallel.all(uploads)).containsOnly(true);
+
+        TestCaseResult expected = files.stream().reduce(TestCaseResult::mergedWith).orElseThrow();
+        assertThat(runs.resultsAmong(run.id(), cases)).containsOnly(Map.entry(cases.getFirst(), expected));
+        assertThat(expected.partCount()).isEqualTo(3);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7472")
+    @Test
+    @DisplayName("a page of results is in case order after a case, filtered to the unmet ones, to one outcome, or to a text in the id, "
+            + "title or purpose of the case, the text taken literally")
+    void resultsArePaged() {
+        Run run = run(1, milestone, TestRunSource.LOCAL, TestRunState.OPEN);
+        ctx.txVoid(() -> runs.insertResults(run.id(),
+                List.of(result(2, TestOutcome.SKIP), result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL))));
+
+        assertThat(runs.resultPage(run.id(), "", false, 10)).extracting(Result::caseId).containsExactlyElementsOf(cases);
+        assertThat(runs.resultPage(run.id(), cases.get(0), false, 1)).extracting(Result::caseId).containsExactly(cases.get(1));
+        assertThat(runs.resultPage(run.id(), "", true, 10)).extracting(Result::caseId).containsExactly(cases.get(1), cases.get(2));
+        assertThat(runs.resultPage(run.id(), "", false, TestOutcome.SKIP, null, 10)).extracting(Result::caseId)
+                .containsExactly(cases.get(2));
+        assertThat(runs.resultPage(run.id(), "", false, null, "LOGIN", 10)).as("title, any case").extracting(Result::caseId)
+                .containsExactly(cases.get(0));
+        assertThat(runs.resultPage(run.id(), "", false, null, "100%", 10)).as("a literal percent sign").extracting(Result::caseId)
+                .containsExactly(cases.get(1));
+        assertThat(runs.resultPage(run.id(), "", false, null, "n%s", 10)).as("a percent sign is no wildcard").isEmpty();
+        assertThat(runs.resultPage(run.id(), "", false, null, "UNIT-0003", 10)).as("number of the case").extracting(Result::caseId)
+                .containsExactly(cases.get(2));
+        assertThat(runs.resultPage(run.id(), "", false, null, "purpose 2", 10)).extracting(Result::caseId)
+                .containsExactly(cases.get(1));
+        assertThat(runs.resultPage(run.id(), "", true, TestOutcome.FAIL, "UNIT-0002", 10)).extracting(Result::caseId)
+                .containsExactly(cases.get(1));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7473")
+    @Test
+    @DisplayName("the published results of a case across the milestones of a project are the newest run first, before a run number; "
+            + "an unpublished run is not among them")
+    void theResultsOfACaseAcrossMilestones() {
+        Run first = published(1, milestone, List.of(result(0, TestOutcome.FAIL)));
+        Run second = published(2, later, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.PASS)));
+        Run open = run(3, milestone, TestRunSource.LOCAL, TestRunState.OPEN);
+        ctx.txVoid(() -> runs.insertResults(open.id(), List.of(result(0, TestOutcome.ERROR))));
+
+        List<Map.Entry<Run, Result>> page = runs.caseResultsPage(project, cases.getFirst(), Long.MAX_VALUE, 10);
+        assertThat(page).extracting(entry -> entry.getKey().id()).containsExactly(second.id(), first.id());
+        assertThat(page).extracting(entry -> entry.getValue().outcome()).containsExactly(TestOutcome.PASS, TestOutcome.FAIL);
+        assertThat(page.getFirst().getKey().state()).isEqualTo(TestRunState.PUBLISHED);
+        assertThat(runs.caseResultsPage(project, cases.get(0), 2, 10)).extracting(entry -> entry.getKey().id())
+                .containsExactly(first.id());
+        assertThat(runs.caseResultsPage(project, cases.get(0), Long.MAX_VALUE, 1)).hasSize(1);
+        assertThat(runs.caseResultsPage(project, cases.get(2), Long.MAX_VALUE, 10)).isEmpty();
+    }
+
+    /** Every column of the state of a case in the milestone, in the order of the table; none when it has no state. */
+    private List<Map<String, @Nullable Object>> stateOf(String caseId) {
+        return ctx.bean(JdbcClient.class).sql("SELECT outcome, flaky_flag, last_run_id, publish_seq, result_at, non_ci_outcome, "
+                + "non_ci_flaky_flag, non_ci_run_id, non_ci_publish_seq, non_ci_result_at FROM test_case_state "
+                + "WHERE project_id = :project AND milestone_id = :milestone AND case_id = :case")
+                .param("project", project).param("milestone", milestone).param("case", caseId).query().listOfRows();
+    }
+
+    private Run applied(long no, TestRunSource source, long publishSeq, List<Result> results) {
+        Run run = run(no, milestone, source, TestRunState.OPEN);
+        ctx.txVoid(() -> {
+            runs.insertResults(run.id(), results);
+            runs.applyRun(project, milestone, run, publishSeq, T0.plusSeconds(publishSeq));
+        });
+        return run;
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TestRunSource.class, names = {"LOCAL", "CI"})
+    @DisplayName("a run replaces the states of its own cases and adds the missing ones; a result published before the state of a case, or together with it, does not replace it")
+    void anOlderResultDoesNotReplaceANewerOne(TestRunSource source) {
+        applied(1, source, 3, List.of(result(0, TestOutcome.PASS)));
+        List<Map<String, @Nullable Object>> newest = stateOf(cases.getFirst());
+
+        applied(2, source, 2, List.of(result(0, TestOutcome.FAIL), result(1, TestOutcome.FAIL)));
+        applied(3, source, 3, List.of(result(0, TestOutcome.ERROR)));
+
+        assertThat(stateOf(cases.getFirst())).isEqualTo(newest);
+        assertThat(stateOf(cases.get(1))).singleElement().satisfies(state -> assertThat(state)
+                .containsEntry("outcome", "FAIL").containsEntry("publish_seq", 2L));
+        assertThat(stateOf(cases.get(2))).isEmpty();
+
+        Run later = applied(4, source, 4, List.of(new Result(cases.getFirst(), 1, TestOutcome.PASS, true, 2, 10L, null)));
+        assertThat(stateOf(cases.getFirst())).singleElement().satisfies(state -> assertThat(state)
+                .containsEntry("outcome", "PASS").containsEntry("flaky_flag", 1).containsEntry("last_run_id", later.id())
+                .containsEntry("publish_seq", 4L));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TestRunSource.class, names = {"LOCAL", "CI"})
+    @DisplayName("a case that is no longer linked to the milestone gets no state from a run that has a result of it, and one that is left over stays as it is")
+    void anUnlinkedCaseGetsNoState(TestRunSource source) {
+        applied(1, source, 1, List.of(result(1, TestOutcome.PASS)));
+        List<Map<String, @Nullable Object>> leftOver = stateOf(cases.get(1));
+        ctx.txVoid(() -> {
+            ctx.bean(TestCaseRepository.class).unlinkCases(project, milestone, List.of(cases.get(0)));
+            ctx.bean(TestCaseRepository.class).unlinkCases(project, milestone, List.of(cases.get(1)));
+        });
+
+        applied(2, source, 2, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL), result(2, TestOutcome.PASS)));
+
+        assertThat(stateOf(cases.get(0))).as("linked to the other milestone only").isEmpty();
+        assertThat(stateOf(cases.get(1))).isEqualTo(leftOver);
+        assertThat(stateOf(cases.get(2))).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("a run of CI moves the latest result of a case and leaves its latest result outside CI; a run outside CI moves both")
+    void aCiRunLeavesTheResultOutsideCi() {
+        Run local = applied(1, TestRunSource.LOCAL, 1, List.of(result(0, TestOutcome.PASS)));
+        Map<String, @Nullable Object> before = stateOf(cases.getFirst()).getFirst();
+
+        Run ci = applied(2, TestRunSource.CI, 2, List.of(result(0, TestOutcome.FAIL), result(1, TestOutcome.FAIL)));
+
+        Map<String, @Nullable Object> after = stateOf(cases.getFirst()).getFirst();
+        assertThat(after).containsEntry("outcome", "FAIL").containsEntry("last_run_id", ci.id()).containsEntry("publish_seq", 2L);
+        assertThat(before).containsEntry("non_ci_outcome", "PASS").containsEntry("non_ci_run_id", local.id())
+                .containsEntry("non_ci_publish_seq", 1L);
+        for (String kept : List.of("non_ci_outcome", "non_ci_flaky_flag", "non_ci_run_id", "non_ci_publish_seq", "non_ci_result_at")) {
+            assertThat(after.get(kept)).as(kept).isEqualTo(before.get(kept));
+            assertThat(stateOf(cases.get(1)).getFirst().get(kept)).as("%s of a case that only CI ran", kept).isNull();
+        }
+
+        Run oauth = applied(3, TestRunSource.OAUTH, 3, List.of(result(0, TestOutcome.ERROR)));
+        assertThat(stateOf(cases.getFirst()).getFirst()).containsEntry("outcome", "ERROR").containsEntry("last_run_id", oauth.id())
+                .containsEntry("non_ci_outcome", "ERROR").containsEntry("non_ci_run_id", oauth.id())
+                .containsEntry("non_ci_publish_seq", 3L);
+    }
+
+    @Test
+    @DisplayName("the latest state of a case leaves a milestone; the other cases and the other milestone keep theirs")
+    void aCaseStateIsDeleted() {
+        published(1, milestone, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL), result(2, TestOutcome.SKIP)));
+        published(2, later, List.of(result(0, TestOutcome.PASS)));
+
+        ctx.txVoid(() -> runs.deleteCaseStates(project, milestone, List.of(cases.getFirst())));
+        assertThat(runs.countedStates(project, milestone)).containsOnlyKeys(cases.get(1), cases.get(2));
+        assertThat(runs.countedStates(project, later)).containsOnlyKeys(cases.get(0));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7475")
+    @Test
+    @DisplayName("putting the summary of a milestone writes it when it is missing and otherwise replaces its counts and bumps its "
+            + "version")
+    void theSummaryOfAMilestoneIsPut() {
+        ctx.txVoid(() -> {
+            ctx.bean(JdbcClient.class).sql("DELETE FROM test_ms_summary WHERE project_id = :project AND milestone_id = :milestone")
+                    .param("project", project).param("milestone", later).update();
+            runs.putSummary(new TestRunRepository.Summary(project, later, 3, 1, 1, 1, 0, 7, 0));
+        });
+        assertThat(runs.summary(project, later)).contains(new TestRunRepository.Summary(project, later, 3, 1, 1, 1, 0, 7, 0));
+
+        ctx.txVoid(() -> runs.putSummary(new TestRunRepository.Summary(project, later, 3, 2, 0, 0, 1, 8, 0)));
+        assertThat(runs.summary(project, later)).contains(new TestRunRepository.Summary(project, later, 3, 2, 0, 0, 1, 8, 1));
+        assertThat(runs.summaries(project)).containsOnlyKeys(milestone, later);
+    }
+}

@@ -5,7 +5,6 @@ package org.veridger.database.repository;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -16,6 +15,11 @@ import org.veridger.database.time.UtcTime;
 public class OidcJtiRepository {
 
     private static final int DELETE_BATCH_SIZE = 500;
+
+    private static final List<String> JTI_COLUMNS = List.of("trust_id", "jti_hash", "expires_at", "created_at");
+
+    /** The primary key of {@code test_oidc_jti}, its only unique key. */
+    private static final List<String> JTI_KEY = List.of("trust_id", "jti_hash");
 
     public record JtiKey(String trustId, String jtiHash) {
     }
@@ -34,18 +38,11 @@ public class OidcJtiRepository {
      * Records a {@code jti} digest for {@code trustId}; returns {@code false} if already consumed (replay).
      */
     public boolean consume(String trustId, String jtiHash, Instant expiresAt, Instant createdAt) {
-        try {
-            jdbc.sql("INSERT INTO test_oidc_jti (trust_id, jti_hash, expires_at, created_at) "
-                    + "VALUES (:trustId, :jtiHash, :expiresAt, :createdAt)")
-                    .param("trustId", trustId)
-                    .param("jtiHash", jtiHash)
-                    .param("expiresAt", UtcTime.toDb(expiresAt))
-                    .param("createdAt", UtcTime.toDb(createdAt))
-                    .update();
-            return true;
-        } catch (DuplicateKeyException replay) {
-            return false;
-        }
+        return sql.generateInsertUnlessKey("test_oidc_jti", JTI_COLUMNS, JTI_KEY).insert(jdbc, statement -> statement
+                .param("trust_id", trustId)
+                .param("jti_hash", jtiHash)
+                .param("expires_at", UtcTime.toDb(expiresAt))
+                .param("created_at", UtcTime.toDb(createdAt)));
     }
 
     /** Deletes at most {@code batchSize} expired {@code jti} rows whose {@code expires_at < now}. */
@@ -58,7 +55,7 @@ public class OidcJtiRepository {
         List<JtiKey> keys = jdbc.sql(selectSql)
                 .param("now", UtcTime.toDb(now))
                 .param("row_count", batchSize)
-                .query((rs, n) -> new JtiKey(rs.getString("trust_id"), rs.getString("jti_hash")))
+                .query((rs, _) -> new JtiKey(rs.getString("trust_id"), rs.getString("jti_hash")))
                 .list();
         if (keys.isEmpty()) {
             return 0;

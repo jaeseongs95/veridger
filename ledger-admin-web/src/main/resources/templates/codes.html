@@ -1,13 +1,25 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{codes.title})}"></head>
+<!--/*@thymesVar id="attributeSlots" type="java.util.List<org.veridger.application.admin.CodeScreens.SlotField>"*/-->
+<!--/*@thymesVar id="codeAffectedProjects" type="java.util.Map<java.lang.String,java.lang.Long>"*/-->
+<!--/*@thymesVar id="codeAttrJson" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="codeForm" type="org.veridger.admin.console.CodesController.CodeForm"*/-->
+<!--/*@thymesVar id="codes" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
+<!--/*@thymesVar id="directions" type="org.veridger.domain.rule.CodeDirection[]"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="groups" type="org.veridger.domain.rule.CodeGroup[]"*/-->
+<!--/*@thymesVar id="operationalGroups" type="java.util.Set<java.lang.String>"*/-->
+<!--/*@thymesVar id="operationalSlotsJson" type="java.lang.String"*/-->
+<!--/*@thymesVar id="states" type="org.veridger.domain.rule.CodeState[]"*/-->
+<head th:replace="~{fragments :: head(#{codes.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('codes')}"></th:block>
 <main id="main">
   <div class="page-header">
     <div class="page-header-text">
       <h1 th:text="#{codes.title}">Common codes</h1>
-      <p class="hint" th:text="#{codes.intro}">Codes are never deleted; a code that is not used any more is set to INACTIVE.</p>
+      <p class="hint" th:text="#{codes.intro}">Codes are never deleted; a code that is no longer used is set to INACTIVE.</p>
     </div>
     <div class="page-header-actions">
       <button type="button" data-modal-open="modal-code-editor" data-code-action="add"
@@ -43,7 +55,8 @@
     </div>
   </div>
 
-  <div th:if="${!#lists.isEmpty(codes)}" class="table-wrap" id="codes-table-wrap">
+  <div th:if="${!#lists.isEmpty(codes)}" class="table-wrap" id="codes-table-wrap" role="region" tabindex="0"
+       th:attr="aria-label=#{codes.title}">
     <table class="adaptive-table" role="table">
       <caption class="sr-only" th:text="#{codes.title}">Common codes</caption>
       <thead role="rowgroup">
@@ -66,12 +79,12 @@
             th:attr="data-code-group=${c.group()},data-code-state=${c.state()},data-search-text=${c.group() + ' ' + groupLabel + ' ' + c.code() + ' ' + c.nameKo() + ' ' + (c.nameEn() != null ? c.nameEn() : '')}">
           <td class="col-p1" role="cell"><span class="cell-label" th:text="#{codes.nameKo}">Name (ko)</span><span th:text="${c.nameKo()}">name</span></td>
           <td class="cell-nowrap col-p2" role="cell" th:attr="title=${c.group()}"><span class="cell-label" th:text="#{codes.group}">Group</span><span th:text="${groupLabel}">Issue category</span></td>
-          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span th:class="'badge badge-' + ${c.state()}" th:text="${@labels.codeState(c.state())}">Active</span></td>
+          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span class="badge" th:data-state="${c.state()}" th:text="${@labels.codeState(c.state())}">Active</span></td>
           <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{codes.code}">Code</span><span th:text="${c.code()}">ARC</span></td>
           <td class="col-p2" role="cell"><span class="cell-label" th:text="#{codes.nameEn}">Name (en)</span><span th:text="${c.nameEn() != null} ? ${c.nameEn()} : #{common.noneValue}">name</span></td>
           <td class="col-p3" role="cell">
             <span class="cell-label" th:text="#{codes.direction}">Direction</span>
-            <span th:if="${c.group() == 'RELATION_KIND'}" th:text="#{'codes.direction.' + ${c.direction().token()}}">no direction</span>
+            <span th:if="${c.group() == 'RELATION_KIND'}" th:text="${@labels.codeDirection(c.direction().token())}">no direction</span>
             <span th:unless="${c.group() == 'RELATION_KIND'}" class="muted" th:text="#{common.noneValue}">—</span>
           </td>
           <td class="cell-attributes col-p3" role="cell">
@@ -83,7 +96,7 @@
                       th:text="${(meaning == null ? f.column() : (#locale.language == 'ko' ? meaning.nameKo() : meaning.nameEn())) + ': ' + @labels.codeAttrValue(meaning, v)}">test cases: Yes</span>
               </th:block>
               <span th:if="${operationalGroups.contains(c.group())}" class="stat-pill" data-code-affected
-                    th:text="#{codes.affectedProjects(${codeAffectedProjects.getOrDefault(c.group() + '/' + c.code(), 0L)})}">Affected projects: 0</span>
+                    th:text="#{codes.affectedProjects(${codeAffectedProjects.get(c.group() + '/' + c.code()) ?: 0})}">Affected projects: 0</span>
               <span th:if="${#maps.isEmpty(c.attributes()) and !operationalGroups.contains(c.group())}" class="muted" th:text="#{common.noneValue}">—</span>
             </div>
           </td>
@@ -94,17 +107,20 @@
               <button type="button" class="secondary btn-sm"
                       data-modal-open="modal-code-editor"
                       data-code-action="edit"
-                      th:attr="data-group=${c.group()},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-state=${c.state()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''},data-attrs=${codeAttrJson.get(c.group() + '/' + c.code())},data-affected-projects=${codeAffectedProjects.getOrDefault(c.group() + '/' + c.code(), 0L)}"
+                      th:attr="data-group=${c.group()},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-state=${c.state()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''},data-attrs=${codeAttrJson.get(c.group() + '/' + c.code())},data-affected-projects=${codeAffectedProjects.get(c.group() + '/' + c.code()) ?: 0}"
+                      th:aria-label="|#{codes.edit}: ${c.group()}/${c.code()}|"
                       th:text="#{codes.edit}">Edit</button>
               <button th:if="${#strings.toString(c.state()) == 'ACTIVE'}" type="button" class="ghost danger-text btn-sm"
                       data-modal-open="modal-code-state"
                       data-code-state-action="deactivate"
                       th:attr="data-group=${c.group()},data-group-label=${groupLabel},data-display-name=${displayName},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''}"
+                      th:aria-label="|#{codes.deactivate}: ${c.group()}/${c.code()}|"
                       th:text="#{codes.deactivate}">Deactivate</button>
               <button th:if="${#strings.toString(c.state()) == 'INACTIVE'}" type="button" class="secondary btn-sm"
                       data-modal-open="modal-code-state"
                       data-code-state-action="reactivate"
                       th:attr="data-group=${c.group()},data-group-label=${groupLabel},data-display-name=${displayName},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''}"
+                      th:aria-label="|#{codes.reactivate}: ${c.group()}/${c.code()}|"
                       th:text="#{codes.reactivate}">Reactivate</button>
             </div>
           </td>
@@ -127,7 +143,7 @@
         <h2 id="modal-code-editor-title"
             th:attr="data-title-add=#{codes.modal.addTitle},data-title-edit=#{codes.modal.editTitle}"
             th:text="#{codes.set}">Add or change a code</h2>
-        <p class="hint" th:text="#{codes.intro}">Codes are never deleted; a code that is not used any more is set to INACTIVE.</p>
+        <p class="hint" th:text="#{codes.intro}">Codes are never deleted; a code that is no longer used is set to INACTIVE.</p>
       </div>
       <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -145,23 +161,36 @@
       <form id="code-editor-form" method="post" th:action="@{/codes}" class="form-wide"
             th:with="formKey=${codeForm != null and codeForm.group() != null and codeForm.code() != null ? codeForm.group().token() + '/' + codeForm.code() : ''},
                      editingRecovery=${codeForm != null and codeAttrJson.containsKey(formKey)},
-                     recoveryAffected=${editingRecovery ? codeAffectedProjects.getOrDefault(formKey, 0L) : 0L}"
+                     recoveryAffected=${editingRecovery ? (codeAffectedProjects.get(formKey) ?: 0) : 0}"
             th:attr="data-operational-slots=${operationalSlotsJson},data-code-action=${editingRecovery ? 'edit' : 'add'},data-original-attrs=${editingRecovery ? codeAttrJson.get(formKey) : '{}'},data-affected-projects=${recoveryAffected}">
+        <th:block th:if="${editingRecovery}">
+          <span th:each="c : ${codes}" th:if="${c.group() + '/' + c.code() == formKey}" data-stored-state hidden
+                th:text="${c.state()}">ACTIVE</span>
+        </th:block>
         <div class="form-grid">
           <div class="form-field">
             <label for="group" th:text="#{codes.group}">Group</label>
-            <select id="group" name="group" required>
+            <select id="group" name="group" required
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('group')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('group')} ? 'group-error'">
               <option th:each="g : ${groups}" th:value="${g.token()}" th:text="${@labels.codeGroup(g.token())}"
                       th:selected="${codeForm != null and codeForm.group() == g}">Issue category</option>
             </select>
+            <p th:replace="~{fragments :: inputError('group', 'group-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="code" th:text="#{codes.code}">Code</label>
-            <input id="code" name="code" type="text" required autocomplete="off" th:value="${codeForm != null} ? ${codeForm.code()}">
+            <input id="code" name="code" type="text" required autocomplete="off" th:value="${codeForm != null} ? ${codeForm.code()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('code')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('code')} ? 'code-error'">
+            <p th:replace="~{fragments :: inputError('code', 'code-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="nameKo" th:text="#{codes.nameKo}">Name (ko)</label>
-            <input id="nameKo" name="nameKo" type="text" required maxlength="200" autocomplete="off" th:value="${codeForm != null} ? ${codeForm.nameKo()}">
+            <input id="nameKo" name="nameKo" type="text" required maxlength="200" autocomplete="off" th:value="${codeForm != null} ? ${codeForm.nameKo()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('nameKo')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('nameKo')} ? 'nameKo-error'">
+            <p th:replace="~{fragments :: inputError('nameKo', 'nameKo-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="nameEn" th:text="#{codes.nameEn}">Name (en)</label>
@@ -177,23 +206,32 @@
           </div>
           <div class="form-field">
             <label for="sortOrder" th:text="#{codes.sort}">Order</label>
-            <input id="sortOrder" name="sortOrder" type="number" inputmode="numeric" min="0" max="100000" th:value="${codeForm != null} ? ${codeForm.sortOrder()}">
+            <input id="sortOrder" name="sortOrder" type="number" inputmode="numeric" min="0" max="100000" th:value="${codeForm != null} ? ${codeForm.sortOrder()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('sortOrder')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('sortOrder')} ? 'sortOrder-error'">
+            <p th:replace="~{fragments :: inputError('sortOrder', 'sortOrder-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="state" th:text="#{common.state}">State</label>
-            <select id="state" name="state">
+            <select id="state" name="state"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('state')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('state')} ? 'state-error'">
               <option th:each="s : ${states}" th:value="${s.token()}" th:text="${@labels.codeState(s.token())}"
                       th:selected="${codeForm != null and codeForm.state() == s}">Active</option>
             </select>
+            <p th:replace="~{fragments :: inputError('state', 'state-error')}">Not valid.</p>
           </div>
           <div id="direction-field" class="form-field form-field-full">
             <label for="direction" th:text="#{codes.direction}">Direction</label>
-            <select id="direction" name="direction" aria-describedby="direction-help">
+            <select id="direction" name="direction"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('direction')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('direction')} ? 'direction-help direction-error' : 'direction-help'">
               <option value="" th:text="#{codes.direction.keep}">keep (CANONICAL for a new code)</option>
-              <option th:each="d : ${directions}" th:value="${d.token()}" th:text="#{'codes.direction.' + ${d.token()}}"
+              <option th:each="d : ${directions}" th:value="${d.token()}" th:text="${@labels.codeDirection(d.token())}"
                       th:selected="${codeForm != null and codeForm.direction() == d}">CANONICAL</option>
             </select>
             <p id="direction-help" class="hint" th:text="#{codes.direction.help}">Only for the group RELATION_KIND.</p>
+            <p th:replace="~{fragments :: inputError('direction', 'direction-error')}">Not valid.</p>
           </div>
           <fieldset id="code-attributes-field" class="form-field form-field-full" data-code-attributes>
             <legend th:text="#{codes.attributes}">Attributes</legend>
@@ -203,16 +241,21 @@
                th:hidden="${!(editingRecovery and codeForm.group() != null and operationalGroups.contains(codeForm.group().token()))}"
                th:text="#{codes.affectedProjectsNotice(${recoveryAffected})}">Projects currently using this code: 0</p>
             <div class="form-grid">
-              <div class="form-field" th:each="f : ${attributeSlots}" data-code-slot>
-                <label th:for="${'atrb-' + f.slot()}">
+              <div class="form-field" th:each="f : ${attributeSlots}" data-code-slot
+                   th:with="slotErr=${fieldErrors != null and fieldErrors.containsKey(f.column())}">
+                <label for="atrb" th:for="${'atrb-' + f.slot()}">
                   <span data-slot-default th:text="${f.column()}">atrb01</span>
                   <span th:each="e : ${f.byGroup()}" data-slot-label hidden
                         th:attr="data-group=${e.key}"
                         th:text="${f.column() + ' · ' + (#locale.language == 'ko' ? e.value.nameKo() : e.value.nameEn()) + ' (' + @labels.attrFormat(e.value.format()) + ')'}">atrb01 · test cases (Yes / No)</span>
                 </label>
-                <input th:id="${'atrb-' + f.slot()}" name="atrb" type="text" maxlength="200" autocomplete="off"
+                <input id="atrb" th:id="${'atrb-' + f.slot()}" name="atrb" type="text" maxlength="200" autocomplete="off"
                        th:attr="data-slot-column=${f.column()}"
+                       th:aria-invalid="${slotErr} ? 'true'"
+                       th:aria-describedby="${slotErr} ? ${'atrb-' + f.slot() + '-error'}"
                        th:value="${codeForm != null and codeForm.attribute(f.slot()) != null} ? ${codeForm.attribute(f.slot())} : ''">
+                <p th:if="${slotErr}" id="atrb-error" th:id="${'atrb-' + f.slot() + '-error'}" class="field-error"
+                   th:text="${fieldErrors.get(f.column())}">Not valid.</p>
               </div>
             </div>
           </fieldset>
@@ -229,15 +272,18 @@
                      th:aria-describedby="${impactErr} ? 'impact-confirm-summary confirm-impact-error' : 'impact-confirm-summary'">
               <span th:text="#{codes.confirmImpact}">I confirm changing this operational attribute and understand the impact on existing projects.</span>
             </label>
-            <p th:if="${impactErr}" id="confirm-impact-error" class="field-error" role="alert"
+            <p th:if="${impactErr}" id="confirm-impact-error" class="field-error"
                th:text="${fieldErrors.get('confirmImpact')}">Confirmation is required.</p>
           </div>
           <div id="reactivation-field" class="form-field form-field-full alert">
             <label class="check">
               <input id="confirmReactivation" type="checkbox" name="confirmReactivation" value="yes"
-                     th:checked="${codeForm != null and codeForm.confirmReactivation() != null}">
+                     th:checked="${codeForm != null and codeForm.confirmReactivation() != null}"
+                     th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('confirmReactivation')} ? 'true'"
+                     th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('confirmReactivation')} ? 'confirm-reactivation-error'">
               <span th:text="#{codes.confirmReactivation}">I confirm that a retired code becomes active again.</span>
             </label>
+            <p th:replace="~{fragments :: inputError('confirmReactivation', 'confirm-reactivation-error')}">Not valid.</p>
           </div>
         </div>
         <div class="modal-footer">
@@ -299,7 +345,7 @@
         <div class="modal-footer">
           <span class="muted"></span>
           <div class="modal-footer-actions">
-            <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+            <button type="button" class="secondary" data-modal-close data-initial-focus th:text="#{common.cancel}">Cancel</button>
             <button type="submit" id="code-state-submit" class="danger"
                     th:attr="data-label-deactivate=#{codes.modal.deactivateSubmit},data-label-reactivate=#{codes.modal.reactivateSubmit}"
                     th:text="#{codes.modal.deactivateSubmit}">Set INACTIVE</button>

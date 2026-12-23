@@ -2,6 +2,7 @@
 
 package org.veridger.cli.database;
 
+import java.util.List;
 import org.veridger.cli.CliCommand;
 import org.veridger.database.driver.DriverRegisteredCondition;
 import org.springframework.context.annotation.ConditionContext;
@@ -11,13 +12,17 @@ import org.springframework.core.env.PropertySource;
 
 /**
  * {@link DriverRegisteredCondition} for the command line tool: the database beans exist only for a command that uses the
- * database. The first operand is the command (Boot's command line property source names the operands this way).
+ * database. The first operand is the command (Boot's command line property source names the operands this way), and the ones
+ * after it are given to the command, which may use the database for some of them only. The source joins the operands with commas,
+ * so an operand that holds a comma arrives here in parts.
  */
 public final class CliDatabaseCondition extends DriverRegisteredCondition {
 
     @Override
     protected boolean needsDatabase(ConditionContext context) {
-        return CliCommand.parse(operands(context).split(",")[0]).filter(command -> !command.usesDatabase()).isEmpty();
+        List<String> words = List.of(operands(context).split(",", -1));
+        List<String> operands = words.subList(1, words.size());
+        return CliCommand.parse(words.getFirst()).filter(command -> !command.usesDatabase(operands)).isEmpty();
     }
 
     /**

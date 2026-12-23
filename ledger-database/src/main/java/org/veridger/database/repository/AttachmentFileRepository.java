@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -11,17 +12,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.value.Sha256;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 
 /** Immutable file entries within a kept attachment bundle in {@code attachment_file}. */
 @Repository
+@Validated
 public class AttachmentFileRepository {
 
-    private static final RowMapper<AttachmentFile> MAPPER = (rs, rowNum) -> new AttachmentFile(
+    private static final RowMapper<AttachmentFile> MAPPER = (rs, _) -> new AttachmentFile(
             rs.getString("attachment_id"),
             rs.getInt("seq"),
             rs.getString("file_name"),
@@ -35,7 +39,7 @@ public class AttachmentFileRepository {
         this.jdbc = jdbc;
     }
 
-    public void insert(AttachmentFile file) {
+    public void insert(@Valid AttachmentFile file) {
         jdbc.sql("INSERT INTO attachment_file (attachment_id, seq, file_name, media_type, size_bytes, content_sha256) "
                 + "VALUES (?, ?, ?, ?, ?, ?)")
                 .param(file.attachmentId())
@@ -54,7 +58,8 @@ public class AttachmentFileRepository {
     }
 
     /** Batch-loads files for all non-blank {@code attachmentIds} ordered by {@code attachment_id, seq}. */
-    public Map<String, List<AttachmentFile>> ofAttachments(Collection<String> attachmentIds) {
+    public Map<String, List<AttachmentFile>> ofAttachments(
+            @Nullable Collection<? extends @Nullable String> attachmentIds) {
         if (attachmentIds == null || attachmentIds.isEmpty()) {
             return Map.of();
         }

@@ -14,22 +14,21 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.history.Change;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.json.LedgerJson;
+import org.veridger.database.repository.InLists;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository.Archived;
 import org.veridger.database.repository.CriterionVersionArchiveRepository.LinkHistoryRow;
 import org.veridger.database.repository.CriterionVersionArchiveRepository.SourceKind;
-import org.veridger.database.repository.CriterionVersionBackupRepository;
 import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.Criterion;
 import org.veridger.domain.rule.LockOrder;
 import org.veridger.domain.rule.OwnerAction;
@@ -42,14 +41,10 @@ import org.veridger.domain.value.ProjectId;
  * milestones could not carry, into the read-only archive of such links ({@code criterion_version_link}), or the owner's record
  * that such a link is given up. The command {@code ledger-cli criterion-version-links} runs it.
  *
- * <p>The links come from one of two sources:
- * <ul>
- * <li>the history of the ledger ({@link #historyLinks}): the rows that the decision {@code keep} of the upgrade wrote
- *     ({@link Source#HISTORY_KEEP}, every link of that upgrade), and the 12.x rows that linked a criterion to a version
- *     with no later row that unlinked it ({@link Source#HISTORY}). The 12.x admin console changed such links without a
- *     history row, so the second kind can miss links: it is marked as incomplete;</li>
- * <li>a copy of the database from before the upgrade ({@link #backupLinks}, {@link Source#BACKUP}): every link, as stored.</li>
- * </ul>
+ * <p>The links come from the history of the ledger ({@link #historyLinks}): the rows that the decision {@code keep} of the
+ * upgrade wrote ({@link Source#HISTORY_KEEP}, every link of that upgrade), and the 12.x rows that linked a criterion to a
+ * version with no later row that unlinked it ({@link Source#HISTORY}). The 12.x admin console changed such links without a
+ * history row, so the second kind can miss links: it is marked as incomplete.
  *
  * <p>Each link is matched to the milestone that its version became ({@link #plan}): the milestone of the same id and name, else
  * the milestone of the same name in the project, else the milestone of the same id (renamed since); a link of no such milestone
@@ -77,8 +72,6 @@ public class CriterionVersionLinkService {
 
     /** Where a link was read: the archive keeps the same name ({@code source_kind}). */
     public enum Source {
-        /** A copy of the database from before the upgrade. */
-        BACKUP,
         /** A history row of the upgrade decision {@code keep}. */
         HISTORY_KEEP,
         /** A 12.x history row that linked the criterion to the version. */
@@ -86,8 +79,8 @@ public class CriterionVersionLinkService {
     }
 
     /** One link of a criterion to a version name of its project, with where it was read. */
-    public record Link(String projectId, String criterionId, String versionId, String versionName, Source source,
-            Long historyId) {
+    public record Link(String projectId, String criterionId, @Nullable String versionId, String versionName,
+            Source source, @Nullable Long historyId) {
     }
 
     /** How the version of a link was matched to a milestone. */
@@ -118,7 +111,8 @@ public class CriterionVersionLinkService {
      * A link with its milestone ({@code null} when none matches) and its status; {@code discarded} when the owner's audit trail
      * records that it is given up.
      */
-    public record Entry(Link link, String milestoneId, String milestoneName, Match match, Status status, boolean discarded) {
+    public record Entry(Link link, @Nullable String milestoneId, @Nullable String milestoneName, Match match,
+            Status status, boolean discarded) {
 
         /** Whether {@link #restore} writes this link. */
         public boolean restorable() {
@@ -131,16 +125,11 @@ public class CriterionVersionLinkService {
         }
     }
 
-    /** What a copy of the database answered: its schema version, whether it is from before the upgrade, and its links. */
-    public record BackupLinks(int schemaVersion, boolean beforeUpgrade, List<Link> links) {
-    }
-
     /** What a run wrote: every link with its status under the pins, and how many rows were written. */
     public record Result(List<Entry> entries, int written) {
     }
 
     private final CriterionVersionArchiveRepository archive;
-    private final CriterionVersionBackupRepository backup;
     private final CriterionRepository criteria;
     private final MilestoneRepository milestones;
     private final ProjectPinner projectPinner;
@@ -148,11 +137,10 @@ public class CriterionVersionLinkService {
     private final LedgerJson json;
     private final Clock clock;
 
-    public CriterionVersionLinkService(CriterionVersionArchiveRepository archive, CriterionVersionBackupRepository backup,
+    public CriterionVersionLinkService(CriterionVersionArchiveRepository archive,
             CriterionRepository criteria, MilestoneRepository milestones, ProjectPinner projectPinner,
             OwnerAuditWriter audit, LedgerJson json, Clock clock) {
         this.archive = archive;
-        this.backup = backup;
         this.criteria = criteria;
         this.milestones = milestones;
         this.projectPinner = projectPinner;
@@ -164,13 +152,16 @@ public class CriterionVersionLinkService {
     /**
      * The links that the history of the ledger holds, of one project or of all ({@code project} null), in the order of project,
      * criterion and version name: for each criterion and version name, the last row that linked it, unless a later row
-     * unlinked it. A row whose changes cannot be read, or that names no version, is not a link of this kind.
+     * unlinked it. A row that names no version is not a link of this kind. A row whose changes cannot be read is a damaged row:
+     * leaving it out could drop a link or keep one that a later row undid, so nothing is returned and the call fails with
+     * INTEGRITY_VIOLATION naming the row.
      */
     @Transactional(readOnly = true)
-    public List<Link> historyLinks(String project) {
+    public List<Link> historyLinks(@Nullable String project) {
         Map<String, Link> latest = new HashMap<>();
         for (LinkHistoryRow row : archive.linkHistory(project)) {
-            Map<String, Change> changes = changes(row.changes()).entries();
+            Map<String, Change> changes = json.readStored(row.changes(), ChangeSet.class, "history row " + row.id())
+                    .entries();
             Change version = changes.get(VERSION_FIELD);
             if (row.projectId() == null || version == null) {
                 continue;
@@ -194,24 +185,6 @@ public class CriterionVersionLinkService {
         return sorted(latest.values());
     }
 
-    /**
-     * The links that a copy of the database from before the upgrade holds, of one project or of all ({@code project} null). It
-     * reads the copy only, over a connection of its own; the read-only transaction of the ledger around it reads nothing.
-     *
-     * @param url      the JDBC URL of the copy (without a password)
-     * @param account  the account that reads the copy
-     * @param password its password, which the caller clears after the call
-     * @param schema   the schema of the copy
-     */
-    @Transactional(readOnly = true)
-    public BackupLinks backupLinks(String url, String account, char[] password, String schema, String project) {
-        CriterionVersionBackupRepository.Read read = backup.read(
-                new CriterionVersionBackupRepository.Access(url, account, password, schema), project);
-        List<Link> links = read.links().stream().map(link -> new Link(link.projectId(), link.criterionId(),
-                link.versionId(), link.versionName(), Source.BACKUP, null)).toList();
-        return new BackupLinks(read.schemaVersion(), read.beforeUpgrade(), sorted(links));
-    }
-
     /** Every link with its milestone and status as the ledger is now; nothing is written (the list and the dry run). */
     @Transactional(readOnly = true)
     public List<Entry> plan(List<Link> links) {
@@ -233,7 +206,8 @@ public class CriterionVersionLinkService {
         for (Entry entry : written) {
             Link link = entry.link();
             archive.insert(new Archived(link.projectId(), link.criterionId(), link.versionName(), link.versionId(),
-                    entry.milestoneId(), SourceKind.valueOf(link.source().name()), link.historyId(), now, actor.value()));
+                    Objects.requireNonNull(entry.milestoneId(), "milestoneId"),
+                    SourceKind.valueOf(link.source().name()), link.historyId(), now, actor.value()));
         }
         written.forEach(entry -> audit.record(actor, OwnerAction.CRIT_LINK_RESTORED, subject(entry.link()), detail(entry)));
         return new Result(entries, written.size());
@@ -289,14 +263,8 @@ public class CriterionVersionLinkService {
         }
         Map<String, Criterion> criteriaById = new HashMap<>();
         if (!parsedCriterionIds.isEmpty()) {
-            List<CriterionId> batch = new ArrayList<>(parsedCriterionIds);
-            for (int start = 0; start < batch.size(); start += 500) {
-                List<CriterionId> chunk = batch.subList(start, Math.min(start + 500, batch.size()));
-                for (Criterion criterion : criteria.findByIdIn(chunk)) {
-                    if (parsedCriterionIds.contains(criterion.id())) {
-                        criteriaById.put(criterion.id().value(), criterion);
-                    }
-                }
+            for (Criterion criterion : InLists.read(parsedCriterionIds, criteria::findByIdIn)) {
+                criteriaById.put(criterion.id().value(), criterion);
             }
         }
         Map<String, Map<String, MilestoneRepository.Entry>> idsByProject = new HashMap<>();
@@ -356,15 +324,6 @@ public class CriterionVersionLinkService {
         return new Entry(link, milestone.id(), milestone.name(), match, status, discarded);
     }
 
-    /** The changes of a history row; a row whose changes cannot be read has none here (it names no version). */
-    private ChangeSet changes(String text) {
-        try {
-            return json.read(text, ChangeSet.class);
-        } catch (InfrastructureException unreadable) {
-            return ChangeSet.empty();
-        }
-    }
-
     private static String detail(Entry entry) {
         Link link = entry.link();
         return "project=" + link.projectId() + " version_name=\"" + link.versionName() + "\" version_id="
@@ -372,7 +331,7 @@ public class CriterionVersionLinkService {
                 + link.source().name() + " history_id=" + (link.historyId() == null ? NONE : link.historyId());
     }
 
-    private static String orNone(String value) {
+    private static String orNone(@Nullable String value) {
         return value == null ? NONE : value;
     }
 

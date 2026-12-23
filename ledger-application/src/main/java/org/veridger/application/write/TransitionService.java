@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.domain.rule.Channel;
 import org.springframework.stereotype.Service;
@@ -18,7 +19,7 @@ public class TransitionService {
         this.operation = operation;
     }
 
-    public TransitionResult transition(String actor, TransitionCommand command) {
+    public TransitionResult transition(@Nullable String actor, TransitionCommand command) {
         return operation.run(actor, Channel.AUTHOR, command);
     }
 }

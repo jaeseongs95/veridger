@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -9,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.model.CodeAttributes;
 import org.veridger.domain.model.CodeCatalog;
 import org.veridger.domain.model.CommonCode;
@@ -21,6 +23,7 @@ import org.veridger.domain.value.CodeValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * Common codes. Entries are inserted and updated (names, descriptions, order, state, attributes); there is no delete and the
@@ -32,6 +35,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * writes are visible to the transaction and a rollback can never poison the shared snapshot.
  */
 @Repository
+@Validated
 public class CommonCodeRepository {
 
     private static final String COLUMNS = "code_group, code, name_ko, name_en, description_ko, description_en, "
@@ -45,7 +49,7 @@ public class CommonCodeRepository {
     }
 
     private final JdbcClient jdbc;
-    private final AtomicReference<Snapshot> cache = new AtomicReference<>();
+    private final AtomicReference<@Nullable Snapshot> cache = new AtomicReference<>();
 
     public CommonCodeRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
@@ -63,23 +67,23 @@ public class CommonCodeRepository {
         long rev = currentRev.orElseThrow();
         Snapshot snapshot = cache.get();
         if (snapshot != null && snapshot.revision() == rev) {
-            return snapshot.catalogs().get(group);
+            return Objects.requireNonNull(snapshot.catalogs().get(group));
         }
         Snapshot refreshed = loadAll(rev);
         Optional<Long> revAfter = jdbc.sql("SELECT revision FROM code_revision WHERE id = 1")
                 .query(Long.class).optional();
         if (revAfter.isPresent() && revAfter.orElseThrow() == rev) {
             cache.accumulateAndGet(refreshed,
-                    (prev, next) -> prev != null && prev.revision() > next.revision() ? prev : next);
+                    (prev, next) -> prev != null && next != null && prev.revision() > next.revision() ? prev : next);
         }
-        return refreshed.catalogs().get(group);
+        return Objects.requireNonNull(refreshed.catalogs().get(group));
     }
 
     public Optional<CommonCode> find(CodeGroup group, CodeValue code) {
         if (inReadWriteTransaction()) {
             return jdbc.sql("SELECT " + COLUMNS + " FROM common_code WHERE code_group = :g AND code = :c")
                     .param("g", group.name()).param("c", code.value())
-                    .query((rs, n) -> read(rs))
+                    .query((rs, _) -> read(rs))
                     .optional();
         }
         return catalog(group).entries().stream().filter(c -> Objects.equals(c.code(), code)).findFirst();
@@ -88,7 +92,7 @@ public class CommonCodeRepository {
     private CodeCatalog queryCatalog(CodeGroup group) {
         return new CodeCatalog(group, jdbc.sql("SELECT " + COLUMNS + " FROM common_code WHERE code_group = :g "
                 + "ORDER BY sort_order, code").param("g", group.name())
-                .query((rs, n) -> read(rs))
+                .query((rs, _) -> read(rs))
                 .list());
     }
 
@@ -98,7 +102,7 @@ public class CommonCodeRepository {
             grouped.put(g, new ArrayList<>());
         }
         List<CommonCode> all = jdbc.sql("SELECT " + COLUMNS + " FROM common_code "
-                + "ORDER BY code_group, sort_order, code").query((rs, n) -> read(rs)).list();
+                + "ORDER BY code_group, sort_order, code").query((rs, _) -> read(rs)).list();
         for (CommonCode code : all) {
             grouped.get(code.group()).add(code);
         }
@@ -118,7 +122,7 @@ public class CommonCodeRepository {
     public Optional<VersionedCode> findVersioned(CodeGroup group, CodeValue code) {
         return jdbc.sql("SELECT " + COLUMNS + ", version FROM common_code WHERE code_group = :g AND code = :c")
                 .param("g", group.name()).param("c", code.value())
-                .query((rs, n) -> new VersionedCode(read(rs), rs.getLong("version")))
+                .query((rs, _) -> new VersionedCode(read(rs), rs.getLong("version")))
                 .list().stream().findFirst();
     }
 
@@ -131,7 +135,7 @@ public class CommonCodeRepository {
     }
 
     private static CodeAttributes readAttributes(java.sql.ResultSet rs) throws java.sql.SQLException {
-        List<String> values = new ArrayList<>(CodeAttributeSlot.SLOTS);
+        List<@Nullable String> values = new ArrayList<>(CodeAttributeSlot.SLOTS);
         for (int slot = 1; slot <= CodeAttributeSlot.SLOTS; slot++) {
             values.add(rs.getString(CodeAttributeSlot.column(slot)));
         }
@@ -146,7 +150,7 @@ public class CommonCodeRepository {
         return bound;
     }
 
-    public void insert(CommonCode code) {
+    public void insert(@Valid CommonCode code) {
         cache.set(null);
         attributeParams(jdbc.sql("INSERT INTO common_code (" + COLUMNS + ") VALUES (:group, :code, :nameKo, :nameEn, "
                 + ":descKo, :descEn, :sortOrder, :state, :direction, :createdBy, " + ATTRIBUTE_PARAMS + ")"),
@@ -165,9 +169,9 @@ public class CommonCodeRepository {
     }
 
     /**
-     * The write of a relation holds the entry of its kind: raises the version of the entry, but only while it still has the
-     * direction that the caller read. The row is locked until the transaction ends, so a change of the direction (the
-     * conditional {@link #update}, which counts the stored relations first) waits for the relation to be committed, and a
+     * Holds the entry of the kind of a relation that is being stored: raises the version of the entry, but only while it still has
+     * the direction that the caller read. The row is locked until the transaction ends. So a change of the direction (the
+     * conditional {@link #update}, which counts the stored relations first) waits for the relation to be committed. A
      * relation is never stored under the direction that the entry had before a change that was committed first. False when the
      * entry has another direction now (or does not exist): nothing was written, and the caller sends its request again.
      */
@@ -186,7 +190,7 @@ public class CommonCodeRepository {
      * there first (or the entry does not exist), and nothing was written. The key and creator stay. Whether a direction may
      * change is the service's rule (see {@code CommonCodeService}).
      */
-    public boolean update(CommonCode code, long expectedVersion) {
+    public boolean update(@Valid CommonCode code, long expectedVersion) {
         cache.set(null);
         return attributeParams(jdbc.sql("UPDATE common_code SET name_ko = :nameKo, name_en = :nameEn, "
                 + "description_ko = :descKo, description_en = :descEn, sort_order = :sortOrder, state = :state, "

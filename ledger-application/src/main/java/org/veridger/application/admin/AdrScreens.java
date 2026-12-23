@@ -5,8 +5,8 @@ package org.veridger.application.admin;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
@@ -36,7 +36,8 @@ public class AdrScreens {
     public static final int CHAIN_NEAR = 2;
 
     /** The narrowing and the page of the list; blank values are absent, a blank status is the default (valid). */
-    public record AdrRequest(String project, String status, String query, int limit, String cursor) {
+    public record AdrRequest(@Nullable String project, @Nullable String status, @Nullable String query, int limit,
+            @Nullable String cursor) {
     }
 
     private final ChoiceLists choices;
@@ -75,12 +76,12 @@ public class AdrScreens {
     @Transactional
     public void changeStatus(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure) {
         failure.show(() -> withStatusPanel(adrs.detail(form.id()), form));
-        String key = form.operationKey() == null ? UUID.randomUUID().toString() : form.operationKey();
-        writes.change(owner, key, form.id(), form.version(), form.to(), form.reason());
+        writes.change(owner, FormOperationKey.required(form.operationKey()), form.id(), form.version(), form.to(),
+                form.reason());
     }
 
-    private PageModel withStatusPanel(AdrDetail adr, StatusForm refused) {
-        Map<String, Object> model = new LinkedHashMap<>();
+    private PageModel withStatusPanel(AdrDetail adr, @Nullable StatusForm refused) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("adr", adr);
         List<ChainEntry> near = adr.chain().entries().stream().filter(entry -> Math.abs(entry.depth()) <= CHAIN_NEAR)
                 .toList();
@@ -91,8 +92,8 @@ public class AdrScreens {
                 .toList();
         model.put("statusChoices", new ItemStatusService.Choices(HistoryEntity.ADR.token(), adr.id(), adr.status(),
                 adr.version(), targets, null));
-        model.put("statusOperationKey", refused != null && refused.operationKey() != null ? refused.operationKey()
-                : UUID.randomUUID().toString());
+        model.put("statusOperationKey", refused == null ? FormOperationKey.fresh()
+                : FormOperationKey.forForm(refused.operationKey()));
         if (refused != null) {
             model.put("statusForm", refused);
             model.put("statusFormFailed", true);

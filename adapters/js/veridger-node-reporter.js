@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use strict';
 
+const path = require('node:path');
 const manifest = require('./veridger-manifest.js');
-const discover = require('./veridger-js-discover.js');
-
-const DEFAULT_TOOL = 'veridger-node-reporter';
-const DEFAULT_FRAMEWORK = 'node-test';
+const { RunFailure, RunRecorder, durationOf, reporterSettings, writeRun } = require('./veridger-run-recorder.js');
 
 function classifyNodeError(details) {
   const err = details && details.error ? details.error : null;
@@ -18,7 +16,7 @@ function classifyNodeError(details) {
   const failureType = String(err.failureType || '');
   const msg = typeof cause.message === 'string' && cause.message.trim().length > 0
     ? cause.message
-    : (typeof err.message === 'string' ? err.message : String(err));
+    : manifest.errorText(err);
   if (failureType === 'hookFailed') {
     return { outcome: 'ERROR', message: msg };
   }
@@ -31,202 +29,127 @@ function classifyNodeError(details) {
   return { outcome: 'FAIL', message: msg };
 }
 
-/**
- * Creates a streaming accumulator for Node.js `node:test` reporter events.
- * Only tracks active nesting frames, discovered cases, and result folds — never buffers raw event streams.
- */
-function createNodeTestCollector(options) {
-  const opts = options || {};
-  const projectRoot = opts.projectRoot || process.env.VERIDGER_PROJECT_ROOT || process.cwd();
-  const framework = manifest.sanitizeFramework(opts.framework || process.env.VERIDGER_FRAMEWORK || DEFAULT_FRAMEWORK);
-  const defaultKind = manifest.normalizeCaseKind(
-    opts.defaultKind || process.env.VERIDGER_DEFAULT_KIND || manifest.DEFAULT_CASE_KIND
-  );
-  const cases = new Map();
-  const results = [];
-  const stacksByFile = new Map();
-  const fileMetaCache = new Map();
+/** The reason of a skipped test, or null when it ran: node:test gives a text or true, and an empty text is no mark. */
+function skipReason({ skip, todo }) {
+  if (!skip && !todo) {
+    return null;
+  }
+  return [skip, todo].find((text) => typeof text === 'string' && text.trim().length > 0) || (skip ? 'skipped' : 'todo');
+}
 
-  function getFileMeta(rawFile) {
-    if (typeof rawFile !== 'string' || rawFile.length === 0) {
-      return null;
-    }
-    let cached = fileMetaCache.get(rawFile);
-    if (cached === undefined) {
-      cached = discover.loadFileCaseMetadata(rawFile, { projectRoot, framework, defaultKind });
-      fileMetaCache.set(rawFile, cached);
-    }
-    return cached;
+/** One finished test as an attempt; node:test tries no test again. */
+function attemptOf(type, data) {
+  const durationMs = durationOf((data.details || {}).duration_ms);
+  const reason = skipReason(data);
+  if (reason !== null) {
+    return { outcome: 'SKIP', durationMs, message: reason };
+  }
+  return type === 'test:pass' ? { outcome: 'PASS', durationMs } : { ...classifyNodeError(data.details), durationMs };
+}
+
+/** Records the events of `node:test`: it keeps the open suites and the results, never the events. */
+class NodeTestCollector {
+  /** @param {RunRecorder} recorder */
+  constructor(recorder) {
+    this._recorder = recorder;
+    /** the open tests and suites of each file */
+    this._stacks = new Map();
+    this._hasFailed = false;
   }
 
-  function processEvent(event) {
-    if (!event || !event.data) {
-      return;
-    }
-    const type = event.type;
+  processEvent(event) {
+    const type = event && event.data ? event.type : null;
     if (type !== 'test:start' && type !== 'test:pass' && type !== 'test:fail') {
       return;
     }
-    const data = event.data;
-    const nesting = Number.isInteger(data.nesting) && data.nesting >= 0 ? data.nesting : 0;
-    const fileKey = typeof data.file === 'string' && data.file.length > 0 ? data.file : '<default>';
-    let activeStack = stacksByFile.get(fileKey);
-    if (!activeStack) {
-      activeStack = [];
-      stacksByFile.set(fileKey, activeStack);
+    const { data } = event;
+    const file = typeof data.file === 'string' && data.file.length > 0 ? data.file : null;
+    if (!this._stacks.has(file)) {
+      this._stacks.set(file, []);
     }
-
+    const open = this._stacks.get(file);
+    const nesting = Number.isInteger(data.nesting) && data.nesting >= 0 ? data.nesting : 0;
+    let frame = null;
+    while (open.length > nesting) {
+      frame = open.pop();
+    }
     if (type === 'test:start') {
-      while (activeStack.length > nesting) {
-        activeStack.pop();
+      if (open.length > 0) {
+        open[open.length - 1].hasChildren = true;
       }
-      if (activeStack.length > 0) {
-        activeStack[activeStack.length - 1].hasChildren = true;
-      }
-      activeStack.push({
-        name: typeof data.name === 'string' ? data.name.trim() : '',
-        file: data.file || null,
-        hasChildren: false,
-        hasFailedChild: false
-      });
+      open.push({ name: String(data.name), hasChildren: false, hasFailedChild: false });
       return;
     }
-
-    let frame = null;
-    while (activeStack.length > nesting) {
-      frame = activeStack.pop();
+    this._finish(type, data, file, [...open.map(({ name }) => name), String(data.name)], frame);
+    if (type === 'test:fail' && open.length > 0) {
+      open[open.length - 1].hasFailedChild = true;
     }
-    const isSuite = frame ? frame.hasChildren : false;
-    const details = data.details || {};
-    const failureType = details.error && typeof details.error === 'object' ? details.error.failureType : null;
-    const isHookFailure = type === 'test:fail' && failureType === 'hookFailed';
-    const hasFailedChild = frame ? frame.hasFailedChild : false;
-
-    if (type === 'test:fail' && activeStack.length > 0) {
-      activeStack[activeStack.length - 1].hasFailedChild = true;
-    }
-
-    if (isSuite) {
-      // Skip passing suites and suites whose failure is solely a rollup of already-recorded failing child tests.
-      // Never drop hook failures (after/before) or unexplained suite/file failures.
-      if (type === 'test:pass') {
-        return;
-      }
-      if (hasFailedChild && !isHookFailure) {
-        return;
-      }
-    }
-
-    const rawFile = data.file || (frame && frame.file) || null;
-    const relPath = manifest.sanitizePath(rawFile, projectRoot);
-    let rawTitle = typeof data.name === 'string' && data.name.trim().length > 0
-      ? data.name.trim()
-      : (frame && frame.name ? frame.name : 'unnamed');
-    if (nesting === 0 && rawFile && rawTitle === rawFile && relPath) {
-      rawTitle = relPath;
-    }
-    const ancestors = activeStack.map((f) => f.name).filter(Boolean);
-    const defaultFullName = manifest.normalizeDerivedTestRef([...ancestors, rawTitle].join(' '), relPath || 'node:test');
-    const fileMeta = getFileMeta(rawFile);
-    const sdkMeta = fileMeta ? fileMeta.get(defaultFullName) : null;
-    const testRef = sdkMeta && sdkMeta.testRef ? sdkMeta.testRef : defaultFullName;
-    const caseKind = manifest.normalizeCaseKind((sdkMeta && sdkMeta.kind) || defaultKind);
-    const title = (sdkMeta && sdkMeta.title) || rawTitle;
-    const purpose = (sdkMeta && sdkMeta.purpose) || title;
-    const tags = sdkMeta && Array.isArray(sdkMeta.tags) ? sdkMeta.tags : [];
-
-    const skipped = Boolean(data.skip) || Boolean(data.todo);
-    const durationMs = typeof details.duration_ms === 'number' && Number.isFinite(details.duration_ms) && details.duration_ms >= 0
-      ? details.duration_ms
-      : null;
-
-    if (!cases.has(testRef)) {
-      if (cases.size >= manifest.MAX_CASES) {
-        throw new Error(`test case count exceeds limit ${manifest.MAX_CASES}`);
-      }
-      cases.set(testRef, {
-        caseKind,
-        testRef,
-        title,
-        purpose,
-        preconditions: sdkMeta ? sdkMeta.preconditions : null,
-        steps: sdkMeta ? sdkMeta.steps : null,
-        expectedResult: sdkMeta ? sdkMeta.expectedResult : null,
-        priority: sdkMeta ? sdkMeta.priority : null,
-        framework,
-        path: relPath,
-        tags,
-        disabled: skipped
-      });
-    } else {
-      const existing = cases.get(testRef);
-      if (skipped) {
-        existing.disabled = true;
-      }
-      if (tags.length > 0) {
-        existing.tags = manifest.normalizeTags([...existing.tags, ...tags]);
-      }
-    }
-
-    // node:test has no retry mechanism: every completed test/hook is a distinct test execution.
-    // Never fold distinct tests sharing test_ref into flaky PASS; emit each result so failures
-    // are preserved and duplicate test_refs are caught by the server.
-    if (results.length >= manifest.MAX_CASES) {
-      throw new Error(`test result count exceeds limit ${manifest.MAX_CASES}`);
-    }
-    const fold = manifest.createFold(testRef);
-    if (skipped) {
-      const reason = typeof data.skip === 'string' ? data.skip
-        : (typeof data.todo === 'string' ? data.todo : (data.todo ? 'todo' : 'skipped'));
-      manifest.addAttemptToFold(fold, {
-        outcome: 'SKIP',
-        flaky: false,
-        attempts: 1,
-        durationMs,
-        message: reason
-      });
-    } else if (type === 'test:pass') {
-      manifest.addAttemptToFold(fold, {
-        outcome: 'PASS',
-        flaky: false,
-        attempts: 1,
-        durationMs,
-        message: null
-      });
-    } else {
-      const errInfo = classifyNodeError(details);
-      manifest.addAttemptToFold(fold, {
-        outcome: errInfo.outcome,
-        flaky: false,
-        attempts: 1,
-        durationMs,
-        message: errInfo.message
-      });
-    }
-    results.push(manifest.finalizeFold(fold));
   }
 
-  function finalize() {
-    return {
-      cases: Array.from(cases.values()),
-      results: results.slice()
-    };
+  /** Ends the run: a failure that reached no test is one of the whole run. */
+  finish() {
+    this._recorder.endRun(this._hasFailed ? { kind: RunFailure.OF_TESTS, message: 'the run failed outside its tests' } : null);
   }
 
-  return { processEvent, finalize };
+  _finish(type, data, file, titles, frame) {
+    const attempt = attemptOf(type, data);
+    this._hasFailed = this._hasFailed || (type === 'test:fail' && attempt.outcome !== 'SKIP');
+    const error = (data.details || {}).error;
+    const isHookFailure = type === 'test:fail' && Boolean(error) && error.failureType === 'hookFailed';
+    // a failure that a child explains is recorded there
+    const isExplained = type === 'test:pass' || (Boolean(frame) && frame.hasFailedChild && !isHookFailure);
+    if (file !== null && titles.length === 1 && path.resolve(titles[0]) === path.resolve(file)) {
+      // the entry of the file itself, which is no test: it fails when the file cannot be loaded
+      if (!isExplained) {
+        this._recorder.addFailureAround(file, [], attempt);
+      }
+      return;
+    }
+    const testTitles = this._titlesOfTest(file, titles);
+    const hasChildren = Boolean(frame) && frame.hasChildren;
+    // a suite whose hook failed may end before a test in it has started, and older versions of Node.js do not call it a suite
+    const { type: reportedType } = data.details || {};
+    const isSuite = reportedType === 'suite' || (reportedType === undefined && isHookFailure);
+    if (testTitles === null && (hasChildren || isSuite || this._recorder.declaresTestsIn(file, titles))) {
+      if (attempt.outcome === 'SKIP') {
+        this._recorder.addSkippedSuite(file, titles, attempt.message);
+      } else if (!isExplained) {
+        this._recorder.addFailureAround(file, titles, attempt);
+      }
+      return;
+    }
+    // a test with subtests has their results, and one of its own only when it failed by itself
+    if (!hasChildren || !isExplained) {
+      const entry = this._recorder.addTest(file, testTitles || titles, attempt.outcome === 'SKIP');
+      this._recorder.addRun(entry, titles, attempt);
+    }
+  }
+
+  /**
+   * The titles of the declared test that a result belongs to: its own, or the ones of the test around it, whose subtests the
+   * source does not declare as tests. Null when the source shows neither.
+   */
+  _titlesOfTest(file, titles) {
+    for (let length = titles.length; length > 0; length--) {
+      const around = titles.slice(0, length);
+      if (this._recorder.declared(file, around) !== null) {
+        return around;
+      }
+    }
+    return null;
+  }
 }
 
-/**
- * Processes an iterable of Node.js `node:test` reporter events into Veridger manifest cases and folded results.
- * Leaf tests emit cases and results; parent suites contribute only their title to nested leaf test references,
- * while hook failures and unexplained suite/file failures are preserved as failures.
- */
+/** Records an iterable of `node:test` reporter events; answers the recorder with its tests and results. */
 function collectNodeTestEvents(events, options) {
-  const collector = createNodeTestCollector(options);
+  const { projectRoot, framework } = reporterSettings(options, { tool: null, framework: 'node-test' });
+  const recorder = new RunRecorder(projectRoot || process.cwd(), framework);
+  const collector = new NodeTestCollector(recorder);
   for (const event of events) {
     collector.processEvent(event);
   }
-  return collector.finalize();
+  collector.finish();
+  return recorder;
 }
 
 /**
@@ -234,37 +157,22 @@ function collectNodeTestEvents(events, options) {
  * Dormant unless VERIDGER_MANIFEST_OUT or VERIDGER_RESULTS_OUT is configured. Zero network calls.
  */
 async function* veridgerNodeReporter(source) {
-  const manifestOut = process.env.VERIDGER_MANIFEST_OUT || null;
-  const resultsOut = process.env.VERIDGER_RESULTS_OUT || null;
-  const projectRoot = process.env.VERIDGER_PROJECT_ROOT || process.cwd();
-  const framework = manifest.sanitizeFramework(process.env.VERIDGER_FRAMEWORK || DEFAULT_FRAMEWORK);
-  const defaultKind = manifest.normalizeCaseKind(process.env.VERIDGER_DEFAULT_KIND || manifest.DEFAULT_CASE_KIND);
-  const collector = (manifestOut || resultsOut)
-    ? createNodeTestCollector({ projectRoot, framework, defaultKind })
-    : null;
-
+  const settings = reporterSettings(null, { tool: 'veridger-node-reporter', framework: 'node-test' });
+  const isEnabled = Boolean(settings.manifestOut || settings.resultsOut);
+  const recorder = new RunRecorder(settings.projectRoot || process.cwd(), settings.framework);
+  const collector = new NodeTestCollector(recorder);
   for await (const event of source) {
-    if (collector) {
+    if (isEnabled) {
       collector.processEvent(event);
     }
   }
-  if (!collector) {
-    return;
+  if (isEnabled) {
+    collector.finish();
+    writeRun(recorder, settings);
+    yield '';
   }
-  const { cases, results } = collector.finalize();
-  const header = manifest.formatHeaderLine(DEFAULT_TOOL, manifest.DEFAULT_TOOL_VERSION);
-  if (manifestOut) {
-    const lines = [header, ...cases.map((c) => manifest.formatCaseLine(c))];
-    manifest.writeNdjsonAtomically(manifestOut, lines);
-  }
-  if (resultsOut) {
-    const lines = [header, ...results.map((r) => manifest.formatResultLine(r))];
-    manifest.writeNdjsonAtomically(resultsOut, lines);
-  }
-  yield '';
 }
 
-veridgerNodeReporter.createNodeTestCollector = createNodeTestCollector;
 veridgerNodeReporter.collectNodeTestEvents = collectNodeTestEvents;
 
 module.exports = veridgerNodeReporter;

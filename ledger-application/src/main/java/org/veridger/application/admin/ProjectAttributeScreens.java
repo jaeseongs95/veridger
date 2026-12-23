@@ -5,6 +5,7 @@ package org.veridger.application.admin;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.AttributeFormat;
@@ -36,18 +37,19 @@ public class ProjectAttributeScreens {
     }
 
     /**
-     * Adds or changes one definition as the owner.
+     * Adds one definition as the owner, or changes one when the command has the version that was read.
      *
      * @param input the form as the person typed it, shown again by the page of a refusal
      * @param failure where the page of a refusal is registered
      */
-    public void define(DefinitionCommand command, OwnerIdentity actor, Object input, FailurePage<PageModel> failure) {
+    public void define(DefinitionCommand command, OwnerIdentity actor, @Nullable Object input,
+            FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(model(input)));
         attributes.define(command, actor);
     }
 
-    private Map<String, Object> model(Object form) {
-        Map<String, Object> model = new LinkedHashMap<>();
+    private Map<String, @Nullable Object> model(@Nullable Object form) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         List<ProjectAttrDef> definitions = attributes.definitions();
         model.put("definitions", definitions);
         model.put("flags", definitions.stream().filter(def -> def.type() == AttributeFormat.FLAG).toList());

@@ -30,7 +30,7 @@ public class LedgerAdrsTool implements ToolAdapter {
 
     @McpTool(name = "ledger_adrs", description = "tool.ledger_adrs", generateOutputSchema = true)
     public ReadOutputs.Items<AdrOutputs.AdrRow> adrs(
-            @McpToolParam(description = "param.adr_project", required = true) String project,
+            @McpToolParam(description = "param.adr_project") String project,
             @McpToolParam(description = "param.adr_status_filter", required = false)
             @Choice(from = AdrStatus.class, fixed = {AdrReadService.VALID, AdrReadService.ALL}) String status,
             @McpToolParam(description = "param.adr_query", required = false) String query,

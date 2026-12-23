@@ -3,8 +3,12 @@
 package org.veridger.cli;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Objects;
 
 /**
@@ -34,6 +38,21 @@ public final class TemporaryFile implements AutoCloseable {
 
     public Path path() {
         return path;
+    }
+
+    /**
+     * Writes all of {@code bytes} into the temporary file (which must exist; a link in its place is not followed) and forces
+     * them to the storage device, so that a following atomic move publishes complete contents.
+     */
+    public void writeDurably(byte[] bytes) throws IOException {
+        try (FileChannel channel = FileChannel.open(path, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+            ByteBuffer buffer = ByteBuffer.wrap(bytes);
+            long unwritten = buffer.remaining();
+            while (unwritten > 0) {
+                unwritten -= channel.write(buffer);
+            }
+            channel.force(true);
+        }
     }
 
     public void moved() {

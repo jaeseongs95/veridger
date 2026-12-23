@@ -3,11 +3,10 @@
 package org.veridger.cli.tests;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
+import org.veridger.cli.CliPaths;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.attachment.TestUploadClient;
@@ -27,27 +26,18 @@ final class TestStagingFile {
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
     private static final Pattern TICKET = Pattern.compile("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+");
     private static final int MAX_TICKET_LENGTH = 2048;
-    private static final long MAX_BYTES = 65_536;
+    private static final int MAX_BYTES = 65_536;
 
     private TestStagingFile() {
     }
 
     static TestUploadClient.Staging read(String raw, JsonMapper json) {
-        Path path;
-        try {
-            path = Path.of(raw).toAbsolutePath().normalize();
-        } catch (InvalidPathException invalid) {
-            throw new UsageException(ErrorCode.TESTS_STAGING_INVALID, invalid, raw);
-        }
+        Path path = CliPaths.input(raw, ErrorCode.TESTS_STAGING_INVALID);
         JsonNode root;
         try {
-            if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) > MAX_BYTES) {
-                throw new UsageException(ErrorCode.TESTS_STAGING_INVALID, path.toString());
-            }
-            String body = Files.readString(path);
-            root = json.readTree(body.startsWith("﻿") ? body.substring(1) : body);
+            root = json.readTree(CliPaths.readText(path, MAX_BYTES));
         } catch (IOException | JacksonException unreadable) {
-            throw new UsageException(ErrorCode.TESTS_STAGING_INVALID, path.toString());
+            throw new UsageException(ErrorCode.TESTS_STAGING_INVALID, unreadable, path.toString());
         }
         JsonNode upload = upload(root);
         String ingestId = text(upload, "ingest_id");
@@ -63,7 +53,7 @@ final class TestStagingFile {
     }
 
     /** The {@code upload} object of the answer, wherever it was saved from. */
-    private static JsonNode upload(JsonNode root) {
+    private static @Nullable JsonNode upload(@Nullable JsonNode root) {
         if (root == null || !root.isObject()) {
             return null;
         }
@@ -77,7 +67,7 @@ final class TestStagingFile {
         return root;
     }
 
-    private static String text(JsonNode node, String field) {
+    private static @Nullable String text(@Nullable JsonNode node, String field) {
         JsonNode value = node == null ? null : node.get(field);
         return value != null && value.isString() ? value.asString() : null;
     }

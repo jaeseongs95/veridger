@@ -30,15 +30,15 @@ import org.springframework.stereotype.Component;
  * is all the limit has to do: it makes guessing slower and costs the owner nothing but the same delay. (A token that the
  * owner chose by hand may be weaker, which is why the installer makes the admin token with {@code token-generate}.)
  *
- * <p>Why a delay of each check and no queue: a check beyond the budget waits by itself and is made after its delay. Serialising
+ * <p>Why a delay of each check and no queue: a check beyond the budget waits by itself and is made after its delay. Serializing
  * the checks beyond the budget would let a caller that keeps the queue full keep the owner's check waiting behind it for as long
  * as it sends, which is the denial of service that a lock was; so the limit stays a plain delay and the owner's check is never
  * behind another one.
  *
  * <p>Why this is ours (principle 2.1): Spring Security publishes authentication events
  * ({@code AuthenticationFailureBadCredentialsEvent} and the others) but has no lockout or throttle feature, see
- * https://docs.spring.io/spring-security/reference/servlet/authentication/events.html . The budget is one
- * {@link AtomicReference#updateAndGet} (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/atomic/AtomicReference.html).
+ * <a href="https://docs.spring.io/spring-security/reference/servlet/authentication/events.html">Authentication Events</a>.
+ * The budget is one {@link AtomicReference#updateAndGet}.
  * The check runs in {@link AdminTokenProvider} (every way of presenting the token: login form, bearer),
  * {@code EnrollmentTokenService} (the one-time code) and {@code PasskeyLoginGuard} (the passkey sign-in).
  */

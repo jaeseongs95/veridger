@@ -18,6 +18,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.annotation.spring.SyncMcpAnnotationProviders;
@@ -222,7 +223,7 @@ public class ToolCatalog implements SmartInitializingSingleton {
                 }).build();
     }
 
-    private static boolean hasHostAttestation(Map<String, Object> arguments) {
+    private static boolean hasHostAttestation(@Nullable Map<String, Object> arguments) {
         if (arguments == null) {
             return false;
         }
@@ -297,7 +298,7 @@ public class ToolCatalog implements SmartInitializingSingleton {
         return code.code().value() + " (" + code.nameEn() + ")" + directionNote(code);
     }
 
-    /** What the line of a relation kind ends with: the order of its two ends matters (a is the subject), or does not. */
+    /** What the line of a relation kind ends with: the order of its two ends matters (the first is the subject), or not. */
     private String directionNote(CommonCode code) {
         if (code.group() != CodeGroup.RELATION_KIND) {
             return "";

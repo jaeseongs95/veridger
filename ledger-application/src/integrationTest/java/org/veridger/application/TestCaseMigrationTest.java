@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.read.TestReadService;
+import org.veridger.application.read.TestReadService.CaseRow;
+import org.veridger.application.support.Expect;
+import org.veridger.application.support.Fields;
+import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.Parallel;
+import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestRuns;
+import org.veridger.application.write.BatchOpInput;
+import org.veridger.application.write.BatchService;
+import org.veridger.application.write.SaveCommand;
+import org.veridger.application.write.SaveService;
+import org.veridger.application.write.TestCaseMigration;
+import org.veridger.application.write.TestCaseMigration.MigrationCase;
+import org.veridger.application.write.TestCaseMigration.RenumberRequest;
+import org.veridger.application.write.TestCaseSaveCommand;
+import org.veridger.application.write.TestSyncService;
+import org.veridger.database.repository.HistoryRepository;
+import org.veridger.database.repository.TestCaseRepository;
+import org.veridger.database.repository.TestTagRepository;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.HistoryEntry;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
+import org.veridger.testing.TestOwners;
+
+/**
+ * The renumbering of the cases of an earlier release whose kind is not the one of their source: what the new number takes over, what
+ * stays with the old one, and that a request is carried out once and whole.
+ */
+@VeridgerKind("INT")
+@LedgerServiceTest
+class TestCaseMigrationTest {
+
+    private static final String MILESTONE = "15.1.0";
+    private static final String CLOSED = "15.0.0";
+
+    /** A case that has the test name of an earlier release, as an upgraded database holds it. */
+    private static String earlierCase(Scenario s, String testRef, String... milestones) {
+        String id = TestRuns.newCase(s, testRef, milestones).id();
+        s.ctx().jdbc().sql("UPDATE test_case SET test_ref = :ref, test_ref_hash = :hash, test_ref_key = :hash WHERE id = :id")
+                .param("ref", testRef).param("hash", "hash of " + testRef).param("id", id).update();
+        return id;
+    }
+
+    private static List<MigrationCase> renumber(Scenario s, RenumberRequest... requests) {
+        return s.bean(TestCaseMigration.class).renumber(s.projectId(), List.of(requests), TestOwners.OWNER);
+    }
+
+    private static CaseRow read(Scenario s, String caseId) {
+        return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
+                "case", caseId, null, null, null, null)).testCase());
+    }
+
+    private static TestReadService.View view(Scenario s, String view, @Nullable String id) {
+        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE, view, id, null,
+                null, null, null));
+    }
+
+    private static List<HistoryEntry> history(Scenario s, HistoryEntity entity, String id) {
+        return s.bean(HistoryRepository.class).findByEntityAndEntityIdOrderById(entity, id);
+    }
+
+    /** What a renumbering may change. */
+    private record State(List<MigrationCase> cases, long caseCount, long links, long history) {
+
+        private static State of(Scenario s) {
+            return new State(s.bean(TestCaseMigration.class).migrationCases(s.projectId()), s.testCaseCountInProject(),
+                    s.testCaseMilestoneCountInProject(), s.historyCount());
+        }
+    }
+
+    @Test
+    @DisplayName("the cases to move are the active ones that have a test name of an earlier release")
+    void theCasesToMove(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        String one = earlierCase(s, "org.shop.CartTest.adds()");
+        TestRuns.newCase(s, "by hand");
+        String retired = earlierCase(s, "org.shop.CartTest.gone()");
+        s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
+                retired, 0L, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null, null,
+                Scenario.REASON));
+
+        assertThat(s.bean(TestCaseMigration.class).migrationCases(s.projectId()))
+                .containsExactly(new MigrationCase(one, "org.shop.CartTest.adds()"));
+        Expect.fails(() -> s.bean(TestCaseMigration.class).migrationCases("no-such-project"), LookupCode.NOT_FOUND);
+    }
+
+    @Test
+    @DisplayName("a new number takes the content, the test name, the specifications, the open milestones, the scopes and the standing waiver; the old number is retired, points to the new one and keeps the closed milestone")
+    void whatTheNewNumberTakesOver(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        s.ensureMilestone(CLOSED);
+        String testRef = "org.shop.CartTest.adds()";
+        String old = earlierCase(s, testRef, MILESTONE, CLOSED);
+        s.bean(TestTagRepository.class).attach(List.of(
+                new TestTagRepository.CaseTag(s.projectId(), old, TestRuns.tag(s, "slow"))));
+        String other = TestRuns.newCase(s, "other", MILESTONE).id();
+        String specId = s.newSpec("the cart adds").id();
+        s.ctx().jdbc().sql("INSERT INTO test_case_spec (project_id, case_id, spec_id, linked_by, linked_at) "
+                + "VALUES (?, ?, ?, 'user:owner', CURRENT_TIMESTAMP)").params(s.projectId(), old, specId).update();
+        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+                Fields.of(s.taskFields("scoped work")), Scenario.REASON, MILESTONE)).id();
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+                TestRuns.rule(s, "task", task, null, "CASE", old), TestRuns.rule(s, "task", task, null, "CASE", other),
+                new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE, old, "NOT_RUN", null, null,
+                        "no machine for it yet")));
+        s.ctx().jdbc().sql("UPDATE milestone SET status = 'CLOSED' WHERE project_id = ? AND name = ?")
+                .params(s.projectId(), CLOSED).update();
+        CaseRow before = read(s, old);
+
+        List<MigrationCase> after = renumber(s, new RenumberRequest(old, "INT"));
+
+        String renumbered = s.code() + "-TC-INT-0001";
+        assertThat(after).containsExactly(new MigrationCase(renumbered, testRef));
+        CaseRow now = read(s, renumbered);
+        assertThat(now.kind()).isEqualTo("INT");
+        assertThat(List.of(now.title(), now.purpose(), now.state())).containsExactly(before.title(), before.purpose(), "ACTIVE");
+        assertThat(now.specIds()).containsExactly(specId);
+        CaseRow retired = read(s, old);
+        assertThat(retired.state()).isEqualTo("RETIRED");
+        assertThat(retired.specIds()).isEmpty();
+        assertThat(now.milestoneIds()).hasSize(1).doesNotContainAnyElementsOf(retired.milestoneIds());
+        assertThat(retired.milestoneIds()).hasSize(1);
+        assertThat(before.milestoneIds()).containsAll(now.milestoneIds()).containsAll(retired.milestoneIds());
+        assertThat(s.bean(TestCaseRepository.class).aliasesOf(s.projectId(), List.of(old)))
+                .containsExactly(Map.entry(old, renumbered));
+
+        assertThat(Objects.requireNonNull(view(s, "scope", task).scope()).selectors())
+                .extracting(TestReadService.SelectorRow::pattern).containsExactly(renumbered, other);
+        assertThat(view(s, "scope", task).gaps()).extracting(TestReadService.GapRow::caseId)
+                .containsExactlyInAnyOrder(renumbered, other);
+        assertThat(view(s, "waivers", null).waivers()).singleElement().satisfies(waiver -> {
+            assertThat(waiver.caseId()).isEqualTo(renumbered);
+            assertThat(waiver.state()).isEqualTo("REQUESTED");
+        });
+        assertThat(history(s, HistoryEntity.TEST_CASE, old)).extracting(HistoryEntry::op)
+                .endsWith(HistoryOp.EDIT, HistoryOp.UNLINK, HistoryOp.UNLINK);
+        assertThat(history(s, HistoryEntity.TEST_CASE, renumbered)).extracting(HistoryEntry::op)
+                .containsExactly(HistoryOp.CREATE, HistoryOp.LINK, HistoryOp.LINK);
+        assertThat(history(s, HistoryEntity.TEST_SCOPE, task).getLast().op()).isEqualTo(HistoryOp.EDIT);
+        assertThat(before.tags()).containsExactly("SLOW");
+        assertThat(now.tags()).as("the new number carries the tags").isEqualTo(before.tags());
+        assertThat(retired.tags()).as("the old number keeps them").isEqualTo(before.tags());
+    }
+
+    @Test
+    @DisplayName("the new numbers follow the order of the request in each kind, and the history has the rows case by case: each row is of the milestones that its case had when it was changed")
+    void theOrderOfTheNumbersAndTheHistory(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        s.ensureMilestone(CLOSED);
+        String one = earlierCase(s, "a::one", MILESTONE, CLOSED);
+        String two = earlierCase(s, "a::two", MILESTONE);
+        String three = earlierCase(s, "a::three");
+        String specId = s.newSpec("checked").id();
+        s.ctx().jdbc().sql("INSERT INTO test_case_spec (project_id, case_id, spec_id, linked_by, linked_at) "
+                + "VALUES (?, ?, ?, 'user:owner', CURRENT_TIMESTAMP)").params(s.projectId(), one, specId).update();
+        s.ctx().jdbc().sql("UPDATE milestone SET status = 'CLOSED' WHERE project_id = ? AND name = ?")
+                .params(s.projectId(), CLOSED).update();
+        long before = s.ctx().jdbc().sql("SELECT MAX(id) FROM history").query(Long.class).single();
+
+        renumber(s, new RenumberRequest(three, "INT"), new RenumberRequest(one, "E2E"), new RenumberRequest(two, "INT"));
+
+        String newThree = s.code() + "-TC-INT-0001";
+        String newOne = s.code() + "-TC-E2E-0001";
+        String newTwo = s.code() + "-TC-INT-0002";
+        assertThat(s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND state = 'ACTIVE' ORDER BY case_no")
+                .params(s.projectId()).query(String.class).list()).containsExactly(newThree, newOne, newTwo);
+        assertThat(s.ctx().jdbc().sql("SELECT h.entity_id || ' ' || h.op || ' ' || COALESCE((SELECT STRING_AGG(hm.milestone_name, "
+                + "',' ORDER BY hm.milestone_name) FROM history_milestone hm WHERE hm.history_id = h.id), '-') "
+                + "FROM history h WHERE h.project_id = ? AND h.id > ? ORDER BY h.id")
+                .params(s.projectId(), before).query(String.class).list()).containsExactly(
+                        three + " EDIT -", newThree + " CREATE -",
+                        one + " EDIT " + CLOSED + "," + MILESTONE, newOne + " CREATE -",
+                        one + " UNLINK " + MILESTONE, newOne + " LINK " + MILESTONE,
+                        one + " UNLINK " + CLOSED, newOne + " LINK " + MILESTONE,
+                        two + " EDIT " + MILESTONE, newTwo + " CREATE -",
+                        two + " UNLINK " + MILESTONE, newTwo + " LINK " + MILESTONE);
+    }
+
+    private static List<String> statementsOfRenumbering(Scenario s, String name, int count) {
+        RenumberRequest[] requests = IntStream.range(0, count)
+                .mapToObj(i -> new RenumberRequest(earlierCase(s, name + "::" + i, MILESTONE), "INT"))
+                .toArray(RenumberRequest[]::new);
+        s.ctx().spy().clear();
+        renumber(s, requests);
+        return s.ctx().spy().statements();
+    }
+
+    @Test
+    @DisplayName("the statements of a renumbering do not follow the number of its cases: the numbers of the cases and of the history are taken once")
+    void statementsDoNotFollowTheCases(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+
+        List<String> ofTwo = statementsOfRenumbering(s, "two", 2);
+        List<String> ofSix = statementsOfRenumbering(s, "six", 6);
+
+        for (List<String> statements : List.of(ofTwo, ofSix)) {
+            for (String numbers : List.of("UPDATE id_counter", "UPDATE test_case_seq", "UPDATE project SET next_tc_no")) {
+                assertThat(statements).filteredOn(sql -> sql.startsWith(numbers)).as(numbers).hasSize(1);
+            }
+        }
+        assertThat(ofSix).hasSameSizeAs(ofTwo);
+    }
+
+    @Test
+    @DisplayName("the same request again, and a case that has the kind already, change nothing and answer with the cases as they are")
+    void theSameRequestAgain(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        String old = earlierCase(s, "a::one", MILESTONE);
+        String right = earlierCase(s, "a::two", MILESTONE);
+        List<MigrationCase> first = renumber(s, new RenumberRequest(old, "INT"));
+        State done = State.of(s);
+
+        assertThat(renumber(s, new RenumberRequest(old, "INT"), new RenumberRequest(right, "UNIT"))).isEqualTo(first);
+        assertThat(State.of(s)).isEqualTo(done);
+    }
+
+    @Test
+    @DisplayName("two requests at the same time give each case one new number")
+    void twoRequestsAtOnce(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        String one = earlierCase(s, "a::one", MILESTONE);
+        String two = earlierCase(s, "a::two", MILESTONE);
+        RenumberRequest[] request = {new RenumberRequest(one, "INT"), new RenumberRequest(two, "INT")};
+
+        List<Parallel.Outcome<List<MigrationCase>>> outcomes = Parallel.all(List.of(() -> renumber(s, request),
+                () -> renumber(s, request)));
+
+        List<MigrationCase> expected = List.of(new MigrationCase(s.code() + "-TC-INT-0001", "a::one"),
+                new MigrationCase(s.code() + "-TC-INT-0002", "a::two"));
+        assertThat(outcomes).allSatisfy(outcome -> assertThat(outcome.value()).isEqualTo(expected));
+        assertThat(s.testCaseCountInProject()).isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("one request that cannot be carried out refuses all of them: a case of another project, one that is retired or listed twice, a kind that is not active")
+    void allOrNothing(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        String good = earlierCase(s, "a::good", MILESTONE);
+        String old = earlierCase(s, "a::old", MILESTONE);
+        renumber(s, new RenumberRequest(old, "INT"));
+        String foreign = TestRuns.caseOfAnotherProject(s);
+        State before = State.of(s);
+        RenumberRequest first = new RenumberRequest(good, "INT");
+
+        assertThat(Expect.failure(() -> renumber(s, first, new RenumberRequest(foreign, "INT")), LookupCode.NOT_FOUND).args())
+                .containsExactly("test_case", foreign);
+        ValidationIssue retired = Expect.firstIssue(Expect.failure(() -> renumber(s, first, new RenumberRequest(old, "E2E")),
+                ValidationCode.VALIDATION_FAILED));
+        assertThat(retired.path()).isEqualTo("cases[1].case_id");
+        assertThat(retired.reason()).isEqualTo(ValidationReason.TEST_CASES_RETIRED);
+        Expect.refused(() -> renumber(s, first, first), "cases", ValidationReason.LISTED_TWICE, first.caseId());
+        assertThat(Expect.firstIssue(Expect.failure(() -> renumber(s, first, new RenumberRequest(good, "NOPE")),
+                ValidationCode.CODE_INVALID)).path()).isEqualTo("cases[1].kind");
+
+        assertThat(State.of(s)).isEqualTo(before);
+    }
+}

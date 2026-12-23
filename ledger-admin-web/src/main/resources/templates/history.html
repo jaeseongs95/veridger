@@ -1,6 +1,20 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{history.title})}"></head>
+<!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="createdSort" type="org.veridger.admin.console.ListDateFilter.SortLink"*/-->
+<!--/*@thymesVar id="defaultPeriod" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="entities" type="org.veridger.domain.rule.HistoryEntity[]"*/-->
+<!--/*@thymesVar id="filter" type="org.veridger.admin.console.HistoryController.HistoryFilter"*/-->
+<!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="itemMilestones" type="java.util.Map<java.lang.Long,java.util.List<java.lang.String>>"*/-->
+<!--/*@thymesVar id="itemProjects" type="java.util.Map<java.lang.Long,java.lang.String>"*/-->
+<!--/*@thymesVar id="ops" type="org.veridger.domain.rule.HistoryOp[]"*/-->
+<!--/*@thymesVar id="page" type="org.veridger.application.read.Page<org.veridger.application.read.HistoryService.HistoryView>"*/-->
+<!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
+<head th:replace="~{fragments :: head(#{history.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('history')}"></th:block>
 <main id="main" class="record-page">
@@ -18,10 +32,10 @@
           <option value="" th:text="#{common.allProjects}">All projects</option>
           <option th:if="${filter.project() != null and !filter.project().isBlank() and !choice.listed()}"
                   th:value="${filter.project()}"
-                  th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${projectNames.getOrDefault(filter.project(), choice.selectedLabel())}"
+                  th:text="${choice.selectedInactive()} ? (${choice.selectedLabel()} + ' (' + #{projects.inactive} + ')') : ${projectNames.getOrDefault(filter.project(), choice.selectedLabel())}"
                   selected>p1</option>
           <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                  th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
+                  th:text="${p.defaultProject()} ? (${p.displayName()} + ' (' + #{overview.defaultTag} + ')') : ${p.displayName()}"
                   th:selected="${p.id() == filter.project()}">p1</option>
         </select>
       </div>
@@ -64,7 +78,8 @@
     </div>
   </form>
 
-  <p th:replace="~{fragments :: listTotals(${page})}"></p>
+  <p th:if="${defaultPeriod}" class="hint" th:text="#{history.period.default}">Only the last 7 days are shown.</p>
+  <p th:replace="~{fragments :: listTotals(page=${page})}"></p>
   <div th:if="${!#lists.isEmpty(page.items())}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{history.title}">
     <table class="history-table adaptive-table" role="table">
       <caption class="sr-only" th:text="#{history.title}">History</caption>
@@ -75,13 +90,14 @@
           <th scope="col" role="columnheader" class="col-p1" th:text="#{history.reason}">Reason</th>
           <th scope="col" role="columnheader" class="col-p2" th:text="#{history.author}">Author</th>
           <th scope="col" role="columnheader" class="col-p2" th:text="#{common.project}">Project</th>
-          <th th:replace="~{fragments :: dateHeader(#{col.created}, ${createdSort})}">Registered</th>
+          <th th:replace="~{fragments :: dateHeader(label=#{col.created}, dateSort=${createdSort})}">Registered</th>
           <th scope="col" role="columnheader" class="col-p3" th:text="#{history.changes}">Changes</th>
         </tr>
       </thead>
       <tbody role="rowgroup">
         <th:block th:each="h : ${page.items()}">
-          <tr role="row" th:with="targetHref=${@links.historyItemHref(h.entity(), h.entityId())}, pid=${itemProjects[h.id()]}">
+          <!--/*@thymesVar id="h" type="org.veridger.application.read.HistoryService.HistoryView"*/-->
+          <tr role="row" th:with="targetHref=${@links.historyItemHref(h.entity(), h.entityId(), h.ownerKey())}, pid=${itemProjects[h.id()]}">
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{history.target}">Target</span>
               <span class="cell-target">
@@ -92,7 +108,7 @@
                 <span class="attachment-actions" th:if="${h.attachmentId() != null}">
                   <button type="button" class="ghost attachment-action"
                           th:attr="data-attachment-url=@{/attachments/{id}/details(id=${h.attachmentId()}, preview=false)},
-                                   aria-label=#{history.attachment.download},title=#{history.attachment.download}">
+                                   aria-label=|#{history.attachment.download}: ${h.entityId()}|,title=#{history.attachment.download}">
                     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                       <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
                     </svg>
@@ -100,7 +116,7 @@
                   <button type="button" class="ghost attachment-action" data-attachment-details
                           aria-haspopup="dialog" aria-controls="modal-history-attachment"
                           th:attr="data-attachment-url=@{/attachments/{id}/details(id=${h.attachmentId()})},
-                                   aria-label=#{history.attachment.details},title=#{history.attachment.details}">
+                                   aria-label=|#{history.attachment.details}: ${h.entityId()}|,title=#{history.attachment.details}">
                     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                       <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/>
                       <circle cx="12" cy="12" r="2.5"/>
@@ -114,10 +130,10 @@
               <div>
                 <div th:text="${@labels.historyOp(h.op())}">Create</div>
                 <div class="state-transition" th:if="${h.fromState() != null or h.toState() != null}">
-                  <span th:if="${h.fromState() != null}" th:class="'badge badge-' + ${h.fromState()}"
+                  <span th:if="${h.fromState() != null}" class="badge" th:data-state="${h.fromState()}"
                         th:text="${@labels.historyState(h.entity(), h.fromState())}">Open</span>
                   <span aria-hidden="true">&#8594;</span>
-                  <span th:if="${h.toState() != null}" th:class="'badge badge-' + ${h.toState()}"
+                  <span th:if="${h.toState() != null}" class="badge" th:data-state="${h.toState()}"
                         th:text="${@labels.historyState(h.entity(), h.toState())}">Resolved</span>
                 </div>
               </div>
@@ -136,10 +152,12 @@
                 <a th:if="${pid != null}" th:href="@{/history(project=${pid})}"
                    th:text="${projectNames[pid] != null ? projectNames[pid] : pid}">Project</a>
                 <span th:unless="${pid != null}" class="muted" th:text="#{common.noneValue}">—</span>
-                <div class="version-tags" th:if="${itemMilestones[h.id()] != null and !#lists.isEmpty(itemMilestones[h.id()])}"
-                     th:title="#{history.milestone.help}" th:attr="aria-label=#{history.milestone.help}">
-                  <span th:each="m : ${itemMilestones[h.id()]}" class="version-tag" th:text="${m}">1.0.0</span>
-                </div>
+                <th:block th:if="${itemMilestones[h.id()] != null and !#lists.isEmpty(itemMilestones[h.id()])}">
+                  <span class="hint" th:text="#{history.milestone.recorded}">Milestones at the time</span>
+                  <div class="version-tags">
+                    <span th:each="m : ${itemMilestones[h.id()]}" class="version-tag" th:text="${m}">1.0.0</span>
+                  </div>
+                </th:block>
               </div>
             </td>
             <td class="cell-time col-p3" role="cell"><span class="cell-label" th:text="#{col.created}">Registered</span><time th:replace="~{fragments :: time(${h.at()})}">t</time></td>
@@ -163,7 +181,7 @@
     </table>
   </div>
   <th:block th:if="${#lists.isEmpty(page.items())}"><th:block th:replace="~{fragments :: emptyState(${hasFilters}, ${resetHref})}"></th:block></th:block>
-  <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+  <nav th:replace="~{fragments :: pager(pages=${paging})}"></nav>
 
   <dialog id="modal-history-attachment" class="modal-dialog modal-dialog-wide"
           aria-labelledby="history-attachment-title"

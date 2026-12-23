@@ -3,6 +3,7 @@
 package org.veridger.application.admin;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What the grants list narrows the sessions by. Every field is optional: a {@code null} text or list narrows nothing. A
@@ -16,14 +17,14 @@ import java.util.List;
  * @param grantScopes the stored names of the scopes a live grant must hold
  * @param status      what the live grants of the session must be ({@code null}: anything)
  */
-public record SessionListFilter(String search, String host, List<String> projects, List<String> grantScopes,
-        SessionListStatus status) {
+public record SessionListFilter(@Nullable String search, @Nullable String host, @Nullable List<String> projects,
+        @Nullable List<String> grantScopes, @Nullable SessionListStatus status) {
 
     /** No narrowing at all: every listed session. */
     public static final SessionListFilter ALL = new SessionListFilter(null, null, null, null, null);
 
     /** The same narrowing in {@code wanted} status. */
-    public SessionListFilter withStatus(SessionListStatus wanted) {
+    public SessionListFilter withStatus(@Nullable SessionListStatus wanted) {
         return new SessionListFilter(search, host, projects, grantScopes, wanted);
     }
 }

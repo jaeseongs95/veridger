@@ -3,17 +3,18 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.application.admin.ListScreens;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /** The tasks and the milestone criteria of a project (filtered, paged) and the detail of a task. */
@@ -21,8 +22,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class TasksController {
 
     /** The filters and the paging position of the task list. */
-    public record TaskFilter(String project, String state, String owner, String attention, String milestone, Integer limit,
-            String cursor, String back) {
+    public record TaskFilter(@Nullable String project, @Nullable String state, @Nullable String owner, @Nullable String attention, @Nullable String milestone, @Nullable Integer limit,
+            @Nullable String cursor, @Nullable String back) {
 
         /** The narrowing and the page the screen is asked for. */
         ListScreens.TaskRequest request() {
@@ -32,8 +33,8 @@ public class TasksController {
     }
 
     /** The filters and the paging position of the milestone criteria list. */
-    public record CriterionFilter(String project, String state, String milestone, Integer limit, String cursor,
-            String back, Boolean archived) {
+    public record CriterionFilter(@Nullable String project, @Nullable String state, @Nullable String milestone, @Nullable Integer limit, @Nullable String cursor,
+            @Nullable String back, @Nullable Boolean archived) {
         public boolean showsArchived() {
             return Boolean.TRUE.equals(archived);
         }
@@ -58,10 +59,8 @@ public class TasksController {
     }
 
     @GetMapping("/tasks")
-    String tasks(@ModelAttribute("filter") TaskFilter filter, @ModelAttribute("dates") ListDateFilter dates,
-            Model model) {
-        pages.fill(model, listPages.tasks(filter, dates, lists.tasks(filter.request(), dates.query(false))));
-        return "tasks";
+    ModelAndView tasks(@ModelAttribute("filter") TaskFilter filter, @ModelAttribute("dates") ListDateFilter dates) {
+        return pages.page("tasks", listPages.tasks(filter, dates, lists.tasks(filter.request(), dates.query(false))));
     }
 
     /**
@@ -70,9 +69,8 @@ public class TasksController {
      * refuses an encoded slash.
      */
     @GetMapping("/tasks/detail")
-    String task(@RequestParam("id") String id, Model model) {
-        pages.fill(model, details.task(id));
-        return "task";
+    ModelAndView task(@RequestParam("id") String id) {
+        return pages.page("task", details.task(id));
     }
 
     /** The owner moves the task to another state; a refusal shows the page again with the reason. */
@@ -83,12 +81,11 @@ public class TasksController {
             @RequestParam(required = false) String verificationWaivedReason,
             @RequestParam(required = false) String testsWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        FlashKeys.afterOwnerStatusChange(flash, details.changeTaskStatus(owner,
+        flash.addAttribute("id", id);
+        return FlashKeys.afterOwnerStatusChange(flash, details.changeTaskStatus(owner,
                 new StatusForm(HistoryEntity.TASK, id, version, to, reason, operationKey, verificationWaivedReason,
                         testsWaivedReason),
-                pages.failure(request, "task")));
-        flash.addAttribute("id", id);
-        return "redirect:/tasks/detail";
+                pages.failure(request, "task", Pages.REASON_INPUTS)), "/tasks/detail");
     }
 
     @PostMapping("/tasks/milestones")
@@ -96,16 +93,15 @@ public class TasksController {
             @RequestParam(defaultValue = "false") boolean remove, HttpServletRequest request,
             RedirectAttributes flash) {
         details.changeTaskMilestone(id, name, remove, pages.failure(request, "task"));
-        flash.addFlashAttribute("flashKey", "milestones.itemLinkSaved");
         flash.addAttribute("id", id);
-        return "redirect:/tasks/detail#project-milestones";
+        return FlashKeys.redirect(flash, "milestones.itemLinkSaved", "/tasks/detail#project-milestones");
     }
 
     @GetMapping("/criteria")
-    String criteria(@ModelAttribute("filter") CriterionFilter filter, @ModelAttribute("dates") ListDateFilter dates,
-            Model model) {
-        pages.fill(model, listPages.criteria(filter, dates, lists.criteria(filter.request(), dates.query(false))));
-        return "criteria";
+    ModelAndView criteria(@ModelAttribute("filter") CriterionFilter filter,
+            @ModelAttribute("dates") ListDateFilter dates) {
+        return pages.page("criteria",
+                listPages.criteria(filter, dates, lists.criteria(filter.request(), dates.query(false))));
     }
 
     /**
@@ -113,9 +109,8 @@ public class TasksController {
      * {@code /}, {@code #}, {@code ?}, or {@code :} round-trip cleanly.
      */
     @GetMapping("/criteria/detail")
-    String criterion(@RequestParam("id") String id, Model model) {
-        pages.fill(model, details.criterion(id));
-        return "criterion";
+    ModelAndView criterion(@RequestParam("id") String id) {
+        return pages.page("criterion", details.criterion(id));
     }
 
     /** The owner moves the release gate to another state; a refusal shows the page again with the reason. */
@@ -126,9 +121,8 @@ public class TasksController {
             RedirectAttributes flash) {
         details.changeCriterionStatus(owner, new StatusForm(HistoryEntity.CRITERION, id, version, to, reason,
                 operationKey),
-                pages.failure(request, "criterion"));
-        flash.addFlashAttribute("flashKey", "status.changed");
+                pages.failure(request, "criterion", Pages.REASON_INPUTS));
         flash.addAttribute("id", id);
-        return "redirect:/criteria/detail";
+        return FlashKeys.redirect(flash, "status.changed", "/criteria/detail");
     }
 }

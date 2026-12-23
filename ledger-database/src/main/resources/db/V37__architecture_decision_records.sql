@@ -1,11 +1,13 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
--- Architecture decision records (ADR): a record kind of its own beside issues, specifications and tasks. The server issues
--- the id <PROJECT_CODE>-ADR-NNNN from project.next_adr_no. A record is PROPOSED, then ACCEPTED or REJECTED; an ACCEPTED
--- record ends SUPERSEDED (by a later record of the same project, superseded_by) or DEPRECATED. The text of a decided record
--- never changes; the application refuses it. The links to issues, specifications and tasks are rows of adr_link, the links
--- to milestones are rows of milestone_item (kind adr).
--- The shared CHECK lists below are written in full, with the values that earlier files of this release added.
+-- Architecture decision records (ADRs) are a record kind alongside issues, specifications, and tasks.
+-- The server issues the ID <PROJECT_CODE>-ADR-NNNN from project.next_adr_no.
+-- A record starts as PROPOSED, then becomes ACCEPTED or REJECTED.
+-- An ACCEPTED record can end as SUPERSEDED (by a later record in the same project, superseded_by) or DEPRECATED.
+-- The text of a decided record never changes, and the application refuses edits to it.
+-- Links to issues, specifications, and tasks are rows of adr_link.
+-- Links to milestones are rows of milestone_item (kind adr).
+-- The shared CHECK constraints below are written in full with values added by earlier files in this release.
 
 ALTER TABLE project ADD COLUMN next_adr_no BIGINT DEFAULT 0 NOT NULL;
 

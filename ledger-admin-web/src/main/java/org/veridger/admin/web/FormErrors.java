@@ -8,7 +8,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.veridger.application.validation.ViolationTranslator;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -17,22 +16,20 @@ import org.veridger.domain.value.Token;
 import org.springframework.stereotype.Component;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
+import org.veridger.database.validation.ViolationTranslator;
 
 /**
  * Turns what the binding of a form found wrong (a constraint of the form record that is violated, a field that cannot be
- * read as its type) into the one failure of the ledger for invalid input, {@code VALIDATION_FAILED} with an issue per
- * field, which the error advice renders. A controller method takes the form with its {@code BindingResult} and calls
+ * read as its type) into the one failure of the ledger for invalid input. That is {@code VALIDATION_FAILED} with an issue
+ * per field, and the error advice renders it. A controller method takes the form with its {@code BindingResult} and calls
  * {@link #raiseIfAny} where the order of its checks wants the failure: Spring's own failure of a form (a
  * {@code MethodArgumentNotValidException}) would be answered as a plain 400 without the path of the field.
  *
- * <p>The constraints of the form records use the message template of the reason ({@link #REQUIRED}); the sentence comes
+ * <p>The constraints of the form records use the message template of the reason ({@code {reason.REQUIRED}}); the sentence comes
  * from the reason bundles, as for every other failure of input, and the path is the wire name of the field.
  */
 @Component
 public class FormErrors {
-
-    /** The message template of a required field: the reason REQUIRED. */
-    public static final String REQUIRED = "{reason.REQUIRED}";
 
     /**
      * The failure that {@link #raiseIfAny} raises, kept to be raised later: a handler gives it to the page of its refusal (see

@@ -15,21 +15,18 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
-import org.veridger.application.json.LedgerJson;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.database.repository.CommonCodeRepository;
-import org.veridger.database.repository.DeliverableRepository;
-import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
-import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.LinkRepository;
-import org.veridger.database.repository.MergeChainRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
@@ -48,6 +45,7 @@ import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 
+@VeridgerKind("UNIT")
 class CriterionProjectPinRaceTest {
 
     private static final ProjectId P1 = ProjectId.of("proj-a");
@@ -63,6 +61,7 @@ class CriterionProjectPinRaceTest {
             CRITERION_ID, P1, "ms-1", "Release", "G-1", "Gate text", CriterionState.PLANNED, 1L,
             AuthorId.of("claude:race-test"), null);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0505")
     @Test
     @DisplayName("TransitionOperation pins Tier-1 project before Tier-5 criterion and rejects concurrent project move")
     void transitionPinsProjectFirstAndRejectsConcurrentMove() {
@@ -72,11 +71,9 @@ class CriterionProjectPinRaceTest {
 
         TransitionOperation op = new TransitionOperation(
                 mock(WriteGate.class), mock(ReceiptService.class), rows,
-                mock(DeliverableRepository.class), mock(IssueCaseRepository.class), mock(MergeChainRepository.class),
-                mock(MilestoneRepository.class), mock(HistoryRepository.class), mock(HistoryQueryRepository.class),
-                mock(HistoryWriter.class), mock(LedgerJson.class), mock(AttachmentLinks.class),
-                mock(ReviewReversals.class), mock(VerificationGate.class), mock(TestGate.class),
-                mock(WorkRuleCheckGate.class),
+                mock(MilestoneRepository.class), mock(HistoryRepository.class), mock(HistoryWriter.class),
+                mock(AttachmentLinks.class), mock(ReviewReversals.class), mock(WorkParticipants.class),
+                mock(VerificationGate.class), mock(TestGate.class), mock(WorkRuleCheckGate.class),
                 Clock.fixed(Instant.parse("2026-12-04T00:00:00Z"), ZoneOffset.UTC));
 
         var prepared = op.prepare(new TransitionCommand(
@@ -92,6 +89,7 @@ class CriterionProjectPinRaceTest {
         order.verify(rows).pinCriterion(CRITERION_ID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0504")
     @Test
     @DisplayName("LinkOperation pins Tier-1 project before Tier-3/4/5 entities and rejects concurrent criterion move")
     void linkPinsProjectFirstAndRejectsConcurrentMove() {
@@ -107,9 +105,10 @@ class CriterionProjectPinRaceTest {
                 mock(org.veridger.database.repository.WorkRuleReadRepository.class),
                 mock(org.veridger.application.workrule.WorkRuleAckGate.class),
                 mock(HistoryRepository.class), mock(HistoryWriter.class),
-                mock(TestCaseRepository.class), mock(TestRunRepository.class), mock(TestWaiverRepository.class),
+                mock(TestCaseRepository.class), mock(TestCaseSpecs.class), mock(TestRunRepository.class),
+                mock(TestWaiverRepository.class),
                 mock(TestMilestonePin.class), mock(TestMilestones.class), mock(TestScopes.class),
-                mock(TestStandings.class), mock(ProjectAttributeService.class),
+                mock(TestTags.class), mock(TestStandings.class), mock(ProjectAttributeService.class),
                 Clock.fixed(Instant.parse("2026-12-04T00:00:00Z"), ZoneOffset.UTC));
 
         var specPrepared = op.prepare(new LinkCommand(

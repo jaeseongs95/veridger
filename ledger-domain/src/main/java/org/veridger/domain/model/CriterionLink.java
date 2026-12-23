@@ -2,8 +2,10 @@
 
 package org.veridger.domain.model;
 
+import java.util.List;
 import java.util.Objects;
-import org.veridger.domain.error.ValidationException;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.LinkKind;
@@ -17,29 +19,36 @@ import org.springframework.data.annotation.CreatedBy;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.InsertOnlyProperty;
 import org.springframework.data.relational.core.mapping.Table;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 
 /**
  * Link between a milestone criterion and exactly one target entity: a task, an issue, or a spec
  * ({@code criterion_link}).
  */
 @Table("criterion_link")
-public record CriterionLink(@Id String linkKey, CriterionId criterionId, TaskId taskId, IssueId issueId,
-        SpecId specId, @CreatedBy @InsertOnlyProperty ActorId createdBy) implements Link {
+public record CriterionLink(@Id String linkKey, CriterionId criterionId, @Nullable TaskId taskId,
+        @Nullable IssueId issueId, @Nullable SpecId specId, @CreatedBy @InsertOnlyProperty @Nullable ActorId createdBy)
+        implements Link, SelfConsistent {
 
     public CriterionLink {
         Objects.requireNonNull(criterionId);
-        int set = (taskId != null ? 1 : 0) + (issueId != null ? 1 : 0) + (specId != null ? 1 : 0);
-        if (set != 1) {
-            throw ValidationException.invalid("target", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "task_id",
-                    "issue_id / spec_id");
-        }
+    }
+
+    @Override
+    public List<ValidationIssue> inconsistencies() {
+        return new Inconsistencies()
+                .when(Stream.of(taskId, issueId, specId).filter(Objects::nonNull).count() != 1, "target",
+                        ValidationReason.MUST_BE_EXACTLY_ONE_OF, "task_id", "issue_id / spec_id")
+                .list();
     }
 
     public static CriterionLink toTask(CriterionId criterionId, TaskId taskId) {
         return toTask(criterionId, taskId, null);
     }
 
-    public static CriterionLink toTask(CriterionId criterionId, TaskId taskId, ActorId createdBy) {
+    public static CriterionLink toTask(CriterionId criterionId, TaskId taskId, @Nullable ActorId createdBy) {
         Objects.requireNonNull(taskId);
         return new CriterionLink(key("T", criterionId, taskId.value()), criterionId, taskId, null, null, createdBy);
     }
@@ -48,7 +57,7 @@ public record CriterionLink(@Id String linkKey, CriterionId criterionId, TaskId 
         return toIssue(criterionId, issueId, null);
     }
 
-    public static CriterionLink toIssue(CriterionId criterionId, IssueId issueId, ActorId createdBy) {
+    public static CriterionLink toIssue(CriterionId criterionId, IssueId issueId, @Nullable ActorId createdBy) {
         Objects.requireNonNull(issueId);
         return new CriterionLink(key("I", criterionId, issueId.value()), criterionId, null, issueId, null, createdBy);
     }
@@ -57,7 +66,7 @@ public record CriterionLink(@Id String linkKey, CriterionId criterionId, TaskId 
         return toSpec(criterionId, specId, null);
     }
 
-    public static CriterionLink toSpec(CriterionId criterionId, SpecId specId, ActorId createdBy) {
+    public static CriterionLink toSpec(CriterionId criterionId, SpecId specId, @Nullable ActorId createdBy) {
         Objects.requireNonNull(specId);
         return new CriterionLink(key("S", criterionId, specId.value()), criterionId, null, null, specId, createdBy);
     }
@@ -67,7 +76,6 @@ public record CriterionLink(@Id String linkKey, CriterionId criterionId, TaskId 
         return marker + ":" + critKey.length() + ":" + critKey + ":" + EntityId.key(targetId);
     }
 
-    @Override
     public LinkKind kind() {
         if (taskId != null) {
             return LinkKind.CRITERION_TASK;
@@ -78,16 +86,5 @@ public record CriterionLink(@Id String linkKey, CriterionId criterionId, TaskId 
     @Override
     public HistoryEntity historyEntity() {
         return HistoryEntity.CRITERION_LINK;
-    }
-
-    @Override
-    public String historyId() {
-        String target = taskId != null ? taskId.value() : (issueId != null ? issueId.value() : specId.value());
-        return criterionId.value() + "|" + target;
-    }
-
-    @Override
-    public String historyOwner() {
-        return criterionId.value();
     }
 }

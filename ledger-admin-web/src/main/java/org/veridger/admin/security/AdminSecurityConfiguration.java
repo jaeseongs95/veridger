@@ -4,7 +4,8 @@ package org.veridger.admin.security;
 
 import jakarta.servlet.DispatcherType;
 import java.util.List;
-import java.util.Set;
+import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
+import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
@@ -18,6 +19,7 @@ import org.veridger.admin.reauth.OidcReauthSupport;
 import org.veridger.admin.session.AdminSessionContextRepository;
 import org.veridger.admin.session.AdminSessionFilter;
 import org.veridger.admin.session.AdminSessionLogoutHandler;
+import org.veridger.admin.web.BrowserNavigation;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.springframework.beans.factory.ObjectProvider;
@@ -30,7 +32,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.ObjectPostProcessor;
@@ -38,9 +39,12 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.web.webauthn.authentication.WebAuthnAuthenticationFilter;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.OAuth2LoginAuthenticationFilter;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.security.web.RedirectStrategy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.logout.LogoutFilter;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
@@ -51,7 +55,6 @@ import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWrite
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
-import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestHeaderRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
@@ -77,9 +80,6 @@ public class AdminSecurityConfiguration {
 
     /** How long the sign-in with a one-time code lasts: the time to register a passkey. */
     private static final int ENROLLMENT_SECONDS = 900;
-
-    /** Session attribute recording the UTC {@link java.time.Instant} of the latest explicit owner re-authentication. */
-    public static final String REAUTH_AT_ATTR = "veridger.reauth.at";
 
     /**
      * No inline script or style: the pages load their script and style from the application itself. Nobody may frame the
@@ -109,7 +109,7 @@ public class AdminSecurityConfiguration {
     @Bean
     RequestRejectedHandler requestRejectedHandler(AllowedHosts hosts,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver) {
-        return (request, response, rejected) -> resolver.resolveException(request, response, null,
+        return (request, response, _) -> resolver.resolveException(request, response, null,
                 hosts.allows(request.getServerName()) ? new ErrorResponseException(HttpStatus.BAD_REQUEST)
                         : new AdminException(AdminCode.DNS_REBINDING_BLOCKED, List.of()));
     }
@@ -122,7 +122,7 @@ public class AdminSecurityConfiguration {
             ObjectProvider<EnrollmentTokenService> codes, AdminSessionContextRepository sessionContextRepository,
             AdminSessionFilter sessionFilter, AdminSessionLogoutHandler sessionLogoutHandler,
             OAuthUiProperties oauth, OidcReauthSupport oidcReauth,
-            CookieOAuth2AuthorizationRequestRepository oauth2AuthRequests) throws Exception {
+            CorrelatedAuthorizationRequestRepository oauth2AuthRequests) {
         AuthenticationManager bearer = new ProviderManager(tokens);
         boolean console = mode == AdminMode.CONSOLE;
         // off (the default), the OAuth surface does not exist and nothing of it is open; setup mode has no OAuth surface at all
@@ -176,21 +176,18 @@ public class AdminSecurityConfiguration {
                     logout.addLogoutHandler(sessionLogoutHandler);
                 })
                 .securityContext(context -> context.securityContextRepository(sessionContextRepository))
-                .sessionManagement(session -> session.sessionFixation(fixation -> fixation.changeSessionId()))
+                .sessionManagement(session -> session.sessionFixation(SessionManagementConfigurer.SessionFixationConfigurer::changeSessionId))
                 // a request of nobody signed in makes no session: the page asked for before the sign-in is kept only in a
                 // session the browser already has, and a CSRF token gets a new session only for a page that shows a form
                 .requestCache(cache -> cache.requestCache(pagesAskedFor()))
                 .csrf(csrf -> csrf.csrfTokenRepository(new SessionFormTokens()))
                 .exceptionHandling(errors -> errors.accessDeniedHandler(failures)
-                        .defaultAuthenticationEntryPointFor(failures,
-                                PathPatternRequestMatcher.withDefaults().matcher("/api/**"))
-                        .defaultAuthenticationEntryPointFor(new LoginUrlAuthenticationEntryPoint("/login"),
-                                browserPages()))
-                .oauth2ResourceServer(resource -> resource.authenticationManagerResolver(request -> bearer)
+                        .authenticationEntryPoint(signInFirst(failures)))
+                .oauth2ResourceServer(resource -> resource.authenticationManagerResolver(_ -> bearer)
                         .authenticationEntryPoint(failures))
                 .headers(headers -> headers
                         .contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY))
-                        .frameOptions(frame -> frame.deny())
+                        .frameOptions(HeadersConfigurer.FrameOptionsConfig::deny)
                         .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
                         .permissionsPolicyHeader(policy -> policy.policy("camera=(), microphone=(), geolocation=()")));
         if (console) {
@@ -205,20 +202,30 @@ public class AdminSecurityConfiguration {
                     .failureHandler(failures));
         }
         if (console && oidc) {
-            ClientRegistrationRepository registrations = oidcRegistrations(clients.getIfAvailable());
+            ClientRegistrationRepository registrations = oidcRegistrations(clients);
             // PKCE for every client, also a confidential one (Spring Security: OAuth2AuthorizationRequestCustomizers.withPkce),
             // plus max_age=0 & prompt=login when triggered via /reauth/oidc step-up re-authentication.
             http.oauth2Login(login -> login.loginPage("/login").successHandler(oidcReauth.successHandler())
                     .authorizationEndpoint(endpoint -> endpoint
                             .authorizationRequestRepository(oauth2AuthRequests)
                             .authorizationRequestResolver(oidcReauth.authorizationRequestResolver(registrations)))
-                    .userInfoEndpoint(user -> user.oidcUserService(owners)).failureHandler(failures));
+                    .userInfoEndpoint(user -> user.oidcUserService(owners))
+                    .failureHandler(oidcReauth.failureHandler(failures))
+                    .withObjectPostProcessor(new ObjectPostProcessor<OAuth2LoginAuthenticationFilter>() {
+                        @Override
+                        public <O extends OAuth2LoginAuthenticationFilter> O postProcess(O filter) {
+                            // a step-up is accepted or refused here, before the filter stores anything of the sign-in
+                            filter.setAuthenticationResultConverter(oidcReauth::signInResult);
+                            return filter;
+                        }
+                    }));
         }
         return http.build();
     }
 
     /** The client registrations of the OpenID Connect sign-in, which cannot start without one. */
-    static ClientRegistrationRepository oidcRegistrations(ClientRegistrationRepository registrations) {
+    static ClientRegistrationRepository oidcRegistrations(ObjectProvider<ClientRegistrationRepository> clients) {
+        ClientRegistrationRepository registrations = clients.getIfAvailable();
         if (registrations == null) {
             throw new IllegalStateException("ledger.admin.sign-in=oidc needs a client registration "
                     + "(spring.security.oauth2.client.registration.*)");
@@ -227,15 +234,26 @@ public class AdminSecurityConfiguration {
     }
 
     /**
-     * The requests of a browser that asks for a page (it names {@code text/html}, a wildcard does not count, and it is not
-     * an XMLHttpRequest): they go to the login page when nobody is signed in. Any other request gets the 401 problem of the
-     * first entry point, as the form login of Spring Security did before.
+     * What a request that needs the sign-in gets when nobody is signed in: a browser that asks for a page goes to the login
+     * page, any other request and every request of the JSON endpoints gets the 401 problem. It is the one entry point of the
+     * chain and not a default of it: the form login and the OpenID Connect login add defaults with an Accept rule of their own,
+     * which sends a request to the login page that did not ask for one.
+     */
+    private static AuthenticationEntryPoint signInFirst(SecurityFailures failures) {
+        return DelegatingAuthenticationEntryPoint.builder()
+                .addEntryPointFor(failures, PathPatternRequestMatcher.withDefaults().matcher("/api/**"))
+                .addEntryPointFor(new LoginUrlAuthenticationEntryPoint("/login"), browserPages())
+                .defaultEntryPoint(failures)
+                .build();
+    }
+
+    /**
+     * The requests of a browser that asks for a page ({@link BrowserNavigation}, and not an XMLHttpRequest): they go to the
+     * login page when nobody is signed in.
      */
     private static RequestMatcher browserPages() {
-        MediaTypeRequestMatcher html = new MediaTypeRequestMatcher(MediaType.TEXT_HTML, MediaType.APPLICATION_XHTML_XML);
-        html.setIgnoredMediaTypes(Set.of(MediaType.ALL));
         RequestMatcher ajax = new RequestHeaderRequestMatcher("X-Requested-With", "XMLHttpRequest");
-        return new AndRequestMatcher(html, new NegatedRequestMatcher(ajax));
+        return new AndRequestMatcher(BrowserNavigation::navigates, new NegatedRequestMatcher(ajax));
     }
 
     /**
@@ -260,7 +278,7 @@ public class AdminSecurityConfiguration {
      */
     private static void passkeys(HttpSecurity http, SecurityFailures failures, PasskeyRelyingParty party,
             PasskeyLoginGuard guard, PasskeyEndpointGate gate, EnrollmentTokenService codes,
-            AdminSessionContextRepository sessionContextRepository) throws Exception {
+            AdminSessionContextRepository sessionContextRepository) {
         RedirectStrategy redirects = new DefaultRedirectStrategy();
         // the gate stands in front of the guard: a refused sign-in is not a check that counts against the budget
         http.addFilterBefore(guard, LogoutFilter.class).addFilterBefore(gate, PasskeyLoginGuard.class)
@@ -276,9 +294,9 @@ public class AdminSecurityConfiguration {
                 // loginPage: the application's own page, so Spring Security generates no default login page (which would also
                 // take over GET /login and add its own passkey script, forbidden by the content security policy)
                 .oneTimeTokenLogin(ott -> ott.tokenService(codes).loginPage("/login").loginProcessingUrl("/login/ott")
-                        .showDefaultSubmitPage(false).tokenGenerationSuccessHandler((request, response, token) -> { })
+                        .showDefaultSubmitPage(false).tokenGenerationSuccessHandler((_, _, _) -> { })
                         .failureHandler(failures)
-                        .successHandler((request, response, authentication) -> {
+                        .successHandler((request, response, _) -> {
                             request.getSession().setMaxInactiveInterval(ENROLLMENT_SECONDS);
                             redirects.sendRedirect(request, response, "/passkeys");
                         }));

@@ -7,9 +7,11 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.function.Function;
 import org.veridger.hook.keys.HostKeyException;
 import org.veridger.hook.keys.HostKeyStore;
 import org.veridger.hook.keys.KeyInfo;
+import org.veridger.hookclient.Wire;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -36,8 +38,6 @@ public final class HookCli {
     static final String HOST_KEY_COMMAND = "host-key";
 
     private static final Logger LOG = LoggerFactory.getLogger(HookCli.class);
-    /** Upper bound on stdin bytes accepted from the host process to prevent unbounded heap allocation. */
-    static final int MAX_STDIN_BYTES = 32 * 1024 * 1024;
     private static final int EXIT_OK = 0;
     private static final int EXIT_BLOCK_OR_USAGE = 2;
     private static final String USAGE = "usage: java -jar ledger-client-hook.jar <" + Client.choices() + "> | "
@@ -51,8 +51,8 @@ public final class HookCli {
     private final int maxStdinBytes;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public HookCli(JsonCodec codec, LedgerHook hook, HostKeyStore keys) {
-        this(codec, hook, keys, MAX_STDIN_BYTES);
+    HookCli(JsonCodec codec, LedgerHook hook, HostKeyStore keys) {
+        this(codec, hook, keys, Wire.MAX_STDIN_BYTES);
     }
 
     HookCli(JsonCodec codec, LedgerHook hook, HostKeyStore keys, int maxStdinBytes) {
@@ -68,39 +68,54 @@ public final class HookCli {
      * blocking failure (Claude Code with malformed input).
      */
     public int run(String[] args, InputStream in, OutputStream out, OutputStream err) {
-        Response response = answer(args, in);
+        return run(answer(args, client -> handle(client, in)), out, err);
+    }
+
+    /**
+     * Runs the hook on stdin bytes that are already in memory, enforcing the same size cap without copying them again.
+     */
+    public int run(String[] args, byte[] stdin, OutputStream out, OutputStream err) {
+        return run(answer(args, client -> handle(client, stdin)), out, err);
+    }
+
+    private int run(Response response, OutputStream out, OutputStream err) {
         try {
             return render(response, out, err);
         } catch (IOException e) {
-            return ioFailure(e);
+            reportIoFailure(e);
+            return EXIT_BLOCK_OR_USAGE;
         }
     }
 
-    private Response answer(String[] args, InputStream in) {
+    private Response answer(String[] args, Function<Client, Response> onClient) {
         if (args.length == 2 && HOST_KEY_COMMAND.equals(args[0])) {
             return hostKey(args[1]);
         }
         return Client.fromArgument(args.length == 1 ? args[0] : null)
-                .map(client -> handle(client, in))
+                .map(onClient)
                 .orElseGet(() -> new Response.Failure(USAGE));
     }
 
     private Response handle(Client client, InputStream in) {
         try {
             byte[] bytes = in.readNBytes(maxStdinBytes + 1);
-            if (bytes.length > maxStdinBytes) {
-                return new Response.InputFailure(
-                        new IOException("stdin exceeds maximum allowed size of " + maxStdinBytes + " bytes"));
-            }
-            return hook.handle(client, bytes);
+            return handle(client, bytes);
         } catch (IOException e) {
             return new Response.InputFailure(e);
         }
     }
 
+    private Response handle(Client client, byte[] bytes) {
+        if (bytes.length > maxStdinBytes) {
+            return new Response.InputFailure(
+                    new IOException("stdin exceeds maximum allowed size of " + maxStdinBytes + " bytes"));
+        }
+        return hook.handle(client, bytes);
+    }
+
     /** The public half of the key of this PC for the server: three lines, nothing of the private key. */
     private Response hostKey(String server) {
-        if (!McpToolName.isServerName(server)) {
+        if (McpToolName.notServerName(server)) {
             return new Response.Failure(SERVER_INVALID);
         }
         try {
@@ -115,7 +130,7 @@ public final class HookCli {
 
     private int render(Response response, OutputStream out, OutputStream err) throws IOException {
         return switch (response) {
-            case Response.Silent silent -> EXIT_OK;
+            case Response.Silent _ -> EXIT_OK;
             case Response.Document document -> {
                 out.write(codec.write(document.body()));
                 out.write('\n');
@@ -132,13 +147,15 @@ public final class HookCli {
                 writeLine(err, failure.message());
                 yield EXIT_BLOCK_OR_USAGE;
             }
-            case Response.InputFailure failure -> ioFailure(failure.cause());
+            case Response.InputFailure failure -> {
+                reportIoFailure(failure.cause());
+                yield EXIT_BLOCK_OR_USAGE;
+            }
         };
     }
 
-    private static int ioFailure(IOException cause) {
+    private static void reportIoFailure(IOException cause) {
         LOG.error("ledger: hook I/O failure", cause);
-        return EXIT_BLOCK_OR_USAGE;
     }
 
     private static void writeLine(OutputStream stream, String text) throws IOException {

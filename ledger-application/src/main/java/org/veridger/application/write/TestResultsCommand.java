@@ -3,6 +3,7 @@
 package org.veridger.application.write;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Records one run of test cases of a milestone, in one of three ways: with its results written inline (1 to
@@ -11,13 +12,15 @@ import java.util.List;
  * publishes the run. A run key, when given, names the run: the same key with the same results (or the same file)
  * answers the run again, and with other results is refused.
  */
-public record TestResultsCommand(String operationKey, String projectId, String milestoneId, String milestone,
-        String runKey, String environment, List<ResultInput> results, UploadInput upload, String ingestId,
+public record TestResultsCommand(String operationKey, String projectId, @Nullable String milestoneId,
+        @Nullable String milestone, @Nullable String runKey, @Nullable String environment,
+        @Nullable List<@Nullable ResultInput> results, @Nullable UploadInput upload, @Nullable String ingestId,
         String reason) implements WriteCommand {
 
     /** Inline results only. */
-    public TestResultsCommand(String operationKey, String projectId, String milestoneId, String milestone,
-            String runKey, String environment, List<ResultInput> results, String reason) {
+    public TestResultsCommand(String operationKey, String projectId, @Nullable String milestoneId,
+            @Nullable String milestone, @Nullable String runKey, @Nullable String environment,
+            @Nullable List<@Nullable ResultInput> results, String reason) {
         this(operationKey, projectId, milestoneId, milestone, runKey, environment, results, null, null, reason);
     }
 
@@ -25,15 +28,20 @@ public record TestResultsCommand(String operationKey, String projectId, String m
      * The file that is to bring the results: its size in bytes, its SHA-256 and its format ({@code JUNIT_XML} or
      * {@code TEST_NDJSON}).
      */
-    public record UploadInput(Long size, String sha256, String format) {
+    public record UploadInput(@Nullable Long size, @Nullable String sha256, @Nullable String format) {
     }
 
     /**
-     * One result: the case by its {@code caseId} or automated runner {@code testRef}, {@code PASS}, {@code FAIL},
-     * {@code ERROR} or {@code SKIP}, whether it passed only on a retry, how many attempts it took, how long it ran and
-     * a message.
+     * One result: the number of the case, {@code PASS}, {@code FAIL}, {@code ERROR} or {@code SKIP}, whether it passed only on a
+     * retry, how many attempts it took, how long it ran, a message, and the parts when the test gave several results.
      */
-    public record ResultInput(String caseId, String testRef, String outcome, Boolean flaky, Integer attempts,
-            Long durationMs, String message) {
+    public record ResultInput(@Nullable String caseId, @Nullable String outcome, @Nullable Boolean flaky,
+            @Nullable Integer attempts, @Nullable Long durationMs, @Nullable String message,
+            @Nullable List<@Nullable PartInput> parts) {
+    }
+
+    /** The result of one set of parameter values ({@code name}) in one environment ({@code variant}), either of them or both. */
+    public record PartInput(@Nullable String variant, @Nullable String name, @Nullable String outcome,
+            @Nullable Boolean flaky, @Nullable Long durationMs, @Nullable String message) {
     }
 }

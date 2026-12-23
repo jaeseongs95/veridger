@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.LongConsumer;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.tests.TestStandings;
@@ -32,9 +33,10 @@ import org.veridger.domain.value.ProjectId;
 /**
  * The test gate of a completion, beside {@link VerificationGate} and asked at the same places under the same row lock:
  * an issue that moves to {@code RESOLVED} and a task that moves to {@code COMPLETED}, in a project whose test gate is
- * on and when the issue or task has a test scope, needs a non-empty scope with every case met (or waived by a reviewer)
- * by results published after the case's {@code linked_seq} and after the last return of the work by a reviewer;
- * otherwise the completion is refused with {@code TESTS_INCOMPLETE}, unless {@code tests_waived_reason} is provided.
+ * on, needs a non-empty test scope with every case met (or waived by a reviewer) by results published after the case's
+ * {@code linked_seq} and after the last return of the work by a reviewer; otherwise the completion is refused with
+ * {@code TESTS_INCOMPLETE}, unless {@code tests_waived_reason} is provided. Work without a test scope has nothing that
+ * shows it was tested, so it needs the reason too.
  *
  * <p>The gate pins the eager {@code test_ms_summary} row of the milestone ({@link TestMilestonePin}, Tier 9 in the
  * global lock order) before reading case states and scope membership so a concurrent publication or unlink cannot slip
@@ -44,10 +46,10 @@ import org.veridger.domain.value.ProjectId;
 public class TestGate {
 
     /**
-     * Where a completion stands: whether the gate holds it ({@code required}), the milestone its scope targets, and the
-     * counts of the scope.
+     * Where a completion stands: whether the gate holds it ({@code required}), the milestone its scope targets (null when it
+     * has no scope), and the counts of the scope.
      */
-    public record Status(boolean required, String milestoneId, TestTally tally) {
+    public record Status(boolean required, @Nullable String milestoneId, TestTally tally) {
 
         static final Status NOT_REQUIRED = new Status(false, null, TestTally.EMPTY);
 
@@ -94,11 +96,11 @@ public class TestGate {
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
         List<TestScopeRepository.Selector> selectors = scopes.selectors(owner);
         if (selectors.isEmpty()) {
-            return Status.NOT_REQUIRED;
+            return new Status(true, null, TestTally.EMPTY);
         }
         String milestone = selectors.getFirst().milestoneId();
-        if (pin && !milestonePin.pin(project.value(), milestone)) {
-            throw new IllegalStateException("missing milestone summary row for " + project.value() + "/" + milestone);
+        if (pin) {
+            milestonePin.pin(project.value(), milestone);
         }
         Set<String> members = scopes.members(owner);
         if (members.isEmpty()) {
@@ -122,10 +124,12 @@ public class TestGate {
     /**
      * Decides a completion of {@code entity} {@code id} (the caller holds its row): passes when the move is not a
      * completion the gate covers or the gate does not hold the issue or task; otherwise returns the status to record
-     * with the waiver of the call, or refuses the completion when the scope is not met and there is no waiver reason.
+     * with the waiver of the call, or refuses the completion when the scope is missing, empty or not met and there is no
+     * waiver reason.
      */
-    Status waiverOf(HistoryEntity entity, String id, ProjectId project, LifecycleState to, String waiverReason) {
-        if (!VerificationGate.covers(entity, to)) {
+    @Nullable Status waiverOf(HistoryEntity entity, String id, ProjectId project, LifecycleState to,
+            @Nullable String waiverReason) {
+        if (VerificationGate.isExempt(entity, to)) {
             return null;
         }
         Status status = status(entity, id, project, true);
@@ -134,9 +138,12 @@ public class TestGate {
         }
         if (waiverReason == null) {
             TestTally t = status.tally();
+            String milestoneId = status.milestoneId();
             Map<String, List<String>> details = new LinkedHashMap<>();
             details.put("target", List.of(entity.token(), id));
-            details.put("milestone_id", List.of(status.milestoneId()));
+            if (milestoneId != null) {
+                details.put("milestone_id", List.of(milestoneId));
+            }
             details.put("members", List.of(String.valueOf(t.members())));
             details.put("not_run", List.of(String.valueOf(t.notRun())));
             details.put("fail", List.of(String.valueOf(t.failed())));
@@ -145,7 +152,7 @@ public class TestGate {
             details.put("unstable", List.of(String.valueOf(t.unstable())));
             String summary = t.members() == 0 ? "members=0" : t.unmetSummary();
             throw new TransitionException(TransitionCode.TESTS_INCOMPLETE, List.of(entity.token(), id, summary,
-                    status.milestoneId()), details);
+                    milestoneId == null ? "-" : milestoneId), details);
         }
         return status;
     }
@@ -163,8 +170,9 @@ public class TestGate {
         LongConsumer write = realId -> waivers.insert(new TestCompletionWaiverRepository.Waiver(realId,
                 project.value(), kind, id, toState, status.milestoneId(), t.members(), t.notRun(),
                 t.failed(), t.errored(), t.skipped(), t.unstable(), reason, by, now));
-        if (ctx.isBatched()) {
-            ctx.batch().afterHistory(historyId, write);
+        BatchBuffer batch = ctx.batch();
+        if (batch != null) {
+            batch.afterHistory(historyId, write);
         } else {
             write.accept(historyId);
         }

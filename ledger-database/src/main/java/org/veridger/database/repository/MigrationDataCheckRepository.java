@@ -5,221 +5,97 @@ package org.veridger.database.repository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.veridger.domain.value.TestCaseText;
 
 /**
  * The data checks that run before a schema file that moves rows from one shape into another: each counts the rows that the file
  * would drop, leave unreachable or orphan. A schema file that was released stays as it was applied (its digest is in
  * {@code schema_history}), so a file that would lose rows on some data cannot be corrected in place; its checks stop the run before
- * the file starts instead, and the operator decides what happens to those rows. The checks only read; they are plain ANSI queries on
- * the tables that exist just before their file.
+ * the file starts instead, and the operator decides what happens to those rows. The checks only read the tables that exist just
+ * before their file.
  *
  * <ul>
- * <li>{@code V32__unify_milestones.sql} moves the project versions, their item links and the milestone archive flags into
- *     {@code milestone} and {@code milestone_item} and then drops the old tables. It keeps one row per version id and project and
- *     one name per version id; it carries links of issues, specs and tasks only, and the archive flags of known projects. The
- *     checks count every row it would not carry: a version id in two projects, a version id with two names in one project, a
- *     version without project, id or name (or of a project that does not exist), a description that is not the one it keeps, a
- *     link it cannot carry (a criterion link counts only when it names another milestone than the criterion's own), and an
- *     archive flag of a project that does not exist. Rows that hold no item or no version (a link without item id or version id)
- *     carry nothing and are not counted.
- *     A version id in two projects or with two names is given ids of their own first ({@link ProjectVersionIdRepair}, in the same
- *     attempt), so those two checks count only what that repair could not reach. A link of a release criterion to a version
- *     other than its own milestone is settled first when the operator decided so ({@link CriterionVersionLinkRepository}); without
- *     a decision {@code not_carried} counts it.
- * <li>{@code V33__milestone_project_keys.sql} makes a milestone link and a release criterion refer to a milestone of their own
- *     project. The checks count the rows that already refer to a milestone of another project, which the new keys would refuse.
- * <li>{@code V36__milestone_order_and_criterion_keys.sql} makes the release criteria again without their copy of the milestone
- *     name: the milestone id becomes required and the code unique per milestone id. The checks count the criteria without a
- *     milestone of their own project, which the copy would refuse, and the criteria whose code is held twice by one milestone
- *     (possible only when the copies of the name had drifted apart), which the new key would refuse.
- * <li>{@code V56__test_case_project_owned.sql} replaces the milestone-bound test plan tables with project-owned test cases and
- *     N:M milestone links ({@code test_case_milestone}). Its pre-checks count orphan test cases, duplicate {@code test_ref}
- *     keys within a project, cross-project milestone references, and unresolvable pre-v17 rows before the rebuild runs.
+ * <li>{@code V59__test_case_alias_project_keys.sql} keys the cases of an alias by their project and requires a kind, a title and
+ *     a purpose that hold a character other than the blanks of {@link #ONLY_BLANKS}. The checks count the aliases that name a
+ *     case of another project and the cases whose kind, title or purpose is empty or holds only such blanks, which the new keys
+ *     and the new constraint would refuse.
+ * <li>{@code V61__test_case_numbers.sql} turns the selectors by test name or source path into selectors by case number. It can
+ *     refuse no row, so it has no check, but its tables are locked: it copies {@code test_selector} and drops the old table, and a
+ *     selector written in between would be lost.
+ * <li>{@code V62__history_milestones.sql} reads the links of the milestones and the history to tell which milestones each history
+ *     row is of. It refuses no row either. A link or a history row written in between would be left out, so the links are locked
+ *     first and the history last, in the order in which a write reaches them.
+ * <li>{@code V64__test_tags.sql} turns the tags of each case and of the scope selectors into records of the project, whose names
+ *     hold {@value TestCaseText#MAX_TAG_NAME} characters. The checks count the cases and the selectors with a longer tag.
  * </ul>
  *
  * <p>The checks only hold when nothing writes the tables they read between the check and the statements of the file. So before
  * the checks the migrator locks those tables against writes of other transactions ({@link #lockTablesOf}), inside the attempt of the
  * file, and the lock is held until the attempt ends: a service of an earlier release that still runs waits for the attempt, and a
- * row it wrote before the lock is committed before the checks read. A product without a write lock inside a transaction
- * ({@link SqlBuilder#generateWriteLock(SqlBuilder.Database, String)}) is not locked; there the services have to be stopped, as the
- * installer and the host updater do.
+ * row it wrote before the lock is committed before the checks read ({@link SqlBuilder#lockTable}).
  */
 @Repository
 public class MigrationDataCheckRepository {
 
-    private static final Logger LOG = LoggerFactory.getLogger(MigrationDataCheckRepository.class);
+    /**
+     * The pattern ({@code SIMILAR TO}) of an empty text or one of blanks only, the same as in the constraint of V59: the characters
+     * that {@code org.veridger.domain.value.VisibleText} strips from the edges of a text, the white space and space separators of
+     * Unicode and the fillers that show nothing. A combining mark without a base character is not in it: which characters those are
+     * changes with the version of Unicode, so that rule stays with the application.
+     */
+    static final String ONLY_BLANKS = "[\\u0009-\\u000D\\u001C-\\u0020\\u00A0\\u034F\\u115F\\u1160\\u1680\\u2000-\\u200A"
+            + "\\u2028\\u2029\\u202F\\u205F\\u2800\\u3000\\u3164\\uFFA0]*";
 
-    /** A check that found rows: its name and how many. */
+    /** A check that found rows, which the file would drop or orphan: its name and how many. */
     public record Conflict(String check, long rows) {
     }
 
-    private record Check(String name, String sql) {
+    private enum Check {
+        ALIAS_OTHER_PROJECT("test_case_alias.case_other_project", """
+                SELECT COUNT(*) FROM test_case_alias a
+                WHERE NOT EXISTS (SELECT 1 FROM test_case tc WHERE tc.project_id = a.project_id AND tc.id = a.old_case_id)
+                   OR NOT EXISTS (SELECT 1 FROM test_case tc WHERE tc.project_id = a.project_id AND tc.id = a.new_case_id)
+                """),
+        TEST_CASE_BLANK_TEXT("test_case.blank_text", """
+                SELECT COUNT(*) FROM test_case tc
+                WHERE tc.kind_code SIMILAR TO '%1$s' OR tc.title SIMILAR TO '%1$s' OR tc.purpose SIMILAR TO '%1$s'
+                """.formatted(ONLY_BLANKS)),
+        TEST_CASE_LONG_TAG("test_case.long_tag",
+                "SELECT COUNT(*) FROM test_case WHERE case_tags SIMILAR TO '%[^,]{" + (TestCaseText.MAX_TAG_NAME + 1) + "}%'"),
+        TEST_SELECTOR_LONG_TAG("test_selector.long_tag",
+                "SELECT COUNT(*) FROM test_selector WHERE pattern_kind = 'TAG' AND CHAR_LENGTH(pattern) > "
+                        + TestCaseText.MAX_TAG_NAME);
+
+        private final String checkName;
+        private final String sql;
+
+        Check(String checkName, String sql) {
+            this.checkName = checkName;
+            this.sql = sql;
+        }
     }
 
     /**
-     * The tables whose rows the checks of each file read (in one fixed order, so that two runners would lock them in the same
-     * order).
+     * The tables whose rows the checks of each file read or the file itself moves (in one fixed order, so that two runners would
+     * lock them in the same order; the selectors before the members, as the change of a test scope writes them).
      */
-    private static final Map<String, List<String>> TABLES = Map.of(
-            "V32__unify_milestones.sql", List.of("milestone_archive", "milestone_criterion", "project", "project_version",
-                    "project_version_item"),
-            "V33__milestone_project_keys.sql", List.of("milestone", "milestone_criterion", "milestone_item"),
-            "V36__milestone_order_and_criterion_keys.sql", List.of("milestone", "milestone_criterion"),
-            "V56__test_case_catalog_v17.sql", List.of("milestone", "project", "test_case", "test_case_state",
-                    "test_case_waiver", "test_plan_head", "test_plan_member", "test_plan_rev", "test_run",
-                    "test_scope_member"));
+    private static final Map<String, List<SqlBuilder.LockTable>> TABLES = Map.of(
+            "V59__test_case_alias_project_keys.sql", List.of(SqlBuilder.LockTable.TEST_CASE,
+                    SqlBuilder.LockTable.TEST_CASE_ALIAS),
+            "V61__test_case_numbers.sql", List.of(SqlBuilder.LockTable.TEST_SELECTOR,
+                    SqlBuilder.LockTable.TEST_SCOPE_MEMBER),
+            "V62__history_milestones.sql", List.of(SqlBuilder.LockTable.MILESTONE,
+                    SqlBuilder.LockTable.MILESTONE_CRITERION, SqlBuilder.LockTable.MILESTONE_ITEM,
+                    SqlBuilder.LockTable.TEST_CASE_MILESTONE, SqlBuilder.LockTable.HISTORY),
+            "V64__test_tags.sql", List.of(SqlBuilder.LockTable.TEST_CASE, SqlBuilder.LockTable.TEST_SELECTOR));
 
     private static final Map<String, List<Check>> CHECKS = Map.of(
-            "V36__milestone_order_and_criterion_keys.sql", List.of(
-                    new Check("milestone_criterion.milestone_id_missing", """
-                            SELECT COUNT(*) FROM milestone_criterion c
-                            WHERE c.milestone_id IS NULL OR NOT EXISTS (
-                              SELECT 1 FROM milestone m WHERE m.project_id = c.project_id AND m.id = c.milestone_id
-                            )
-                            """),
-                    new Check("milestone_criterion.code_in_two_names", """
-                            SELECT COUNT(*) FROM milestone_criterion c
-                            WHERE c.milestone_id IS NOT NULL AND EXISTS (
-                              SELECT 1 FROM milestone_criterion o
-                              WHERE o.project_id = c.project_id AND o.milestone_id = c.milestone_id AND o.code = c.code
-                                AND o.id <> c.id
-                            )
-                            """)),
-            "V32__unify_milestones.sql", List.of(
-                    new Check("project_version.id_in_two_projects", """
-                            SELECT COUNT(*) FROM project_version pv
-                            WHERE pv.id IS NOT NULL AND EXISTS (
-                              SELECT 1 FROM project_version o WHERE o.id = pv.id AND o.project_id <> pv.project_id
-                            )
-                            """),
-                    new Check("project_version.id_with_two_names", """
-                            SELECT COUNT(*) FROM project_version pv
-                            WHERE pv.id IS NOT NULL AND EXISTS (
-                              SELECT 1 FROM project_version o
-                              WHERE o.project_id = pv.project_id AND o.id = pv.id AND o.name <> pv.name
-                            )
-                            """),
-                    new Check("project_version.incomplete", """
-                            SELECT COUNT(*) FROM project_version pv
-                            WHERE pv.project_id IS NULL OR pv.id IS NULL OR pv.name IS NULL
-                               OR NOT EXISTS (SELECT 1 FROM project p WHERE p.id = pv.project_id)
-                            """),
-                    new Check("project_version.description_dropped", """
-                            SELECT COUNT(*) FROM project_version pv
-                            WHERE pv.description IS NOT NULL AND NOT EXISTS (
-                              SELECT 1 FROM project_version k
-                              WHERE k.project_id = pv.project_id AND k.name = pv.name AND k.description = pv.description
-                                AND k.id = (
-                                  SELECT MIN(m.id) FROM project_version m
-                                  WHERE m.project_id = pv.project_id AND m.name = pv.name
-                                )
-                                AND NOT EXISTS (
-                                  SELECT 1 FROM project_version h
-                                  WHERE h.project_id = k.project_id AND h.name = k.name AND h.id = k.id
-                                    AND h.description > k.description
-                                )
-                            )
-                            """),
-                    new Check("project_version_item.not_carried", """
-                            SELECT COUNT(*) FROM project_version_item pvi
-                            WHERE pvi.item_id IS NOT NULL AND pvi.version_id IS NOT NULL
-                              AND NOT EXISTS (
-                                SELECT 1 FROM project_version pv
-                                WHERE pv.project_id = pvi.project_id AND pv.id = pvi.version_id AND pv.name IS NOT NULL
-                                  AND pvi.item_kind IN ('issue', 'spec', 'task')
-                              )
-                              AND NOT EXISTS (
-                                SELECT 1 FROM project_version pv
-                                JOIN milestone_criterion c ON c.project_id = pv.project_id AND c.milestone_name = pv.name
-                                WHERE pv.project_id = pvi.project_id AND pv.id = pvi.version_id AND c.id = pvi.item_id
-                                  AND pvi.item_kind = 'criterion'
-                              )
-                            """),
-                    new Check("milestone_archive.unknown_project", """
-                            SELECT COUNT(*) FROM milestone_archive ma
-                            WHERE NOT EXISTS (SELECT 1 FROM project p WHERE p.id = ma.project_id)
-                            """)),
-            "V33__milestone_project_keys.sql", List.of(
-                    new Check("milestone_item.other_project", """
-                            SELECT COUNT(*) FROM milestone_item mi
-                            WHERE NOT EXISTS (
-                              SELECT 1 FROM milestone m WHERE m.project_id = mi.project_id AND m.id = mi.milestone_id
-                            )
-                            """),
-                    new Check("milestone_criterion.other_project", """
-                            SELECT COUNT(*) FROM milestone_criterion c
-                            WHERE c.milestone_id IS NOT NULL AND NOT EXISTS (
-                              SELECT 1 FROM milestone m WHERE m.project_id = c.project_id AND m.id = c.milestone_id
-                            )
-                            """)),
-            "V56__test_case_catalog_v17.sql", List.of(
-                    new Check("test_case.blank_key", """
-                            SELECT COUNT(*) FROM test_case tc
-                            WHERE TRIM(tc.case_key) = ''
-                            """),
-                    new Check("test_case.unknown_project", """
-                            SELECT COUNT(*) FROM test_case tc
-                            WHERE NOT EXISTS (SELECT 1 FROM project p WHERE p.id = tc.project_id)
-                            """),
-                    new Check("test_plan_head.other_project", """
-                            SELECT COUNT(*) FROM test_plan_head h
-                            WHERE NOT EXISTS (
-                              SELECT 1 FROM milestone m WHERE m.project_id = h.project_id AND m.id = h.milestone_id
-                            )
-                            """),
-                    new Check("test_run.other_project", """
-                            SELECT COUNT(*) FROM test_run r
-                            WHERE NOT EXISTS (
-                              SELECT 1 FROM milestone m WHERE m.project_id = r.project_id AND m.id = r.milestone_id
-                            )
-                            """),
-                    new Check("test_case_waiver.other_project", """
-                            SELECT COUNT(*) FROM test_case_waiver w
-                            WHERE NOT EXISTS (
-                              SELECT 1 FROM milestone m WHERE m.project_id = w.project_id AND m.id = w.milestone_id
-                            )
-                            """),
-                    new Check("test_plan_member.case_other_project", """
-                            SELECT COUNT(*) FROM test_plan_head h
-                            JOIN test_plan_member m ON m.rev_id = h.head_rev_id
-                            WHERE h.head_rev_id IS NOT NULL
-                              AND NOT EXISTS (
-                                SELECT 1 FROM test_case tc WHERE tc.project_id = h.project_id AND tc.id = m.case_id
-                              )
-                            """),
-                    new Check("test_scope_member.case_other_project", """
-                            SELECT COUNT(*) FROM test_scope_member sm
-                            JOIN test_plan_head h ON h.project_id = sm.project_id AND h.milestone_id = sm.milestone_id
-                            WHERE h.head_rev_id IS NOT NULL AND sm.rev_id = h.head_rev_id
-                              AND EXISTS (
-                                SELECT 1 FROM test_plan_member m WHERE m.rev_id = h.head_rev_id AND m.case_id = sm.case_id
-                              )
-                              AND NOT EXISTS (
-                                SELECT 1 FROM test_case tc WHERE tc.project_id = sm.project_id AND tc.id = sm.case_id
-                              )
-                            """),
-                    new Check("test_case_state.case_other_project", """
-                            SELECT COUNT(*) FROM test_case_state s
-                            JOIN test_plan_head h ON h.project_id = s.project_id AND h.milestone_id = s.milestone_id
-                            WHERE h.head_rev_id IS NOT NULL AND s.plan_rev_id = h.head_rev_id
-                              AND s.publish_seq > h.head_seq
-                              AND EXISTS (
-                                SELECT 1 FROM test_plan_member m WHERE m.rev_id = h.head_rev_id AND m.case_id = s.case_id
-                              )
-                              AND NOT EXISTS (
-                                SELECT 1 FROM test_case tc WHERE tc.project_id = s.project_id AND tc.id = s.case_id
-                              )
-                            """),
-                    new Check("test_case_waiver.case_other_project", """
-                            SELECT COUNT(*) FROM test_case_waiver w
-                            WHERE NOT EXISTS (
-                              SELECT 1 FROM test_case tc WHERE tc.project_id = w.project_id AND tc.id = w.case_id
-                            )
-                            """)));
+            "V59__test_case_alias_project_keys.sql", List.of(
+                    Check.ALIAS_OTHER_PROJECT,
+                    Check.TEST_CASE_BLANK_TEXT),
+            "V64__test_tags.sql", List.of(Check.TEST_CASE_LONG_TAG, Check.TEST_SELECTOR_LONG_TAG));
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -230,36 +106,20 @@ public class MigrationDataCheckRepository {
     }
 
     /**
-     * Locks the tables that the checks of the schema file of this name read against writes of other transactions, until the
-     * transaction of the caller ends (nothing for most files). Reads of other transactions go on. A product without such a lock is
-     * not locked.
+     * Locks the tables that the schema file of this name or its checks read against writes of other transactions, until the
+     * transaction of the caller ends (nothing for most files). Reads of other transactions go on.
      */
     public void lockTablesOf(String fileName) {
-        List<String> tables = TABLES.getOrDefault(fileName, List.of());
-        if (tables.isEmpty()) {
-            return;
-        }
-        if (sqlBuilder.generateWriteLock(tables.getFirst()).isEmpty()) {
-            LOG.warn("{}: this database has no write lock inside a transaction; stop the services before migrate", fileName);
-            return;
-        }
-        tables.forEach(table -> sqlBuilder.generateWriteLock(table).ifPresent(lock -> jdbc.sql(lock).update()));
+        TABLES.getOrDefault(fileName, List.of()).forEach(table -> sqlBuilder.lockTable(jdbc, table));
     }
 
     /** Runs the checks of the schema file of this name (none for most files) and returns the ones that found rows, in order. */
     public List<Conflict> conflictsBefore(String fileName) {
-        if ("V56__test_case_catalog_v17.sql".equals(fileName)) {
-            long held = jdbc.sql("SELECT COUNT(*) FROM test_plan_rev WHERE state = 'HELD'").query(Long.class).single();
-            if (held > 0) {
-                LOG.warn("{}: {} HELD/undecided pre-v17 test_plan_rev row(s) will be discarded when V56 drops test_plan_* tables (only published head links are migrated; see docs/compatibility.md)",
-                        fileName, held);
-            }
-        }
         List<Conflict> found = new ArrayList<>();
         for (Check check : CHECKS.getOrDefault(fileName, List.of())) {
-            long rows = jdbc.sql(check.sql()).query(Long.class).single();
+            long rows = jdbc.sql(check.sql).query(Long.class).single();
             if (rows > 0) {
-                found.add(new Conflict(check.name(), rows));
+                found.add(new Conflict(check.checkName, rows));
             }
         }
         return found;

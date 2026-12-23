@@ -11,15 +11,19 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.domain.value.Sha256;
 
+@VeridgerKind("UNIT")
 class PreparedFileTest {
 
     @TempDir
     Path tmp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6250")
     @Test
     @DisplayName("ATA-044: PreparedFile measures regular and empty files with 64-hex sha256 and supports --name override")
     void measuresRegularAndEmptyFiles() throws Exception {
@@ -43,9 +47,10 @@ class PreparedFileTest {
         assertThat(emptyPrepared.sha256()).isEqualTo(Sha256.ofBytes(new byte[0]).hex());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6251")
     @Test
     @DisplayName("ATA-044: missing files and directories are rejected with ATTACHMENTS_FILE_INVALID")
-    void rejectsMissingAndDirectories() throws Exception {
+    void rejectsMissingAndDirectories() {
         Path missing = tmp.resolve("missing.txt");
         assertThatThrownBy(() -> PreparedFile.of(missing, null))
                 .isInstanceOf(UsageException.class)

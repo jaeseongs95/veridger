@@ -30,7 +30,7 @@ public class LedgerRulesTool implements ToolAdapter {
 
     @McpTool(name = "ledger_rules", description = "tool.ledger_rules", generateOutputSchema = true)
     public WorkRuleOutputs.Rules readRules(
-            @McpToolParam(description = "param.rules_project", required = true) String project,
+            @McpToolParam(description = "param.rules_project") String project,
             @McpToolParam(description = "param.rules_phase", required = false)
             @Choice(from = WorkRulePhase.class) String phase,
             @McpToolParam(description = "param.rules_role", required = false)

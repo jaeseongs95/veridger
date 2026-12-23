@@ -11,7 +11,8 @@ import org.veridger.domain.value.Token;
 public enum CodeDirection implements Token {
     /**
      * The relation has a direction: the ends stay in the order the caller gave them, {@code a} is the subject and
-     * {@code b} the object (for {@code caused_by}: a is caused by b). (a, b) and (b, a) are two different relations.
+     * {@code b} the object (for {@code caused_by}, the subject is caused by the object). (a, b) and (b, a) are two different
+     * relations.
      */
     GIVEN,
     /**

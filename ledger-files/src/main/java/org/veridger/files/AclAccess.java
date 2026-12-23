@@ -10,6 +10,8 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
+import org.jspecify.annotations.NullUnmarked;
 
 /**
  * The ACL of a path on a file system with ACLs ({@link FileKind#ACL}): what an installer sets on the folders of a host, and what it
@@ -48,10 +50,15 @@ public final class AclAccess {
     }
 
     private static AclFileAttributeView requireView(Path path) throws IOException {
-        AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        AclFileAttributeView view = findView(path);
         if (view == null) {
             throw new IOException("the ACL of the path cannot be accessed: the file system has no ACLs");
         }
         return view;
+    }
+
+    @NullUnmarked
+    private static @Nullable AclFileAttributeView findView(Path path) {
+        return Files.getFileAttributeView(path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
     }
 }

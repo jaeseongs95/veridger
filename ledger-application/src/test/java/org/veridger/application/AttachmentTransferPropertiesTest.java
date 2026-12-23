@@ -5,7 +5,9 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.net.URI;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -15,19 +17,26 @@ import org.veridger.application.attachment.AttachmentTransferProperties;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * the settings of the transfer of the attachments ({@code ledger.attachments.transfer.*}) bound from a map the way Spring
- * Boot binds them from the environment, without a context: no address and no MCP chunks by default, an https address (or an http
- * address of this machine) reduced to {@code scheme://authority}, and every other address refused at the start.
+ * The settings of the transfer of the attachments ({@code ledger.attachments.transfer.*}) bound from a map the way Spring
+ * Boot binds them from the environment, without a context: no address and no MCP chunks by default, an address with TLS (or one
+ * of this machine without it) reduced to {@code scheme://authority}, and every other address refused at the start.
  */
+@VeridgerKind("UNIT")
 class AttachmentTransferPropertiesTest {
 
     private static AttachmentTransferProperties bind(Map<String, Object> values) {
-        return new Binder(new MapConfigurationPropertySource(values)).bindOrCreate("ledger.attachments.transfer",
-                Bindable.of(AttachmentTransferProperties.class));
+        // a converter of this Binder alone (an editor initializer makes one): the shared one of Boot fills its editors
+        // lazily without a lock, test classes run concurrently, and a lost race leaves "no converter" (for example
+        // String -> Path) cached for the whole JVM
+        return new Binder(List.of(new MapConfigurationPropertySource(values)), null, null, _ -> { })
+                .bindOrCreate("ledger.attachments.transfer", Bindable.of(AttachmentTransferProperties.class));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1377")
     @Test
     @DisplayName("without a setting there is no address and artifact_chunk is off; blank is no address")
     void theDefaults() {
@@ -38,6 +47,7 @@ class AttachmentTransferPropertiesTest {
         assertThat(bind(Map.of("ledger.attachments.transfer.url", "  ")).url()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1374")
     @Test
     @DisplayName("the settings bind from their names; the address is reduced to scheme://authority with a lower-case scheme")
     void theSettingsBind() {
@@ -50,13 +60,16 @@ class AttachmentTransferPropertiesTest {
         assertThat(new AttachmentTransferProperties("HTTPS://mcp.example.org", false).url()).isEqualTo("https://mcp.example.org");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1376")
     @ParameterizedTest
     @ValueSource(strings = {"http://localhost:8765", "http://127.0.0.1:8765", "http://[::1]:8765", "HTTP://LOCALHOST"})
     @DisplayName("an http address is accepted for this machine only")
     void httpOfThisMachine(String url) {
-        assertThat(new AttachmentTransferProperties(url, false).url()).startsWith("http://");
+        assertThat(new AttachmentTransferProperties(url, false).url()).isNotNull()
+                .satisfies(accepted -> assertThat(URI.create(accepted)).hasScheme("http"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1373")
     @ParameterizedTest
     @ValueSource(strings = {"http://example.test", "http://10.0.0.5:8765", "http://localhost.example.test", "ftp://example.test",
             "mcp.example.org", "https://", "https:///nohost", "https://user:secret@example.test", "https://example.test/mcp",
@@ -67,6 +80,7 @@ class AttachmentTransferPropertiesTest {
                 .hasMessageContaining("ledger.attachments.transfer.url").hasMessageNotContaining("secret");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1375")
     @Test
     @DisplayName("a syntactically invalid URI preserves the underlying IllegalArgumentException cause")
     void malformedUriPreservesCause() {

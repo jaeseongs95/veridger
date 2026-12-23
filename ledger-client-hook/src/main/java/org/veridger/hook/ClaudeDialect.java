@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 
 /**
- * Claude Code PreToolUse (https://code.claude.com/docs/en/hooks#pretooluse). The tool name is
+ * Claude Code PreToolUse (<a href="https://code.claude.com/docs/en/hooks#pretooluse">hooks</a>). The tool name is
  * {@code mcp__<server>__<tool>}; the host conversation id is {@code session_id}; {@code agent_id} is intentionally not
  * used. A stamped call answers with {@code updatedInput} and no permission decision, so the host's own permission policy
  * still decides; exit 2 blocks the call.

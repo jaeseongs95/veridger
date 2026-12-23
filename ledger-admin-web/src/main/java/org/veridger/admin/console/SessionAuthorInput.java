@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Splits and combines the host and session ID inputs of the {@code /grants} UI while keeping the stored {@code V11}
@@ -30,7 +31,8 @@ public final class SessionAuthorInput {
      * single-field callers). Returns {@code null} when neither input supplies a non-blank value so missing-author
      * validation reports {@code VALIDATION_FAILED} rather than a format error.
      */
-    public static String resolve(String host, String customHost, String sessionId, String combinedAuthor) {
+    public static @Nullable String resolve(@Nullable String host, @Nullable String customHost, @Nullable String sessionId,
+            @Nullable String combinedAuthor) {
         String trimmedCombined = trimToEmpty(combinedAuthor);
         String trimmedSession = trimToEmpty(sessionId);
         if (!trimmedSession.isEmpty()) {
@@ -50,7 +52,7 @@ public final class SessionAuthorInput {
     }
 
     /** Splits a stored {@code <host>:<session_id>} author into selector state for form prefill and 4xx recovery. */
-    public static Split split(String author, List<String> knownHosts) {
+    public static Split split(@Nullable String author, List<String> knownHosts) {
         String defaultHost = defaultHost(knownHosts);
         String text = trimToEmpty(author);
         if (text.isEmpty()) {
@@ -62,7 +64,7 @@ public final class SessionAuthorInput {
         }
         String host = text.substring(0, colon);
         String session = text.substring(colon + 1);
-        if (knownHosts != null && knownHosts.contains(host)) {
+        if (knownHosts.contains(host)) {
             return new Split(host, "", session);
         }
         return new Split(CUSTOM_HOST, host, session);
@@ -70,11 +72,11 @@ public final class SessionAuthorInput {
 
     /** Returns the first configured host preset, or {@link #CUSTOM_HOST} when no presets are configured. */
     public static String defaultHost(List<String> knownHosts) {
-        return knownHosts == null || knownHosts.isEmpty() ? CUSTOM_HOST : knownHosts.getFirst();
+        return knownHosts.isEmpty() ? CUSTOM_HOST : knownHosts.getFirst();
     }
 
     /** Extracts the host prefix before the first colon, or empty string when absent. */
-    public static String hostPart(String author) {
+    public static String hostPart(@Nullable String author) {
         if (author == null) {
             return "";
         }
@@ -82,16 +84,7 @@ public final class SessionAuthorInput {
         return colon > 0 ? author.substring(0, colon) : "";
     }
 
-    /** Extracts the session ID after the first colon, or the full text when absent. */
-    public static String sessionPart(String author) {
-        if (author == null) {
-            return "";
-        }
-        int colon = author.indexOf(':');
-        return colon > 0 ? author.substring(colon + 1) : author;
-    }
-
-    private static String trimToEmpty(String value) {
+    private static String trimToEmpty(@Nullable String value) {
         return value == null ? "" : value.trim();
     }
 }

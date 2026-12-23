@@ -2,8 +2,8 @@
 
 package org.veridger.mcp.reflection;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
@@ -103,10 +103,19 @@ public final class ToolBindings {
             collectRecord(parameter, here, inner, codes, choices);
         } else {
             JsonSubTypes subTypes = inner.getAnnotation(JsonSubTypes.class);
-            if (subTypes != null) {
+            JsonTypeInfo typeInfo = inner.getAnnotation(JsonTypeInfo.class);
+            if (subTypes != null && typeInfo != null) {
+                // a component of a variant is the place of that variant only: two variants may hold a key of the
+                // same name with another meaning (a link and a test case both have a kind, from different code groups)
+                String key = WireNames.typeKey(typeInfo);
                 for (JsonSubTypes.Type sub : subTypes.value()) {
+                    if (sub.name().isEmpty()) {
+                        throw new IllegalStateException("a variant of " + inner.getName() + " without a name: "
+                                + sub.value().getName());
+                    }
                     if (sub.value().isRecord()) {
-                        collectRecord(parameter, here, sub.value(), codes, choices);
+                        collectRecord(parameter, SlotPath.variant(here, key, sub.name()), sub.value(), codes,
+                                choices);
                     }
                 }
             }
@@ -116,9 +125,7 @@ public final class ToolBindings {
     private void collectRecord(String parameter, String here, Class<?> recordType, List<CodeSlot> codes,
             List<ChoiceSlot> choices) {
         for (RecordComponent component : recordType.getRecordComponents()) {
-            JsonProperty wire = component.getAnnotation(JsonProperty.class);
-            String key = wire == null ? component.getName() : wire.value();
-            collect(parameter, here + "." + key, component, component.getGenericType(), codes, choices);
+            collect(parameter, here + "." + WireNames.of(component), component, component.getGenericType(), codes, choices);
         }
     }
 

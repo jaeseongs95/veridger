@@ -3,6 +3,7 @@
 package org.veridger.hook;
 
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -30,7 +31,7 @@ interface HostScenario {
      * A host event for the tool. {@code arguments} is a JSON tree, a record, a map or {@link Json#raw raw JSON};
      * a Java null {@code hostId} leaves the id key out.
      */
-    byte[] event(String toolName, Object arguments, JsonNode hostId);
+    byte[] event(String toolName, Object arguments, @Nullable JsonNode hostId);
 
     /** Like {@link #event(String, Object, JsonNode)} with the standard host id {@link HookFixture#HOST_ID}. */
     default byte[] event(String toolName, Object arguments) {
@@ -51,7 +52,7 @@ interface HostScenario {
 
     /**
      * The object of the answer to a direct call that carries {@code _hostAttestation}: the whole stamped arguments
-     * (Claude, Codex) or the overwrite that is merged into the host's arguments (Antigravity).
+     * (Claude, Codex) or the {@code overwrite} object that is merged into the host's arguments (Antigravity).
      */
     JsonNode stampedPart(Run run);
 

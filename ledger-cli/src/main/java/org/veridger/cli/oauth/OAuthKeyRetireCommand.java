@@ -10,10 +10,9 @@ import org.veridger.application.oauth.OAuthKeyAdminService.RetireOutcome;
 import org.veridger.application.oauth.OAuthKeyAdminService.Retired;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
+import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.Command;
-import org.veridger.cli.ErrorCode;
-import org.veridger.cli.UsageException;
 import org.veridger.cli.database.CliLedger;
 import org.veridger.cli.database.DatabaseBeans;
 
@@ -41,13 +40,7 @@ public class OAuthKeyRetireCommand implements Command {
 
     @Override
     public void run(List<String> operands, ApplicationArguments arguments) {
-        if (operands.isEmpty()) {
-            throw new UsageException(ErrorCode.MISSING_ARGUMENT);
-        }
-        if (operands.size() > 1) {
-            throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
-        }
-        String keyId = operands.getFirst();
+        String keyId = CliOptions.onlyOperand(operands);
         CliLedger target = DatabaseBeans.require(ledger);
         Retired retired = target.call(() -> target.oauthKeys().retire(keyId, target.actor()));
         String key = retired.outcome() == RetireOutcome.RETIRED ? "oauth-key-retire.retired" : "oauth-key-retire.already";

@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
@@ -42,30 +43,30 @@ public class AdminSessionContextRepository extends HttpSessionSecurityContextRep
 
     @Override
     public void saveContext(SecurityContext context, HttpServletRequest request, HttpServletResponse response) {
-        super.saveContext(context, request, response);
         AdminSessionService service = sessions.getIfAvailable();
-        if (service == null || context == null || !hasOwnerAuthority(context.getAuthentication())) {
-            return;
-        }
         Authentication auth = context.getAuthentication();
-        if (auth instanceof RestoredOwnerAuthentication) {
+        if (service == null || !hasOwnerAuthority(auth) || auth instanceof RestoredOwnerAuthentication
+                || hasFamily(request.getSession(false))) {
+            super.saveContext(context, request, response);
             return;
         }
-        HttpSession session = request.getSession(false);
-        if (session == null || session.getAttribute(AdminSessionCookies.FAMILY_ID_ATTR) != null) {
-            return;
-        }
+        // the family first: when it cannot be opened the sign-in fails and leaves no signed-in session without one
+        IssuedSession issued = service.createSession(owners.of(auth), auth.getName(),
+                signIn.forSignIn(signInMethod(auth)), ClientFingerprint.classify(request));
+        super.saveContext(context, request, response);
+        request.getSession().setAttribute(AdminSessionCookies.FAMILY_ID_ATTR, issued.familyId());
+        cookies.writeAuthCookie(response, issued.rawToken(), issued.maxAgeSeconds());
         String staleToken = cookies.extractRawToken(request);
         if (staleToken != null && !staleToken.isBlank()) {
             service.revokeOnLogout(null, staleToken);
         }
-        IssuedSession issued = service.createSession(owners.of(auth), auth.getName(),
-                signIn.forSignIn(signInMethod(auth)), ClientFingerprint.classify(request));
-        session.setAttribute(AdminSessionCookies.FAMILY_ID_ATTR, issued.familyId());
-        cookies.writeAuthCookie(response, issued.rawToken(), issued.maxAgeSeconds());
     }
 
-    public static boolean hasOwnerAuthority(Authentication authentication) {
+    private static boolean hasFamily(@Nullable HttpSession session) {
+        return session != null && session.getAttribute(AdminSessionCookies.FAMILY_ID_ATTR) != null;
+    }
+
+    public static boolean hasOwnerAuthority(@Nullable Authentication authentication) {
         if (authentication == null || !authentication.isAuthenticated()) {
             return false;
         }
