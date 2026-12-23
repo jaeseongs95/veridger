@@ -65,6 +65,8 @@ import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.net.WebAddress;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthGrantType;
 import org.veridger.release.ResponseDeadline;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -464,9 +466,10 @@ public class OAuthAccessTokenProvider {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("client_name", "Veridger CLI");
         body.put("redirect_uris", List.of(redirectUri));
-        body.put("grant_types", List.of("authorization_code", "refresh_token"));
+        body.put("grant_types", List.of(OAuthGrantType.AUTHORIZATION_CODE.wireValue(),
+                OAuthGrantType.REFRESH_TOKEN.wireValue()));
         body.put("response_types", List.of("code"));
-        body.put("token_endpoint_auth_method", "none");
+        body.put("token_endpoint_auth_method", OAuthClientAuthMethod.NONE.wireValue());
         HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint)).timeout(requestTime)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();

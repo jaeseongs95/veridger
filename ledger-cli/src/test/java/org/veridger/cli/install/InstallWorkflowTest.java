@@ -3,7 +3,7 @@
 package org.veridger.cli.install;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -19,6 +19,7 @@ import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
+import org.assertj.core.api.AbstractThrowableAssert;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,6 +40,15 @@ class InstallWorkflowTest {
     @TempDir
     Path tempDir;
 
+    private final RecordingOutput output = new RecordingOutput();
+
+    /** The installation fails, and never says that it is done. */
+    private AbstractThrowableAssert<?, ? extends Throwable> assertThatInstallFails(InstallWorkflow workflow, InstallPlan plan) {
+        Throwable failure = catchThrowable(() -> workflow.execute(plan));
+        assertThat(output.info()).doesNotContain("install: done");
+        return assertThat(failure);
+    }
+
     @Test
     @DisplayName("fresh Linux install with automatic schema updates executes steps in exact order and emits tokens")
     void freshLinuxInstallExecutesExactOrder() throws IOException {
@@ -54,7 +64,6 @@ class InstallWorkflowTest {
         InstallPlan plan = InstallOptions.buildPlan(options);
 
         List<String> events = new ArrayList<>();
-        RecordingOutput output = new RecordingOutput();
         RecordingPlatform platform = new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events);
         RecordingSteps steps = new RecordingSteps(events);
         InstallWorkflow workflow = new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2");
@@ -102,7 +111,6 @@ class InstallWorkflowTest {
         InstallPlan plan = InstallOptions.buildPlan(options);
 
         List<String> events = new ArrayList<>();
-        RecordingOutput output = new RecordingOutput();
         RecordingPlatform platform = new RecordingPlatform(InstallPlatform.Kind.WINDOWS, Set.of(), events);
         RecordingSteps steps = new RecordingSteps(events);
         InstallWorkflow workflow = new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2");
@@ -155,7 +163,7 @@ class InstallWorkflowTest {
         InstallWorkflow workflow = workflow(new RecordingPlatform(InstallPlatform.Kind.WINDOWS, running, events),
                 stepsWhoseSetupFails(events));
 
-        assertThatThrownBy(() -> workflow.execute(plan))
+        assertThatInstallFails(workflow, plan)
                 .isInstanceOf(FailureException.class)
                 .satisfies(ex -> {
                     FailureException failure = (FailureException) ex;
@@ -175,8 +183,8 @@ class InstallWorkflowTest {
     }
 
     /** The workflow under test, for release JARs of 17.0.2. */
-    private static InstallWorkflow workflow(InstallPlatform platform, InstallStepRunner steps) {
-        return new InstallWorkflow(platform, steps, new RecordingOutput(), InstallBackup::capture, _ -> "17.0.2");
+    private InstallWorkflow workflow(InstallPlatform platform, InstallStepRunner steps) {
+        return new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2");
     }
 
     /** Steps that replace files of the installation and then fail in the setup of the schema. */
@@ -218,7 +226,7 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         InstallWorkflow workflow = workflow(platformWhoseMetadataFails(events), new RecordingSteps(events));
 
-        assertThatThrownBy(() -> workflow.execute(plan))
+        assertThatInstallFails(workflow, plan)
                 .isInstanceOf(FailureException.class)
                 .satisfies(ex -> {
                     FailureException failure = (FailureException) ex;
@@ -258,7 +266,7 @@ class InstallWorkflowTest {
             List<String> events = new ArrayList<>();
             InstallWorkflow workflow = workflow(platformFailingAt(stage, events), stepsFailingAt(stage, events));
 
-            assertThatThrownBy(() -> workflow.execute(plan))
+            assertThatInstallFails(workflow, plan)
                     .isInstanceOf(FailureException.class)
                     .satisfies(ex -> assertThat(((FailureException) ex).arguments().getFirst()).contains(stage + " boom"));
 
@@ -317,7 +325,7 @@ class InstallWorkflowTest {
         InstallWorkflow workflow = workflow(platformThatCannotStop(stopFailure, restoreFailure, events),
                 new RecordingSteps(events));
 
-        assertThatThrownBy(() -> workflow.execute(plan))
+        assertThatInstallFails(workflow, plan)
                 .isInstanceOf(FailureException.class).hasCause(stopFailure);
 
         assertThat(stopFailure.getSuppressed()).containsExactly(restoreFailure);
@@ -349,9 +357,9 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         InstallWorkflow workflow = new InstallWorkflow(
                 new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events), new RecordingSteps(events),
-                new RecordingOutput(), InstallBackup::capture, _ -> "17.0.2");
+                output, InstallBackup::capture, _ -> "17.0.2");
 
-        assertThatThrownBy(() -> workflow.execute(plan)).isInstanceOfSatisfying(FailureException.class, refused ->
+        assertThatInstallFails(workflow, plan).isInstanceOfSatisfying(FailureException.class, refused ->
                 assertThat(refused.arguments()).containsExactly(
                         "the release JARs are of v17.0.2, not of the requested version v17.0.3"));
         assertThat(events).doesNotContain("prepareHost");
@@ -371,9 +379,9 @@ class InstallWorkflowTest {
         };
         InstallWorkflow workflow = new InstallWorkflow(
                 new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events), steps,
-                new RecordingOutput(), InstallBackup::capture, _ -> "17.0.2");
+                output, InstallBackup::capture, _ -> "17.0.2");
 
-        assertThatThrownBy(() -> workflow.execute(plan)).isInstanceOf(FailureException.class).hasCause(held);
+        assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class).hasCause(held);
 
         assertThat(events).containsExactly("verifyToolsAvailable", "renderDeployCheck", "queryRunningServices", "stopServices",
                 "restoreServices:[veridger]");
@@ -396,11 +404,11 @@ class InstallWorkflowTest {
         IOException unreadable = new IOException("no Implementation-Version");
         InstallWorkflow workflow = new InstallWorkflow(
                 new RecordingPlatform(InstallPlatform.Kind.WINDOWS, Set.of("veridger"), events), new RecordingSteps(events),
-                new RecordingOutput(), InstallBackup::capture, _ -> {
+                output, InstallBackup::capture, _ -> {
                     throw unreadable;
                 });
 
-        assertThatThrownBy(() -> workflow.execute(plan)).isInstanceOf(FailureException.class).hasCause(unreadable);
+        assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class).hasCause(unreadable);
         assertThat(events).contains("restoreServices:[veridger]").doesNotContain("registerAndStartServices")
                 .noneMatch(event -> event.startsWith("writeUpdaterMetadata"));
     }
@@ -430,7 +438,7 @@ class InstallWorkflowTest {
                 new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events), steps);
 
         try {
-            assertThatThrownBy(() -> workflow.execute(plan))
+            assertThatInstallFails(workflow, plan)
                     .isInstanceOf(FailureException.class)
                     .extracting(ex -> ((FailureException) ex).code())
                     .isEqualTo(ErrorCode.HOST_UPDATE_INTERRUPTED);
@@ -460,9 +468,9 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         InstallWorkflow workflow = new InstallWorkflow(
                 new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events),
-                new RecordingSteps(events), new RecordingOutput(), InstallBackup::capture, _ -> "17.0.2");
+                new RecordingSteps(events), output, InstallBackup::capture, _ -> "17.0.2");
 
-        assertThatThrownBy(() -> workflow.execute(plan))
+        assertThatInstallFails(workflow, plan)
                 .isInstanceOf(FailureException.class)
                 .satisfies(ex -> assertThat(((FailureException) ex).arguments().getFirst())
                         .contains("host updater script is required"));
@@ -525,9 +533,9 @@ class InstallWorkflowTest {
             List<String> events = new ArrayList<>();
             InstallWorkflow workflow = new InstallWorkflow(
                     new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events),
-                    replacingJars(events, copier), new RecordingOutput(), p -> InstallBackup.capture(p, copier), _ -> "17.0.2");
+                    replacingJars(events, copier), output, p -> InstallBackup.capture(p, copier), _ -> "17.0.2");
 
-            assertThatThrownBy(() -> workflow.execute(plan)).isInstanceOfSatisfying(FailureException.class, failure -> {
+            assertThatInstallFails(workflow, plan).isInstanceOfSatisfying(FailureException.class, failure -> {
                 assertThat(failure.code()).isEqualTo(ErrorCode.HOST_UPDATE_FAILED);
                 assertThat(failure.getCause()).hasSameClassAs(fault.get()).hasMessage(fault.get().getMessage());
                 assertThat(failure.getCause().getSuppressed()).isEmpty();
@@ -553,9 +561,9 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         InstallWorkflow workflow = new InstallWorkflow(
                 new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events),
-                replacingJars(events, copier), new RecordingOutput(), p -> InstallBackup.capture(p, copier), _ -> "17.0.2");
+                replacingJars(events, copier), output, p -> InstallBackup.capture(p, copier), _ -> "17.0.2");
 
-        assertThatThrownBy(() -> workflow.execute(plan)).isInstanceOfSatisfying(FailureException.class, failure -> {
+        assertThatInstallFails(workflow, plan).isInstanceOfSatisfying(FailureException.class, failure -> {
             assertThat(failure.getCause()).hasMessage("simulated full disk");
             assertThat(failure.getCause().getSuppressed()).hasSize(INSTALLED_JARS.size())
                     .allSatisfy(notRestored -> assertThat(notRestored).hasMessage("simulated full disk"));
