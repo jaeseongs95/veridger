@@ -259,7 +259,8 @@
   <p th:if="${hasLiveDelegated}" class="alert alert-warning" role="status" th:text="#{rules.publish.delegatedNotice}">
     This project currently has a live delegated rule_publish session that can also publish staged drafts.
   </p>
-  <p th:if="${formErrorCode == 'VERSION_CONFLICT'}" class="alert alert-danger" role="alert"
+  <!--/* what to do about it: the alert above the page has told the refusal already */-->
+  <p th:if="${formErrorCode == 'VERSION_CONFLICT'}" class="alert alert-danger"
      th:text="#{rules.publish.conflictHint}">
     Drafts changed after the preview was opened. Review the updated preview below before publishing again.
   </p>

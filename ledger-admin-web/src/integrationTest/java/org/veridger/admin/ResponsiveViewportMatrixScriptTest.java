@@ -14,6 +14,7 @@ import java.security.MessageDigest;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -868,6 +869,13 @@ class ResponsiveViewportMatrixScriptTest {
                                next: Boolean(document.querySelector('.pager a[rel="next"]')) })""");
                     assertThat(size.path("rows").asInt()).as("%s: rows of the first page", label).isGreaterThanOrEqualTo(50);
                     assertThat(size.path("next").asBoolean()).as("%s: a next page", label).isTrue();
+                    if ("/issues".equals(list) && !vp.mobile()) {
+                        List<Integer> widths = new ArrayList<>();
+                        browser.evaluate("[...document.querySelectorAll('.tabulator-col')].map((col) => col.offsetWidth)")
+                                .forEach(width -> widths.add(width.asInt()));
+                        assertThat(widths.getFirst()).as("%s: the title is the widest column of %s", label, widths)
+                                .isGreaterThan(Collections.max(widths.subList(1, widths.size())));
+                    }
                     for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, false))) {
                         failures.add(label + ": " + problem.asString());
                     }
@@ -1896,6 +1904,8 @@ class ResponsiveViewportMatrixScriptTest {
                 "/milestones/workspace?milestoneId=" + encode(data.milestoneId()) + "&project=" + data.project().project(),
                 "/criteria?project=" + data.project().project(),
                 "/deliverables/" + data.deliverableId(),
+                "/tests/runs/" + encode(data.testRunId()),
+                "/tests/tags?project=" + data.project().project(),
                 "/grants?author=" + encode(Seeds.AUTHOR),
                 "/oauth",
                 "/oauth?tab=keys",

@@ -142,7 +142,8 @@ class WorkRulesWebTest {
                 "expectedDraftRev", Long.toString(previewDraftRev),
                 "reason", "Publish initial project work rules from preview"), csrf))
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-        assertThat(conflictHtml).contains("Drafts changed after the preview was opened");
+        assertThat(conflictHtml).contains("Drafts changed after the preview was opened")
+                .containsOnlyOnce("class=\"alert alert-danger\" role=\"alert\"");
         assertThat(workRulesRead.readRules(p.project(), null, null, true, null, "json", "en", null).rulesRev())
                 .isZero();
 
