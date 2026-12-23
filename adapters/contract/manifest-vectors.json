@@ -564,7 +564,9 @@
   },
   "limits": {
     "formatVersion": 3,
+    "maxTests": 100000,
     "maxNameBytes": 512,
+    "maxToolChars": 100,
     "maxPathChars": 1000,
     "maxFrameworkChars": 32,
     "maxSuiteChars": 64,

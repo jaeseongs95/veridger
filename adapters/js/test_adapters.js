@@ -417,7 +417,9 @@ try {
     const { limits } = VECTORS;
     assert.deepStrictEqual({
       formatVersion: manifest.FORMAT_VERSION,
+      maxTests: manifest.MAX_TESTS,
       maxNameBytes: manifest.MAX_NAME_BYTES,
+      maxToolChars: manifest.MAX_TOOL_CHARS,
       maxPathChars: manifest.MAX_PATH_CHARS,
       maxFrameworkChars: manifest.MAX_FRAMEWORK_CHARS,
       maxSuiteChars: manifest.MAX_SUITE_CHARS,

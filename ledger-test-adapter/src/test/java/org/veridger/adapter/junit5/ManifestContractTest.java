@@ -35,11 +35,13 @@ class ManifestContractTest {
     @DisplayName("The limits are the ones of the vectors")
     void limits() throws IOException {
         JsonNode limits = ContractVectors.of("limits");
-        assertThat(limits.propertyNames()).containsExactlyInAnyOrder("formatVersion", "maxNameBytes", "maxPathChars",
-                "maxFrameworkChars", "maxSuiteChars", "maxCaseIds", "maxMessageChars", "maxPartMessageChars", "maxParts",
+        assertThat(limits.propertyNames()).containsExactlyInAnyOrder("formatVersion", "maxTests", "maxNameBytes",
+                "maxToolChars", "maxPathChars", "maxFrameworkChars", "maxSuiteChars", "maxCaseIds", "maxMessageChars", "maxPartMessageChars", "maxParts",
                 "maxAttempts");
         assertThat(ManifestFormat.FORMAT_VERSION).isEqualTo(limits.required("formatVersion").asInt());
+        assertThat(ManifestFormat.MAX_TESTS).isEqualTo(limits.required("maxTests").asInt());
         assertThat(ManifestFormat.MAX_NAME_BYTES).isEqualTo(limits.required("maxNameBytes").asInt());
+        assertThat(ManifestFormat.MAX_TOOL_CHARS).isEqualTo(limits.required("maxToolChars").asInt());
         assertThat(ManifestFormat.MAX_PATH_CHARS).isEqualTo(limits.required("maxPathChars").asInt());
         assertThat(ManifestFormat.MAX_FRAMEWORK_CHARS).isEqualTo(limits.required("maxFrameworkChars").asInt());
         assertThat(ManifestFormat.MAX_SUITE_CHARS).isEqualTo(limits.required("maxSuiteChars").asInt());

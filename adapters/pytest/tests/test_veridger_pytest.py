@@ -236,7 +236,9 @@ def test_names_paths_messages_suites_and_limits_follow_the_contract_vectors() ->
         assert vp.setting_name(blank, "suite") is None
     assert VECTORS["limits"] == {
         "formatVersion": vp.FORMAT_VERSION,
+        "maxTests": vp.MAX_TESTS,
         "maxNameBytes": vp.MAX_NAME_BYTES,
+        "maxToolChars": vp.MAX_TOOL_CHARS,
         "maxPathChars": vp.MAX_PATH_CHARS,
         "maxFrameworkChars": vp.MAX_FRAMEWORK_CHARS,
         "maxSuiteChars": vp.MAX_SUITE_CHARS,

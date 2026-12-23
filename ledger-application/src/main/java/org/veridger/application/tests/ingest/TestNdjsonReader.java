@@ -51,6 +51,9 @@ public final class TestNdjsonReader {
     /** The most case numbers of one test. */
     public static final int MAX_CASE_IDS = 100;
 
+    /** The most code points of the name and of the version of the tool in the header. */
+    static final int MAX_TOOL = 100;
+
     static final String FORMAT_VERSION_FIELD = "format_version";
     static final String KIND = "kind";
     static final String TOOL = "tool";
@@ -72,7 +75,6 @@ public final class TestNdjsonReader {
     static final String PART_COUNT = "part_count";
     static final String PARTS = "parts";
 
-    private static final int MAX_TOOL = 100;
     private static final int MAX_TOKEN = 16;
 
     /** The fields that would name a project: the project is the argument of the call, never a field of the file. */
