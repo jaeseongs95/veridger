@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 import org.veridger.testing.TestOwners;
 
 import java.time.Instant;
@@ -367,8 +368,9 @@ class ReadQueryTest {
                 "ANY").items());
         ValidationException e = (ValidationException) Expect.failure(() -> search(s, List.of("alpha"), "any"),
                 ValidationCode.VALIDATION_FAILED);
+        assertThat(e).satisfies(refusal("match", ValidationReason.UNKNOWN_VALUE, "any"));
         assertThat(e.issues().getFirst().allowed()).containsExactly("ANY", "ALL");
-        Expect.fails(() -> search(s, List.of("alpha"), "AND"), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> search(s, List.of("alpha"), "AND"), "match", ValidationReason.UNKNOWN_VALUE, "AND");
     }
 
     @Test
@@ -411,7 +413,7 @@ class ReadQueryTest {
                 new SearchQuery(s.projectId(), List.of("Issue"), List.of("common"), null, null, null, null, null, null)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(unknownKind.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "criterion", "adr");
-        assertThat(unknownKind.issues().getFirst().reasonArgs()).containsExactly("Issue");
+        assertThat(unknownKind).satisfies(refusal("entities", ValidationReason.UNKNOWN_VALUE, "Issue"));
     }
 
     @Test
@@ -524,6 +526,7 @@ class ReadQueryTest {
         });
         ValidationException e = (ValidationException) Expect.failure(() -> lists.issues(new IssuesQuery(
                 s.projectId(), "FIXED", null, null, null, null, null, null)), ValidationCode.VALIDATION_FAILED);
+        assertThat(e).satisfies(refusal("status", ValidationReason.UNKNOWN_VALUE, "FIXED"));
         assertThat(e.issues().getFirst().allowed()).contains("OPEN", "RESOLVED");
     }
 
@@ -653,8 +656,8 @@ class ReadQueryTest {
         assertThat(days).extracting(StatsService.DayCount::day).containsExactly(LocalDate.of(2026, 11, 5),
                 LocalDate.of(2026, 11, 6));
         assertThat(days).extracting(StatsService.DayCount::issues).containsExactly(3L, 1L);
-        Expect.fails(() -> s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), "hour")),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), "hour")), "bucket",
+                ValidationReason.UNKNOWN_VALUE, "hour");
     }
 
     /**
@@ -723,7 +726,8 @@ class ReadQueryTest {
         assertThat(catalog.codes(new CodesQuery(null, true, 1000, null)).items()).extracting(
                 CatalogService.CodeView::group).containsOnly("ISSUE_CATEGORY", "ISSUE_SEVERITY", "DELIVERABLE_KIND",
                         "RELATION_KIND", "PROJECT_KIND", "WORK_RULE_KIND", "RULES_ENFORCEMENT", "TEST_CASE_KIND");
-        Expect.fails(() -> catalog.codes(new CodesQuery("X", null, null, null)), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> catalog.codes(new CodesQuery("X", null, null, null)), "group", ValidationReason.UNKNOWN_VALUE,
+                "X");
     }
 
     @Test

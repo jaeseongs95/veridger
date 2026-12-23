@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -52,6 +53,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
@@ -546,7 +548,7 @@ class GateTest {
         fields.remove("project_id");
         LedgerException e = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.create("issue", null, fields)), ValidationCode.VALIDATION_FAILED);
-        assertThat(e.args()).first().isEqualTo("project_id");
+        assertThat(e).satisfies(refusal("project_id", ValidationReason.REQUIRED));
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("issue", s.issueId(99), 1, java.util.Map.of("title", "x"))), LookupCode.NOT_FOUND);
     }
@@ -577,8 +579,8 @@ class GateTest {
                 Scenario.REASON)), TrustCode.HOST_ATTESTATION_REQUIRED);
         Expect.fails(() -> s.bean(ReviewService.class).reviewCorrect(null, new CorrectCommand(Scenario.uuid(), null,
                 Scenario.REASON)), TrustCode.HOST_ATTESTATION_REQUIRED);
-        Expect.fails(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue",
-                "no-such-id", 1, "DISPUTED", Scenario.EVIDENCE))), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue",
+                "no-such-id", 1, "DISPUTED", Scenario.EVIDENCE))), "issue_id", ValidationReason.ISSUE_ID_FORMAT);
     }
 
     @Test

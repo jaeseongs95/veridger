@@ -3,7 +3,9 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.List;
@@ -43,7 +45,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
-import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.AdrStatus;
@@ -260,14 +262,15 @@ class AdrTest {
                 null)))).isEqualTo(TransitionCode.ADR_NOT_ACCEPTED);
         assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, createAs(s, "F", null, List.of(c.id()), null))))
                 .as("a record that stays proposed supersedes nothing").isEqualTo(TransitionCode.ADR_NOT_ACCEPTED);
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, createAs(s, "G", "REJECTED", List.of(c.id()), null))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, createAs(s, "G", "REJECTED", List.of(c.id()), null)))
+                .satisfies(refusal("supersedes", ValidationReason.EXISTS_ONLY_FOR, "status ACCEPTED"));
         String other = s.otherProject();
         s.grant(Scenario.AUTHOR, other, "spec");
         AdrResult foreign = adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), null, null, other,
                 "Foreign", null, null, null, null, null, null, "ACCEPTED", null, null, null, Scenario.REASON));
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, createAs(s, "H", "ACCEPTED", List.of(foreign.id()),
-                null)))).isEqualTo(ValidationCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, createAs(s, "H", "ACCEPTED", List.of(foreign.id()),
+                null)))
+                .satisfies(refusal("supersedes", ValidationReason.MUST_MATCH, s.projectId()));
         assertThat(row(s, foreign.id()).status()).isEqualTo(AdrStatus.ACCEPTED);
         assertThat(row(s, c.id()).status()).isEqualTo(AdrStatus.ACCEPTED);
         assertThat(s.bean(AdrRepository.class).count(new AdrRepository.Filter(
@@ -284,15 +287,15 @@ class AdrTest {
         AdrSaveCommand byProposed = new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null, null, null, null, null, null,
                 null, null, "SUPERSEDED", null, proposed.id(), null, Scenario.REASON);
         assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, byProposed))).isEqualTo(TransitionCode.ADR_NOT_ACCEPTED);
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null,
-                null, null, null, null, null, null, null, "SUPERSEDED", null, null, null, Scenario.REASON))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null,
-                null, null, null, null, null, null, null, "DEPRECATED", null, b.id(), null, Scenario.REASON))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null,
-                null, null, null, null, null, null, null, "SUPERSEDED", null, a.id(), null, Scenario.REASON))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null,
+                null, null, null, null, null, null, null, "SUPERSEDED", null, null, null, Scenario.REASON)))
+                .satisfies(refusal("superseded_by", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS, "SUPERSEDED"));
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null,
+                null, null, null, null, null, null, null, "DEPRECATED", null, b.id(), null, Scenario.REASON)))
+                .satisfies(refusal("superseded_by", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS, "SUPERSEDED"));
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null,
+                null, null, null, null, null, null, null, "SUPERSEDED", null, a.id(), null, Scenario.REASON)))
+                .satisfies(refusal("superseded_by", ValidationReason.MUST_DIFFER_FROM, "id"));
 
         AdrResult superseded = adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null,
                 null, null, null, null, null, null, null, "SUPERSEDED", null, b.id(), null, Scenario.REASON));
@@ -339,8 +342,9 @@ class AdrTest {
         s.grant(Scenario.AUTHOR, other, "issue");
         String foreignIssue = s.bean(org.veridger.application.write.SaveService.class).save(Scenario.AUTHOR,
                 s.create("issue", null, withProject(s.issueFields("foreign"), other))).id();
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
-                new LinkInput("issue", foreignIssue, null))))).isEqualTo(ValidationCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
+                new LinkInput("issue", foreignIssue, null))))
+                .satisfies(refusal("links", ValidationReason.MUST_MATCH, s.projectId()));
         s.ensureMilestone("M2");
         String m2 = s.bean(MilestoneService.class).list(s.projectId(), true).stream()
                 .filter(m -> "M2".equals(m.name())).findFirst().orElseThrow().id();
@@ -349,13 +353,14 @@ class AdrTest {
                 new LinkInput("milestone", "M2", null))))).isEqualTo(TransitionCode.MILESTONE_NOT_ACTIVE);
         assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
                 new LinkInput("milestone", "nope", null))))).isEqualTo(LookupCode.NOT_FOUND);
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
-                new LinkInput("criterion", "X", null))))).isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
-                new LinkInput("issue", issue, null), new LinkInput("issue", issue, true)))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2, new LinkInput(null, issue, null)))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
+                new LinkInput("criterion", "X", null))))
+                .satisfies(refusal("links.kind", ValidationReason.UNKNOWN_VALUE, "criterion"));
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
+                new LinkInput("issue", issue, null), new LinkInput("issue", issue, true))))
+                .satisfies(refusal("links", ValidationReason.MUST_DIFFER_FROM, "issue:" + issue));
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2, new LinkInput(null, issue, null))))
+                .satisfies(refusal("links", ValidationReason.REQUIRED));
     }
 
     private static Map<String, String> withProject(Map<String, String> fields, String project) {
@@ -406,12 +411,12 @@ class AdrTest {
         assertThat(row.reason()).isEqualTo("the owner decided it");
         service.change(OWNER, Scenario.uuid(), two.id(), 1L, "REJECTED", "the owner refused it");
         assertThat(row(s, two.id()).status()).isEqualTo(AdrStatus.REJECTED);
-        assertThat(refused(() -> service.change(OWNER, Scenario.uuid(), one.id(), 2L, "SUPERSEDED", "replace it now")))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> service.change(OWNER, Scenario.uuid(), one.id(), 2L, null, "no target given")))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> service.change(OWNER, Scenario.uuid(), one.id(), 2L, "DEPRECATED", " ")))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> service.change(OWNER, Scenario.uuid(), one.id(), 2L, "SUPERSEDED", "replace it now"))
+                .satisfies(refusal("superseded_by", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS, "SUPERSEDED"));
+        assertThatThrownBy(() -> service.change(OWNER, Scenario.uuid(), one.id(), 2L, null, "no target given"))
+                .satisfies(refusal("to", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> service.change(OWNER, Scenario.uuid(), one.id(), 2L, "DEPRECATED", " "))
+                .satisfies(refusal("reason", ValidationReason.REQUIRED));
         assertThat(refused(() -> service.change(OWNER, Scenario.uuid(), one.id(), 1L, "DEPRECATED",
                 "a stale version of it"))).isEqualTo(ConflictCode.VERSION_CONFLICT);
         service.change(OWNER, Scenario.uuid(), one.id(), 2L, "DEPRECATED", "the owner retired it");
@@ -445,14 +450,14 @@ class AdrTest {
         });
         assertThat(reads.list(new ListQuery(s.projectId(), "all", "  gamma ", 10, null)).items())
                 .extracting(AdrReadService.AdrItem::id).containsExactly(c.id());
-        assertThat(refused(() -> reads.list(new ListQuery(s.projectId(), "open", null, 10, null))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> reads.list(new ListQuery(" ", null, null, 10, null))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> reads.list(new ListQuery(s.projectId(), null, "x".repeat(301), 10, null))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> reads.list(new ListQuery(s.projectId(), "all", null, 1, valid.nextCursor()))))
-                .as("a cursor of another filter").isEqualTo(ValidationCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> reads.list(new ListQuery(s.projectId(), "open", null, 10, null)))
+                .satisfies(refusal("status", ValidationReason.UNKNOWN_VALUE, "OPEN"));
+        assertThatThrownBy(() -> reads.list(new ListQuery(" ", null, null, 10, null)))
+                .satisfies(refusal("project", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> reads.list(new ListQuery(s.projectId(), null, "x".repeat(301), 10, null)))
+                .satisfies(refusal("query", ValidationReason.MUST_BE_AT_MOST_CHARS, "300"));
+        assertThatThrownBy(() -> reads.list(new ListQuery(s.projectId(), "all", null, 1, valid.nextCursor())))
+                .as("a cursor of another filter").satisfies(refusal("cursor", ValidationReason.CURSOR_OTHER_FILTERS));
     }
 
     @Test

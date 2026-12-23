@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Map;
 import java.util.Objects;
@@ -31,6 +32,7 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -101,12 +103,13 @@ class DeliverableTest {
         ValidationException e = (ValidationException) Expect.failure(() -> record(s, Scenario.AUTHOR,
                 cmd("issue", i.id(), Scenario.ref('a'), "check-1", "green", null, null)),
                 ValidationCode.VALIDATION_FAILED);
+        assertThat(e).satisfies(refusal("check_result", ValidationReason.UNKNOWN_VALUE, "green"));
         assertThat(e.issues().getFirst().allowed()).containsExactly("passed", "failed", "cancelled");
 
         for (String blank : new String[] {"", "   "}) {
-            Expect.fails(() -> record(s, Scenario.AUTHOR,
-                    cmd("issue", i.id(), Scenario.ref('a'), blank, "passed", null, null)),
-                    ValidationCode.VALIDATION_FAILED);
+            Expect.refused(() -> record(s, Scenario.AUTHOR,
+                    cmd("issue", i.id(), Scenario.ref('a'), blank, "passed", null, null)), "check_ref",
+                    ValidationReason.REQUIRED_WHEN_SET, "check_result");
         }
     }
 
@@ -225,8 +228,8 @@ class DeliverableTest {
                 null)), TrustCode.SESSION_NOT_GRANTED);
 
         for (String naive : new String[] {"2026-11-05T10:00:00", "2026-11-05"}) {
-            Expect.fails(() -> record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('c'), "chk", "passed",
-                    naive, null)), ValidationCode.VALIDATION_FAILED);
+            Expect.refused(() -> record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('c'), "chk", "passed",
+                    naive, null)), "checked_at", ValidationReason.MUST_BE_ISO_8601_INSTANT);
         }
 
         SaveResult source = s.newIssue("source");

@@ -210,9 +210,9 @@ class OAuthKeyRetireTest {
         assertThat(retired.outcome()).isEqualTo(RetireOutcome.RETIRED);
 
         assertThat(admin.retire(old.keyId(), OAuthFlows.OWNER).outcome()).isEqualTo(RetireOutcome.ALREADY_RETIRED);
-        Expect.fails(() -> admin.retire(current.keyId(), OAuthFlows.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> admin.retire(current.keyId(), OAuthFlows.OWNER), "key_id", ValidationReason.OAUTH_KEY_ACTIVE);
         Expect.fails(() -> admin.retire(unknown, OAuthFlows.OWNER), LookupCode.NOT_FOUND);
-        Expect.fails(() -> admin.retire(" ", OAuthFlows.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> admin.retire(" ", OAuthFlows.OWNER), "key_id", ValidationReason.REQUIRED);
         assertThat(retirements(s, old.keyId(), current.keyId(), unknown, " ", ""))
                 .as("a refusal and a key retired before are not audited").isEqualTo(1);
     }

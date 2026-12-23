@@ -214,9 +214,12 @@ class GatesAndStoreBoundaryTest {
         AttachmentStore store = new AttachmentStore(props, mock(PrivateFiles.class), mock(AttachmentKeys.class),
                 mock(SegmentCipher.class));
 
-        assertThatThrownBy(() -> store.folder(null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> store.folder("BadName")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> store.folder("orphans")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> store.folder(null)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("not a folder of the product: null");
+        assertThatThrownBy(() -> store.folder("BadName")).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("not a folder of the product: BadName");
+        assertThatThrownBy(() -> store.folder("orphans")).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("not a folder of the product: orphans");
         assertThat(store.folder("test-ingest")).isNotNull();
     }
 }

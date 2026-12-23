@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -178,8 +179,7 @@ class ReadServicesBranchTest {
 
         // Blank project rejected
         assertThatThrownBy(() -> service.issues(new IssuesQuery("  ", null, null, null, null, null, null, null)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("project", ValidationReason.REQUIRED));
 
         // Attention kind belonging to a different entity is rejected for issues, specs, and tasks
         assertThatThrownBy(() -> service.issues(new IssuesQuery("p1", null, null, null, null, "TASK_UNKNOWN", null, null)))

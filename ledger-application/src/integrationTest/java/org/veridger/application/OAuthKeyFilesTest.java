@@ -24,7 +24,7 @@ import org.veridger.attestation.Ed25519Jws;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.rule.OAuthKeyState;
 
@@ -150,7 +150,7 @@ class OAuthKeyFilesTest {
         assertThat(back.state()).isEqualTo(OAuthKeyState.ACTIVE);
         assertThat(rows.findByKeyId(current.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);
 
-        Expect.fails(() -> bootstrap.reconcileDatabase(List.of()), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> bootstrap.reconcileDatabase(null), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> bootstrap.reconcileDatabase(List.of()), "diskKeys", ValidationReason.REQUIRED);
+        Expect.refused(() -> bootstrap.reconcileDatabase(null), "diskKeys", ValidationReason.REQUIRED);
     }
 }

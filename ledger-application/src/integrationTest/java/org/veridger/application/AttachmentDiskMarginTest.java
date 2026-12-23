@@ -36,7 +36,6 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
-import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.AuthorId;
@@ -44,6 +43,7 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.util.unit.DataSize;
+import org.veridger.domain.error.ValidationReason;
 
 /**
  * ATA-039 (design edition 8): {@code disk-margin-bytes}. The margin is set larger than any disk, so that "usable - size < margin" holds
@@ -82,7 +82,7 @@ class AttachmentDiskMarginTest {
         assertThat(dir).doesNotExist();
 
         // 1) Invalid begin fails VALIDATION_FAILED without touching disk or creating directory
-        Expect.fails(() -> flow.begin(actor, new Begin(" ", List.of(), null)), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> flow.begin(actor, new Begin(" ", List.of(), null)), "operationKey", ValidationReason.REQUIRED);
         assertThat(dir).as("invalid begin must not create attachment directory").doesNotExist();
 
         // 2) Over-limit (100 GB > max-file-bytes) fails ARTIFACT_LIMIT without touching disk or creating directory

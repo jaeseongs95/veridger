@@ -16,7 +16,7 @@ import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Scenario;
 import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Sha256;
 
 /**
@@ -34,8 +34,8 @@ class UploadChunkLimitTest {
                 List.of(new BeginFile("empty.txt", "text/plain", 0L, emptySha.hex())), "evidence"));
         String uploadId = begun.files().getFirst().uploadId();
 
-        Expect.fails(() -> flow.chunk(Scenario.AUTHOR, new Chunk(uploadId, 0L, "", emptySha.hex())),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> flow.chunk(Scenario.AUTHOR, new Chunk(uploadId, 0L, "", emptySha.hex())), "data",
+                ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES));
 
         var finished = flow.finish(Scenario.AUTHOR, begun.attachmentId());
         assertThat(finished.files()).hasSize(1);

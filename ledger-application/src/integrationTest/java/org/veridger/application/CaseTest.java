@@ -3,12 +3,13 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -30,11 +31,10 @@ import org.veridger.application.write.WriteResult.RecordCaseResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
-import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.IssueCase;
 import org.veridger.domain.rule.HistoryEntity;
@@ -148,7 +148,7 @@ class CaseTest {
     }
 
     record Limit(String name, String observation, @Nullable String evidence, @Nullable String quote,
-            @Nullable String observedAt, @Nullable ErrorCode expected) {
+            @Nullable String observedAt, @Nullable Consumer<Throwable> expected) {
         @Override
         public String toString() {
             return name;
@@ -156,17 +156,20 @@ class CaseTest {
     }
 
     static Stream<Limit> limits() {
-        ErrorCode refused = ValidationCode.VALIDATION_FAILED;
         return Stream.of(
                 new Limit("observation 4000", "o".repeat(4000), null, null, null, null),
-                new Limit("observation 4001", "o".repeat(4001), null, null, null, refused),
+                new Limit("observation 4001", "o".repeat(4001), null, null, null,
+                        refusal("observation", ValidationReason.MUST_BE_AT_MOST_CHARS, "4000")),
                 new Limit("evidence 2000", "o", "e".repeat(2000), null, null, null),
-                new Limit("evidence 2001", "o", "e".repeat(2001), null, null, refused),
+                new Limit("evidence 2001", "o", "e".repeat(2001), null, null,
+                        refusal("evidence", ValidationReason.MUST_BE_AT_MOST_CHARS, "2000")),
                 new Limit("source_quote 2000", "o", null, "q".repeat(2000), null, null),
-                new Limit("source_quote 2001", "o", null, "q".repeat(2001), null, refused),
+                new Limit("source_quote 2001", "o", null, "q".repeat(2001), null,
+                        refusal("source_quote", ValidationReason.MUST_BE_AT_MOST_CHARS, "2000")),
                 new Limit("observed_at absent", "o", null, null, null, null),
                 new Limit("observed_at with zone", "o", null, null, "2026-11-05T10:00:00Z", null),
-                new Limit("observed_at without zone", "o", null, null, "2026-11-05T10:00:00", refused));
+                new Limit("observed_at without zone", "o", null, null, "2026-11-05T10:00:00",
+                        refusal("observed_at", ValidationReason.MUST_BE_ISO_8601_INSTANT)));
     }
 
     @ParameterizedTest
@@ -174,8 +177,7 @@ class CaseTest {
     @DisplayName("SVC-CAS-16: field limits of a case")
     void cas16_limits(Limit limit, Scenario s) {
         SaveResult i = s.newIssue("i");
-        assertThat(Expect.outcome(() -> record(s, Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i.id(),
-                limit.observation(), Scenario.REASON, limit.evidence(), limit.quote(), limit.observedAt()))))
-                .isEqualTo(Optional.ofNullable(limit.expected()));
+        Expect.ends(() -> record(s, Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i.id(), limit.observation(),
+                Scenario.REASON, limit.evidence(), limit.quote(), limit.observedAt())), limit.expected());
     }
 }

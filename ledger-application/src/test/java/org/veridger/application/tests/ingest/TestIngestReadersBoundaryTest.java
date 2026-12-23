@@ -345,18 +345,25 @@ class TestIngestReadersBoundaryTest {
         Duration zero = Duration.ZERO;
         Duration oneHour = Duration.ofHours(1);
         assertThatThrownBy(() -> new TestIngestProperties(DataSize.ofBytes(0), zero, oneHour, 1, 1, 1))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
         assertThatThrownBy(() -> new TestIngestProperties(one, Duration.ofSeconds(-1), oneHour, 1, 1, 1))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
         assertThatThrownBy(() -> new TestIngestProperties(one, zero, zero, 1, 1, 1))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
         assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 0, 1, 1))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
         assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 1, 0, 1))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
         assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 1, 1, 0))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
         assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 1, 1, 100_001))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
     }
 }

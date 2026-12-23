@@ -136,7 +136,8 @@ class AttachmentPropertiesTest {
             Map<String, Object> values = required();
             values.put("ledger.attachments.max-file-bytes", "1MB");
             values.put("ledger.attachments." + bad[0], bad[1]);
-            assertThatThrownBy(() -> bind(values)).as("%s = %s", bad[0], bad[1]).isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(() -> bind(values)).as("%s = %s", bad[0], bad[1]).rootCause()
+                    .message().startsWith("ledger.attachments." + bad[0]).endsWith(" is out of range");
         }
     }
 

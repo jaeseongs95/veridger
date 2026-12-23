@@ -81,7 +81,8 @@ class OwnerAuditTest {
     void grt08_identity() {
         assertThat(OwnerIdentity.of("x".repeat(300)).value()).hasSize(300);
         for (@Nullable String bad : new @Nullable String[] {null, "", "   ", "x".repeat(301), "line\nbreak", "bell\u0007"}) {
-            assertThatThrownBy(() -> OwnerIdentity.of(bad)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> OwnerIdentity.of(bad)).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageStartingWith("an owner identity is 1 to 300 characters");
         }
     }
 

@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.List;
@@ -79,8 +80,8 @@ class ReadToolServicesTest {
         assertThat(service.get(eleven, null).result().notFound()).hasSize(11);
         LedgerException missing = Expect.failure(() -> service.get(null, true), ValidationCode.VALIDATION_FAILED);
         LedgerException empty = Expect.failure(() -> service.get(List.of(), true), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(missing).path()).isEqualTo("ids");
-        assertThat(Expect.firstIssue(empty).path()).isEqualTo("ids");
+        assertThat(missing).satisfies(refusal("ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200"));
+        assertThat(empty).satisfies(refusal("ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200"));
     }
 
     @Test

@@ -148,12 +148,12 @@ class SaveAndRowsEdgeTest {
         // Create with missing/blank project_id -> REQUIRED
         Map<String, String> noProject = s.issueFields("no-proj");
         noProject.remove("project_id");
-        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("issue", null, noProject)),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> saves.save(Scenario.AUTHOR, s.create("issue", null, noProject)), "project_id",
+                ValidationReason.REQUIRED);
         Map<String, String> blankProject = s.issueFields("blank-proj");
         blankProject.put("project_id", "   ");
-        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("issue", null, blankProject)),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> saves.save(Scenario.AUTHOR, s.create("issue", null, blankProject)), "project_id",
+                ValidationReason.REQUIRED);
 
         // Create with nonexistent milestone -> NOT_FOUND
         Expect.fails(() -> saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
@@ -178,9 +178,9 @@ class SaveAndRowsEdgeTest {
                         Scenario.REASON, "v1.0.0")), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(editWithVer).reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
 
-        Expect.fails(() -> saves.createForMilestone(TestOwners.OWNER, new SaveCommand(Scenario.uuid(), "issue",
-                authorCreated.id(), 1L, Fields.of("title", "new"), Scenario.REASON, "v1.0.0"), "v1.0.0"),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> saves.createForMilestone(TestOwners.OWNER, new SaveCommand(Scenario.uuid(), "issue",
+                authorCreated.id(), 1L, Fields.of("title", "new"), Scenario.REASON, "v1.0.0"), "v1.0.0"), "milestone",
+                ValidationReason.EXISTS_ONLY_FOR, "create");
     }
 
     @Test
@@ -193,10 +193,10 @@ class SaveAndRowsEdgeTest {
 
         // Explicit spec IDs: canonical, positive, ahead, duplicate, and valid next
         SaveResult spec1 = s.newSpec("spec-1");
-        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("spec", s.code() + "-S-0000", s.specFields("zero"))),
-                ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("spec", s.code() + "-S-2", s.specFields("non-can"))),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> saves.save(Scenario.AUTHOR, s.create("spec", s.code() + "-S-0000", s.specFields("zero"))), "id",
+                ValidationReason.MUST_BE_POSITIVE);
+        Expect.refused(() -> saves.save(Scenario.AUTHOR, s.create("spec", s.code() + "-S-2", s.specFields("non-can"))), "id",
+                ValidationReason.ID_NOT_CANONICAL, s.code() + "-S-0002");
         Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("spec", spec1.id(), s.specFields("dup"))),
                 ConflictCode.DUPLICATE_KEY);
         Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("spec", s.specId(5), s.specFields("ahead"))),
@@ -270,8 +270,8 @@ class SaveAndRowsEdgeTest {
         Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", c1.id(), 2, Map.of("project_id", "nope"))),
                 TrustCode.SESSION_NOT_GRANTED);
         // Criterion create with blank explicit id fails REQUIRED_FOR_CRITERION
-        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("criterion", "   ", s.criterionFields("M2", "C9"))),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> saves.save(Scenario.AUTHOR, s.create("criterion", "   ", s.criterionFields("M2", "C9"))), "id",
+                ValidationReason.REQUIRED_FOR_CRITERION);
     }
 
     @Test

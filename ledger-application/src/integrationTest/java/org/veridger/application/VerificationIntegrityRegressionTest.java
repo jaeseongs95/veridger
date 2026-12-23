@@ -20,6 +20,7 @@ import org.veridger.application.read.VerificationReadService.ForTarget;
 import org.veridger.application.read.VerificationReadService.ListPage;
 import org.veridger.application.read.VerificationReadService.Query;
 import org.veridger.application.support.AttachmentContext;
+import org.veridger.application.support.Expect;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.Uploads;
 import org.veridger.application.write.CorrectCommand;
@@ -40,6 +41,7 @@ import org.veridger.database.repository.VerificationRepository.Item;
 import org.veridger.database.repository.VerificationRepository.Retraction;
 import org.veridger.database.repository.VerificationRepository.Stored;
 import org.veridger.database.repository.VerificationRepository.Target;
+import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.CheckOutcome;
@@ -83,8 +85,7 @@ class VerificationIntegrityRegressionTest {
         assertThat(attachments.unreferencedIds()).doesNotContain(attachmentId);
 
         // Non-uploader reviewer without Scope.READ is refused; once granted Scope.READ they can read status and file view.
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> uploads.attachmentStatus(Scenario.REVIEWER, attachmentId))
-                .isInstanceOf(org.veridger.domain.error.LookupException.class);
+        Expect.fails(() -> uploads.attachmentStatus(Scenario.REVIEWER, attachmentId), LookupCode.ARTIFACT_NOT_FOUND);
         s.grant(Scenario.REVIEWER, s.projectId(), "read");
         assertThat(uploads.attachmentStatus(Scenario.REVIEWER, attachmentId).attachmentId()).isEqualTo(attachmentId);
         assertThat(uploads.fileView(Scenario.REVIEWER, attachmentId, 0).attachment().id()).isEqualTo(attachmentId);

@@ -23,7 +23,7 @@ import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
-import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -190,8 +190,9 @@ class RecordDeliverableRowsTest {
         assertThat(stored).extracting(Deliverable::checkedAt).containsExactly(expected, expected);
 
         for (String naive : new String[] {"2026-11-05T10:00:00", "2026-11-05T10:00", "2026-11-05"}) {
-            Expect.fails(() -> record(s, Scenario.AUTHOR, command(issue.id(), Scenario.ref('c'),
-                    "https://ci.example/c", "passed", naive, false)), ValidationCode.VALIDATION_FAILED);
+            Expect.refused(() -> record(s, Scenario.AUTHOR, command(issue.id(), Scenario.ref('c'),
+                    "https://ci.example/c", "passed", naive, false)), "checked_at",
+                    ValidationReason.MUST_BE_ISO_8601_INSTANT);
         }
         assertThat(deliverablesOf(s, issue.id())).hasSize(2);
     }

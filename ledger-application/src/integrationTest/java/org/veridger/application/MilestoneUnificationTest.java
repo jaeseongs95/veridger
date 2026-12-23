@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.List;
 import java.util.Map;
@@ -115,7 +116,7 @@ class MilestoneUnificationTest {
         ValidationException editRejected = (ValidationException) Expect.failure(() -> saves.save(Scenario.AUTHOR,
                 new SaveCommand(Scenario.uuid(), "issue", issue.id(), 1L, Fields.of("title", "new-t"),
                         Scenario.REASON, "M-ACT")), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(editRejected).reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
+        assertThat(editRejected).satisfies(refusal("milestone", ValidationReason.EXISTS_ONLY_FOR, "create"));
 
         String msId = milestones.list(s.projectId()).stream()
                 .filter(m -> "M-ACT".equals(m.name())).findFirst().orElseThrow().id();
@@ -245,7 +246,7 @@ class MilestoneUnificationTest {
         StatsService statsService = s.bean(StatsService.class);
         ValidationException statsErr = (ValidationException) Expect.failure(
                 () -> statsService.stats(new StatsQuery(null, null, "REL-1")), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(statsErr).reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
+        assertThat(statsErr).satisfies(refusal("project", ValidationReason.REQUIRED_WHEN_SET, "milestone"));
 
         Stats scopedStats = statsService.stats(new StatsQuery(s.projectId(), "day", "REL-1"));
         assertThat(scopedStats.issues()).isEqualTo(1L);
@@ -266,7 +267,7 @@ class MilestoneUnificationTest {
         ValidationException attErr = (ValidationException) Expect.failure(
                 () -> attentionService.attention(new AttentionQuery(null, null, "REL-1", 50, null)),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(attErr).reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
+        assertThat(attErr).satisfies(refusal("project", ValidationReason.REQUIRED_WHEN_SET, "milestone"));
         assertThat(Expect.failure(() -> attentionService.attention(new AttentionQuery(s.projectId(), null, "UNREGISTERED",
                 50, null)), LookupCode.NOT_FOUND).args()).containsExactly("milestone", "UNREGISTERED");
 
@@ -293,7 +294,7 @@ class MilestoneUnificationTest {
                 .containsKeys(AttentionKind.CRITERION_NOT_MET, AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED);
         ValidationException countErr = (ValidationException) Expect.failure(
                 () -> attentionService.counts(" ", "REL-1", 10, criterionKinds), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(countErr).reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
+        assertThat(countErr).satisfies(refusal("project", ValidationReason.REQUIRED_WHEN_SET, "milestone"));
         assertThat(attentionService.counts(s.projectId(), "UNREGISTERED", 10, criterionKinds))
                 .allSatisfy((_, v) -> assertThat(v.count()).isZero());
 

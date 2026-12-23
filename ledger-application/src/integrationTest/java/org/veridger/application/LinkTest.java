@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 import org.veridger.testing.TestOwners;
 
 import java.util.Map;
@@ -147,10 +148,10 @@ class LinkTest {
                 TestOwners.OWNER);
         codes.set(new CodeCommand("RELATION_KIND", kind, "사용 중", "In use", null, null, 63, "INACTIVE"),
                 TestOwners.OWNER);
-        Expect.fails(() -> codes.set(new CodeCommand("RELATION_KIND", kind, "사용 중", "In use", null, null, 63, null,
-                "SIDEWAYS"), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> codes.set(new CodeCommand("ISSUE_CATEGORY", "DIR_" + s.code(), "방향", "Dir", null, null, 64,
-                null, "GIVEN"), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> codes.set(new CodeCommand("RELATION_KIND", kind, "사용 중", "In use", null, null, 63, null,
+                "SIDEWAYS"), TestOwners.OWNER), "direction", ValidationReason.UNKNOWN_VALUE, "SIDEWAYS");
+        Expect.refused(() -> codes.set(new CodeCommand("ISSUE_CATEGORY", "DIR_" + s.code(), "방향", "Dir", null, null, 64,
+                null, "GIVEN"), TestOwners.OWNER), "direction", ValidationReason.EXISTS_ONLY_FOR, "RELATION_KIND");
     }
 
     @Test
@@ -192,6 +193,7 @@ class LinkTest {
         SaveResult i = s.newIssue("i");
         ValidationException e = (ValidationException) Expect.failure(() -> link(s, "related", i.id(), i.id(), null),
                 ValidationCode.VALIDATION_FAILED);
+        assertThat(e).satisfies(refusal("kind", ValidationReason.UNKNOWN_VALUE, "related"));
         assertThat(e.issues().getFirst().allowed()).startsWith("issue_task", "issue_spec", "spec_task", "criterion_task",
                 "criterion_issue", "criterion_spec");
     }
@@ -258,7 +260,7 @@ class LinkTest {
     @DisplayName("SVC-LNK-08: a relation between an issue and itself")
     void lnk08_self(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.fails(() -> link(s, "blocks", i.id(), i.id(), null), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> link(s, "blocks", i.id(), i.id(), null), "b", ValidationReason.MUST_DIFFER_FROM, "a");
     }
 
     @ParameterizedTest

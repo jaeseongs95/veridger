@@ -55,7 +55,7 @@ import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
-import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthKeyRequest;
@@ -398,11 +398,11 @@ class OAuthServicesBoundaryTest {
         OAuthSigningKey ignoredForced = bootstrap.reconcileDatabase(List.of(new LoadedKey("k_old", "pub1")), "k_missing");
         assertThat(ignoredForced.keyId()).isEqualTo("k_old");
 
-        // forcedActiveKeyId is RETIRED -> never revived, throws InfrastructureException
+        // forcedActiveKeyId is RETIRED -> never revived, the start is refused
         OAuthSigningKey retired = new OAuthSigningKey("k_ret", "pub3", OAuthKeyState.RETIRED, NOW.minusSeconds(500), NOW.minusSeconds(10));
         when(signingKeys.findAllOrdered()).thenReturn(List.of(retired));
         assertThatThrownBy(() -> bootstrap.reconcileDatabase(List.of(new LoadedKey("k_ret", "pub3")), "k_ret"))
-                .isInstanceOf(InfrastructureException.class);
+                .satisfies(failedWith(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "oauth signing keys on disk are all retired"));
 
         // requestRotation note bounds
         OwnerAuditWriter audit = auditWriter(ids);

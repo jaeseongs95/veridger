@@ -70,7 +70,6 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
-import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.LedgerSession;
@@ -190,13 +189,13 @@ class ConsoleScreensTest {
         assertThat(page.attributes().get("verificationOff")).asInstanceOf(
                 org.assertj.core.api.InstanceOfAssertFactories.collection(String.class)).contains(s.projectId());
         assertThat(page.sessions()).isNull();
-        Expect.fails(() -> screens.add(addCommand, TestOwners.OWNER, add), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> screens.rename(renameCommand, TestOwners.OWNER, rename), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> screens.edit(editCommand, TestOwners.OWNER, edit), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> screens.add(addCommand, TestOwners.OWNER, add), "id", ValidationReason.REQUIRED);
+        Expect.refused(() -> screens.rename(renameCommand, TestOwners.OWNER, rename), "version", ValidationReason.REQUIRED);
+        Expect.refused(() -> screens.edit(editCommand, TestOwners.OWNER, edit), "version", ValidationReason.REQUIRED);
         Registered<PageModel> activeFailure = new Registered<>();
-        Expect.fails(() -> screens.setActive(
+        Expect.refused(() -> screens.setActive(
                 new org.veridger.application.admin.ProjectService.ActiveCommand(s.projectId(), false, null),
-                TestOwners.OWNER, activeFailure), ValidationCode.VALIDATION_FAILED);
+                TestOwners.OWNER, activeFailure), "version", ValidationReason.REQUIRED);
         assertThat(activeFailure.shown()).isEqualTo(1);
         assertThat(activeFailure.read().attributes()).containsKeys("projects", "activeProjectCount",
                 "inactiveProjectCount");
@@ -287,7 +286,8 @@ class ConsoleScreensTest {
         assertThat(added.shown()).isEqualTo(1);
         assertThat(added.read().attributes()).containsEntry("addForm", form).containsKeys("choice", "milestones");
         assertThat(page.attributes()).containsKeys("choice", "milestones").doesNotContainKey("addForm");
-        Expect.fails(() -> screens.add(s.projectId(), "", "no name", form, refusedAdd), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> screens.add(s.projectId(), "", "no name", form, refusedAdd), "milestone_name",
+                ValidationReason.REQUIRED);
         assertThat(refusedAdd.read().attributes()).containsEntry("addForm", form);
         String renamedId = s.bean(MilestoneService.class).list(s.projectId()).stream()
                 .filter(m -> "2.0.0".equals(m.name())).findFirst().orElseThrow().id();
@@ -551,7 +551,8 @@ class ConsoleScreensTest {
                 .matchingCount()).isZero();
         screens.rename(author, "Console seven again", mine, TestOwners.OWNER, renamed);
         assertThat(renamed.read().sessions()).extracting(LedgerSession::alias).contains("Console seven again");
-        Expect.fails(() -> screens.rename(author, "  ", mine, TestOwners.OWNER, refused), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> screens.rename(author, "  ", mine, TestOwners.OWNER, refused), "session_alias",
+                ValidationReason.REQUIRED);
         assertThat(refused.read().sessions()).extracting(LedgerSession::author).contains(author);
         SyncResult result = screens.sync(new SyncCommand(author, s.projectId(), List.of("issue_create", "task_create"), null, null),
                 mine, TestOwners.OWNER, synced);

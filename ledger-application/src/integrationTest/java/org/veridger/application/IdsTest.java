@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 import org.veridger.testing.TestOwners;
 
 import java.util.ArrayList;
@@ -250,10 +251,10 @@ class IdsTest {
         assertThat(save.save(Scenario.AUTHOR, issue(s, s.issueId(3), "three")).id()).isEqualTo(s.issueId(3));
         Expect.fails(() -> save.save(Scenario.AUTHOR, issue(s, s.code() + "-I-999999999999999999", "huge")),
                 ValidationCode.ID_NUMBER_AHEAD);
-        Expect.fails(() -> save.save(Scenario.AUTHOR, issue(s, s.code().toLowerCase() + "-I-0004", "lower")),
-                ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> save.save(Scenario.AUTHOR, issue(s, s.code() + "-i-0004", "lower")),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> save.save(Scenario.AUTHOR, issue(s, s.code().toLowerCase() + "-I-0004", "lower")), "issue_id",
+                ValidationReason.ISSUE_ID_FORMAT);
+        Expect.refused(() -> save.save(Scenario.AUTHOR, issue(s, s.code() + "-i-0004", "lower")), "issue_id",
+                ValidationReason.ISSUE_ID_FORMAT);
         assertThat(IssueId.parse(s.code() + "-I-00002")).isPresent();
     }
 
@@ -355,8 +356,8 @@ class IdsTest {
     @Test
     @DisplayName("SVC-IDS-05: failed requests consume no number")
     void ids05_failuresConsumeNothing(Scenario s) {
-        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
-                Fields.of(s.issueFields(" ")), Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+                Fields.of(s.issueFields(" ")), Scenario.REASON)), "title", ValidationReason.REQUIRED);
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.NOGRANT, issue(s, null, "x")),
                 TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
@@ -443,7 +444,7 @@ class IdsTest {
     void ids09_criterionNeedsAnId(Scenario s) {
         var failure = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.create("criterion", null, s.criterionFields("r", "c"))), ValidationCode.VALIDATION_FAILED);
-        assertThat(failure.args()).first().isEqualTo("id");
+        assertThat(failure).satisfies(refusal("id", ValidationReason.REQUIRED_FOR_CRITERION));
     }
 
     @Test

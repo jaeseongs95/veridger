@@ -4,6 +4,7 @@ package org.veridger.application.attachment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -26,8 +27,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.veridger.files.FileModes;
@@ -86,15 +86,12 @@ class AttachmentStoreEdgeUnitTest {
 
         // Invalid plain payloads
         assertThatThrownBy(() -> store.append(key, fixture.keyId(), 0L, 0L, null, chunkSha))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
         assertThatThrownBy(() -> store.append(key, fixture.keyId(), 0L, 0L, new byte[0], chunkSha))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
         assertThatThrownBy(() -> store.append(key, fixture.keyId(), 0L, 0L,
                 new byte[AttachmentProperties.CHUNK_BYTES + 1], chunkSha))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
 
         // Missing file for sequence > 0 -> ARTIFACT_CORRUPTED
         assertThatThrownBy(() -> store.append(key, fixture.keyId(), 100L, 1L, chunk, chunkSha))
@@ -240,14 +237,11 @@ class AttachmentStoreEdgeUnitTest {
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
         assertThatThrownBy(() -> store.read(missing, fixture.keyId(), -1L, 10))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("offsetBytes", ValidationReason.MUST_NOT_BE_NEGATIVE));
         assertThatThrownBy(() -> store.read(missing, fixture.keyId(), 0L, 0))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("maxBytes", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
         assertThatThrownBy(() -> store.read(missing, fixture.keyId(), 0L, AttachmentProperties.CHUNK_BYTES + 1))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("maxBytes", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
         assertThatThrownBy(() -> store.read(missing, fixture.keyId(), 0L, 10))
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));

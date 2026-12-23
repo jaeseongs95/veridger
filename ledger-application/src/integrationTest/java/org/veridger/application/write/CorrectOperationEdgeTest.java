@@ -25,6 +25,7 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.CriterionId;
+import org.veridger.domain.value.EntityId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
@@ -165,6 +166,10 @@ class CorrectOperationEdgeTest {
         }
     }
 
+    private static CorrectCommand correction(long historyId) {
+        return new CorrectCommand(Scenario.uuid(), historyId, Scenario.REASON);
+    }
+
     private static void assertKeyUnreadable(CorrectService correct, long historyId) {
         LedgerException refusal = Expect.failure(() -> correct.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), historyId, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
@@ -218,14 +223,24 @@ class CorrectOperationEdgeTest {
         long caseOwnerDiffers = insertHistory(s, "ISSUE_CASE", issue.id() + "|1", s.issueId(9999), "CREATE", null,
                 "{}", null);
 
-        for (long badId : List.of(badIssue, badSpec, badTask, badCrit, badCase, caseOwnerDiffers)) {
-            Expect.fails(() -> correct.correct(Scenario.AUTHOR,
-                    new CorrectCommand(Scenario.uuid(), badId, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+        String longest = String.valueOf(EntityId.MAX_LENGTH);
+        Expect.refused(() -> correct.correct(Scenario.AUTHOR, correction(badIssue)), "issue_id",
+                ValidationReason.ISSUE_ID_FORMAT);
+        Expect.refused(() -> correct.correct(Scenario.AUTHOR, correction(badSpec)), "spec_id",
+                ValidationReason.MUST_BE_ID, longest);
+        Expect.refused(() -> correct.correct(Scenario.AUTHOR, correction(badTask)), "task_id",
+                ValidationReason.MUST_BE_ID, longest);
+        Expect.refused(() -> correct.correct(Scenario.AUTHOR, correction(badCrit)), "criterion_id",
+                ValidationReason.MUST_BE_ID, longest);
+        for (long badKey : List.of(badCase, caseOwnerDiffers)) {
+            Expect.refused(() -> correct.correct(Scenario.AUTHOR, correction(badKey)), "history_id",
+                    ValidationReason.HISTORY_KEY_UNREADABLE, "issue_case");
         }
 
         // BatchService invokes prepare() execute lambda on a malformed history row
-        Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.Correct(badIssue, Scenario.REASON, null))), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
+                List.of(new BatchOpInput.Correct(badIssue, Scenario.REASON, null))), "issue_id",
+                ValidationReason.ISSUE_ID_FORMAT);
     }
 
     @Test
@@ -286,8 +301,9 @@ class CorrectOperationEdgeTest {
                 Scenario.AUTHOR)).text();
         long clSnapNoTarget = insertHistory(s, "CRITERION_LINK", crit.id() + "|none", "UNLINK", null, "{}",
                 critOnlySnap);
-        Expect.fails(() -> correct.correct(Scenario.AUTHOR,
-                new CorrectCommand(Scenario.uuid(), clSnapNoTarget, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> correct.correct(Scenario.AUTHOR,
+                new CorrectCommand(Scenario.uuid(), clSnapNoTarget, Scenario.REASON)), "history_id",
+                ValidationReason.HISTORY_KEY_UNREADABLE, "criterion_link");
 
         s.link("criterion_task", crit.id(), task.id());
         s.link("criterion_issue", crit.id(), issue.id());

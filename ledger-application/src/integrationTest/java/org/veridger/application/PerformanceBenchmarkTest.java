@@ -148,7 +148,8 @@ class PerformanceBenchmarkTest {
         assertThat(JsonCanonicalizer.canonicalize(Map.of("a", -0.0d, "b", 1.0d, "c", 0L)))
                 .isEqualTo("{\"a\":0,\"b\":1,\"c\":0}");
         assertThatThrownBy(() -> JsonCanonicalizer.canonicalize(BigInteger.ONE.shiftLeft(60)))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("an integer outside [-(2**53)+1, (2**53)-1]");
 
         long startNanos = System.nanoTime();
         String last = "";

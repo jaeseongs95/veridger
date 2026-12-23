@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Base64;
 import org.junit.jupiter.api.DisplayName;
@@ -19,6 +20,7 @@ import org.veridger.application.support.Uploads;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 
 /**
  * the chunk of the MCP tool {@code artifact_chunk} is taken only when the owner has allowed it. The bean of the application
@@ -70,7 +72,7 @@ class AttachmentChunkTransferTest {
         Uploads.assertReceivedOnce(() -> transfer.chunk(actor, uploadId, 0L, base64(body), Uploads.sha(body)), 300L);
         LedgerException missing = Expect.failure(() -> transfer.chunk(actor, uploadId, null, base64(body), Uploads.sha(body)),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(missing).path()).isEqualTo("sequence");
+        assertThat(missing).satisfies(refusal("sequence", ValidationReason.REQUIRED));
         assertThat(flow.status(actor, uploadId, null).received()).isEqualTo(300L);
     }
 }

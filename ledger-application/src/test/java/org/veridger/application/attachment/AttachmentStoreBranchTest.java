@@ -342,8 +342,7 @@ class AttachmentStoreBranchTest {
             try (FileChannel ignored = pf.openExistingReadWrite(missing)) {
                 assertThat(ignored.isOpen()).isTrue();
             }
-        })
-                .isInstanceOf(NoSuchFileException.class);
+        }).isInstanceOf(NoSuchFileException.class).hasMessage(missing.toString());
 
         // openRead on missing path and on directory -> ARTIFACT_STORAGE_UNSAFE
         assertThatThrownBy(() -> {

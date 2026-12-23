@@ -82,16 +82,16 @@ class ProjectAttributesTest {
     void refusals(Scenario s) {
         ProjectAttributeService attributes = s.bean(ProjectAttributeService.class);
         long version = view(s).version();
-        Expect.fails(() -> attributes.set(s.projectId(), List.of(attr("no_such")), null, TestOwners.OWNER),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> attributes.set(s.projectId(), List.of(attr("no_such")), null, TestOwners.OWNER),
+                "attributes.no_such", ValidationReason.UNKNOWN_VALUE, "no_such");
         Expect.fails(() -> attributes.set(s.projectId(), List.of(attr("kind", "no_such_kind")), null, TestOwners.OWNER),
                 ValidationCode.CODE_INVALID);
-        Expect.fails(() -> attributes.set(s.projectId(), List.of(attr("test_cases", "Y", "N")), null, TestOwners.OWNER),
-                ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> attributes.set(s.projectId(), List.of(attr("test_cases", "maybe")), null, TestOwners.OWNER),
-                ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> attributes.set(s.projectId(), List.of(attr("test_cases", "Y"), attr("test_cases", "N")),
-                null, TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> attributes.set(s.projectId(), List.of(attr("test_cases", "Y", "N")), null, TestOwners.OWNER),
+                "attributes.test_cases", ValidationReason.MUST_HOLD_ITEMS, "0", "1");
+        Expect.refused(() -> attributes.set(s.projectId(), List.of(attr("test_cases", "maybe")), null, TestOwners.OWNER),
+                "attributes.test_cases", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "Y", "N");
+        Expect.refused(() -> attributes.set(s.projectId(), List.of(attr("test_cases", "Y"), attr("test_cases", "N")),
+                null, TestOwners.OWNER), "attributes", ValidationReason.LISTED_TWICE, "test_cases");
         Expect.fails(() -> attributes.set(s.projectId(), List.of(attr("test_cases", "Y")), version - 1,
                 TestOwners.OWNER), ConflictCode.CONCURRENT_MODIFICATION);
         assertThat(view(s).version()).isEqualTo(version);
@@ -121,8 +121,9 @@ class ProjectAttributesTest {
         assertThat(added.value(name)).contains("platform");
 
         // the format of a definition in use stays
-        Expect.fails(() -> attributes.define(new DefinitionCommand(name, "담당 팀", "Team", "INTEGER", null, null, null,
-                null, null, null, null, 50, null, defined.version()), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> attributes.define(new DefinitionCommand(name, "담당 팀", "Team", "INTEGER", null, null, null,
+                null, null, null, null, 50, null, defined.version()), TestOwners.OWNER), "val_type",
+                ValidationReason.EXISTS_ONLY_FOR, "unused attribute");
         // a system attribute keeps its format
         var refused = Expect.failure(() -> attributes.define(new DefinitionCommand(ProjectAttrDef.TEST_CASES, "테스트",
                 "Tests", "TEXT", null, null, null, null, null, null, null, 20, null, 0L), TestOwners.OWNER),
@@ -135,8 +136,8 @@ class ProjectAttributesTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'PROJECT_ATTR_DEF' AND subject = ?").param(name).query(Long.class).single())
                 .isEqualTo(2);
         // a retired attribute takes no new value
-        Expect.fails(() -> attributes.set(id, List.of(attr(name, "other")), null, TestOwners.OWNER),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> attributes.set(id, List.of(attr(name, "other")), null, TestOwners.OWNER), "attributes." + name,
+                ValidationReason.UNKNOWN_VALUE, name);
     }
 
     @Test
@@ -144,8 +145,8 @@ class ProjectAttributesTest {
     void codeAttributes(Scenario s) {
         CommonCodeService codes = s.bean(CommonCodeService.class);
         String kind = "k_" + s.code().toLowerCase(java.util.Locale.ROOT);
-        Expect.fails(() -> codes.set(new CodeCommand("PROJECT_KIND", kind, "종류", "Kind", null, null, 90, null, null,
-                List.of("maybe")), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> codes.set(new CodeCommand("PROJECT_KIND", kind, "종류", "Kind", null, null, 90, null, null,
+                List.of("maybe")), TestOwners.OWNER), "atrb01", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "Y", "N");
         var set = codes.set(new CodeCommand("PROJECT_KIND", kind, "종류", "Kind", null, null, 90, null, null,
                 java.util.Arrays.asList("Y", null, "free text")), TestOwners.OWNER);
         assertThat(set.code().attributes().get(1)).isEqualTo("Y");
@@ -156,8 +157,9 @@ class ProjectAttributesTest {
                 java.util.Arrays.asList(null, null, "")), TestOwners.OWNER);
         assertThat(cleared.code().attributes().get(3)).isNull();
         assertThat(cleared.code().attributes().get(1)).isEqualTo("Y");
-        Expect.fails(() -> codes.set(new CodeCommand("PROJECT_KIND", kind, "종류", "Kind", null, null, 90, null, null,
-                java.util.Collections.nCopies(11, "x")), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> codes.set(new CodeCommand("PROJECT_KIND", kind, "종류", "Kind", null, null, 90, null, null,
+                java.util.Collections.nCopies(11, "x")), TestOwners.OWNER), "attributes", ValidationReason.MUST_HOLD_ITEMS,
+                "0", "10");
         CatalogService.CodeView view = s.bean(CatalogService.class)
                 .codes(new CatalogService.CodesQuery("PROJECT_KIND", true, 1000, null)).items().stream()
                 .filter(c -> java.util.Objects.equals(c.code(), kind)).findFirst().orElseThrow();

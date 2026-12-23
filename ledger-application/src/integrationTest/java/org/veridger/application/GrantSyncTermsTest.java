@@ -20,7 +20,7 @@ import org.veridger.application.admin.GrantService.SyncCommand;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
-import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.testing.TestOwners;
 
@@ -139,7 +139,8 @@ class GrantSyncTermsTest {
         grant(s, author, SCOPES, MIDDLE, null);
         Map<String, SessionGrant> before = live(s, author);
 
-        Expect.fails(() -> sync(s, author, SCOPES, "2020-01-01T00:00:00Z", null), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> sync(s, author, SCOPES, "2020-01-01T00:00:00Z", null), "expires_at",
+                ValidationReason.MUST_BE_AFTER_GRANT_TIME);
 
         assertThat(live(s, author)).isEqualTo(before);
     }

@@ -3,6 +3,8 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.veridger.apptest.Refusals.refusal;
 import java.util.stream.Stream;
 import org.veridger.testing.TestOwners;
 
@@ -55,6 +57,7 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
@@ -500,9 +503,9 @@ class RaceTest {
         SaveResult bHeld = s.newSpec("held-b");
         HeldTransaction<?> tx1 = HeldTransaction.start(s.ctx(), () -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("spec", aHeld.id(), 1, Map.of("parent_id", bHeld.id()))));
-        assertThat(tx1.commitBefore(() -> Expect.outcome(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+        assertThat(tx1.commitBefore(() -> catchThrowable(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("spec", bHeld.id(), 1, Map.of("parent_id", aHeld.id()))))))
-                .contains(ValidationCode.VALIDATION_FAILED);
+                .satisfies(refusal("parent_id", ValidationReason.MUST_DIFFER_FROM, "id"));
         assertThat(Objects.requireNonNull(s.spec(aHeld.id()).parentId()).value()).isEqualTo(bHeld.id());
         assertThat(s.spec(bHeld.id()).parentId()).isNull();
 
@@ -516,8 +519,8 @@ class RaceTest {
                     () -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                             s.edit("spec", b.id(), 1, Map.of("parent_id", a.id())))));
             assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(1);
-            assertThat(codes(outcomes)).containsExactlyInAnyOrder(Optional.empty(),
-                    Optional.of(ValidationCode.VALIDATION_FAILED));
+            assertThat(outcomes.stream().filter(outcome -> !outcome.succeeded())).singleElement().satisfies(refused ->
+                    assertThat(refused.failure()).satisfies(refusal("parent_id", ValidationReason.MUST_DIFFER_FROM, "id")));
             var rowA = s.spec(a.id());
             var rowB = s.spec(b.id());
             assertThat(rowA.parentId() != null && rowB.parentId() != null).isFalse();
@@ -539,8 +542,8 @@ class RaceTest {
                     () -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                             s.edit("spec", c.id(), 1, Map.of("parent_id", a.id())))), 3);
             assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(2);
-            assertThat(codes(outcomes)).containsExactlyInAnyOrder(Optional.empty(), Optional.empty(),
-                    Optional.of(ValidationCode.VALIDATION_FAILED));
+            assertThat(outcomes.stream().filter(outcome -> !outcome.succeeded())).singleElement().satisfies(refused ->
+                    assertThat(refused.failure()).satisfies(refusal("parent_id", ValidationReason.MUST_DIFFER_FROM, "id")));
             long withParent = Stream.of(s.spec(a.id()), s.spec(b.id()), s.spec(c.id()))
                     .filter(sp -> sp.parentId() != null).count();
             assertThat(withParent).as("at least one node remains a root (no 3-node cycle)").isEqualTo(2);
@@ -563,15 +566,15 @@ class RaceTest {
         HeldTransaction<SaveResult> moving = uncommittedMove(s, mover, "spec", a1.id(), p2);
         int movePid = moving.awaitHeld();
 
-        Future<Optional<ErrorCode>> creatingChild = Parallel.start(() -> Expect.outcome(() -> s.bean(SaveService.class)
+        Future<Throwable> creatingChild = Parallel.start(() -> catchThrowable(() -> s.bean(SaveService.class)
                 .save(Scenario.AUTHOR, s.create("spec", "FREE-CH-" + Scenario.uuid().substring(0, 8),
                         Map.of("project_id", s.projectId(), "title", "child", "parent_id", a1.id())))));
-        Future<Optional<ErrorCode>> reparenting = Parallel.start(() -> Expect.outcome(() -> s.bean(SaveService.class)
+        Future<Throwable> reparenting = Parallel.start(() -> catchThrowable(() -> s.bean(SaveService.class)
                 .save(Scenario.AUTHOR, s.edit("spec", c1.id(), 1, Map.of("parent_id", a1.id())))));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), movePid);
         moving.release();
-        assertThat(creatingChild.get(60, TimeUnit.SECONDS)).contains(ValidationCode.VALIDATION_FAILED);
-        assertThat(reparenting.get(60, TimeUnit.SECONDS)).contains(ValidationCode.VALIDATION_FAILED);
+        assertThat(creatingChild.get(60, TimeUnit.SECONDS)).satisfies(refusal("parent_id", ValidationReason.MUST_MATCH, s.projectId()));
+        assertThat(reparenting.get(60, TimeUnit.SECONDS)).satisfies(refusal("parent_id", ValidationReason.MUST_MATCH, s.projectId()));
         assertThat(s.spec(a1.id()).projectId().value()).isEqualTo(p2);
         assertThat(s.spec(c1.id()).parentId()).isNull();
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM spec WHERE parent_id = ?").param(a1.id()).query(Long.class).single()).isZero();

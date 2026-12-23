@@ -23,7 +23,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
-import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.AuthorId;
@@ -68,10 +68,10 @@ class OAuthRevokeOnceTest {
 
         Expect.fails(() -> admin.revokeClient("oc_unknown", OWNER), LookupCode.NOT_FOUND);
         Expect.fails(() -> admin.revokeTokenFamily("fam-unknown", OWNER), LookupCode.NOT_FOUND);
-        Expect.fails(() -> admin.revokeClient(" ", OWNER), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> admin.revokeTokenFamily(null, OWNER), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> admin.revokeClient(null, OWNER), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> admin.revokeTokenFamily(" ", OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> admin.revokeClient(" ", OWNER), "client_id", ValidationReason.REQUIRED);
+        Expect.refused(() -> admin.revokeTokenFamily(null, OWNER), "family_id", ValidationReason.REQUIRED);
+        Expect.refused(() -> admin.revokeClient(null, OWNER), "client_id", ValidationReason.REQUIRED);
+        Expect.refused(() -> admin.revokeTokenFamily(" ", OWNER), "family_id", ValidationReason.REQUIRED);
     }
 
     @Test

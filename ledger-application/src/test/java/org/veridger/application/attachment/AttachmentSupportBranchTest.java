@@ -15,6 +15,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -67,8 +68,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Attachment;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.model.AttachmentStorage;
@@ -116,18 +116,14 @@ class AttachmentSupportBranchTest {
         // Oversized base64 string and null/empty/oversized plain chunk bytes are rejected
         String oversizedBase64 = "A".repeat((AttachmentProperties.CHUNK_BYTES + 2) / 3 * 4 + 1);
         assertThatThrownBy(() -> flow.chunk(AUTHOR.value(), new Chunk("u1", 0L, oversizedBase64, HELLO_SHA.hex())))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.MUST_BE_AT_MOST_CHARS, "349528"));
         assertThatThrownBy(() -> flow.chunkBytes(AUTHOR.value(), "u1", 0L, null, HELLO_SHA.hex()))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
         assertThatThrownBy(() -> flow.chunkBytes(AUTHOR.value(), "u1", 0L, new byte[0], HELLO_SHA.hex()))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
         assertThatThrownBy(() -> flow.chunkBytes(AUTHOR.value(), "u1", 0L,
                 new byte[AttachmentProperties.CHUNK_BYTES + 1], HELLO_SHA.hex()))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
 
         // Failed recordChunk removes new file only on sequence 0 and preserves existing file on sequence > 0
         byte[] hello = "hello".getBytes(StandardCharsets.UTF_8);
@@ -340,14 +336,11 @@ class AttachmentSupportBranchTest {
         AttachmentRekey rekey = new AttachmentRekey(maintenance, store, STORAGE_KEYS, active);
 
         assertThatThrownBy(() -> rekey.rekey(owner, null))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("from", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> rekey.rekey(owner, "  "))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("from", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> rekey.rekey(owner, "key-new"))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("from", ValidationReason.MUST_DIFFER_FROM, "ledger.attachments.active-key-id"));
 
         // 3 copies: first rewritten, second returns false (already replaced), third throws DuplicateKeyException
         StorageKey k1 = STORAGE_KEYS.next();

@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.failedWith;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -41,6 +42,7 @@ import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
@@ -306,7 +308,7 @@ class TestIngestCoreTest {
             try (InputStream in = store.open(leftChunks)) {
                 in.readAllBytes();
             }
-        }).isInstanceOf(Exception.class);
+        }).satisfies(failedWith(InfrastructureCode.ARTIFACT_CORRUPTED));
 
         // the run key begins again; a published file keeps its bytes until its retention has passed
         String read = staged(s, actor, "ci-7", bytes);

@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -39,8 +40,7 @@ import org.veridger.application.support.TestClock;
 import org.veridger.application.support.Uploads;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.AttachmentStorage;
 import org.veridger.domain.value.StorageKey;
 import org.veridger.testing.TestOwners;
@@ -132,8 +132,7 @@ class AttachmentKeyTest {
                 .query(String.class).single()).as("the audit row names the key id and no storage key")
                 .doesNotContain(before.storageKey().hex()).doesNotContain(after.storageKey().hex());
         assertThatThrownBy(() -> s.bean(AttachmentRekey.class).rekey(TestOwners.OWNER, properties.activeKeyId()))
-                .as("a rekey from the active key is refused").isInstanceOfSatisfying(ValidationException.class,
-                        failure -> assertThat(failure.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .as("a rekey from the active key is refused").satisfies(refusal("from", ValidationReason.MUST_DIFFER_FROM, "ledger.attachments.active-key-id"));
 
         // the old file is a replaced file: it waits for the grace, counted from the row that replaced it
         Instant replacedAt = after.createdAt();

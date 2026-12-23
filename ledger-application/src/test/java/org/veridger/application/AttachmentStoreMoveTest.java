@@ -103,7 +103,8 @@ class AttachmentStoreMoveTest {
         DirectoryLinks.createDirectoryLink(quarantine, outside);
         assertThatThrownBy(() -> store.listQuarantined()).isInstanceOfSatisfying(InfrastructureException.class,
                 failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
-        assertThatThrownBy(() -> store.purgeQuarantine(_ -> true)).isInstanceOf(InfrastructureException.class);
+        assertThatThrownBy(() -> store.purgeQuarantine(_ -> true)).isInstanceOfSatisfying(InfrastructureException.class,
+                failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
         assertThat(victim).exists();
         Files.delete(quarantine);
     }

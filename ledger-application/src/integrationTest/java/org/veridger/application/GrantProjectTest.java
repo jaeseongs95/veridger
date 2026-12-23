@@ -3,11 +3,13 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.failedWith;
+import static org.veridger.apptest.Refusals.refusal;
 import org.veridger.testing.TestOwners;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -25,13 +27,14 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.write.WhoamiService;
 import org.veridger.application.write.WhoamiService.GrantView;
 import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Channel;
+import org.veridger.domain.value.ProjectCode;
+import org.veridger.domain.value.ProjectId;
 
 /** SVC-GRT-01 to SVC-GRT-05 and SVC-GRT-11 to SVC-GRT-15 (SVC-GRT-06 needs both databases and is in the race test). */
 @LedgerServiceTest
@@ -74,12 +77,12 @@ class GrantProjectTest {
         GrantService grants = s.bean(GrantService.class);
         Expect.fails(() -> grants.grant(new GrantCommand(author, "nowhere", List.of("issue_create"), null, null),
                 TestOwners.OWNER), LookupCode.NOT_FOUND);
-        Expect.fails(() -> grants.grant(new GrantCommand(author, s.projectId(), List.of(), null, null),
-                TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> grants.grant(new GrantCommand(author, s.projectId(), List.of(), null, null),
+                TestOwners.OWNER), "scopes", ValidationReason.MUST_NAME_A_SCOPE);
     }
 
     /** A grant request that must be refused, and why. */
-    record Bad(String name, GrantCommand command, ErrorCode expected) {
+    record Bad(String name, GrantCommand command, Consumer<Throwable> expected) {
         @Override
         public String toString() {
             return name;
@@ -88,22 +91,23 @@ class GrantProjectTest {
 
     static Stream<Bad> badGrants() {
         List<String> issue = List.of("issue_create");
-        ErrorCode invalid = ValidationCode.VALIDATION_FAILED;
         return Stream.of(
                 new Bad("author without a vendor", new GrantCommand("someone", "P", issue, null, null),
-                        TrustCode.AUTHOR_ID_FORMAT),
-                new Bad("no scope", new GrantCommand("claude:x", "P", List.of(), null, null), invalid),
-                new Bad("unknown scope", new GrantCommand("claude:x", "P", List.of("write"), null, null), invalid),
+                        failedWith(TrustCode.AUTHOR_ID_FORMAT, "someone")),
+                new Bad("no scope", new GrantCommand("claude:x", "P", List.of(), null, null),
+                        refusal("scopes", ValidationReason.MUST_NAME_A_SCOPE)),
+                new Bad("unknown scope", new GrantCommand("claude:x", "P", List.of("write"), null, null),
+                        refusal("scopes", ValidationReason.UNKNOWN_VALUE, "write")),
                 new Bad("a retired scope that stood for several", new GrantCommand("claude:x", "P", List.of("issue"), null,
-                        null), invalid),
+                        null), refusal("scopes", ValidationReason.UNKNOWN_VALUE, "issue")),
                 new Bad("unknown project", new GrantCommand("claude:x", "nowhere", issue, null, null),
-                        LookupCode.NOT_FOUND),
+                        failedWith(LookupCode.NOT_FOUND, "project", "nowhere")),
                 new Bad("note of 501 characters", new GrantCommand("claude:x", "P", issue, null, "n".repeat(501)),
-                        invalid),
+                        refusal("grant_note", ValidationReason.MUST_BE_AT_MOST_CHARS, "500")),
                 new Bad("an expiry in the past", new GrantCommand("claude:x", "P", issue, "2020-01-01T00:00:00Z",
-                        null), invalid),
+                        null), refusal("expires_at", ValidationReason.MUST_BE_AFTER_GRANT_TIME)),
                 new Bad("an expiry without a zone", new GrantCommand("claude:x", "P", issue, "2030-01-01T00:00:00",
-                        null), invalid));
+                        null), refusal("expires_at", ValidationReason.MUST_BE_ISO_8601_INSTANT)));
     }
 
     @ParameterizedTest
@@ -113,8 +117,7 @@ class GrantProjectTest {
         GrantCommand c = bad.command();
         GrantCommand onProject = new GrantCommand(c.author(), "P".equals(c.project()) ? s.projectId() : c.project(),
                 c.scopes(), c.expiresAt(), c.note());
-        assertThat(Expect.outcome(() -> s.bean(GrantService.class).grant(onProject, TestOwners.OWNER)))
-                .isEqualTo(Optional.of(bad.expected()));
+        Expect.ends(() -> s.bean(GrantService.class).grant(onProject, TestOwners.OWNER), bad.expected());
     }
 
     @Test
@@ -137,8 +140,8 @@ class GrantProjectTest {
     @Test
     @DisplayName("SVC-GRT-03: a scope without a project is refused")
     void grt03_scopeNeedsAProject(Scenario s) {
-        Expect.fails(() -> s.bean(GrantService.class).revoke(new RevokeCommand("claude:x", null, "issue_create"), TestOwners.OWNER),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(GrantService.class).revoke(new RevokeCommand("claude:x", null, "issue_create"), TestOwners.OWNER),
+                "project", ValidationReason.REQUIRED_WITH_SCOPE);
     }
 
     @Test
@@ -193,7 +196,7 @@ class GrantProjectTest {
     }
 
     /** A project to add, and the verdict. */
-    record NewProject(String name, ProjectCommand command, @Nullable ErrorCode expected) {
+    record NewProject(String name, ProjectCommand command, @Nullable Consumer<Throwable> expected) {
         @Override
         public String toString() {
             return name;
@@ -201,24 +204,25 @@ class GrantProjectTest {
     }
 
     static Stream<NewProject> newProjects() {
-        ErrorCode invalid = ValidationCode.VALIDATION_FAILED;
+        Consumer<Throwable> badId = refusal("project_id", ValidationReason.MUST_MATCH, ProjectId.FORMAT.pattern());
+        Consumer<Throwable> badCode = refusal("project_code", ValidationReason.MUST_MATCH, ProjectCode.FORMAT.pattern());
         return Stream.of(
                 new NewProject("valid", new ProjectCommand("prj-ok", "PRJOK", "A project"), null),
-                new NewProject("id with a space", new ProjectCommand("a b", "PRJA", "t"), invalid),
-                new NewProject("id of 65 characters", new ProjectCommand("p".repeat(65), "PRJB", "t"), invalid),
-                new NewProject("lower-case code", new ProjectCommand("prj-c", "prjc", "t"), invalid),
-                new NewProject("code with a leading digit", new ProjectCommand("prj-d", "1PRJ", "t"), invalid),
-                new NewProject("empty title", new ProjectCommand("prj-e", "PRJE", " "), invalid),
+                new NewProject("id with a space", new ProjectCommand("a b", "PRJA", "t"), badId),
+                new NewProject("id of 65 characters", new ProjectCommand("p".repeat(65), "PRJB", "t"), badId),
+                new NewProject("lower-case code", new ProjectCommand("prj-c", "prjc", "t"), badCode),
+                new NewProject("code with a leading digit", new ProjectCommand("prj-d", "1PRJ", "t"), badCode),
+                new NewProject("empty title", new ProjectCommand("prj-e", "PRJE", " "),
+                        refusal("project_title", ValidationReason.REQUIRED)),
                 new NewProject("title of 201 characters", new ProjectCommand("prj-f", "PRJF", "t".repeat(201)),
-                        invalid));
+                        refusal("project_title", ValidationReason.MUST_BE_AT_MOST_CHARS, "200")));
     }
 
     @ParameterizedTest
     @MethodSource("newProjects")
     @DisplayName("SVC-GRT-05: a project needs a valid id, code and title")
     void grt05_validation(NewProject project, Scenario s) {
-        assertThat(Expect.outcome(() -> s.bean(ProjectService.class).add(project.command(), TestOwners.OWNER)))
-                .isEqualTo(Optional.ofNullable(project.expected()));
+        Expect.ends(() -> s.bean(ProjectService.class).add(project.command(), TestOwners.OWNER), project.expected());
         if (project.expected() == null) {
             LedgerException noId = Expect.failure(() -> s.bean(ProjectService.class).add(
                     new ProjectCommand(null, "PRJN", "t"), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);

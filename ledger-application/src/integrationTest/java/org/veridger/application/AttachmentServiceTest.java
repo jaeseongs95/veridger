@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -48,6 +49,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.AuthorId;
@@ -404,11 +406,11 @@ class AttachmentServiceTest {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         byte[] body = Uploads.body(10, 64);
 
-        for (@Nullable String bad : new @Nullable String[] {null, "", "   ", "x".repeat(129)}) {
-            LedgerException failure = Expect.failure(() -> flow.begin(actor, Uploads.begin(bad, body)),
-                    ValidationCode.VALIDATION_FAILED);
-            assertThat(Expect.firstIssue(failure).path()).isEqualTo("operationKey");
+        for (@Nullable String blank : new @Nullable String[] {null, "", "   "}) {
+            Expect.refused(() -> flow.begin(actor, Uploads.begin(blank, body)), "operationKey", ValidationReason.REQUIRED);
         }
+        Expect.refused(() -> flow.begin(actor, Uploads.begin("x".repeat(129), body)), "operationKey",
+                ValidationReason.MUST_BE_AT_MOST_CHARS, "128");
     }
 
     // ------------------------------------------------------------------------------------------------ ATA-026
@@ -503,7 +505,7 @@ class AttachmentServiceTest {
         LedgerException notUuid = Expect.failure(() -> s.bean(TransactionTemplate.class).executeWithoutResult(_ ->
             links.requireOwnedBy("not-a-uuid", AuthorId.of(actor))
         ), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(notUuid).path()).isEqualTo("attachment_id");
+        assertThat(notUuid).satisfies(refusal("attachment_id", ValidationReason.MUST_BE_UUID));
         assertThat(Expect.failure(() -> s.bean(TransactionTemplate.class).executeWithoutResult(_ ->
             links.requireOwnedBy(theirs, AuthorId.of(actor))
         ), LookupCode.ARTIFACT_NOT_FOUND).args()).as("the answer is the one of a missing attachment").containsExactly(theirs);

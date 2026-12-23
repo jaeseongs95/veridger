@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -212,7 +213,7 @@ class TestCaseV17Test {
 
         var blankTitle = Expect.failure(() -> save(s, edit(s, manual.id(), 0L, null, "   ", null)),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(blankTitle).path()).isEqualTo("title");
+        assertThat(blankTitle).satisfies(refusal("title", ValidationReason.MUST_NOT_BE_BLANK));
 
         // 4. Edit preserving null fields, clearing optional fields with "", and keeping ledger IDs in edited prose
         TestCaseSaveResult editedManual = save(s, new TestCaseSaveCommand(
@@ -430,8 +431,8 @@ class TestCaseV17Test {
         Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, noTags.id(), ms1Id, false, Scenario.uuid()),
                 TransitionCode.NOTHING_CHANGES);
         console(s, noTags.id(), List.of(), "RETIRED");
-        Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, noTags.id(), ms2Id, false, Scenario.uuid()),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> console.changeCaseMilestone(TestOwners.OWNER, noTags.id(), ms2Id, false, Scenario.uuid()), "a",
+                ValidationReason.TEST_CASE_NOT_IN_MILESTONE, noTags.id());
 
         s.bean(MilestoneService.class).add(s.projectId(), "16.9.0", null);
         String closedMsId = milestoneId(s, "16.9.0");
@@ -447,10 +448,10 @@ class TestCaseV17Test {
         assertThat(tm.activeMilestonesByIds(s.projectId(),
                 Arrays.asList(null, " ", ms1Id, ms1Id, closedMsId, "missing-id")))
                 .extracting(TestMilestones.Milestone::id).containsExactly(ms1Id);
-        Expect.fails(() -> tm.activeMilestones(s.projectId(), null, null, List.of(" "), null),
-                ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> tm.activeMilestones(s.projectId(), null, null, null, List.of(" ")),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> tm.activeMilestones(s.projectId(), null, null, List.of(" "), null), "milestone_ids",
+                ValidationReason.REQUIRED);
+        Expect.refused(() -> tm.activeMilestones(s.projectId(), null, null, null, List.of(" ")), "milestones",
+                ValidationReason.REQUIRED);
     }
 
     @Test
@@ -536,7 +537,7 @@ class TestCaseV17Test {
         // 51 milestone entries (even duplicates) are refused before DB lookup with VALIDATION_FAILED on milestone_ids
         var tooMany = Expect.failure(() -> sync.sync(Scenario.AUTHOR,
                 syncFor(s, Scenario.uuid(), Collections.nCopies(51, MS1))), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(tooMany).path()).isEqualTo("milestone_ids");
+        assertThat(tooMany).satisfies(refusal("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "0", "50"));
         var atCap = sync.sync(Scenario.AUTHOR, syncFor(s, Scenario.uuid(), Collections.nCopies(50, MS1)));
         assertThat(atCap.milestoneIds()).containsExactly(milestoneId(s, MS1));
 

@@ -24,6 +24,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.HistoryEntity;
@@ -78,7 +79,7 @@ class ConsoleTransitionTest {
         assertThat(console.choices("criterion", s.newCriterion("1", "m", "c").id()).targets())
                 .containsExactly("PLANNED", "ACTIVE", "COMPLETED", "MET", "NOT_MET");
 
-        Expect.fails(() -> console.choices("ticket", "x"), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> console.choices("ticket", "x"), "entity", ValidationReason.UNKNOWN_VALUE, "ticket");
         Expect.fails(() -> console.choices("issue", "no-such-issue"), LookupCode.NOT_FOUND);
         Expect.fails(() -> console.choices("spec", "no-such-spec"), LookupCode.NOT_FOUND);
         Expect.fails(() -> console.choices("task", "no-such-task"), LookupCode.NOT_FOUND);
@@ -179,20 +180,20 @@ class ConsoleTransitionTest {
     void refusals(Scenario s) {
         SaveResult issue = s.resolvedIssue("refusals");
         var console = console(s);
-        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", null),
-                ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", "  "),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", null), "reason",
+                ValidationReason.REQUIRED);
+        Expect.refused(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", "  "), "reason",
+                ValidationReason.REQUIRED);
         Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", "short"),
                 ValidationCode.REASON_INVALID);
-        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, null, Scenario.REASON),
-                ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "FIXED",
-                Scenario.REASON), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, null, Scenario.REASON), "to",
+                ValidationReason.REQUIRED);
+        Expect.refused(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "FIXED",
+                Scenario.REASON), "to", ValidationReason.UNKNOWN_VALUE, "FIXED");
         Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 1L, "VERIFIED",
                 Scenario.REASON), ConflictCode.VERSION_CONFLICT);
-        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), null, "VERIFIED",
-                Scenario.REASON), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), null, "VERIFIED",
+                Scenario.REASON), "expected_version", ValidationReason.REQUIRED);
         Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", s.issueId(9999), 1L, "OPEN",
                 Scenario.REASON), LookupCode.NOT_FOUND);
         Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "RESOLVED",

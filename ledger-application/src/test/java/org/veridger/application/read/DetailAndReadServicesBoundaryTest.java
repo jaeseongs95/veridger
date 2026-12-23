@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -44,6 +45,7 @@ import org.veridger.database.repository.VerificationQueryRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.AdrRepository;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.model.CodeCatalog;
 import org.veridger.domain.model.Criterion;
@@ -282,7 +284,7 @@ class DetailAndReadServicesBoundaryTest {
                 .thenReturn(Optional.of(new Cursors.Position("9223372036854775807V", "V-1")));
         assertThatThrownBy(() -> service.list(
                 new VerificationReadService.Query(null, null, null, null, null, null, null, null, "c-range", false)))
-                .isInstanceOf(org.veridger.domain.error.ValidationException.class);
+                .satisfies(refusal("cursor", ValidationReason.CURSOR_DAMAGED));
     }
 
     @Test

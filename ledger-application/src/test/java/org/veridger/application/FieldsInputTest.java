@@ -12,9 +12,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.write.FieldsInput;
 import org.veridger.domain.value.Patch;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.exc.MismatchedInputException;
+import tools.jackson.databind.exc.UnrecognizedPropertyException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -77,9 +78,13 @@ class FieldsInputTest {
     @DisplayName("SVC-DIG-02: unknown keys and non-scalar values are refused")
     void unknownKeyAndWrongType() {
         assertThatThrownBy(() -> MAPPER.readValue("{\"titel\":\"x\"}", FieldsInput.class))
-                .isInstanceOf(JacksonException.class);
+                .isInstanceOfSatisfying(UnrecognizedPropertyException.class,
+                        refused -> assertThat(refused.getPropertyName()).isEqualTo("titel"));
         assertThatThrownBy(() -> MAPPER.readValue("{\"title\":{\"a\":1}}", FieldsInput.class))
-                .isInstanceOf(JacksonException.class);
+                .isInstanceOfSatisfying(MismatchedInputException.class, refused -> {
+                    assertThat(refused.getTargetType()).isEqualTo(String.class);
+                    assertThat(refused.getPath().getFirst().getPropertyName()).isEqualTo("title");
+                });
     }
 
     @Test

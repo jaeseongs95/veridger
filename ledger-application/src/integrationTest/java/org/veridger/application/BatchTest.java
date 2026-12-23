@@ -3,11 +3,12 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -33,7 +34,6 @@ import org.veridger.application.write.WriteResult.RecordCaseResult;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
@@ -119,12 +119,12 @@ class BatchTest {
         String batchKey = Scenario.uuid();
         ValidationException e = (ValidationException) Expect.failure(() -> s.bean(BatchService.class)
                 .batch(Scenario.AUTHOR, batchKey, ops), ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().getFirst().path()).startsWith(path);
+        assertThat(e).satisfies(refusal(path, ValidationReason.REQUIRED));
         assertThat(s.issueCountInProject()).isEqualTo(count);
         assertThat(s.requestReceiptCountForKey(batchKey)).isZero();
     }
 
-    record Size(int count, @Nullable ErrorCode expected) {
+    record Size(int count, @Nullable Consumer<Throwable> expected) {
         @Override
         public String toString() {
             return count + " operations";
@@ -132,8 +132,8 @@ class BatchTest {
     }
 
     static Stream<Size> sizes() {
-        return Stream.of(new Size(0, ValidationCode.VALIDATION_FAILED), new Size(1, null), new Size(200, null),
-                new Size(201, ValidationCode.VALIDATION_FAILED));
+        Consumer<Throwable> refused = refusal("ops", ValidationReason.MUST_HOLD_ITEMS, "1", "200");
+        return Stream.of(new Size(0, refused), new Size(1, null), new Size(200, null), new Size(201, refused));
     }
 
     @ParameterizedTest
@@ -142,8 +142,7 @@ class BatchTest {
     void bat07_sizes(Size size, Scenario s) {
         List<BatchOpInput> ops = IntStream.range(0, size.count()).<BatchOpInput>mapToObj(_ -> saveIssue(s, "x"))
                 .toList();
-        assertThat(Expect.outcome(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops)))
-                .isEqualTo(Optional.ofNullable(size.expected()));
+        Expect.ends(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops), size.expected());
     }
 
     @Test

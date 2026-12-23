@@ -187,11 +187,15 @@ class HostKeyServiceTest {
         LedgerException noLabel = Expect.failure(() -> keys.register(new HostKeyService.RegisterCommand(null, text(pair),
                 null), CLI), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(noLabel).reason()).isEqualTo(ValidationReason.REQUIRED);
-        Expect.fails(() -> keys.register(command(fingerprint(pair), pair), CLI), ValidationCode.VALIDATION_FAILED);
-        for (@Nullable String bad : new @Nullable String[] {null, "", "not a key", "AAAA", "MCowBQYDK2VwAyEA"}) {
-            LedgerException failure = Expect.failure(() -> keys.register(new HostKeyService.RegisterCommand(label(), bad,
-                    null), CLI), ValidationCode.VALIDATION_FAILED);
-            assertThat(Expect.firstIssue(failure).path()).isEqualTo("public_key");
+        Expect.refused(() -> keys.register(command(fingerprint(pair), pair), CLI), "label", ValidationReason.MUST_MATCH,
+                HostKey.LABEL_FORMAT);
+        for (@Nullable String none : new @Nullable String[] {null, ""}) {
+            Expect.refused(() -> keys.register(new HostKeyService.RegisterCommand(label(), none, null), CLI), "public_key",
+                    ValidationReason.REQUIRED);
+        }
+        for (String bad : List.of("not a key", "AAAA", "MCowBQYDK2VwAyEA")) {
+            Expect.refused(() -> keys.register(new HostKeyService.RegisterCommand(label(), bad, null), CLI), "public_key",
+                    ValidationReason.MUST_BE_ED25519_PUBLIC_KEY);
         }
         assertThat(keys.liveKeys().stream().filter(key -> key.fingerprint().equals(fingerprint(pair)))).isEmpty();
     }

@@ -13,6 +13,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -72,6 +73,7 @@ import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.MilestoneIds;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
@@ -105,8 +107,7 @@ class AdminServicesBranchTest {
 
         // Null scopes rejected
         assertThatThrownBy(() -> service.grant(new GrantCommand(AUTHOR.value(), PROJECT.value(), null, null, null), OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("scopes", ValidationReason.MUST_NAME_A_SCOPE));
 
         // DuplicateKeyException on sessions.insert when latest session is disabled -> DUPLICATE_KEY
         LedgerSession disabled = new LedgerSession(AUTHOR.value(), 2L, "old-alias", LedgerSession.Flag.NO,
@@ -363,28 +364,21 @@ class AdminServicesBranchTest {
 
         // Lifecycle transitions: changeStatus & changeStatuses validation, readiness guard, and bulk audit
         assertThatThrownBy(() -> service.changeStatuses("p1", null, MilestoneStatus.CLOSED, false, OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1", String.valueOf(MilestoneService.MAX_BULK_STATUS)));
         assertThatThrownBy(() -> service.changeStatuses("p1", List.of(), MilestoneStatus.CLOSED, false, OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1", String.valueOf(MilestoneService.MAX_BULK_STATUS)));
         List<String> overCap = java.util.stream.IntStream.rangeClosed(1, MilestoneService.MAX_BULK_STATUS + 1)
                 .mapToObj(i -> "mid-" + i).toList();
         assertThatThrownBy(() -> service.changeStatuses("p1", overCap, MilestoneStatus.CLOSED, false, OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1", String.valueOf(MilestoneService.MAX_BULK_STATUS)));
         assertThatThrownBy(() -> service.changeStatus("p1", null, MilestoneStatus.CLOSED, false, OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_id", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.changeStatus("p1", "x".repeat(201), MilestoneStatus.CLOSED, false, OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_id", ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(MilestoneIds.MAX_LENGTH)));
         assertThatThrownBy(() -> service.changeStatus("p1", "bad\u0007id", MilestoneStatus.CLOSED, false, OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0007"));
         assertThatThrownBy(() -> service.changeStatus("p1", "   ", MilestoneStatus.CLOSED, false, OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_id", ValidationReason.REQUIRED));
 
         // Blocked readiness rejects when force=false; summarizes when > 5 blocked
         List<String> sixIds = List.of("b-1", "b-2", "b-3", "b-4", "b-5", "b-6");
@@ -449,8 +443,7 @@ class AdminServicesBranchTest {
 
         // changeItemLink validation, missing target, attach and detach
         assertThatThrownBy(() -> service.changeItemLink("p1", "mid-1", HistoryEntity.ISSUE, "  ", true))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("id", ValidationReason.REQUIRED));
         when(lookup.findAny(Set.of("PRJ-I-0001"))).thenReturn(List.of(new EntityLookupRepository.TypedFound(
                 HistoryEntity.ISSUE, new EntityLookupRepository.Found("PRJ-I-0001", "other-proj", "OPEN", 1L, null))));
         assertThatThrownBy(() -> service.changeItemLink("p1", "mid-1", HistoryEntity.ISSUE, "PRJ-I-0001", true))
@@ -485,8 +478,7 @@ class AdminServicesBranchTest {
                 HistoryEntity.ISSUE, new EntityLookupRepository.Found("PRJ-I-0001", "p1", "OPEN", 1L, null))));
         assertThatThrownBy(() -> service.applyAuthorizedChange(
                 new Change("p1", "mid-1", "3.0.0", true, null, null, Set.of(), Set.of())))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_id", ValidationReason.EXISTS_ONLY_FOR, "edit"));
 
         when(milestones.linkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "mid-1")).thenReturn(true);
         Outcome unchangedEdit = service.applyAuthorizedChange(

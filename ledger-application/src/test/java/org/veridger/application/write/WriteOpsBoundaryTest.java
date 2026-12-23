@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -238,7 +239,7 @@ class WriteOpsBoundaryTest {
                 mock(HistoryWriter.class), mock(AttachmentLinks.class),
                 mock(LedgerJson.class), mock(VerificationRepository.class), mock(AdrRepository.class), FIXED_CLOCK);
         var resolution = correctOp.resolve(new CorrectCommand("op-c", 99L, "attempted correction reason"));
-        assertThat(resolution.failure()).isInstanceOf(ValidationException.class);
+        assertThat(resolution.failure()).satisfies(refusal("history_id", ValidationReason.CANNOT_BE_SAVED, HistoryEntity.RULE.token()));
         assertThat(resolution.found()).containsExactly(new Resolution.Found(P1, "history", "99"));
 
         // LinkOperation ISSUE_RULE with head.revNo() == 0 refuses with WORK_RULE_NOT_APPLICABLE

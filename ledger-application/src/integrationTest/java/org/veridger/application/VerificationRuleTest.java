@@ -434,15 +434,15 @@ class VerificationRuleTest {
         String task = target(s, HistoryEntity.TASK);
         BatchService batches = s.bean(BatchService.class);
 
-        Expect.fails(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
+        Expect.refused(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
                 s.projectId(), null, "Checked it.", List.of(item("a", "PASS")), "PASS", Scenario.REASON, null, null, null))),
-                ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
+                "ops[0].targets", ValidationReason.REQUIRED);
+        Expect.refused(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
                 s.projectId(), Arrays.asList(new TargetInput("task", task), null), "Checked it.", List.of(item("a", "PASS")),
-                "PASS", Scenario.REASON, null, null, null))), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
+                "PASS", Scenario.REASON, null, null, null))), "targets[1]", ValidationReason.REQUIRED);
+        Expect.refused(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
                 s.projectId(), List.of(new TargetInput("task", task)), "Checked it.", Arrays.asList(item("a", "PASS"), null),
-                "PASS", Scenario.REASON, null, null, null))), ValidationCode.VALIDATION_FAILED);
+                "PASS", Scenario.REASON, null, null, null))), "items[1]", ValidationReason.REQUIRED);
 
         assertThat(s.verificationCountInProject()).isZero();
     }
@@ -821,8 +821,8 @@ class VerificationRuleTest {
         assertThat(paged).containsExactly("W" + waived, retracted.id(), failed.id(), passed.id());
         String firstCursor = reads.list(new VerificationReadService.Query(s.projectId(), null, null, null, null, null, null,
                 1, null)).nextCursor();
-        Expect.fails(() -> reads.list(new VerificationReadService.Query(s.projectId(), null, null, "PASS", null, null,
-                null, 1, firstCursor)), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> reads.list(new VerificationReadService.Query(s.projectId(), null, null, "PASS", null, null,
+                null, 1, firstCursor)), "cursor", ValidationReason.CURSOR_OTHER_FILTERS);
         Expect.fails(() -> reads.list(query("no-such-project", null, null, null, null)), LookupCode.NOT_FOUND);
         // a blank project reads every project: the target narrows the list
         assertThat(ids(reads.list(query(" ", a, null, null, null)))).containsExactly(passed.id());

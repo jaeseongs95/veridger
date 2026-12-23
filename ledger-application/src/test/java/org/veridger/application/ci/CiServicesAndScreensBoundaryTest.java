@@ -451,24 +451,29 @@ class CiServicesAndScreensBoundaryTest {
 
         // Blank projectId, bad JWT, blank issuer, empty candidates
         assertThatThrownBy(() -> service.exchange(null, "jwt", null))
-                .isInstanceOf(TrustException.class).extracting(e -> ((TrustException) e).code()).isEqualTo(TrustCode.CI_OIDC_REJECTED);
-        assertThatThrownBy(() -> service.exchange("   ", "jwt", null)).isInstanceOf(TrustException.class);
+                .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
+        assertThatThrownBy(() -> service.exchange("   ", "jwt", null))
+                .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
         when(verifier.parseStructure("bad")).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.exchange("DEMO", "bad", null)).isInstanceOf(TrustException.class);
+        assertThatThrownBy(() -> service.exchange("DEMO", "bad", null))
+                .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
 
         ParsedJwt blankIss = new ParsedJwt(OidcJwsAlgorithm.RS256, "k1", "a.b", "sig", Map.of("iss", "   "));
         when(verifier.parseStructure("blank-iss")).thenReturn(Optional.of(blankIss));
-        assertThatThrownBy(() -> service.exchange("DEMO", "blank-iss", null)).isInstanceOf(TrustException.class);
+        assertThatThrownBy(() -> service.exchange("DEMO", "blank-iss", null))
+                .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
 
         ParsedJwt noIss = new ParsedJwt(OidcJwsAlgorithm.RS256, "k1", "a.b", "sig", Map.of());
         when(verifier.parseStructure("no-iss")).thenReturn(Optional.of(noIss));
-        assertThatThrownBy(() -> service.exchange("DEMO", "no-iss", null)).isInstanceOf(TrustException.class);
+        assertThatThrownBy(() -> service.exchange("DEMO", "no-iss", null))
+                .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
 
         ParsedJwt validParsed = new ParsedJwt(OidcJwsAlgorithm.RS256, "k1", "a.b", "sig",
                 Map.of("iss", "https://idp.example"));
         when(verifier.parseStructure("good")).thenReturn(Optional.of(validParsed));
         when(trustService.listActiveByProjectAndIssuer("DEMO", "https://idp.example")).thenReturn(List.of());
-        assertThatThrownBy(() -> service.exchange("DEMO", "good", null)).isInstanceOf(TrustException.class);
+        assertThatThrownBy(() -> service.exchange("DEMO", "good", null))
+                .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
 
         // TTL clamping (min 60s, max 3600s, default 900s) + upload-only vs sync scopes
         OidcTrustPolicy uploadPol = new OidcTrustPolicy("tp_up", "DEMO", "Up", "https://idp.example", "aud",
@@ -531,7 +536,8 @@ class CiServicesAndScreensBoundaryTest {
                     "repo:acme/*", List.of(), 0, 0, null, null, OidcTrustState.ACTIVE, 0L, ACTOR.value(), NOW, ACTOR.value(), NOW);
             when(trustService.listActiveByProjectAndIssuer("DEMO", "https://idp.example")).thenReturn(List.of(p));
             when(verifier.verifyAgainst(validParsed, p)).thenReturn(Optional.empty());
-            assertThatThrownBy(() -> service.exchange("DEMO", "good", 900)).isInstanceOf(TrustException.class);
+            assertThatThrownBy(() -> service.exchange("DEMO", "good", 900))
+                    .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
         }
 
         // authenticate boundaries

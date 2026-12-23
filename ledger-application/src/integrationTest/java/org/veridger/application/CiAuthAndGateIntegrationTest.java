@@ -201,15 +201,15 @@ class CiAuthAndGateIntegrationTest {
         String aud = "veridger:test-server";
 
         // Wildcard-only subject with no claim rules -> rejected
-        Expect.fails(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "too broad",
+        Expect.refused(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "too broad",
                 issuer, aud, "*", List.of(), false, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER),
-                ValidationCode.VALIDATION_FAILED);
+                "subject_pattern", ValidationReason.CI_OIDC_POLICY_TOO_BROAD);
 
         // allowSync without protected EXACT claim rule -> rejected (even with GLOB rule!)
-        Expect.fails(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "sync no prot",
+        Expect.refused(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "sync no prot",
                 issuer, aud, "job:build-*", List.of(new OidcClaimRule("branch", OidcClaimMatch.GLOB, "release/*", 0)),
-                true, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER),
-                ValidationCode.VALIDATION_FAILED);
+                true, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER), "allow_sync",
+                ValidationReason.CI_OIDC_SYNC_REQUIRES_PROTECTED);
 
         // Valid policy with protected EXACT claim rule -> allows test_sync and maps ref/commit from generic claims
         OidcTrustPolicy policy = trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(),

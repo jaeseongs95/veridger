@@ -36,6 +36,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.TaskState;
@@ -645,23 +646,23 @@ class VerifyRulesTest {
                 "FREE-P2-" + Scenario.uuid().substring(0, 8), Map.of("project_id", p2, "title", "P2")));
 
         // Cross-project parent refused on create and edit
-        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.create("spec", null,
-                Map.of("project_id", s.projectId(), "title", "bad", "parent_id", otherProjectSpec.id()))),
-                ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
-                Map.of("parent_id", otherProjectSpec.id()))), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(SaveService.class).save(actor, s.create("spec", null,
+                Map.of("project_id", s.projectId(), "title", "bad", "parent_id", otherProjectSpec.id()))), "parent_id",
+                ValidationReason.MUST_MATCH, s.projectId());
+        Expect.refused(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
+                Map.of("parent_id", otherProjectSpec.id()))), "parent_id", ValidationReason.MUST_MATCH, s.projectId());
 
         // 2-node and 3-node cycles refused
-        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
-                Map.of("parent_id", specB.id()))), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
-                Map.of("parent_id", specC.id()))), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
+                Map.of("parent_id", specB.id()))), "parent_id", ValidationReason.MUST_DIFFER_FROM, "id");
+        Expect.refused(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
+                Map.of("parent_id", specC.id()))), "parent_id", ValidationReason.MUST_DIFFER_FROM, "id");
 
         // Moving parent spec with children is forbidden; moving child with old parent_id is refused
         Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
                 Map.of("project_id", p2))), TransitionCode.PROJECT_MOVE_FORBIDDEN);
-        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specC.id(), 1,
-                Map.of("project_id", p2))), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specC.id(), 1,
+                Map.of("project_id", p2))), "parent_id", ValidationReason.MUST_MATCH, p2);
 
         // Clearing parent_id while moving succeeds
         SaveResult moved = s.bean(SaveService.class).save(actor, s.edit("spec", specC.id(), 1,

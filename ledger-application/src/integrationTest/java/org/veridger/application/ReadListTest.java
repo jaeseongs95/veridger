@@ -46,8 +46,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.SaveService;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 
 /**
  * SVC side of MCR-002 to MCR-009: every list of the read tools pages the same way (row limit, truncated, next
@@ -157,9 +156,10 @@ class ReadListTest {
     @DisplayName("MCR-003: a limit outside 1..1000 or with a fraction is refused and named")
     void mcr003_badLimits(Tool tool, Number limit, LedgerAppContext ctx) {
         Scenario s = fixture(ctx);
-        ValidationException e = (ValidationException) Expect.failure(() -> call(s, tool, limit, null, false),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().getFirst().path()).isEqualTo("max_rows");
+        boolean fraction = limit.doubleValue() != limit.intValue();
+        Expect.refused(() -> call(s, tool, limit, null, false), "max_rows",
+                fraction ? ValidationReason.NOT_AN_INTEGER : ValidationReason.OUT_OF_RANGE,
+                fraction ? new String[0] : new String[] {"1", "1000"});
     }
 
     @ParameterizedTest
@@ -260,9 +260,8 @@ class ReadListTest {
             case CUT -> Objects.requireNonNull(valid).substring(0, valid.length() / 2);
             case FOREIGN -> Objects.requireNonNull(foreign);
         };
-        ValidationException e = (ValidationException) Expect.failure(() -> call(s, tool, 10, bad, false),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().getFirst().path()).isEqualTo("cursor");
+        Expect.refused(() -> call(s, tool, 10, bad, false), "cursor",
+                damage == Damage.FOREIGN ? ValidationReason.CURSOR_OTHER_LIST : ValidationReason.CURSOR_DAMAGED);
     }
 
     @ParameterizedTest
@@ -271,8 +270,6 @@ class ReadListTest {
     void mcr009_changedFilters(Tool tool, LedgerAppContext ctx) {
         Scenario s = fixture(ctx);
         String cursor = Objects.requireNonNull(call(s, tool, 10, null, false).nextCursor());
-        ValidationException e = (ValidationException) Expect.failure(() -> call(s, tool, 10, cursor, true),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().getFirst().path()).isEqualTo("cursor");
+        Expect.refused(() -> call(s, tool, 10, cursor, true), "cursor", ValidationReason.CURSOR_OTHER_FILTERS);
     }
 }

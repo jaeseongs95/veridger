@@ -25,6 +25,8 @@ class ManifestLimitsContractTest {
             limits = JsonMapper.builder().build().readTree(in).get("limits");
         }
         assertThat(TestNdjsonReader.FORMAT_VERSION).isEqualTo(limits.get("formatVersion").asInt());
+        assertThat(IngestLimits.MAX_CASES).isEqualTo(limits.get("maxTests").asInt());
+        assertThat(TestNdjsonReader.MAX_TOOL).isEqualTo(limits.get("maxToolChars").asInt());
         assertThat(TestNames.MAX_BYTES).isEqualTo(limits.get("maxNameBytes").asInt());
         assertThat(TestNames.MAX_LABEL).isEqualTo(limits.get("maxSuiteChars").asInt());
         assertThat(TestNdjsonReader.MAX_CASE_IDS).isEqualTo(limits.get("maxCaseIds").asInt());

@@ -9,7 +9,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.TimeZone;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
@@ -35,9 +34,8 @@ import org.veridger.apptest.LedgerTestRunners;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IssueCaseRepository;
-import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.TrustCode;
-import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
@@ -110,7 +108,7 @@ class TimeZoneServiceTest {
                 s.issueFields("at"))))).contains(TrustCode.SESSION_NOT_GRANTED);
     }
 
-    record TimedField(String name, BiFunction<Scenario, String, @Nullable Instant> write) {
+    record TimedField(String name, String path, BiFunction<Scenario, String, @Nullable Instant> write) {
         @Override
         public String toString() {
             return name;
@@ -119,14 +117,14 @@ class TimeZoneServiceTest {
 
     static List<TimedField> timedFields() {
         return List.of(
-                new TimedField("observed_at", (s, text) -> {
+                new TimedField("observed_at", "observed_at", (s, text) -> {
                     SaveResult i = s.newIssue("i");
                     s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(),
                             i.id(), "seen", Scenario.REASON, null, null, text));
                     return s.bean(IssueCaseRepository.class).findByIssueIdOrderById(IssueId.of(i.id())).getFirst()
                             .observedAt();
                 }),
-                new TimedField("checked_at", (s, text) -> {
+                new TimedField("checked_at", "checked_at", (s, text) -> {
                     SaveResult i = s.newIssue("i");
                     s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                             s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change",
@@ -138,7 +136,7 @@ class TimeZoneServiceTest {
                                     org.veridger.domain.model.Deliverable.locationKeyOf("repo/e2e"))
                             .orElseThrow().checkedAt();
                 }),
-                new TimedField("grant expires_at", (s, text) -> {
+                new TimedField("grant expires_at", "expires_at", (s, text) -> {
                     String actor = s.actorWithoutGrants();
                     s.bean(GrantService.class).grant(new GrantCommand(actor, s.projectId(), List.of("issue_create"), text,
                             null), TestOwners.OWNER);
@@ -172,8 +170,7 @@ class TimeZoneServiceTest {
     @DisplayName("SVC-TZ-04: time without zone and bare date are refused")
     void tz04_refused(TimedField field, String text, Scenario s) {
         s.ctx().clock().set(NOON.minusSeconds(3600));
-        Optional<ErrorCode> outcome = Expect.outcome(() -> field.write().apply(s, text));
-        assertThat(outcome).contains(ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> field.write().apply(s, text), field.path(), ValidationReason.MUST_BE_ISO_8601_INSTANT);
     }
 
     @Test

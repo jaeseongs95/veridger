@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 import org.veridger.testing.TestOwners;
 
 import java.util.LinkedHashMap;
@@ -39,6 +40,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 
@@ -150,11 +152,12 @@ class NormTest {
                 .recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
                         "code_change", Scenario.ref('a'), Scenario.REASON, "repo/e2e", "Deliverable summary", "   ",
                         "passed", null, null))), ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().getFirst().path()).isEqualTo("check_ref");
+        assertThat(e).satisfies(refusal("check_ref", ValidationReason.REQUIRED_WHEN_SET, "check_result"));
     }
 
     /** A required field given blank: the write fails with this code and names this path. */
-    record Required(String name, Consumer<Scenario> write, ErrorCode code, String path) {
+    record Required(String name, Consumer<Scenario> write, ErrorCode code, String path,
+            ValidationReason reason) {
         @Override
         public String toString() {
             return name;
@@ -171,33 +174,33 @@ class NormTest {
         return Stream.of(
                 new Required("issue title", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                         s.create("issue", null, with(s.issueFields("i"), "title", "  "))),
-                        ValidationCode.VALIDATION_FAILED, "title"),
+                        ValidationCode.VALIDATION_FAILED, "title", ValidationReason.REQUIRED),
                 new Required("spec title", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                         s.create("spec", null, with(s.specFields("sp"), "title", "  "))),
-                        ValidationCode.VALIDATION_FAILED, "title"),
+                        ValidationCode.VALIDATION_FAILED, "title", ValidationReason.REQUIRED),
                 new Required("criterion milestone", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                         s.create("criterion", s.criterionId("1"),
                                 with(s.criterionFields("r", "c"), "milestone", ""))),
-                        ValidationCode.VALIDATION_FAILED, "milestone_name"),
+                        ValidationCode.VALIDATION_FAILED, "milestone_name", ValidationReason.REQUIRED),
                 new Required("criterion code", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                         s.create("criterion", s.criterionId("1"), with(s.criterionFields("r", "c"), "code", " "))),
-                        ValidationCode.VALIDATION_FAILED, "criterion_code"),
+                        ValidationCode.VALIDATION_FAILED, "criterion_code", ValidationReason.REQUIRED),
                 new Required("case observation", s -> s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
                         new RecordCaseCommand(Scenario.uuid(), s.newIssue("i").id(), "   ", Scenario.REASON, null, null,
-                                null)), ValidationCode.VALIDATION_FAILED, "observation"),
+                                null)), ValidationCode.VALIDATION_FAILED, "observation", ValidationReason.REQUIRED),
                 new Required("deliverable ref", s -> s.bean(RecordDeliverableService.class).recordDeliverable(
                         Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", s.newIssue("i").id(),
                                 "code_change", "   ", Scenario.REASON, null, "Deliverable summary", null, null, null,
                                 null))),
-                        ValidationCode.VALIDATION_FAILED, "deliverable_ref"),
+                        ValidationCode.VALIDATION_FAILED, "deliverable_ref", ValidationReason.REQUIRED),
                 new Required("deliverable summary", s -> s.bean(RecordDeliverableService.class).recordDeliverable(
                         Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", s.newIssue("i").id(),
                                 "code_change", Scenario.ref('a'), Scenario.REASON, null, "   ", null, null, null,
                                 null))),
-                        ValidationCode.VALIDATION_FAILED, "deliverable_summary"),
+                        ValidationCode.VALIDATION_FAILED, "deliverable_summary", ValidationReason.REQUIRED),
                 new Required("reason", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                         new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(s.issueFields("i")),
-                                "          ")), ValidationCode.REASON_INVALID, "reason"));
+                                "          ")), ValidationCode.REASON_INVALID, "reason", ValidationReason.MUST_BE_CHARS_RANGE));
     }
 
     @ParameterizedTest
@@ -205,7 +208,8 @@ class NormTest {
     @DisplayName("SVC-NORM-02 / SVC-CAS-03: a blank required field is refused and named; long descriptive texts that may be empty follow")
     void norm02_blankRequiredFields(Required required, Scenario s) {
         LedgerException e = Expect.failure(() -> required.write().accept(s), required.code());
-        assertThat(((ValidationException) e).issues().getFirst().path()).isEqualTo(required.path());
+        assertThat(Expect.firstIssue(e).path()).isEqualTo(required.path());
+        assertThat(Expect.firstIssue(e).reason()).isEqualTo(required.reason());
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_case WHERE issue_id IN (SELECT id FROM issue "
                 + "WHERE project_id = ?)").param(s.projectId()).query(Long.class).single()).isZero();
     }

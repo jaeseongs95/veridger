@@ -74,11 +74,15 @@ class OAuthSettingsBoundsTest {
         OAuthPruner.Run run = pruner.prune(OAuthPruneService.MIN_RETENTION);
         assertThat(run.capped()).isFalse();
         assertThatThrownBy(() -> pruner.prune(OAuthPruneService.MIN_RETENTION.minusNanos(1)))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> pruner.prune(null)).isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("retention must be at least " + OAuthPruneService.MIN_RETENTION);
+        assertThatThrownBy(() -> pruner.prune(null)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("retention must be at least " + OAuthPruneService.MIN_RETENTION);
         assertThatThrownBy(() -> pruner.prune(OAuthPruneService.MIN_RETENTION, 0, 1))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("batchSize and maxBatches must be at least 1");
         assertThatThrownBy(() -> pruner.prune(OAuthPruneService.MIN_RETENTION, 1, 0))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("batchSize and maxBatches must be at least 1");
     }
 }

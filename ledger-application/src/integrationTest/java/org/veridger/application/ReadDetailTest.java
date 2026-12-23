@@ -41,7 +41,7 @@ import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
-import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.AttentionKind;
@@ -105,9 +105,9 @@ class ReadDetailTest {
     @Test
     @DisplayName("MCR-G05: no ids and too many ids are refused")
     void g05_bounds(Scenario s) {
-        Expect.fails(() -> s.bean(GetService.class).get(List.of()), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(GetService.class).get(List.of()), "ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200");
         List<String> tooMany = IntStream.rangeClosed(1, 201).mapToObj(n -> "X-I-" + n).toList();
-        Expect.fails(() -> s.bean(GetService.class).get(tooMany), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(GetService.class).get(tooMany), "ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200");
         assertThat(s.bean(GetService.class).get(tooMany.subList(0, 200)).notFound()).hasSize(200);
     }
 

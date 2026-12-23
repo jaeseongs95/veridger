@@ -31,6 +31,7 @@ import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 
 /**
  * Universal specification ({@code spec}) lifecycle: creation, parent hierarchy, deliverable completion, independent
@@ -58,8 +59,8 @@ class SpecLifecycleTest {
         SaveResult child = save.save(Scenario.AUTHOR, s.create("spec", null, childFields));
 
         // Self-parent is refused
-        Expect.fails(() -> save.save(Scenario.AUTHOR, s.edit("spec", root.id(), 1,
-                Map.of("parent_id", root.id()))), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> save.save(Scenario.AUTHOR, s.edit("spec", root.id(), 1,
+                Map.of("parent_id", root.id()))), "parent_id", ValidationReason.MUST_NOT_BE_THE_SPEC_ITSELF);
 
         SaveResult task = s.newTask("Draft scene script");
         SaveResult issue = s.newIssue("Continuity gap in frame 12");

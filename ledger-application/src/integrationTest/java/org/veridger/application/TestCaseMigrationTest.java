@@ -265,8 +265,7 @@ class TestCaseMigrationTest {
                 ValidationCode.VALIDATION_FAILED));
         assertThat(retired.path()).isEqualTo("cases[1].case_id");
         assertThat(retired.reason()).isEqualTo(ValidationReason.TEST_CASES_RETIRED);
-        assertThat(Expect.firstIssue(Expect.failure(() -> renumber(s, first, first), ValidationCode.VALIDATION_FAILED))
-                .reason()).isEqualTo(ValidationReason.LISTED_TWICE);
+        Expect.refused(() -> renumber(s, first, first), "cases", ValidationReason.LISTED_TWICE, first.caseId());
         assertThat(Expect.firstIssue(Expect.failure(() -> renumber(s, first, new RenumberRequest(good, "NOPE")),
                 ValidationCode.CODE_INVALID)).path()).isEqualTo("cases[1].kind");
 

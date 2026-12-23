@@ -168,12 +168,18 @@ class AdminSessionPruneTest {
         Instant now = scenario.bean(TestClock.class).instant();
         List<String> stale = stale(scenario, now, 1);
 
-        assertThatThrownBy(() -> pruner.prune(null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> pruner.prune(Duration.ofHours(23))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> pruner.prune(RETENTION, 0, 1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> pruner.prune(RETENTION, 1, 0)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.pruneBatch(null, 1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.pruneBatch(now, 0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> pruner.prune(null)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("retention must be at least " + AdminSessionService.MIN_RETENTION);
+        assertThatThrownBy(() -> pruner.prune(Duration.ofHours(23))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("retention must be at least " + AdminSessionService.MIN_RETENTION);
+        assertThatThrownBy(() -> pruner.prune(RETENTION, 0, 1)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("batchSize and maxBatches must be at least 1");
+        assertThatThrownBy(() -> pruner.prune(RETENTION, 1, 0)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("batchSize and maxBatches must be at least 1");
+        assertThatThrownBy(() -> service.pruneBatch(null, 1)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("cutoff is required");
+        assertThatThrownBy(() -> service.pruneBatch(now, 0)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("batchSize must be at least 1");
         assertThat(present(scenario, stale)).isEqualTo(1);
 
         assertThat(AdminSessionService.PRUNE_BATCH_SIZE).isEqualTo(500);

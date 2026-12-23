@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Map;
 import java.util.Objects;
@@ -33,6 +34,7 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
@@ -60,6 +62,7 @@ class TransitionTest {
     void trn01_unknownEntity(Scenario s) {
         ValidationException e = (ValidationException) Expect.failure(() -> author(s, "ticket", s.issueId(1), 1,
                 "OPEN", null), ValidationCode.VALIDATION_FAILED);
+        assertThat(e).satisfies(refusal("entity", ValidationReason.UNKNOWN_VALUE, "ticket"));
         assertThat(e.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "criterion");
     }
 
@@ -69,6 +72,7 @@ class TransitionTest {
         SaveResult i = s.newIssue("i");
         ValidationException e = (ValidationException) Expect.failure(() -> author(s, "issue", i.id(), 1, "FIXED",
                 null), ValidationCode.VALIDATION_FAILED);
+        assertThat(e).satisfies(refusal("to", ValidationReason.UNKNOWN_VALUE, "FIXED"));
         assertThat(e.issues().getFirst().allowed()).containsExactly("OPEN", "RESOLVED", "VERIFIED", "NOT_AN_ISSUE",
                 "DISPUTED", "MERGED");
     }
@@ -403,8 +407,8 @@ class TransitionTest {
     @DisplayName("SVC-TRN-18: a malformed evidence_sha256")
     void trn18_sha(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.fails(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(
+        Expect.refused(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(
                 Scenario.uuid(), "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, "xyz", null))),
-                ValidationCode.VALIDATION_FAILED);
+                "sha256", ValidationReason.MUST_BE_LOWER_CASE_HEX, "64");
     }
 }

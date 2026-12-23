@@ -4,6 +4,7 @@ package org.veridger.application.write;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -81,11 +82,10 @@ class EntityEditorsUnitTest {
             assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CANNOT_BE_SAVED);
             assertThat(e.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "criterion");
         });
-        assertThatThrownBy(() -> editors.keySet(entity)).isInstanceOfSatisfying(ValidationException.class,
-                e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CANNOT_BE_SAVED));
+        assertThatThrownBy(() -> editors.keySet(entity)).satisfies(
+                refusal("entity", ValidationReason.CANNOT_BE_SAVED, entity.token()));
         assertThatThrownBy(() -> editors.parse(entity, Fields.of(Map.of())))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CANNOT_BE_SAVED));
+                .satisfies(refusal("entity", ValidationReason.CANNOT_BE_SAVED, entity.token()));
     }
 
     @Test

@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.List;
@@ -41,7 +42,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Attachment;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OperationKey;
@@ -318,8 +319,7 @@ class AttachmentRecordTest {
         LedgerException failure = Expect.failure(() -> work.call().run("not-a-uuid", operationKey),
                 ValidationCode.VALIDATION_FAILED);
 
-        assertThat(failure).isInstanceOf(ValidationException.class);
-        assertThat(Expect.firstIssue(failure).path()).isEqualTo("attachment_id");
+        assertThat(failure).satisfies(refusal("attachment_id", ValidationReason.MUST_BE_UUID));
         assertThat(State.of(s, work.issueId())).isEqualTo(before);
         assertThat(receipts(s, operationKey)).isZero();
         assertThat(historyRows(s, operationKey)).isZero();

@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.List;
@@ -13,6 +14,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -40,7 +42,6 @@ import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.VersionedCode;
 import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
@@ -80,8 +81,8 @@ class CommonCodeTest {
     @Test
     @DisplayName("SVC-CC-01: any other group is refused")
     void cc01_otherGroup(Scenario s) {
-        Expect.fails(() -> s.bean(CommonCodeService.class).set(code("X", "CC01"), TestOwners.OWNER),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(CommonCodeService.class).set(code("X", "CC01"), TestOwners.OWNER), "group",
+                ValidationReason.UNKNOWN_VALUE, "X");
     }
 
     @Test
@@ -134,7 +135,7 @@ class CommonCodeTest {
                 .noneMatch(n -> n.contains("delete") || n.contains("remove") || n.contains("rename"));
     }
 
-    record Limit(String name, CodeCommand command, @Nullable ErrorCode expected) {
+    record Limit(String name, CodeCommand command, @Nullable Consumer<Throwable> expected) {
         @Override
         public String toString() {
             return name;
@@ -146,26 +147,28 @@ class CommonCodeTest {
     }
 
     static Stream<Limit> limits() {
-        ErrorCode refused = ValidationCode.VALIDATION_FAILED;
+        Consumer<Throwable> noCode = refusal("code", ValidationReason.MUST_MATCH, CodeValue.FORMAT.pattern());
         return Stream.of(
-                new Limit("name_ko empty", named("LIM_A", "", "x", null), refused),
+                new Limit("name_ko empty", named("LIM_A", "", "x", null),
+                        refusal("code_name", ValidationReason.REQUIRED)),
                 new Limit("name_ko 1", named("LIM_B", "k", "x", null), null),
                 new Limit("name_ko 200", named("LIM_C", "k".repeat(200), "x", null), null),
-                new Limit("name_ko 201", named("LIM_D", "k".repeat(201), "x", null), refused),
+                new Limit("name_ko 201", named("LIM_D", "k".repeat(201), "x", null),
+                        refusal("code_name", ValidationReason.MUST_BE_AT_MOST_CHARS, "200")),
                 new Limit("description 500", named("LIM_E", "k", "x", "d".repeat(500)), null),
-                new Limit("description 501", named("LIM_F", "k", "x", "d".repeat(501)), refused),
-                new Limit("code with leading digit", named("1LIM", "k", "x", null), refused),
+                new Limit("description 501", named("LIM_F", "k", "x", "d".repeat(501)),
+                        refusal("code_description", ValidationReason.MUST_BE_AT_MOST_CHARS, "500")),
+                new Limit("code with leading digit", named("1LIM", "k", "x", null), noCode),
                 new Limit("code of 32 chars", named("L".repeat(32), "k", "x", null), null),
-                new Limit("code of 33 chars", named("L".repeat(33), "k", "x", null), refused),
-                new Limit("code with dash", named("LIM-G", "k", "x", null), refused));
+                new Limit("code of 33 chars", named("L".repeat(33), "k", "x", null), noCode),
+                new Limit("code with dash", named("LIM-G", "k", "x", null), noCode));
     }
 
     @ParameterizedTest
     @MethodSource("limits")
     @DisplayName("SVC-CC-05: text and code limits")
     void cc05_limits(Limit limit, Scenario s) {
-        assertThat(Expect.outcome(() -> s.bean(CommonCodeService.class).set(limit.command(), TestOwners.OWNER)))
-                .isEqualTo(Optional.ofNullable(limit.expected()));
+        Expect.ends(() -> s.bean(CommonCodeService.class).set(limit.command(), TestOwners.OWNER), limit.expected());
     }
 
     @Test
@@ -224,8 +227,8 @@ class CommonCodeTest {
     @ValueSource(strings = {"1LEADING", "WITH SPACE"})
     @DisplayName("SVC-CC-05: code pattern refusal")
     void cc05_codePattern(String code, Scenario s) {
-        Expect.fails(() -> s.bean(CommonCodeService.class).set(code("RELATION_KIND", code), TestOwners.OWNER),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(CommonCodeService.class).set(code("RELATION_KIND", code), TestOwners.OWNER), "code",
+                ValidationReason.MUST_MATCH, CodeValue.FORMAT.pattern());
     }
 
     private static long auditRows(Scenario s, String subject) {
@@ -273,7 +276,7 @@ class CommonCodeTest {
         long before = revision(s);
         List<CodeCommand> broken = List.of(named(first, "하나", "One", null), named(second, "둘", "Two", null),
                 named("CC14C_" + s.code(), "", "Three", null));
-        Expect.fails(() -> real.seed(broken, TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> real.seed(broken, TestOwners.OWNER), "code_name", ValidationReason.REQUIRED);
         assertThat(codeRows(s, first)).isZero();
         assertThat(revision(s)).isEqualTo(before);
         assertThat(real.seed(broken.subList(0, 2), TestOwners.OWNER)).isEqualTo(2);
@@ -294,7 +297,8 @@ class CommonCodeTest {
         // Service enforces reactivation confirmation atomically inside CommonCodeService.set
         CodeCommand reactivate = new CodeCommand("ISSUE_CATEGORY", seedName, "내 이름", "My name", "내 설명",
                 "My description", 77, "ACTIVE");
-        Expect.fails(() -> real.set(reactivate, false, TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> real.set(reactivate, false, TestOwners.OWNER), "confirm_reactivation",
+                ValidationReason.REQUIRED);
         assertThat(real.set(reactivate, true, TestOwners.OWNER).code().state()).isEqualTo(CodeState.ACTIVE);
     }
 

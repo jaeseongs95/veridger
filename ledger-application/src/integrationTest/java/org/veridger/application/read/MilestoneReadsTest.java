@@ -111,12 +111,18 @@ class MilestoneReadsTest {
         assertThat(historyNoProject.reasonArgs()).containsExactly("milestone_id");
         ValidationIssue attentionIdNoProject = Expect.firstIssue(Expect.failure(() -> s.bean(AttentionService.class)
                 .attention(new AttentionQuery(null, null, null, null, null, milestoneId)), ValidationCode.VALIDATION_FAILED));
+        assertThat(attentionIdNoProject.path()).isEqualTo("project");
+        assertThat(attentionIdNoProject.reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
         assertThat(attentionIdNoProject.reasonArgs()).containsExactly("milestone_id");
         ValidationIssue statsNoProject = Expect.firstIssue(Expect.failure(() -> s.bean(StatsService.class)
                 .stats(new StatsQuery(null, null, null, milestoneId)), ValidationCode.VALIDATION_FAILED));
+        assertThat(statsNoProject.path()).isEqualTo("project");
+        assertThat(statsNoProject.reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
         assertThat(statsNoProject.reasonArgs()).containsExactly("milestone_id");
         ValidationIssue attentionNoProject = Expect.firstIssue(Expect.failure(() -> s.bean(AttentionService.class)
                 .attention(new AttentionQuery(null, null, "r-1.0", null, null)), ValidationCode.VALIDATION_FAILED));
+        assertThat(attentionNoProject.path()).isEqualTo("project");
+        assertThat(attentionNoProject.reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
         assertThat(attentionNoProject.reasonArgs()).containsExactly("milestone");
     }
 
@@ -181,9 +187,9 @@ class MilestoneReadsTest {
         assertThat(meta.projects()).containsOnly(java.util.Map.entry(row, s.projectId()), java.util.Map.entry(orphan, s.projectId()));
         assertThat(meta.milestones()).containsExactly(java.util.Map.entry(row, List.of("a-second")));
         // without a project, a milestone is refused as before (the filter needs the project)
-        Expect.fails(() -> lists.history(new ListScreens.HistoryRequest(null, null, null, null, null, "gone", 50,
-                null), DateRange.NONE), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> lists.history(new ListScreens.HistoryRequest(" ", null, null, null, null, "gone", 50,
-                null), DateRange.NONE), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> lists.history(new ListScreens.HistoryRequest(null, null, null, null, null, "gone", 50,
+                null), DateRange.NONE), "project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
+        Expect.refused(() -> lists.history(new ListScreens.HistoryRequest(" ", null, null, null, null, "gone", 50,
+                null), DateRange.NONE), "project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
     }
 }

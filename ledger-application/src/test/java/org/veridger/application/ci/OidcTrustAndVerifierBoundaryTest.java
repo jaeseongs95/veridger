@@ -51,7 +51,6 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
-import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OidcClaimRule;
 import org.veridger.domain.model.OidcTrustPolicy;
@@ -612,19 +611,18 @@ class OidcTrustAndVerifierBoundaryTest {
         uploadOnly.requireAccess("DEMO", Scope.TEST_UPLOAD);
         uploadOnly.requireMilestone("ms_1");
         assertThatThrownBy(() -> uploadOnly.requireAccess("OTHER", Scope.TEST_UPLOAD))
-                .isInstanceOf(TrustException.class)
-                .extracting(e -> ((TrustException) e).code()).isEqualTo(TrustCode.CI_SCOPE_FORBIDDEN);
+                .satisfies(failedWith(TrustCode.CI_SCOPE_FORBIDDEN, Scope.TEST_UPLOAD.token(), "OTHER"));
         assertThatThrownBy(() -> uploadOnly.requireAccess("DEMO", Scope.TEST_SYNC))
-                .isInstanceOf(TrustException.class);
+                .satisfies(failedWith(TrustCode.CI_SCOPE_FORBIDDEN, Scope.TEST_SYNC.token(), "DEMO"));
         assertThatThrownBy(() -> uploadOnly.requireAccess("DEMO", Scope.READ))
-                .isInstanceOf(TrustException.class);
+                .satisfies(failedWith(TrustCode.CI_SCOPE_FORBIDDEN, Scope.READ.token(), "DEMO"));
         assertThatThrownBy(() -> uploadOnly.requireMilestone("ms_2"))
-                .isInstanceOf(TrustException.class);
+                .satisfies(failedWith(TrustCode.CI_SCOPE_FORBIDDEN, Scope.TEST_UPLOAD.token(), "ms_2"));
 
         CiCaller syncAllowed = new CiCaller(AuthorId.of("ci-oidc:tp_1"), "cx_1", "DEMO", null, true, "sub", null, null, true);
         syncAllowed.requireAccess("DEMO", Scope.TEST_SYNC);
         syncAllowed.requireMilestone("ms_any");
         assertThatThrownBy(() -> syncAllowed.requireAccess("DEMO", Scope.READ))
-                .isInstanceOf(TrustException.class);
+                .satisfies(failedWith(TrustCode.CI_SCOPE_FORBIDDEN, Scope.READ.token(), "DEMO"));
     }
 }

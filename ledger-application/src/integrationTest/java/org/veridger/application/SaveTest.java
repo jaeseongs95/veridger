@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -36,6 +37,7 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.CriterionState;
@@ -170,8 +172,8 @@ class SaveTest {
     @Test
     @DisplayName("SVC-SAV-07: an edit needs an id")
     void sav07_idRequired(Scenario s) {
-        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", null, 1,
-                Map.of("title", "x"))), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", null, 1,
+                Map.of("title", "x"))), "id", ValidationReason.REQUIRED_TO_EDIT);
     }
 
     @Test
@@ -221,7 +223,7 @@ class SaveTest {
                 Fields.of(with(s.issueFields("i"), key, "x")), Scenario.REASON);
         ValidationException e = (ValidationException) Expect.failure(
                 () -> s.bean(SaveService.class).save(Scenario.AUTHOR, command), ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().getFirst().path()).isEqualTo("fields." + key);
+        assertThat(e).satisfies(refusal("fields." + key, ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "issue"));
         assertThat(s.issueCountInProject()).isZero();
     }
 
@@ -233,7 +235,7 @@ class SaveTest {
         ValidationException e = (ValidationException) Expect.failure(
                 () -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().getFirst().path()).isEqualTo("fields.purpose");
+        assertThat(e).satisfies(refusal("fields.purpose", ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "issue"));
         assertThat(e.details()).containsEntry("op_index", List.of("1")).containsEntry("op", List.of("save"));
         assertThat(s.issueCountInProject()).isZero();
     }
@@ -300,7 +302,8 @@ class SaveTest {
         assertThat(s.requestReceiptCountForKey(id)).isZero();
     }
 
-    record TooLong(String name, Consumer<Scenario> create) {
+    /** A field with one character more than its limit; {@code name} is the path of its refusal. */
+    record TooLong(String name, int max, Consumer<Scenario> create) {
         @Override
         public String toString() {
             return name;
@@ -309,27 +312,27 @@ class SaveTest {
 
     static Stream<TooLong> tooLongFields() {
         return Stream.of(
-                new TooLong("title", s -> create(s, "issue", with(s.issueFields("i"), "title", "t".repeat(301)))),
-                new TooLong("symptom", s -> create(s, "issue",
+                new TooLong("title", 300, s -> create(s, "issue", with(s.issueFields("i"), "title", "t".repeat(301)))),
+                new TooLong("symptom", 4000, s -> create(s, "issue",
                         with(s.issueFields("i"), "symptom", "b".repeat(4001)))),
-                new TooLong("root_cause", s -> create(s, "issue",
+                new TooLong("root_cause", 4000, s -> create(s, "issue",
                         with(s.issueFields("i"), "root_cause", "c".repeat(4001)))),
-                new TooLong("summary", s -> create(s, "spec",
+                new TooLong("summary", 4000, s -> create(s, "spec",
                         with(s.specFields("sp"), "summary", "s".repeat(4001)))),
-                new TooLong("acceptance_criteria", s -> create(s, "spec",
+                new TooLong("acceptance_criteria", 4000, s -> create(s, "spec",
                         with(s.specFields("sp"), "acceptance_criteria", "a".repeat(4001)))),
-                new TooLong("priority", s -> create(s, "spec",
+                new TooLong("priority", 32, s -> create(s, "spec",
                         with(s.specFields("sp"), "priority", "p".repeat(33)))),
-                new TooLong("purpose", s -> create(s, "task", with(s.taskFields("t"), "purpose", "p".repeat(4001)))),
-                new TooLong("success_condition", s -> create(s, "task",
+                new TooLong("purpose", 4000, s -> create(s, "task", with(s.taskFields("t"), "purpose", "p".repeat(4001)))),
+                new TooLong("success_condition", 4000, s -> create(s, "task",
                         with(s.taskFields("t"), "success_condition", "s".repeat(4001)))),
-                new TooLong("origin_quote", s -> create(s, "task",
+                new TooLong("origin_quote", 2000, s -> create(s, "task",
                         with(s.taskFields("t"), "origin_quote", "q".repeat(2001)))),
-                new TooLong("criterion_text", s -> create(s, "criterion",
+                new TooLong("criterion_text", 4000, s -> create(s, "criterion",
                         with(s.criterionFields("r", "c"), "criterion_text", "x".repeat(4001)))),
-                new TooLong("milestone", s -> create(s, "criterion",
+                new TooLong("milestone_name", 100, s -> create(s, "criterion",
                         with(s.criterionFields("r", "c"), "milestone", "r".repeat(101)))),
-                new TooLong("goal_label", s -> create(s, "criterion",
+                new TooLong("goal_label", 200, s -> create(s, "criterion",
                         with(s.criterionFields("r", "c"), "goal_label", "g".repeat(201)))));
     }
 
@@ -343,7 +346,8 @@ class SaveTest {
     @DisplayName("SVC-SAV-17: a field over its limit is refused before any SQL write")
     void sav17_limits(TooLong tooLong, Scenario s) {
         s.ctx().spy().clear();
-        Expect.fails(() -> tooLong.create().accept(s), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> tooLong.create().accept(s), tooLong.name(), ValidationReason.MUST_BE_AT_MOST_CHARS,
+                String.valueOf(tooLong.max()));
         assertThat(s.ctx().spy().statements()).noneMatch(sql -> sql.stripLeading().toUpperCase().startsWith("INSERT"));
     }
 

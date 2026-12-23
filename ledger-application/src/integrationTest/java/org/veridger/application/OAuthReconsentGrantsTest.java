@@ -22,7 +22,7 @@ import org.veridger.application.oauth.OAuthConsentService.ProjectGrantSelection;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
-import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.testing.TestOwners;
 
@@ -82,7 +82,8 @@ class OAuthReconsentGrantsTest {
     void aRetiredScopeIsRefused(Scenario s, @TempDir Path keys) {
         OAuthFlows.installKey(s, keys);
         for (String retired : List.of("issue", "spec", "task", "deliverable")) {
-            Expect.fails(() -> consent(s, "oauth:reconsent-retired", "read", retired), ValidationCode.VALIDATION_FAILED);
+            Expect.refused(() -> consent(s, "oauth:reconsent-retired", "read", retired), "scopes",
+                    ValidationReason.UNKNOWN_VALUE, retired);
         }
         assertThat(live(s, "oauth:reconsent-retired")).isEmpty();
     }

@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.Base64;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentFlow.DownloadMetadata;
 import org.veridger.application.attachment.AttachmentFlow.TicketedRead;
+import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.UploadCommands.Begun;
 import org.veridger.application.attachment.UploadCommands.Finished;
 import org.veridger.application.attachment.UploadCommands.Page;
@@ -56,8 +58,8 @@ class AttachmentToolInputsTest {
         assertThat(Expect.firstIssue(missing).path()).isEqualTo("sequence");
         assertThat(Expect.firstIssue(missing).reason()).isEqualTo(ValidationReason.REQUIRED);
         Uploads.assertReceivedOnce(() -> flow.chunk(actor, uploadId, 0L, base64(body), Uploads.sha(body)), 300L);
-        Expect.fails(() -> flow.chunk(actor, uploadId, 1L, base64(body), "bad-sha"),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> flow.chunk(actor, uploadId, 1L, base64(body), "bad-sha"), "chunkSha256",
+                ValidationReason.MUST_BE_LOWER_CASE_HEX, "64");
     }
 
     @Test
@@ -138,7 +140,7 @@ class AttachmentToolInputsTest {
         LedgerException notLive = Expect.failure(() -> flow.readWithTicket(0L, null, () -> {
             throw ValidationException.invalid("downloadTicket", ValidationReason.MUST_MATCH, "a live download ticket");
         }), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(notLive).path()).isEqualTo("downloadTicket");
+        assertThat(notLive).satisfies(refusal("downloadTicket", ValidationReason.MUST_MATCH, "a live download ticket"));
 
         Page whole = flow.readWithTicket(0L, null, ticket);
         assertThat(asked.get()).isEqualTo(1);
@@ -151,8 +153,9 @@ class AttachmentToolInputsTest {
         assertThat(part.offsetBytes()).isEqualTo(100L);
         assertThat(part).isEqualTo(flow.read(AuthorId.of(actor), attachmentId, 0, 100L, 50));
 
-        Expect.fails(() -> flow.readWithTicket(-1L, 10, ticket), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> flow.readWithTicket(0L, 0, ticket), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> flow.readWithTicket(-1L, 10, ticket), "offsetBytes", ValidationReason.MUST_NOT_BE_NEGATIVE);
+        Expect.refused(() -> flow.readWithTicket(0L, 0, ticket), "maxBytes", ValidationReason.OUT_OF_RANGE, "1",
+                String.valueOf(AttachmentProperties.CHUNK_BYTES));
         Expect.fails(() -> flow.readWithTicket(0L, 10, () -> new TicketedRead(other, attachmentId, 0)),
                 LookupCode.ARTIFACT_NOT_FOUND);
         Expect.fails(() -> flow.readWithTicket(0L, 10, () -> new TicketedRead(actor, attachmentId, 1)),

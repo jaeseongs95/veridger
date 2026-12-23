@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -56,6 +57,8 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Attachment;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.model.AttachmentStorage;
@@ -141,7 +144,9 @@ class UploadServiceBranchTest {
         assertThatThrownBy(() -> service.planBegin(OWNER.value(), new Begin(null, null, null)))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
                     assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
-                    assertThat(e.issues()).hasSize(2);
+                    assertThat(e.issues()).containsExactly(
+                            new ValidationIssue("operationKey", ValidationReason.REQUIRED, List.of()),
+                            new ValidationIssue("files", ValidationReason.REQUIRED, List.of()));
                 });
 
         // Null fileName, over-length fileName, DEL character in fileName, null mediaType, over-length mediaType
@@ -251,8 +256,7 @@ class UploadServiceBranchTest {
 
         // chunkBytes > CHUNK_BYTES -> VALIDATION_FAILED
         assertThatThrownBy(() -> service.planChunk(OWNER.value(), upId, 0L, AttachmentProperties.CHUNK_BYTES + 1, SHA_A))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
 
         // Empty uploadId (what the transfer gives for a missing one) -> ARTIFACT_NOT_FOUND with empty arg
         assertThatThrownBy(() -> service.planChunk(OWNER.value(), "", 0L, 5, SHA_A))

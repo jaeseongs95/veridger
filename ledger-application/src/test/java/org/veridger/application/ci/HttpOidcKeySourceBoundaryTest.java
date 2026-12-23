@@ -689,9 +689,11 @@ class HttpOidcKeySourceBoundaryTest {
         HttpOidcKeySource.PinnedAddresses pinned = new HttpOidcKeySource.PinnedAddresses("idp.example.test", LOOPBACK);
 
         assertThat(pinned.resolve("IDP.example.test")).containsExactly(InetAddress.getLoopbackAddress());
-        assertThatThrownBy(() -> pinned.resolve("other.example.test")).isInstanceOf(UnknownHostException.class);
+        assertThatThrownBy(() -> pinned.resolve("other.example.test")).isInstanceOf(UnknownHostException.class)
+                .hasMessage("other.example.test");
         assertThatThrownBy(() -> new HttpOidcKeySource.PinnedAddresses("idp.example.test", List.of()))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("no address to connect to");
     }
 
     /** A body that hands out 10 bytes per read and moves {@code clock} on by {@code step} nanoseconds each time. */

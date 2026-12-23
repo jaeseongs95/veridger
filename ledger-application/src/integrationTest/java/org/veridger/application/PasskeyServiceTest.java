@@ -26,6 +26,7 @@ import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.PasskeyRepository;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.domain.model.PasskeyUser;
 import org.veridger.domain.value.OwnerIdentity;
@@ -152,10 +153,12 @@ class PasskeyServiceTest {
         // A lower or equal non-zero counter must be rejected and never regress the stored monotonic signatureCount
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.save(new NewPasskey(stored.credentialId(),
                 USER, stored.publicKey(), 5, 0, 1, 1, "", stored.attestationObject(), "renamed-again"), WEB))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("passkey signature count did not advance");
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.save(new NewPasskey(stored.credentialId(),
                 USER, stored.publicKey(), 9, 0, 1, 1, "", stored.attestationObject(), "renamed-equal"), WEB))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("passkey signature count did not advance");
 
         assertThat(service.live()).singleElement().satisfies(live -> {
             assertThat(live.credentialId()).isEqualTo(stored.credentialId());
@@ -223,12 +226,12 @@ class PasskeyServiceTest {
         reset(s);
         NewPasskey base = passkey("x");
 
-        Expect.firstIssue(Expect.failure(() -> service.save(new NewPasskey(base.credentialId(), USER, base.publicKey(), 0, 1,
-                0, 0, "", base.attestationObject(), "l".repeat(OwnerPasskey.LABEL_MAX_LENGTH + 1)), WEB),
-                org.veridger.domain.error.ValidationCode.VALIDATION_FAILED));
-        Expect.fails(() -> service.save(new NewPasskey("c".repeat(OwnerPasskey.CREDENTIAL_ID_MAX_LENGTH + 1), USER,
-                base.publicKey(), 0, 1, 0, 0, "", base.attestationObject(), "x"), WEB),
-                org.veridger.domain.error.ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> service.save(new NewPasskey(base.credentialId(), USER, base.publicKey(), 0, 1, 0, 0, "",
+                base.attestationObject(), "l".repeat(OwnerPasskey.LABEL_MAX_LENGTH + 1)), WEB), "label",
+                ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(OwnerPasskey.LABEL_MAX_LENGTH));
+        Expect.refused(() -> service.save(new NewPasskey("c".repeat(OwnerPasskey.CREDENTIAL_ID_MAX_LENGTH + 1), USER,
+                base.publicKey(), 0, 1, 0, 0, "", base.attestationObject(), "x"), WEB), "credentialId",
+                ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(OwnerPasskey.CREDENTIAL_ID_MAX_LENGTH));
         assertThat(service.live()).isEmpty();
 
         service.save(new NewPasskey(base.credentialId(), USER, base.publicKey(), 0, 1, 0, 0, "", base.attestationObject(), "  "),
@@ -304,7 +307,8 @@ class PasskeyServiceTest {
         assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.credentialId())
                 .isEqualTo(third.credentialId()));
         assertThatThrownBy(() -> service.save(first, WEB)).as("a closed credential is not made live by a repeat save")
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("passkey signature count did not advance");
     }
 
     @Test
