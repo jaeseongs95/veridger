@@ -30,6 +30,7 @@ import java.util.Properties;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import org.springframework.boot.diagnostics.FailureAnalysis;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
@@ -39,8 +40,15 @@ import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.secret.SecretInput;
 import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.cli.setup.AttachmentKeySetup;
+import org.veridger.database.driver.DatabaseVersionFailureAnalyzer;
+import org.veridger.database.driver.DriverDataSources;
+import org.veridger.database.driver.DriverLoader;
+import org.veridger.database.driver.DriverRegistration;
+import org.veridger.database.driver.LedgerJdbcProperties;
+import org.veridger.database.driver.RegisteredDriver;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.files.AclAccess;
 import org.veridger.files.NewFile;
 import org.veridger.files.PathGuards;
@@ -60,6 +68,7 @@ public final class HostDatabaseUpdate {
     private static final String MARKER = ".schema-updates";
     private static final String PRIVATE_DIR = "schema-update";
     private static final String SECRET = "owner-password";
+    private static final String DRIVER_JAR = "postgresql.jar";
     private static final Pattern DATABASE_NAME = Pattern.compile("/[A-Za-z0-9_.-]+");
     private static final Pattern SSL_MODE = Pattern.compile("sslmode=(disable|allow|prefer|require|verify-ca|verify-full)");
     private static final String INVALID_ENDPOINT = "Schema updates require a single-host PostgreSQL JDBC URL with an explicit database";
@@ -116,6 +125,27 @@ public final class HostDatabaseUpdate {
         return Plan.MIGRATE;
     }
 
+    /**
+     * Refuses the database server that the {@code migrate} of an update would refuse (too old, another product, or no connection),
+     * with the text of that refusal, while the services still run and nothing of the installation is changed.
+     */
+    static void requireServer(Path lib) throws IOException {
+        Configuration config = load(lib);
+        DriverRegistration driver = new DriverRegistration(config.directory().resolve(DRIVER_JAR), POSTGRES_DRIVER,
+                config.driverHash(), null);
+        LedgerJdbcProperties account = new LedgerJdbcProperties(config.database().url(), config.owner(), ownerPassword(config), 1,
+                driver);
+        try (RegisteredDriver registered = new DriverLoader().load(driver)) {
+            // the pool that migrate makes, for the checks it makes with it
+            DriverDataSources.create(registered, account, config.database().schema()).close();
+        } catch (InfrastructureException refused) {
+            FailureAnalysis tooOld = new DatabaseVersionFailureAnalyzer().analyze(refused);
+            throw new IOException(tooOld == null
+                    ? "The database server cannot be checked with the driver and the owner account of the host" : tooOld.getDescription(),
+                    refused);
+        }
+    }
+
     /** Writes a pg_dump of the database the host was provisioned for into {@code backup}. */
     static void backup(Path lib, Path backup) throws IOException, InterruptedException {
         backup(load(lib), backup);
@@ -148,7 +178,7 @@ public final class HostDatabaseUpdate {
             }
             Path directory = protect(lib.resolve(PRIVATE_DIR));
             Files.deleteIfExists(lib.resolve(MARKER));
-            Path pinnedDriver = directory.resolve("postgresql.jar");
+            Path pinnedDriver = directory.resolve(DRIVER_JAR);
             // the digest of the bytes that are written, not of a file that is read again
             String driverHash = Sha256Hex.stream(digest -> replacePrivateFile(pinnedDriver, out -> {
                 try (var source = Files.newInputStream(driver)) {
@@ -570,19 +600,7 @@ public final class HostDatabaseUpdate {
         Path dump = backup.resolve("database.dump");
         try (TemporaryFile passGuard = new TemporaryFile(PrivateTemp.file(config.directory(), "private-", ".tmp"))) {
             Path passFile = passGuard.path();
-            Path secretFile = config.secret();
-            String secret;
-            try {
-                secret = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(PathGuards.readPlainFile(secretFile, MAX_SECRET_BYTES)))
-                        .toString();
-            } catch (IOException refused) {
-                throw new IOException("Refused unsafe host migration credentials", refused);
-            }
-            String password = stripSingleTrailingNewline(secret);
-            if (password.isEmpty()) {
-                throw new IOException("Host schema migration credentials are incomplete");
-            }
-            String line = formatPgpassLine(host, port, name, config.owner(), password);
+            String line = formatPgpassLine(host, port, name, config.owner(), ownerPassword(config));
             try (var writer = Files.newBufferedWriter(passFile)) {
                 writer.append(line).append('\n');
             }
@@ -599,6 +617,21 @@ public final class HostDatabaseUpdate {
                 throw new IOException("PostgreSQL backup is empty");
             }
         }
+    }
+
+    private static String ownerPassword(Configuration config) throws IOException {
+        String secret;
+        try {
+            secret = StandardCharsets.UTF_8
+                    .decode(ByteBuffer.wrap(PathGuards.readPlainFile(config.secret(), MAX_SECRET_BYTES))).toString();
+        } catch (IOException refused) {
+            throw new IOException("Refused unsafe host migration credentials", refused);
+        }
+        String password = stripSingleTrailingNewline(secret);
+        if (password.isEmpty()) {
+            throw new IOException("Host schema migration credentials are incomplete");
+        }
+        return password;
     }
 
     static String stripSingleTrailingNewline(String raw) {
@@ -631,7 +664,7 @@ public final class HostDatabaseUpdate {
                 "--ledger.secrets.home=" + config.directory().toString().replace('\\', '/'),
                 "--ledger.jdbc.url=" + config.database().url(),
                 "--ledger.jdbc.username=" + config.database().appAccount(),
-                "--ledger.jdbc.pool-size=2", "--ledger.jdbc.driver.jar=" + config.directory().resolve("postgresql.jar"),
+                "--ledger.jdbc.pool-size=2", "--ledger.jdbc.driver.jar=" + config.directory().resolve(DRIVER_JAR),
                 "--ledger.jdbc.driver.class-name=" + POSTGRES_DRIVER,
                 "--ledger.jdbc.driver.sha256=" + Objects.requireNonNull(config.driverHash()), "migrate",
                 "--owner-account=" + config.owner(), "--app-account=" + config.database().appAccount(),

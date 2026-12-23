@@ -21,7 +21,6 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -109,6 +108,7 @@ class DeployScriptsBoundaryTest {
             }
         },
         EMPTY_SUMS(_ -> ""),
+        EMPTY_FIRST_LINE(text -> "\n" + text),
         NO_HEADER(text -> text.replace("# veridger-release " + TAG, "# x")),
         INVALID_TAG(text -> text.replace(TAG, "v1.02.3")),
         NO_ENTRIES(text -> text.lines().findFirst().orElseThrow() + "\n"),
@@ -204,20 +204,28 @@ class DeployScriptsBoundaryTest {
     }
 
     @ParameterizedTest
-    @EnumSource(Installer.class)
-    @DisplayName("a Windows installer refuses signed sums with an empty line, a line of another form, or two entries for one file, also when the names differ only in case")
-    void windowsManifestLines(Installer installer) throws Exception {
-        Path script = sandbox.copy(Shell.CMD, installer.script);
-        String entry = "0".repeat(64) + "  ";
-        List<UnaryOperator<String>> changes = List.of(text -> "\n" + text, text -> text + "\n", text -> "; x\n" + text,
-                text -> text + "; x\n", text -> text + entry + "\n", text -> text + entry + "a b\n",
-                text -> text + entry + installer.startedJar.toUpperCase(Locale.ROOT) + "\n",
-                text -> text + entry + "other\n" + entry + "other\n");
-        for (UnaryOperator<String> change : changes) {
-            Result result = sandbox.run(Shell.CMD, script, baseArguments(installer, signedRelease(installer, change)));
-            assertRefused(result);
-            assertThat(result.output()).containsAnyOf("SHA256SUMS has a malformed line", "SHA256SUMS has more than one entry");
+    @MethodSource("installers")
+    @DisplayName("an installer reads the lines of signed sums by the rule of the Java commands, with both line ends")
+    void sumsLines(Installer installer, Shell shell) throws Exception {
+        Path script = sandbox.copy(shell, installer.script);
+        String valid = String.join("\n", ReleaseOptionVectors.VALID_SUMS_LINES);
+        for (String lineEnd : List.of("\n", "\r\n")) {
+            Path release = signedRelease(installer, text -> (text + valid + "\n").replace("\n", lineEnd));
+            Result result = sandbox.run(shell, script, baseArguments(installer, release));
+            assertThat(result.exitCode()).as(result.output()).isZero();
+            assertThat(result.arguments()).contains(installer.script);
         }
+        for (String line : ReleaseOptionVectors.INVALID_SUMS_LINES) {
+            Result result = sandbox.run(shell, script,
+                    baseArguments(installer, signedRelease(installer, text -> text + line + "\n")));
+            assertRefused(result);
+            assertThat(result.output()).as(line)
+                    .containsAnyOf("SHA256SUMS has a malformed line", "SHA256SUMS has more than one entry");
+        }
+        Result otherCase = sandbox.run(shell, script,
+                baseArguments(installer, signedRelease(installer, text -> text.replace("  ledger-", "  Ledger-"))));
+        assertRefused(otherCase);
+        assertThat(otherCase.output()).contains("SHA256SUMS has no entry for");
     }
 
     @ParameterizedTest
@@ -398,6 +406,29 @@ class DeployScriptsBoundaryTest {
             assertThat(result.output()).contains("\"LOCALAPPDATA\" crosses a link or junction");
         }
         assertThat(Files.getLastModifiedTime(target)).isEqualTo(untouched);
+    }
+
+    @ParameterizedTest
+    @EnumSource(WindowsScript.class)
+    @DisplayName("a Windows script refuses local data of the user on a server, on a device, or with a special character")
+    void refusedLocalData(WindowsScript windows) throws Exception {
+        Path script = sandbox.copy(Shell.CMD, windows.script);
+        List<String> base = windows.arguments(this);
+        List<String> refused = new ArrayList<>(ReleaseOptionVectors.INVALID_PATHS);
+        // a device name is a relative path here, which no staging directory can be made in
+        refused.remove("NUL");
+        refused.addAll(List.of(sandbox.root() + "&" + DeployScriptSandbox.MARKER_COMMAND,
+                sandbox.root() + "\"&" + DeployScriptSandbox.MARKER_COMMAND + "&\""));
+        for (String folder : refused) {
+            Result result = sandbox.run(Shell.CMD, script, base, Map.of("LOCALAPPDATA", folder));
+            if (DeployScriptSandbox.stagesInWindowsFolder(Shell.CMD)) {
+                assertThat(result.exitCode()).as(result.output()).isZero();
+            } else {
+                assertRefused(result);
+                assertThat(result.output()).as(folder).containsAnyOf("\"LOCALAPPDATA\" uses a refused",
+                        "\"LOCALAPPDATA\" must be an absolute drive path", "LOCALAPPDATA has a quote");
+            }
+        }
     }
 
     @ParameterizedTest

@@ -32,7 +32,9 @@ public final class ChecksumVerifier {
 
     private static final int BUFFER_SIZE = 16_384;
     private static final Pattern HEX_64 = Pattern.compile("^[0-9a-fA-F]{64}$");
-    private static final Pattern LINE = Pattern.compile("^([0-9a-fA-F]{64})\\s+\\*?([A-Za-z0-9._-]+)$");
+    private static final Pattern LINE_END = Pattern.compile("\\r?(?:\\n|\\z)");
+    private static final Pattern BLANK_OR_COMMENT = Pattern.compile("[ \\t]*(?:#.*)?", Pattern.DOTALL);
+    private static final Pattern ENTRY = Pattern.compile("[ \\t]*([0-9a-fA-F]{64})[ \\t]+\\*?([A-Za-z0-9._-]+)[ \\t]*");
 
     private static final String RELEASE_LINE = "# veridger-release ";
 
@@ -90,7 +92,7 @@ public final class ChecksumVerifier {
 
     /**
      * Parses a standard {@code sha256sum} manifest into a map of filename to lowercase 64-char hex digest. This is the one
-     * parser of a release manifest, so the refusals are the same for every reader of it.
+     * parser of a release manifest in Java; the installers in {@code deploy/} run without Java and follow the same rule.
      *
      * @throws IllegalArgumentException when a line has another form, names no plain file ({@code .}, {@code ..}, a device name),
      *         or names a file that an earlier line named (also in another case, which is the same file on Windows)
@@ -98,12 +100,11 @@ public final class ChecksumVerifier {
     public Map<String, String> parseManifest(String text) {
         Map<String, String> digests = new LinkedHashMap<>();
         Set<String> seen = new HashSet<>();
-        for (String raw : text.split("\\R")) {
-            String line = raw.trim();
-            if (line.isEmpty() || line.startsWith("#")) {
+        for (String line : LINE_END.split(text)) {
+            if (BLANK_OR_COMMENT.matcher(line).matches()) {
                 continue;
             }
-            Matcher matcher = LINE.matcher(line);
+            Matcher matcher = ENTRY.matcher(line);
             if (!matcher.matches()) {
                 throw new IllegalArgumentException("malformed line in SHA256SUMS manifest");
             }

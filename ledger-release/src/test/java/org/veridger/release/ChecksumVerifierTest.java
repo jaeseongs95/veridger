@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.DirectoryLinks;
@@ -47,6 +48,25 @@ class ChecksumVerifierTest {
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("malformed line");
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r\n" })
+    @DisplayName("Reads every line of the shared list that the installers read too, with both line ends")
+    void acceptsTheSharedLines(String lineEnd) {
+        String entry = "a".repeat(64) + "  ledger-cli.jar" + lineEnd;
+        assertThat(new ChecksumVerifier().parseManifest(entry + String.join(lineEnd, ReleaseOptionVectors.VALID_SUMS_LINES)))
+                .containsOnlyKeys("ledger-cli.jar", "other.jar", "starred.jar", "tabs.jar", ".con", "a..b", "console.jar",
+                        "com10.jar");
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_SUMS_LINES")
+    @DisplayName("Refuses every line of the shared list that the installers refuse too")
+    void refusesTheSharedLines(String line) {
+        String manifest = "a".repeat(64) + "  ledger-cli.jar\n" + line + "\n";
+        assertThatThrownBy(() -> new ChecksumVerifier().parseManifest(manifest)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("in SHA256SUMS manifest");
     }
 
     @Test

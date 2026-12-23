@@ -17,7 +17,10 @@ public interface HostUpdateDatabaseOperations {
         JARS_ONLY
     }
 
-    /** Plans whether candidate JARs require a schema migration or only JAR replacement. */
+    /**
+     * Plans whether candidate JARs require a schema migration or only JAR replacement. A database server that the migration
+     * would refuse is refused here, before the services stop.
+     */
     Plan plan(Path lib, Path candidate, Path etc) throws IOException;
 
     /** Creates a database backup inside {@code backup} before schema migration begins. */
@@ -32,7 +35,10 @@ public interface HostUpdateDatabaseOperations {
             @Override
             public Plan plan(Path lib, Path candidate, Path etc) throws IOException {
                 return switch (HostDatabaseUpdate.plan(lib, candidate, etc)) {
-                    case MIGRATE -> Plan.MIGRATE;
+                    case MIGRATE -> {
+                        HostDatabaseUpdate.requireServer(lib);
+                        yield Plan.MIGRATE;
+                    }
                     case JARS_ONLY -> Plan.JARS_ONLY;
                 };
             }

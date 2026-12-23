@@ -135,12 +135,13 @@ rem without them), so nobody can replace the outer folder. cmd.exe cannot make a
 rem outer one has the rights of its parent for a moment; the files go into a folder that is made inside it once it is closed.
 set "VH_NAME=veridger-hook-stage-%RANDOM%-%RANDOM%-%RANDOM%" & set "VH_ACCESS="
 set "VH_CHK=%SystemRoot%"
-call :check_links "Windows folder" || exit /b 1
+call :check_path "Windows folder" || exit /b 1
 set "VH_OUTER=%SystemRoot%\%VH_NAME%"
 mkdir "%VH_OUTER%" >nul 2>&1 && goto :protect_stage
 if not defined LOCALAPPDATA (echo install-hook.cmd: LOCALAPPDATA is not set& exit /b 1)
+if not "%LOCALAPPDATA:"=%"=="%LOCALAPPDATA:"=_%" (echo install-hook.cmd: LOCALAPPDATA has a quote& exit /b 1)
 set "VH_CHK=%LOCALAPPDATA%"
-call :check_links "LOCALAPPDATA" || exit /b 1
+call :check_path "LOCALAPPDATA" || exit /b 1
 set "VH_OUTER=%LOCALAPPDATA%\%VH_NAME%"
 mkdir "%VH_OUTER%" >nul 2>&1 || (echo install-hook.cmd: could not create a staging directory& exit /b 1)
 rem The SID is the second quoted text; the first, the name of the user, can have a comma.
@@ -205,43 +206,44 @@ echo veridger-release namespaces="veridger-release" %RELEASE_SIGNING_KEY%>"%VH_A
 rem An exit code of ssh-keygen can be negative: every code but 0 is a failure.
 "%VH_SSHKEYGEN%" -Y verify -f "%VH_ALLOWED%" -I veridger-release -n veridger-release -s "%VH_STAGE%\SHA256SUMS.sig" < "%VH_STAGE%\SHA256SUMS" > "%VH_SIG_OUT%" 2>&1 || (type "%VH_SIG_OUT%" >&2 & echo install-hook.cmd: invalid SHA256SUMS signature& exit /b 1)
 call :read_manifest || exit /b 1
-if not "%VH_FIRST:~0,20%"=="# veridger-release v" (echo install-hook.cmd: signed SHA256SUMS first line is not '# veridger-release vX.Y.Z'& exit /b 1)
-set "VH_RESOLVED_TAG=%VH_FIRST:~19%"
-set "VH_CHK=%VH_RESOLVED_TAG%"
 call :check_tag || (echo install-hook.cmd: invalid release tag in SHA256SUMS& exit /b 1)
+set "VH_RESOLVED_TAG=%VH_CHK%"
 if not "%~1"=="latest" if not "%VH_RESOLVED_TAG%"=="%~1" (echo install-hook.cmd: signed SHA256SUMS belongs to %VH_RESOLVED_TAG%, not %~1& exit /b 1)
 exit /b 0
 
 :read_manifest
-rem Every line is a comment or the entry of one file, and "set" takes two names that differ only in case for one. The line numbers
-rem keep the empty lines, which "for" would leave out.
-set "VH_FIRST=empty"
-"%VH_FINDSTR%" /r /c:"[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ._*#-]" /c:".#" /c:"[^ ]\*" "%VH_STAGE%\SHA256SUMS" >nul
-if not "%ERRORLEVEL%"=="1" (echo install-hook.cmd: SHA256SUMS has a malformed line& exit /b 1)
+rem A line is empty, a comment (any character, so it is taken out first), or the digest and the plain name of one file; no two
+rem names differ only in case. The gaps in the brackets are a space and a tab. VH_CHK gets the release of the first line.
+set "VH_CHK="
 "%VH_FINDSTR%" /n "^" "%VH_STAGE%\SHA256SUMS" > "%VH_STAGE%\lines"
-for /f "usebackq tokens=1* delims=:" %%A in ("%VH_STAGE%\lines") do (call :manifest_line "%%A" "%%B" || exit /b 1)
+"%VH_FINDSTR%" /b /c:"1:# veridger-release v" "%VH_STAGE%\lines" > "%VH_STAGE%\first"
+for /f "usebackq tokens=2*" %%A in ("%VH_STAGE%\first") do set "VH_CHK=%%B"
+if not defined VH_CHK (echo install-hook.cmd: signed SHA256SUMS first line is not '# veridger-release vX.Y.Z'& exit /b 1)
+"%VH_FINDSTR%" /v /r /c:"^[ 	]*#" "%VH_STAGE%\SHA256SUMS" > "%VH_STAGE%\entries"
+"%VH_FINDSTR%" /r /c:"[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 	._*-]" /c:"[^ 	]\*" "%VH_STAGE%\entries" >nul
+if not "%ERRORLEVEL%"=="1" (echo install-hook.cmd: SHA256SUMS has a malformed line& exit /b 1)
+for /f "usebackq tokens=1,2,*" %%A in ("%VH_STAGE%\entries") do (call :manifest_entry "%%A" "%%B" "%%C" || exit /b 1)
+set VH_SUM_> "%VH_STAGE%\sums" 2>nul
 exit /b 0
 
-:manifest_line
-if "%~1"=="1" set "VH_FIRST=%~2"
-set "VH_LINE=%~2" & set "VH_CA=" & set "VH_CB=" & set "VH_CC="
-if not defined VH_LINE goto :malformed_line
-if "%VH_LINE:~0,1%"=="#" exit /b 0
-for /f "tokens=1,2,*" %%A in ("%VH_LINE%") do (set "VH_CA=%%A" & set "VH_CB=%%B" & set "VH_CC=%%C")
-if not defined VH_CB goto :malformed_line
-if "%VH_CB:~0,1%"=="*" set "VH_CB=%VH_CB:~1%"
-if not defined VH_CB goto :malformed_line
-if defined VH_CC goto :malformed_line
-call :is_sha256 "%VH_CA%" || goto :malformed_line
-if defined VH_SUM_%VH_CB% (echo install-hook.cmd: SHA256SUMS has more than one entry for %VH_CB%& exit /b 1)
-set "VH_SUM_%VH_CB%=%VH_CA%"
+:manifest_entry
+set "VH_ENTRY=%~2" & if "%~2"=="" goto :malformed_line
+if "%VH_ENTRY:~0,1%"=="*" set "VH_ENTRY=%VH_ENTRY:~1%"
+if not defined VH_ENTRY goto :malformed_line
+if not "%~3"=="" goto :malformed_line
+if "%VH_ENTRY:~-1%"=="." goto :malformed_line
+if not "%VH_ENTRY:~0,1%"=="." for /f "delims=." %%N in ("%VH_ENTRY%") do for %%R in (CON PRN AUX NUL COM0 COM1 COM2 COM3 COM4 COM5 COM6 COM7 COM8 COM9 LPT0 LPT1 LPT2 LPT3 LPT4 LPT5 LPT6 LPT7 LPT8 LPT9) do if /i "%%N"=="%%R" goto :malformed_line
+call :is_sha256 "%~1" || goto :malformed_line
+if defined VH_SUM_%VH_ENTRY% (echo install-hook.cmd: SHA256SUMS has more than one entry for %VH_ENTRY%& exit /b 1)
+set "VH_SUM_%VH_ENTRY%=%~1"
 exit /b 0
 :malformed_line
-echo install-hook.cmd: SHA256SUMS has a malformed line: %~1
+echo install-hook.cmd: SHA256SUMS has a malformed line: "%~1" "%~2"
 exit /b 1
 
 :verify_staged_hash
-if not defined VH_SUM_%~1 (echo install-hook.cmd: SHA256SUMS has no entry for %~1& exit /b 1)
+rem The name has to be the same in case as well, which "if defined" does not see.
+"%VH_FINDSTR%" /b /l /c:"VH_SUM_%~1=" "%VH_STAGE%\sums" >nul || (echo install-hook.cmd: SHA256SUMS has no entry for %~1& exit /b 1)
 call set "VH_EXPECTED=%%VH_SUM_%~1%%"
 call :compute_sha256 "%VH_STAGE%\%~1" || (echo install-hook.cmd: certutil gave no SHA-256 for %~1& exit /b 1)
 if /i not "%VH_ACTUAL%"=="%VH_EXPECTED%" (echo install-hook.cmd: SHA-256 verification failed for %~1& exit /b 1)
@@ -266,7 +268,6 @@ exit /b 0
 :check_path
 rem Checks the path VH_CHK, which the argument names in a message, and every folder above it; VH_KIND gets its attributes.
 call :check_value || (echo install-hook.cmd: "%~1" uses a refused path or character& exit /b 1)
-:check_links
 rem Goes down from the drive, so a link is found also when the path steps back from it with "..".
 set "VH_REST=%VH_CHK:/=\%"
 if "%VH_REST:~0,1%"=="\" set "VH_REST=%CD:~0,2%%VH_REST%"
@@ -283,10 +284,10 @@ if not "%VH_CUR:~-1%"=="\" set "VH_CUR=%VH_CUR%\"
 set "VH_CUR=%VH_CUR%%VH_STEP%" & goto :link_loop
 
 :check_value
-rem Refuses special characters, a UNC path, and a path that depends on the current folder of a drive.
+rem Refuses special characters, a UNC path and a path relative to a drive; writes no file, as it runs before there is a stage.
+if not defined VH_CHK exit /b 1
 if not "%VH_CHK:"=%"=="%VH_CHK:"=_%" exit /b 1
-set VH_CHK> "%VH_STAGE%\value" || exit /b 1
-"%VH_FINDSTR%" /r "[&|<>^%%!*?;`']" "%VH_STAGE%\value" >nul
+set VH_CHK| "%VH_FINDSTR%" /r "[&|<>^%%!*?;`']" >nul
 if not "%ERRORLEVEL%"=="1" exit /b 1
 set "VH_NORM=%VH_CHK:\=/%"
 if "%VH_NORM:~0,2%"=="//" exit /b 1
