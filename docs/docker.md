@@ -140,7 +140,7 @@ Never pass secret values on command-line arguments, in `.env`, or in `JAVA_OPTS`
    docker compose ps postgres
    ```
 
-2. Create the two database roles (`veridger_owner` for DDL and `veridger_app` for runtime DML) and the UTF-8, UTC schema database with your PostgreSQL administration tool, matching the passwords in `secrets/db_owner_password` and `secrets/ledger.jdbc.password`. Do not pass passwords as command-line literals.
+2. Create the two database roles (`veridger_owner` for DDL and `veridger_app` for runtime DML) with your PostgreSQL administration tool, and make `veridger_owner` the owner of the UTF-8, UTC database `veridger` that Compose created; `setup` stops with `SCHEMA_DATABASE_NOT_OWNED` otherwise. Match the passwords in `secrets/db_owner_password` and `secrets/ledger.jdbc.password`. Do not pass passwords as command-line literals.
 
 3. Register the JDBC driver JAR into the `veridger-driver-state` volume:
 

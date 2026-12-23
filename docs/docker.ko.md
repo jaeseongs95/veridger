@@ -140,7 +140,7 @@ docker run --rm --entrypoint sh veridger:18.0.0 -c 'id && ls -l /opt/veridger/li
    docker compose ps postgres
    ```
 
-2. PostgreSQL 관리 도구로 두 데이터베이스 계정(DDL용 `veridger_owner`, 런타임 DML용 `veridger_app`)과 UTF-8·UTC 스키마 데이터베이스를 만듭니다. 비밀번호는 `secrets/db_owner_password`, `secrets/ledger.jdbc.password`와 일치시키고 명령줄 리터럴로 넣지 않습니다.
+2. PostgreSQL 관리 도구로 두 데이터베이스 계정(DDL용 `veridger_owner`, 런타임 DML용 `veridger_app`)을 만들고, Compose가 만든 UTF-8·UTC 데이터베이스 `veridger`의 소유자를 `veridger_owner`로 바꿉니다. 바꾸지 않으면 `setup`이 `SCHEMA_DATABASE_NOT_OWNED`로 멈춥니다. 비밀번호는 `secrets/db_owner_password`, `secrets/ledger.jdbc.password`와 일치시키고 명령줄 리터럴로 넣지 않습니다.
 
 3. `veridger-driver-state` 볼륨에 JDBC 드라이버 JAR를 등록합니다.
 
