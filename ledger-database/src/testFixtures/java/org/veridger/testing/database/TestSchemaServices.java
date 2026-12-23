@@ -84,7 +84,12 @@ public final class TestSchemaServices {
     /** The same with the {@link SqlBuilder} a test hands in (one that reports another product than the database it runs on). */
     public static SchemaMigrator migrator(DataSource dataSource, SchemaProperties properties, Clock clock,
             SqlBuilder sqlBuilder) {
-        SchemaHistoryRepository history = history(dataSource);
+        return migrator(dataSource, properties, clock, sqlBuilder, history(dataSource));
+    }
+
+    /** The same with the history a test hands in (one that decides when two runners go on). */
+    public static SchemaMigrator migrator(DataSource dataSource, SchemaProperties properties, Clock clock, SqlBuilder sqlBuilder,
+            SchemaHistoryRepository history) {
         ProxyFactory proxy = new ProxyFactory(new SchemaFileApplier(dataSource, history,
                 new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder), historyMilestoneFill(dataSource),
                 testTagFill(dataSource)));

@@ -23,9 +23,12 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
@@ -542,7 +545,7 @@ class SchemaMigratorTest {
 
     @DisplayName("two runners that upgrade 17.0.2 at once both end: one drops the check of the history table, the other finds it gone")
     @Test
-    void twoRunnersFromTheLastFileOf1702DropTheCheckOfTheHistoryOnce() throws Exception {
+    void twoRunnersFromTheLastFileOf1702DropTheCheckOfTheHistoryOnce() {
         List<MigrationFile> shipped = shippedFiles();
         Map<String, String> throughV56 = new LinkedHashMap<>();
         Map<String, String> all = new LinkedHashMap<>();
@@ -558,33 +561,30 @@ class SchemaMigratorTest {
         jdbc.sql("ALTER TABLE schema_history ADD CONSTRAINT ck_schema_history_outcome CHECK (outcome IN ('SUCCEEDED', 'FAILED'))")
                 .update();
         Path dir = files(all);
-        List<Integer> applied;
-        try (Connection holder = pool.getConnection()) {
-            holder.setAutoCommit(false);
-            try (Statement lock = holder.createStatement()) {
-                lock.execute("LOCK TABLE schema_history IN ACCESS SHARE MODE");
-            }
-            int holderBackend = backendOf(holder);
-            try {
-                Future<List<Integer>> first = Parallel.start(() -> migrator(dir).migrate());
-                Future<List<Integer>> second = Parallel.start(() -> migrator(dir).migrate());
-                // both have seen the check and wait to drop it
-                await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(10))
-                        .until(() -> backendsBlockedBy(jdbc, holderBackend).size() == 2);
-
-                holder.commit();
-
-                applied = Stream.concat(first.get(60, TimeUnit.SECONDS).stream(), second.get(60, TimeUnit.SECONDS).stream())
-                        .sorted().toList();
-            } finally {
-                holder.rollback();
-            }
-        }
+        Callable<List<Integer>> runner = runnersThatDropTheCheckTogether(dir);
+        List<Integer> applied = Parallel.all(List.of(runner, runner)).stream().flatMap(List::stream).sorted().toList();
         assertThat(applied).as("each version after 56 is applied once, by one of the two")
                 .containsExactlyElementsOf(shipped.stream().map(MigrationFile::version).filter(v -> v > 56).toList());
         assertThat(history()).allMatch(r -> r.attempt() == 1 && r.outcome() == Outcome.SUCCEEDED);
         assertThat(jdbc.sql("SELECT COUNT(*) FROM pg_constraint WHERE contype = 'c' AND conrelid = 'schema_history'::regclass")
                 .query(Long.class).single()).isZero();
+    }
+
+    /** What each of two runners calls: a migration that has seen the check waits until the other has too, then both drop it. */
+    private Callable<List<Integer>> runnersThatDropTheCheckTogether(Path dir) {
+        CyclicBarrier bothSawTheCheck = new CyclicBarrier(2);
+        SchemaHistoryRepository history = new SchemaHistoryRepository(JdbcClient.create(pool), pool) {
+            @Override
+            public void dropOutcomeCheck() {
+                try {
+                    bothSawTheCheck.await(60, TimeUnit.SECONDS);
+                } catch (InterruptedException | BrokenBarrierException | TimeoutException e) {
+                    throw new IllegalStateException("the other runner did not come to drop the check", e);
+                }
+                super.dropOutcomeCheck();
+            }
+        };
+        return () -> TestSchemaServices.migrator(pool, props(dir, schema), clock, new SqlBuilder(pool), history).migrate();
     }
 
     /** The lock modes that {@code backend} holds on the table {@code table} (of any schema; the backend works in one). */
