@@ -50,11 +50,11 @@ public sealed interface BatchOpInput {
     record Transition(@NotNull(message = REQUIRED) String entity, @NotNull(message = REQUIRED) String id,
             @NotNull(message = REQUIRED) @Nullable Long expectedVersion,
             @NotNull(message = REQUIRED) @Nullable String to,
-            @NotNull(message = REQUIRED) String reason, @Nullable String evidenceUri, @Nullable String evidenceSha256,
+            @NotNull(message = REQUIRED) @Nullable String reason, @Nullable String evidenceUri, @Nullable String evidenceSha256,
             @Nullable String mergedInto, @Nullable String attachmentId, @Nullable String verificationWaivedReason,
             @Nullable String testsWaivedReason, @Nullable String rulesWaivedReason) implements BatchOpInput {
 
-        public Transition(String entity, String id, @Nullable Long expectedVersion, @Nullable String to, String reason,
+        public Transition(String entity, String id, @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason,
                 @Nullable String evidenceUri, @Nullable String evidenceSha256, @Nullable String mergedInto,
                 @Nullable String attachmentId, @Nullable String verificationWaivedReason,
                 @Nullable String testsWaivedReason) {
@@ -62,14 +62,14 @@ public sealed interface BatchOpInput {
                     verificationWaivedReason, testsWaivedReason, null);
         }
 
-        public Transition(String entity, String id, @Nullable Long expectedVersion, @Nullable String to, String reason,
+        public Transition(String entity, String id, @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason,
                 @Nullable String evidenceUri, @Nullable String evidenceSha256, @Nullable String mergedInto,
                 @Nullable String attachmentId, @Nullable String verificationWaivedReason) {
             this(entity, id, expectedVersion, to, reason, evidenceUri, evidenceSha256, mergedInto, attachmentId,
                     verificationWaivedReason, null, null);
         }
 
-        public Transition(String entity, String id, @Nullable Long expectedVersion, @Nullable String to, String reason,
+        public Transition(String entity, String id, @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason,
                 @Nullable String evidenceUri, @Nullable String evidenceSha256, @Nullable String mergedInto,
                 @Nullable String attachmentId) {
             this(entity, id, expectedVersion, to, reason, evidenceUri, evidenceSha256, mergedInto, attachmentId, null);
@@ -78,14 +78,14 @@ public sealed interface BatchOpInput {
 
     record RecordDeliverable(@NotNull(message = REQUIRED) String targetEntity,
             @NotNull(message = REQUIRED) String targetId, @NotNull(message = REQUIRED) String kind,
-            @NotNull(message = REQUIRED) @Nullable String deliverableRef, @NotNull(message = REQUIRED) String reason,
+            @NotNull(message = REQUIRED) @Nullable String deliverableRef, @NotNull(message = REQUIRED) @Nullable String reason,
             @Nullable String location, @NotNull(message = REQUIRED) String summary, @Nullable String checkRef,
             @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
             @Nullable String attachmentId, @Nullable String verificationWaivedReason,
             @Nullable String testsWaivedReason, @Nullable String rulesWaivedReason) implements BatchOpInput {
 
         public RecordDeliverable(String targetEntity, String targetId, String kind, @Nullable String deliverableRef,
-                String reason,
+                @Nullable String reason,
                 @Nullable String location, String summary, @Nullable String checkRef, @Nullable String checkResult,
                 @Nullable String checkedAt, @Nullable Boolean markDone, @Nullable String attachmentId,
                 @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason) {
@@ -94,7 +94,7 @@ public sealed interface BatchOpInput {
         }
 
         public RecordDeliverable(String targetEntity, String targetId, String kind, @Nullable String deliverableRef,
-                String reason,
+                @Nullable String reason,
                 @Nullable String location, String summary, @Nullable String checkRef, @Nullable String checkResult,
                 @Nullable String checkedAt, @Nullable Boolean markDone, @Nullable String attachmentId,
                 @Nullable String verificationWaivedReason) {
@@ -103,7 +103,7 @@ public sealed interface BatchOpInput {
         }
 
         public RecordDeliverable(String targetEntity, String targetId, String kind, @Nullable String deliverableRef,
-                String reason,
+                @Nullable String reason,
                 @Nullable String location, String summary, @Nullable String checkRef, @Nullable String checkResult,
                 @Nullable String checkedAt, @Nullable Boolean markDone, @Nullable String attachmentId) {
             this(targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef, checkResult, checkedAt,
@@ -113,16 +113,16 @@ public sealed interface BatchOpInput {
 
     record RecordCase(@NotNull(message = REQUIRED) String issueId,
             @NotNull(message = REQUIRED) @Nullable String observation,
-            @NotNull(message = REQUIRED) String reason, @Nullable String evidence, @Nullable String sourceQuote,
+            @NotNull(message = REQUIRED) @Nullable String reason, @Nullable String evidence, @Nullable String sourceQuote,
             @Nullable String observedAt, @Nullable String attachmentId) implements BatchOpInput {
     }
 
     record Link(@NotNull(message = REQUIRED) @Nullable String kind, @NotNull(message = REQUIRED) @Nullable String a,
-            @NotNull(message = REQUIRED) @Nullable String b, @NotNull(message = REQUIRED) String reason,
+            @NotNull(message = REQUIRED) @Nullable String b, @NotNull(message = REQUIRED) @Nullable String reason,
             @Nullable Boolean remove) implements BatchOpInput {
     }
 
-    record Correct(@NotNull(message = REQUIRED) @Nullable Long historyId, @NotNull(message = REQUIRED) String reason,
+    record Correct(@NotNull(message = REQUIRED) @Nullable Long historyId, @NotNull(message = REQUIRED) @Nullable String reason,
             @Nullable String attachmentId) implements BatchOpInput {
     }
 
@@ -133,13 +133,13 @@ public sealed interface BatchOpInput {
      * ({@code first} or {@code last}) moves it in that order.
      */
     record Milestone(@NotNull(message = REQUIRED) String projectId, @Nullable String name,
-            @NotNull(message = REQUIRED) String reason, @Nullable Boolean create, @Nullable String milestoneId,
+            @NotNull(message = REQUIRED) @Nullable String reason, @Nullable Boolean create, @Nullable String milestoneId,
             @Nullable String description, @Nullable MilestoneItems linkItems, @Nullable MilestoneItems unlinkItems,
             @Nullable String moveBeforeId, @Nullable String moveAfterId, @Nullable String moveTo)
             implements BatchOpInput {
 
         /** A creation, a change by name or a change of links, without a milestone id and without a move. */
-        public Milestone(String projectId, @Nullable String name, String reason, @Nullable Boolean create,
+        public Milestone(String projectId, @Nullable String name, @Nullable String reason, @Nullable Boolean create,
                 @Nullable String description, @Nullable MilestoneItems linkItems,
                 @Nullable MilestoneItems unlinkItems) {
             this(projectId, name, reason, create, null, description, linkItems, unlinkItems, null, null, null);
@@ -151,7 +151,7 @@ public sealed interface BatchOpInput {
             @NotNull(message = REQUIRED) @Nullable List<RecordVerificationCommand.@Nullable TargetInput> targets,
             @NotNull(message = REQUIRED) String methodSummary,
             @NotNull(message = REQUIRED) @Nullable List<RecordVerificationCommand.@Nullable ItemInput> items,
-            @NotNull(message = REQUIRED) String result, @NotNull(message = REQUIRED) String reason,
+            @NotNull(message = REQUIRED) String result, @NotNull(message = REQUIRED) @Nullable String reason,
             @Nullable String performedAt, @Nullable String environment, @Nullable List<@Nullable String> attachmentIds)
             implements BatchOpInput {
     }
@@ -184,7 +184,7 @@ public sealed interface BatchOpInput {
             @Nullable String priority, @Nullable List<@Nullable String> tags, @Nullable String state,
             @Nullable List<@Nullable String> milestoneIds, @Nullable List<@Nullable String> milestones,
             @Nullable List<@Nullable String> specIds,
-            @NotNull(message = REQUIRED) String reason) implements BatchOpInput {
+            @NotNull(message = REQUIRED) @Nullable String reason) implements BatchOpInput {
     }
 
     record MilestoneItems(@Nullable List<@Nullable String> issue, @Nullable List<@Nullable String> spec,

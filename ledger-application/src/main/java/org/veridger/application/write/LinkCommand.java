@@ -6,6 +6,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Links (or unlinks) two entities; the kind is a token of {@link org.veridger.domain.rule.LinkKind} or a relation code. */
 public record LinkCommand(String operationKey, @Nullable String kind, @Nullable String a, @Nullable String b,
-        String reason, @Nullable Boolean remove)
+        @Nullable String reason, @Nullable Boolean remove)
         implements WriteCommand {
 }

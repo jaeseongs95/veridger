@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  */
 public record RecordVerificationCommand(String operationKey, String projectId,
         @Nullable List<@Nullable TargetInput> targets, String methodSummary, @Nullable List<@Nullable ItemInput> items,
-        String result, String reason, @Nullable String performedAt, @Nullable String environment,
+        String result, @Nullable String reason, @Nullable String performedAt, @Nullable String environment,
         @Nullable List<@Nullable String> attachmentIds) implements WriteCommand {
 
     /** One target: {@code issue}, {@code spec} or {@code task} and its id. */

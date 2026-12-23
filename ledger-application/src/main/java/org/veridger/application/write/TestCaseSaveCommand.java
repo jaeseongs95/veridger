@@ -20,7 +20,7 @@ public record TestCaseSaveCommand(String operationKey, @Nullable String projectI
         @Nullable String postconditions, @Nullable String environment, @Nullable String priority,
         @Nullable List<@Nullable String> tags, @Nullable String state,
         @Nullable List<@Nullable String> milestoneIds, @Nullable List<@Nullable String> milestones,
-        @Nullable List<@Nullable String> specIds, String reason)
+        @Nullable List<@Nullable String> specIds, @Nullable String reason)
         implements WriteCommand {
 
     public static final int MAX_MILESTONES = 50;

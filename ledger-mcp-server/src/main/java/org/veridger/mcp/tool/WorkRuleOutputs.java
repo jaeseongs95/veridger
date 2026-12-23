@@ -347,9 +347,9 @@ public final class WorkRuleOutputs {
 
     private static DraftItem draftItem(WorkRuleModels.DraftItemView d) {
         return new DraftItem(d.ruleId(), d.setCode(), d.action().name(),
-                d.level() == null ? null : d.level().name(),
+                d.level().name(),
                 d.phases().stream().map(WorkRulePhase::name).toList(),
-                d.role() == null ? null : d.role().name(),
+                d.role().name(),
                 d.kindCode(), d.adrRef(), d.sourceQuote(), d.overridesRuleId(), d.sortOrder(), d.title(), d.body(),
                 d.originAuthor(), d.originProposalId(), d.version());
     }

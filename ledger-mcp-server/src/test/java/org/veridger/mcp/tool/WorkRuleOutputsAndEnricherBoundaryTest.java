@@ -97,13 +97,15 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
             assertThat(pair.rule().verNo()).isEqualTo(2L);
         });
 
-        // Mapping DraftItemView (both populated and null enums) and ProposalView with null level/role (RETIRE proposal)
+        // a draft that retires a rule keeps what the rule said; a proposal to retire one carries only the rule
         WorkRuleOutputs.RuleDrafts mappedDrafts = WorkRuleOutputs.drafts(draftsWithARetirement());
         assertThat(mappedDrafts.items()).hasSize(2);
         assertThat(mappedDrafts.items().get(0).level()).isEqualTo("MUST");
         assertThat(mappedDrafts.items().get(0).role()).isEqualTo("ALL");
-        assertThat(mappedDrafts.items().get(1).level()).isNull();
-        assertThat(mappedDrafts.items().get(1).role()).isNull();
+        assertThat(mappedDrafts.items().get(1).action()).isEqualTo("RETIRE");
+        assertThat(mappedDrafts.items().get(1).level()).isEqualTo("SHOULD");
+        assertThat(mappedDrafts.items().get(1).role()).isEqualTo("REVIEWER");
+        assertThat(mappedDrafts.items().get(1).title()).isEqualTo("Old");
         assertThat(mappedDrafts.pendingProposals()).singleElement().satisfies(p -> {
             assertThat(p.level()).isNull();
             assertThat(p.role()).isNull();
@@ -127,15 +129,15 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
         WorkRuleModels.DraftItemView fullDraft = new WorkRuleModels.DraftItemView("S-R-0002", "S",
                 WorkRuleDraftAction.ADD, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL,
                 "PROCESS", null, null, null, 20, "T", "B", null, null, 0L);
-        WorkRuleModels.DraftItemView nullEnumDraft = new WorkRuleModels.DraftItemView("S-R-0001", "S",
-                WorkRuleDraftAction.RETIRE, null, List.of(), null, null, null, null, null, 10, null, null, null, null,
-                0L);
+        WorkRuleModels.DraftItemView retiringDraft = new WorkRuleModels.DraftItemView("S-R-0001", "S",
+                WorkRuleDraftAction.RETIRE, WorkRuleLevel.SHOULD, List.of(WorkRulePhase.GENERAL), WorkRuleRole.REVIEWER,
+                "PROCESS", null, null, null, 10, "Old", "Old body", null, null, 0L);
         WorkRuleModels.ProposalView retireProp = new WorkRuleModels.ProposalView("S-P-0001", "p1", "S",
                 WorkRuleDraftAction.RETIRE, "S-R-0001", 1L, 1L, false, false, null, List.of(), null, null, null, null,
                 null, null, null, "retire obsolete rule", WorkRuleProposalState.PENDING, "claude:a", NOW, null, null,
                 null, 0L);
         return new WorkRuleModels.RuleDraftsView("p1", "S", 1L,
-                List.of(fullDraft, nullEnumDraft), new WorkRuleModels.DraftDiff(List.of(), List.of(), List.of("S-R-0001")), 1,
+                List.of(fullDraft, retiringDraft), new WorkRuleModels.DraftDiff(List.of(), List.of(), List.of("S-R-0001")), 1,
                 200, 0, 65536, List.of(retireProp), true);
     }
 
