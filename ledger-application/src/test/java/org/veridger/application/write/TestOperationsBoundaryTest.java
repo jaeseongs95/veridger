@@ -10,6 +10,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.failedWith;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -58,13 +60,11 @@ import org.veridger.database.repository.TestTagRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.TrustCode;
-import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Issue;
@@ -203,8 +203,7 @@ class TestOperationsBoundaryTest {
         // Empty milestone -> TEST_MILESTONE_EMPTY.
         when(cases.milestoneLinks("P1", "M1")).thenReturn(Map.of());
         assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_MILESTONE_EMPTY));
+                .satisfies(refusal("milestone_id", ValidationReason.TEST_MILESTONE_EMPTY));
 
         // Non-empty milestone, but reported case not linked -> TEST_CASE_NOT_IN_MILESTONE.
         when(cases.milestoneLinks("P1", "M1")).thenReturn(Map.of("ACME-TC-UNIT-0099",
@@ -212,9 +211,7 @@ class TestOperationsBoundaryTest {
         when(cases.casesOfProject(eq("P1"), any())).thenReturn(Map.of());
         when(cases.milestoneLinksAmong(eq("P1"), eq("M1"), any())).thenReturn(Map.of());
         assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason())
-                                .isEqualTo(ValidationReason.TEST_CASE_NOT_IN_MILESTONE));
+                .satisfies(refusal("results[0]", ValidationReason.TEST_CASE_NOT_IN_MILESTONE, "ACME-TC-UNIT-0001"));
 
         // execute() runKey reused across a different milestone -> TEST_RUN_KEY_REUSED.
         TestRunRepository.Run otherMsRun = new TestRunRepository.Run("ACME-TR-0001", "P1", "M2", 1,
@@ -222,8 +219,7 @@ class TestOperationsBoundaryTest {
                 AUTHOR.value(), NOW, NOW, 1L);
         when(runs.runByKey("P1", "rk-1")).thenReturn(Optional.of(otherMsRun));
         assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_RUN_KEY_REUSED));
+                .satisfies(refusal("run_key", ValidationReason.TEST_RUN_KEY_REUSED, "ACME-TR-0001"));
 
         // A published run of the same milestone whose stored digest is not the one of these results is a spent run key.
         TestRunRepository.Run otherDigest = new TestRunRepository.Run("ACME-TR-0003", "P1", "M1", 3,
@@ -231,8 +227,7 @@ class TestOperationsBoundaryTest {
                 AUTHOR.value(), NOW, NOW, 1L);
         when(runs.runByKey("P1", "rk-1")).thenReturn(Optional.of(otherDigest));
         assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_RUN_KEY_REUSED));
+                .satisfies(refusal("run_key", ValidationReason.TEST_RUN_KEY_REUSED, "ACME-TR-0003"));
 
         // begin() edge cases: store available, wrong milestone reuse, PURGED on PUBLISHED replay vs PURGED on OPEN refusal, reopen() race.
         storeRef.set(mock(TestIngestStore.class));
@@ -244,8 +239,7 @@ class TestOperationsBoundaryTest {
         // Reused runKey on different milestone -> TEST_RUN_KEY_REUSED.
         when(runs.runByKey("P1", "rk-up")).thenReturn(Optional.of(otherMsRun));
         assertThatThrownBy(() -> prepBegin.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_RUN_KEY_REUSED));
+                .satisfies(refusal("run_key", ValidationReason.TEST_RUN_KEY_REUSED, "ACME-TR-0001"));
 
         // PUBLISHED run with PURGED ingest & sameFile -> replayed cleanly!
         TestRunRepository.Run pubSame = new TestRunRepository.Run("ACME-TR-0002", "P1", "M1", 2,
@@ -266,8 +260,7 @@ class TestOperationsBoundaryTest {
                 AUTHOR.value(), NOW, null, 0L);
         when(runs.runByKey("P1", "rk-up")).thenReturn(Optional.of(openSame));
         assertThatThrownBy(() -> prepBegin.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_RUN_KEY_REUSED));
+                .satisfies(refusal("run_key", ValidationReason.TEST_RUN_KEY_REUSED, "ACME-TR-0002"));
 
         // FAILED_IMPORT with 0 shards where runs.reopen returns false -> IllegalStateException.
         TestRunRepository.Run failedRun = new TestRunRepository.Run("ACME-TR-0002", "P1", "M1", 2,
@@ -287,8 +280,7 @@ class TestOperationsBoundaryTest {
         when(ingests.find("ing-pub")).thenReturn(Optional.of(stagedPub));
         when(runs.run("ACME-TR-0002")).thenReturn(Optional.of(openSame));
         assertThatThrownBy(() -> prepPub.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_INGEST_STATE));
+                .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_STATE, "OPEN"));
 
         TestRunRepository.Run sealedRun = new TestRunRepository.Run("ACME-TR-0002", "P1", "M1", 2,
                 "rk-up", upDigest, null, TestRunSource.LOCAL, null, null, null, 2, TestRunState.SEALED, null, 0, 0, 0, 0, 0,
@@ -298,8 +290,7 @@ class TestOperationsBoundaryTest {
         when(runs.run("ACME-TR-0002")).thenReturn(Optional.of(sealedRun));
         when(ingests.find("ing-pub")).thenReturn(Optional.of(failedIng));
         assertThatThrownBy(() -> prepPub.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_INGEST_STATE));
+                .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_STATE, "FAILED"));
 
         when(ingests.find("ing-pub")).thenReturn(Optional.of(stagedPub));
         when(runs.shards("ACME-TR-0002")).thenReturn(1);
@@ -370,16 +361,12 @@ class TestOperationsBoundaryTest {
                 .thenReturn(Optional.of(TestCases.active("ACME-TC-UNIT-0001", "P1")));
         when(cases.findMilestoneLink("P1", "ACME-TC-UNIT-0001", "M1")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> askById.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason())
-                                .isEqualTo(ValidationReason.TEST_CASE_NOT_IN_MILESTONE));
+                .satisfies(refusal("case_id", ValidationReason.TEST_CASE_NOT_IN_MILESTONE, "ACME-TC-UNIT-0001"));
 
         when(cases.findMilestoneLink("P1", "ACME-TC-UNIT-0001", "M1")).thenReturn(Optional.of(
                 new TestCaseRepository.MilestoneLink("P1", "ACME-TC-UNIT-0001", "M1", true, 0L, AUTHOR.value(), NOW)));
         assertThatThrownBy(() -> askById.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason())
-                                .isEqualTo(ValidationReason.TEST_CASE_NOT_IN_MILESTONE));
+                .satisfies(refusal("case_id", ValidationReason.TEST_CASE_NOT_IN_MILESTONE, "ACME-TC-UNIT-0001"));
 
         when(cases.findMilestoneLink("P1", "ACME-TC-UNIT-0001", "M1")).thenReturn(Optional.of(
                 new TestCaseRepository.MilestoneLink("P1", "ACME-TC-UNIT-0001", "M1", false, 0L, AUTHOR.value(), NOW)));
@@ -388,8 +375,7 @@ class TestOperationsBoundaryTest {
                 REVIEWER.value(), NOW, "ok", 1L);
         when(waivers.standing("P1", "M1", "ACME-TC-UNIT-0001")).thenReturn(Optional.of(approved));
         assertThatThrownBy(() -> askById.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_WAIVER_STANDING));
+                .satisfies(refusal("case_id", ValidationReason.TEST_WAIVER_STANDING, validUuid));
 
         // withdraw() errors: invalid UUID preserves IllegalArgumentException cause, non-REQUESTED state, and decide() version conflict.
         assertThatThrownBy(() -> op.prepare(new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null,
@@ -403,8 +389,7 @@ class TestOperationsBoundaryTest {
                 validUuid, 0L, "cancel"));
         when(waivers.find(validUuid)).thenReturn(Optional.of(approved));
         assertThatThrownBy(() -> withdrawPrep.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_WAIVER_NOT_REQUESTED));
+                .satisfies(refusal("waiver_id", ValidationReason.TEST_WAIVER_NOT_REQUESTED, "APPROVED"));
 
         TestWaiverRepository.Waiver requested = new TestWaiverRepository.Waiver(validUuid, "P1", "M1", "ACME-TC-UNIT-0001",
                 TestWaiverKind.FLAKY, "r", TestWaiverState.REQUESTED, AUTHOR.value(), NOW,
@@ -413,8 +398,7 @@ class TestOperationsBoundaryTest {
         when(waivers.decide(validUuid, 0L, new TestWaiverRepository.Decision(TestWaiverState.WITHDRAWN, AUTHOR.value(), NOW,
                 "cancel"))).thenReturn(false);
         assertThatThrownBy(() -> withdrawPrep.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
+                .satisfies(failedWith(ConflictCode.VERSION_CONFLICT, "test_waiver", validUuid, "0", "0"));
     }
 
     @Test
@@ -483,8 +467,7 @@ class TestOperationsBoundaryTest {
         var addCmd = op.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", "M1", null,
                 "   ", "CASE", " ACME-TC-UNIT-0001 ", null, null));
         assertThatThrownBy(() -> addCmd.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TARGET_IN_OTHER_PROJECT));
+                .satisfies(refusal("id", ValidationReason.TARGET_IN_OTHER_PROJECT, "P1"));
 
         // Same project, milestone checks: named milestone not accepting work -> MILESTONE_NOT_ACTIVE;
         // mismatched milestone with existing selector -> TEST_SCOPE_MILESTONE.
@@ -497,8 +480,7 @@ class TestOperationsBoundaryTest {
                 new MilestoneRepository.Stored("M1", "1.0", null, MilestoneStatus.CLOSED, 1)));
         when(scopes.selectors(owner)).thenReturn(List.of());
         assertThatThrownBy(() -> addCmd.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(TransitionException.class,
-                        e -> assertThat(e.code()).isEqualTo(TransitionCode.MILESTONE_NOT_ACTIVE));
+                .satisfies(failedWith(TransitionCode.MILESTONE_NOT_ACTIVE, "1.0", "CLOSED"));
 
         // Existing selectors belong to M2 while command names M1 -> TEST_SCOPE_MILESTONE.
         TestScopeRepository.Selector existingSel = new TestScopeRepository.Selector("P1", "ISSUE", "ACME-I-0001", 1,
@@ -507,8 +489,7 @@ class TestOperationsBoundaryTest {
                 new MilestoneRepository.Stored("M1", "1.0", null, MilestoneStatus.ACTIVE, 1)));
         when(scopes.selectors(owner)).thenReturn(List.of(existingSel));
         assertThatThrownBy(() -> addCmd.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_SCOPE_MILESTONE));
+                .satisfies(refusal("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, "1.0"));
 
         // A rule names a case of this project; a scope may have any number of rules.
         when(scopes.selectors(owner)).thenReturn(IntStream.rangeClosed(1, 500).mapToObj(no ->
@@ -540,8 +521,7 @@ class TestOperationsBoundaryTest {
         var noMs = op.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null,
                 null, "KIND", "UNIT", null, null));
         assertThatThrownBy(() -> noMs.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_SCOPE_MILESTONE));
+                .satisfies(refusal("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, "-"));
 
         // TestScopes unit coverage: select empty, matchesSingle, checkMilestoneReduction, checkSingleCaseReduction, updateCaseInMilestone.
         TestCaseRepository realCases = mock(TestCaseRepository.class);
@@ -659,8 +639,7 @@ class TestOperationsBoundaryTest {
         var waiverBadState = reviewOp.prepare(new TransitionCommand("op", "test_waiver", wUuid, 0L, "BOGUS", "ok",
                 null, null, null));
         assertThatThrownBy(() -> waiverBadState.execute().apply(ctx(REVIEWER, Channel.AUTHOR)))
-                .isInstanceOfSatisfying(TrustException.class,
-                        e -> assertThat(e.code()).isEqualTo(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN));
+                .satisfies(failedWith(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN));
 
         TestWaiverRepository.Waiver wReq = new TestWaiverRepository.Waiver(wUuid, "P1", "M1", "ACME-TC-UNIT-0001",
                 TestWaiverKind.FLAKY, "r", TestWaiverState.REQUESTED, AUTHOR.value(), NOW,
@@ -670,36 +649,30 @@ class TestOperationsBoundaryTest {
                 REVIEWER.value(), NOW, "ok", 1L);
         when(waivers.find(wUuid)).thenReturn(Optional.of(wReq));
         assertThatThrownBy(() -> waiverBadState.execute().apply(ctx(REVIEWER, Channel.REVIEWER)))
-                .isInstanceOfSatisfying(TransitionException.class,
-                        e -> assertThat(e.code()).isEqualTo(TransitionCode.TRANSITION_INVALID));
+                .satisfies(failedWith(TransitionCode.TRANSITION_INVALID, "REQUESTED", "BOGUS"));
 
         var waiverApprove = reviewOp.prepare(new TransitionCommand("op", "test_waiver", wUuid, 0L, "APPROVED", "ok",
                 null, null, null));
         when(waivers.find(wUuid)).thenReturn(Optional.of(wApp));
         assertThatThrownBy(() -> waiverApprove.execute().apply(ctx(REVIEWER, Channel.REVIEWER)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_WAIVER_NOT_REQUESTED));
+                .satisfies(refusal("id", ValidationReason.TEST_WAIVER_NOT_REQUESTED, "APPROVED"));
 
         // Wrong expected version on waiver -> VERSION_CONFLICT.
         var waiverBadVer = reviewOp.prepare(new TransitionCommand("op", "test_waiver", wUuid, 9L, "APPROVED", "ok",
                 null, null, null));
         when(waivers.find(wUuid)).thenReturn(Optional.of(wReq));
         assertThatThrownBy(() -> waiverBadVer.execute().apply(ctx(REVIEWER, Channel.REVIEWER)))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
+                .satisfies(failedWith(ConflictCode.VERSION_CONFLICT, "test_waiver", wUuid, "9", "0"));
 
         // Same session approving own waiver -> SAME_SESSION.
         assertThatThrownBy(() -> waiverApprove.execute().apply(ctx(AUTHOR, Channel.REVIEWER)))
-                .isInstanceOfSatisfying(TransitionException.class,
-                        e -> assertThat(e.code()).isEqualTo(TransitionCode.SAME_SESSION));
+                .satisfies(failedWith(TransitionCode.SAME_SESSION));
 
         // Inactive or unlinked case -> TEST_WAIVER_CASE_INACTIVE; active & linked + decide false -> VERSION_CONFLICT.
         when(cases.findCase("P1", "ACME-TC-UNIT-0001")).thenReturn(Optional.empty());
         when(cases.findMilestoneLink("P1", "ACME-TC-UNIT-0001", "M1")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> waiverApprove.execute().apply(ctx(REVIEWER, Channel.REVIEWER)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason())
-                                .isEqualTo(ValidationReason.TEST_WAIVER_CASE_INACTIVE));
+                .satisfies(refusal("id", ValidationReason.TEST_WAIVER_CASE_INACTIVE, "ACME-TC-UNIT-0001"));
 
         when(cases.findCase("P1", "ACME-TC-UNIT-0001"))
                 .thenReturn(Optional.of(TestCases.active("ACME-TC-UNIT-0001", "P1")));
@@ -708,8 +681,7 @@ class TestOperationsBoundaryTest {
         when(waivers.decide(wUuid, 0L, new TestWaiverRepository.Decision(TestWaiverState.APPROVED, REVIEWER.value(), NOW,
                 "ok"))).thenReturn(false);
         assertThatThrownBy(() -> waiverApprove.execute().apply(ctx(REVIEWER, Channel.REVIEWER)))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
+                .satisfies(failedWith(ConflictCode.VERSION_CONFLICT, "test_waiver", wUuid, "0", "0"));
 
         // 2. ConsoleTestService, ConsoleTestCaseOperation, TestMilestones, TestGate boundaries.
         TestCaseSaveOperation saveOp = mock(TestCaseSaveOperation.class);
@@ -753,11 +725,9 @@ class TestOperationsBoundaryTest {
         // TestMilestones requires either id or name.
         TestMilestones realMs = new TestMilestones(attrSvc, msRepo);
         assertThatThrownBy(() -> realMs.milestone("P1", "   ", null))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED));
+                .satisfies(refusal("milestone_id", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> realMs.milestone("P1", null, "   "))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED));
+                .satisfies(refusal("milestone_id", ValidationReason.REQUIRED));
 
         // TestGate: non-issue/task entity -> NOT_REQUIRED; empty members -> TESTS_INCOMPLETE + milestonePin.pin.
         TestScopeRepository gateScopes = mock(TestScopeRepository.class);
@@ -779,8 +749,7 @@ class TestOperationsBoundaryTest {
         when(gateScopes.members(gateOwner)).thenReturn(Set.of());
         assertThatThrownBy(() -> testGate.waiverOf(HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1"),
                 IssueStatus.RESOLVED, null))
-                .isInstanceOfSatisfying(TransitionException.class,
-                        e -> assertThat(e.code()).isEqualTo(TransitionCode.TESTS_INCOMPLETE));
+                .satisfies(failedWith(TransitionCode.TESTS_INCOMPLETE, "issue", "ACME-I-0001", "members=0", "M1"));
         verify(gatePin).pin("P1", "M1");
 
         // Work without a scope blocks too: it names no milestone, so none is locked, and a waiver records none.

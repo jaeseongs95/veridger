@@ -107,4 +107,21 @@ class VisibleTextTest {
         assertThat(VisibleText.token("\tACTIVE")).isEqualTo("\tACTIVE");
         assertThat(VisibleText.token("\u202EACTIVE")).isEqualTo("\u202EACTIVE");
     }
+
+    @Test
+    @DisplayName("a value is left out when it is missing or shows nothing; a control or format character is refused at its field and never taken for a blank")
+    void blankIsJudgedAfterTheCharacters() {
+        for (String blank : List.of("", " ", "\u00A0", Character.toString(0x3164))) {
+            assertThat(VisibleText.isBlank("state", blank)).as(blank).isTrue();
+        }
+        assertThat(VisibleText.isBlank("state", null)).isTrue();
+        assertThat(VisibleText.isBlank("state", " ACTIVE ")).isFalse();
+        for (String raw : List.of("\t", " \n", "\u000B", "\u001F", "\u200B", "\u202E", "\uFEFF")) {
+            ValidationIssue issue = catchThrowableOfType(ValidationException.class, () -> VisibleText.isBlank("state", raw))
+                    .issues().getFirst();
+            assertThat(issue.path()).isEqualTo("state");
+            assertThat(issue.reason()).as(raw).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        }
+        assertThat(VisibleText.token("\t")).as("a control character names no token, not even the empty one").isEqualTo("\t");
+    }
 }

@@ -11,7 +11,7 @@ import org.veridger.domain.error.ValidationReason;
 
 /**
  * The idempotency key of a write call: the {@code operationKey} the caller sends with every write tool. The format is the one of
- * {@code artifact-begin}: 1 to 128 characters, not blank. Blank and the characters it may not hold follow the one policy of
+ * {@code artifact-begin}: 1 to 128 characters (code points), not blank. Blank and the characters it may not hold follow the one policy of
  * human-entered text ({@link VisibleText}); the key is kept as it is given, never trimmed, as it is compared with the one of a
  * retry. The server never makes a key up; a missing key is refused. A key that a caller gives comes through {@link #parse} or
  * {@link #find}; the constructor also takes the key of a stored row, which may be older than the rule on its characters.
@@ -35,12 +35,11 @@ public record OperationKey(String value) {
     }
 
     public static OperationKey parse(@Nullable String text) {
-        OperationKey key = new OperationKey(text);
-        int bad = VisibleText.firstDisallowed(key.value, false);
+        int bad = text == null ? -1 : VisibleText.firstDisallowed(text, false);
         if (bad >= 0) {
             throw ValidationException.invalid(WIRE_NAME, ValidationReason.CONTAINS_CONTROL_CHAR, VisibleText.codePointName(bad));
         }
-        return key;
+        return new OperationKey(text);
     }
 
     /** The key of the text, or none when the text is not a key; nothing is thrown. */
@@ -50,7 +49,7 @@ public record OperationKey(String value) {
     }
 
     private static boolean inRange(String text) {
-        return text.length() <= MAX_LENGTH && VisibleText.hasVisibleGlyph(text);
+        return text.codePointCount(0, text.length()) <= MAX_LENGTH && VisibleText.hasVisibleGlyph(text);
     }
 
     /** The key of operation {@code index} of a batch: deterministic, different per index and per batch key. */

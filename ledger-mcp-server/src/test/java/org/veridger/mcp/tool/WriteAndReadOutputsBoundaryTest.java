@@ -26,6 +26,7 @@ import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.workrule.WorkRuleText;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.error.ToolErrorMapper;
 
@@ -230,7 +231,7 @@ class WriteAndReadOutputsBoundaryTest {
         ToolErrorMapper mapper = new ToolErrorMapper(new MessageSourceAccessor(source, Locale.ENGLISH));
 
         ToolError enriched = mapper.map(new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of()));
-        assertThat(enriched.details()).containsKey("min_hook_version");
+        assertThat(enriched.details()).containsEntry("min_hook_version", List.of(WorkRuleText.MIN_HOOK_VERSION));
 
         ToolError preserved = mapper.map(new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of(),
                 Map.of("min_hook_version", List.of("99.0.0"))));

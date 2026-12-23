@@ -16,6 +16,7 @@ import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.OwnerIdentity;
@@ -54,5 +55,18 @@ class CommonCodeServiceTest {
                     () -> service.set(command("TEST_CASE_KIND", code, "ACTIVE"), OWNER)).issues().getFirst().reason()).as(code)
                     .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
         }
+    }
+
+    @Test
+    @DisplayName("a state or a direction of a control character is refused for that character, not taken for one that was left out")
+    void aControlCharacterIsNoMissingChoice() {
+        ValidationIssue state = catchThrowableOfType(ValidationException.class,
+                () -> service.set(command("RELATION_KIND", "supersedes", "\t"), OWNER)).issues().getFirst();
+        ValidationIssue direction = catchThrowableOfType(ValidationException.class, () -> service.set(
+                new CommonCodeService.CodeCommand("RELATION_KIND", "supersedes", "이름", "Name", null, null, null, "ACTIVE", "\t"),
+                OWNER)).issues().getFirst();
+        assertThat(List.of(state, direction)).containsExactly(
+                new ValidationIssue("state", ValidationReason.CONTAINS_CONTROL_CHAR, List.of("U+0009")),
+                new ValidationIssue("direction", ValidationReason.CONTAINS_CONTROL_CHAR, List.of("U+0009")));
     }
 }

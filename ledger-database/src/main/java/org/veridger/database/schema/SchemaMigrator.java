@@ -58,7 +58,8 @@ import org.springframework.transaction.TransactionException;
  *     (their digest is recorded), so this is how a released file is kept from losing rows on data it was not written for.
  * <li>A database with ledger data that a release before the one this release upgrades from migrated last is refused before
  *     anything is changed
- *     ({@link UpgradePath}, {@code SCHEMA_UPGRADE_PATH}): the operator upgrades step by step.
+ *     ({@link UpgradePath}, {@code SCHEMA_UPGRADE_PATH}): the operator upgrades step by step. So is one whose upgrade to that
+ *     release stopped before every test case had its number ({@code SCHEMA_UPGRADE_UNFINISHED}): the operator finishes it there.
  * <li>Gaps, files applied out of order and files that are missing are refused. The encoding of the database has to be UTF-8, and
  *     the long text type of the files is the one {@link SqlBuilder} names (edition 4).
  * </ul>
@@ -165,11 +166,22 @@ public class SchemaMigrator {
     /**
      * The database is on the upgrade path of this release ({@link UpgradePath#CURRENT}). It is asked inside the transaction of the
      * placement: only there can the connection read the history of a database whose tables were in {@code public}, and a refusal
-     * takes the placement back, so a refused database is not changed at all. No history table is a new installation.
+     * takes the placement back, so a refused database is not changed at all. No history table is a new installation. A database
+     * at the start of the path is refused as well while the release that made it has not given every test case its number: this
+     * release has no way to finish that.
      */
     private void requireUpgradePath(List<MigrationFile> files) {
-        if (UpgradePath.CURRENT.guards(files) && repository.tableExists()) {
-            UpgradePath.CURRENT.require(new SchemaHistory(repository.rows()), files, repository::holdsProject);
+        if (!UpgradePath.CURRENT.guards(files) || !repository.tableExists()) {
+            return;
+        }
+        SchemaHistory history = new SchemaHistory(repository.rows());
+        UpgradePath.CURRENT.require(history, files, repository::holdsProject);
+        if (history.highestApplied() == UpgradePath.CURRENT.minimumVersion()) {
+            long unnumbered = repository.unnumberedTestCases();
+            if (unnumbered > 0) {
+                throw new InfrastructureException(InfrastructureCode.SCHEMA_UPGRADE_UNFINISHED,
+                        List.of(String.valueOf(unnumbered), UpgradePath.CURRENT.minimumRelease()));
+            }
         }
     }
 

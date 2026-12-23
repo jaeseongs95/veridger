@@ -32,8 +32,6 @@ import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestScopeRepository;
-import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TrustCode;
@@ -69,17 +67,16 @@ class BatchLockPlannerEdgeTest {
                 s.bean(MilestoneRepository.class), pin);
     }
 
-    private void assertSpecMoveConflict(Scenario s, Rows realRows, AuthorId author, SpecId movedId, SpecId readAs,
+    /** The planner refuses nothing for the moved specification: it leaves it unpinned, and its operation answers. */
+    private void assertMovedSpecStaysUnpinned(Scenario s, Rows realRows, AuthorId author, SpecId movedId, SpecId readAs,
             String targetProject) {
         Rows rows = mock(Rows.class, delegatesTo(realRows));
         doReturn(false).when(rows).pinSpecInProject(any(), any());
         doAnswer(_ -> realRows.spec(readAs)).when(rows).spec(movedId);
-        assertThatThrownBy(() -> s.ctx().tx(() -> plannerWith(s, rows).acquireLocks(author, List.of(
-                new BatchOpInput.Save("spec", Fields.of("project_id", targetProject), Scenario.REASON, movedId.value(), 1L)))))
-                .isInstanceOfSatisfying(ConflictException.class, e -> {
-                    assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION);
-                    assertThat(e.args()).containsExactly("spec", movedId.value());
-                });
+        BatchBuffer buffer = s.ctx().tx(() -> plannerWith(s, rows).acquireLocks(author, List.of(
+                new BatchOpInput.Save("spec", Fields.of("project_id", targetProject), Scenario.REASON, movedId.value(), 1L))));
+        assertThat(buffer.hasPinnedSpec(movedId)).isFalse();
+        assertThat(buffer.hasPinnedProject(ProjectId.of(targetProject))).isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8893")
@@ -507,11 +504,11 @@ class BatchLockPlannerEdgeTest {
         assertThat(retryOk.hasPinnedSpec(specP1Id)).isTrue();
         assertThat(retryOk.isAuthorized(new Target(ProjectId.of(p2), Scope.SPEC_UPDATE))).isTrue();
 
-        // 3. Hierarchy spec moved to p3 which is NOT in projectIds -> CONCURRENT_MODIFICATION
-        assertSpecMoveConflict(s, realRows, author, specP1Id, specP3Id, p2);
+        // 3. Hierarchy spec moved to p3 which is NOT in projectIds -> not pinned
+        assertMovedSpecStaysUnpinned(s, realRows, author, specP1Id, specP3Id, p2);
 
-        // 4. Hierarchy spec moved to p2 (which IS in projectIds) but second pinSpecInProject also fails -> CONCURRENT_MODIFICATION
-        assertSpecMoveConflict(s, realRows, author, specP1Id, specP2Id, p2);
+        // 4. Hierarchy spec moved to p2 (which IS in projectIds) but second pinSpecInProject also fails -> not pinned
+        assertMovedSpecStaysUnpinned(s, realRows, author, specP1Id, specP2Id, p2);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7409")

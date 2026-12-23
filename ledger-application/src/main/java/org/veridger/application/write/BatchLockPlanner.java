@@ -132,6 +132,9 @@ class BatchLockPlanner {
             }
         }
         Map<String, ProjectId> specProjects = new HashMap<>();
+        // A specification that another transaction moved meanwhile stays unpinned: nobody is authorized yet, so the refusal is
+        // left to its operation, which answers a caller without a grant there as it does for an id that no record has.
+        List<SpecId> movedAway = new ArrayList<>();
         for (SpecId s : specIds) {
             ProjectId expected = hierarchySpecs.get(s);
             if (expected != null) {
@@ -142,14 +145,14 @@ class BatchLockPlanner {
                     if (projectIds.contains(moved) && rows.pinSpecInProject(s, moved)) {
                         specProjects.put(s.value(), moved);
                     } else {
-                        throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
-                                List.of(HistoryEntity.SPEC.token(), s.value()));
+                        movedAway.add(s);
                     }
                 }
             } else {
                 specProjects.put(s.value(), rows.pinSpec(s));
             }
         }
+        movedAway.forEach(specIds::remove);
         Map<String, ProjectId> taskProjects = new HashMap<>();
         for (TaskId t : taskIds) {
             taskProjects.put(t.value(), rows.pinTask(t));

@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.files.FileProtection;
@@ -87,23 +88,26 @@ public class PrivateFiles {
      */
     public FileChannel openReadWrite(Path file) throws IOException {
         requireOwnFolder(file);
-        boolean created = false;
-        FileChannel channel;
         try {
-            // a creation never follows a link: a link already at the path makes it fail as an existing file
-            channel = FileChannel.open(file,
-                    Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.READ, StandardOpenOption.WRITE),
-                    attributesFor(file, false));
-            created = true;
+            return createOwn(file);
         } catch (FileAlreadyExistsException existing) {
-            channel = openStored(file, StandardOpenOption.READ, StandardOpenOption.WRITE);
+            return openOwn(file, StandardOpenOption.READ, StandardOpenOption.WRITE);
         }
-        try (Checked opened = new Checked(channel)) {
-            if (created) {
-                settle(file);
-            }
+    }
+
+    /**
+     * Creates the stored file and opens it. One whose protection could not be made certain is deleted again: the next request would
+     * take it for a file that was there, and write to it as it is.
+     */
+    private FileChannel createOwn(Path file) throws IOException {
+        // a creation never follows a link: a link already at the path makes it fail as an existing file
+        FileChannel channel = FileChannel.open(file,
+                Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.READ, StandardOpenOption.WRITE),
+                attributesFor(file, false));
+        try (Checked created = new Checked(channel, file)) {
+            settle(file);
             requireOwnFile(file);
-            return opened.pass();
+            return created.pass();
         }
     }
 
@@ -136,7 +140,7 @@ public class PrivateFiles {
 
     /** Opens a stored file that exists and requires what was opened to be a regular file. */
     private static FileChannel openOwn(Path file, OpenOption... options) throws IOException {
-        try (Checked opened = new Checked(openStored(file, options))) {
+        try (Checked opened = new Checked(openStored(file, options), null)) {
             requireOwnFile(file);
             return opened.pass();
         }
@@ -144,15 +148,17 @@ public class PrivateFiles {
 
     /**
      * An open channel that is still being checked: closed unless it passed, whatever stopped the check, and a failure to close it is
-     * kept as a suppressed exception of that.
+     * kept as a suppressed exception of that. A file that was created for it is deleted as well.
      */
     private static final class Checked implements AutoCloseable {
 
         private final FileChannel channel;
+        private final @Nullable Path created;
         private boolean passed;
 
-        Checked(FileChannel channel) {
+        Checked(FileChannel channel, @Nullable Path created) {
             this.channel = channel;
+            this.created = created;
         }
 
         FileChannel pass() {
@@ -162,8 +168,13 @@ public class PrivateFiles {
 
         @Override
         public void close() throws IOException {
-            if (!passed) {
-                channel.close();
+            if (passed) {
+                return;
+            }
+            try (channel) {
+                if (created != null) {
+                    Files.deleteIfExists(created);
+                }
             }
         }
     }
@@ -177,9 +188,7 @@ public class PrivateFiles {
     /** Creates a new empty private stored file (it must not exist) in a folder that has to be a real folder. */
     public void createFile(Path file) throws IOException {
         requireOwnFolder(file);
-        Files.createFile(file, attributesFor(file, false));
-        settle(file);
-        requireOwnFile(file);
+        createOwn(file).close();
     }
 
     /**
@@ -301,6 +310,20 @@ public class PrivateFiles {
         }
     }
 
+    /** Settles a folder that was just made; one that stays exposed is deleted again, so no later request uses it as it is. */
+    private void settleNew(Path directory) throws IOException {
+        try {
+            settle(directory);
+        } catch (IOException | InfrastructureException failure) {
+            try {
+                Files.deleteIfExists(directory);
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
+    }
+
     /**
      * Creates the directory, private from its first moment, when it is missing, and requires it to be a directory. A missing
      * parent (and its missing ancestors) is made first with the default attributes of the file system: the product makes its own
@@ -317,7 +340,7 @@ public class PrivateFiles {
                 }
                 try {
                     Files.createDirectory(directory, attributesFor(directory, true));
-                    settle(directory);
+                    settleNew(directory);
                 } catch (FileAlreadyExistsException madeByAnother) {
                     // another request made it between the check and the creation: it is used when it is a folder
                     requireDirectory(directory);

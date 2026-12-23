@@ -166,6 +166,25 @@ class SessionTokenAndCodeRepositoryTest {
         assertThat(storedRevoked.lastUsedAt()).isEqualTo(usedAt);
     }
 
+    @Test
+    @DisplayName("a session token that is revoked after the clock was set back is revoked, at the time it was issued")
+    void aTokenIsRevokedAlthoughTheClockWentBack() {
+        SessionTokenRepository tokens = ctx.bean(SessionTokenRepository.class);
+        SessionTokenStateRepository state = ctx.bean(SessionTokenStateRepository.class);
+        String hash = Sha256.ofText("clock-" + UUID.randomUUID()).hex();
+        long id = ctx.tx(() -> {
+            long next = ctx.bean(IdAllocator.class).next(Counter.SESSION_TOKEN);
+            tokens.insert(SessionToken.issue(next, AuthorId.of("codex:tokc-" + UUID.randomUUID().toString().substring(0, 8)),
+                    hash, "vt_clock", AuthorId.OWNER, T0, null, "clock"));
+            return next;
+        });
+
+        assertThat(ctx.tx(() -> state.revoke(id, T0.minusSeconds(1)))).isTrue();
+
+        assertThat(state.findLiveByHash(hash, T0)).isEmpty();
+        assertThat(tokens.findById(id).orElseThrow().revokedAt()).isEqualTo(T0);
+    }
+
     private static int indexOfId(List<SessionToken> list, long id) {
         for (int i = 0; i < list.size(); i++) {
             if (list.get(i).id() == id) {

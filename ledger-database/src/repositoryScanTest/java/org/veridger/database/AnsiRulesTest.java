@@ -184,14 +184,23 @@ class AnsiRulesTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6452")
     @ParameterizedTest
     @MethodSource("sqlOfTheApplication")
-    @DisplayName("ANSI-001 / RUN-031/002: no vendor syntax in repository SQL and schema files")
+    @DisplayName("ANSI-001 / RUN-031/002: no vendor syntax and no unused standard syntax (MERGE) in repository SQL and schema files")
     void noVendorSyntax(SqlText sql) {
         if ("V60__test_run_publish_indexes.sql".equals(sql.name())) {
             // PostgreSQL 18 is the sole supported database (docs/compatibility.md); V60 uses partial indexes for ordered top-N flaky window scans.
-            assertThat(sql.findings(Group.VENDOR_SYNTAX)).as(sql.name()).containsExactly(Banned.PARTIAL_INDEX);
+            assertThat(sql.findings(Group.VENDOR_SYNTAX, Group.UNUSED_STANDARD_SYNTAX)).as(sql.name()).containsExactly(Banned.PARTIAL_INDEX);
             return;
         }
-        assertThat(sql.findings(Group.VENDOR_SYNTAX)).as(sql.name()).isEmpty();
+        assertThat(sql.findings(Group.VENDOR_SYNTAX, Group.UNUSED_STANDARD_SYNTAX)).as(sql.name()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("ANSI-001: MERGE and the other banned forms of the SQL standard are not called vendor syntax")
+    void standardSyntaxIsNotCalledVendorSyntax() {
+        assertThat(new SqlText("x", "MERGE INTO t USING s ON t.a = s.a").findings(Group.VENDOR_SYNTAX)).isEmpty();
+        assertThat(Stream.of(Banned.values()).filter(banned -> banned.group() == Group.UNUSED_STANDARD_SYNTAX)).containsExactly(
+                Banned.MERGE, Banned.WITH_RECURSIVE, Banned.NULLS_NOT_DISTINCT, Banned.ROW_VALUE_COMPARISON,
+                Banned.TIMESTAMP_LITERAL);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6453")

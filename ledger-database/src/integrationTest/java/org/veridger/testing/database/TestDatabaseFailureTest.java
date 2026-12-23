@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.DateTimeException;
@@ -107,5 +108,26 @@ class TestDatabaseFailureTest {
 
         assertThat(broken.getSuppressed()).isEmpty();
         verify(connection).close();
+    }
+
+    @Test
+    @DisplayName("TDB-009 the end of the JVM closes both pools after a schema that cannot be dropped and a pool that cannot be closed; the first failure of a close is thrown with the second attached")
+    void theEndClosesBothPools() throws SQLException {
+        IllegalStateException ownerNotClosed = new IllegalStateException("owner pool");
+        IllegalStateException appNotClosed = new IllegalStateException("application pool");
+        HikariDataSource owner = mock(HikariDataSource.class);
+        HikariDataSource app = mock(HikariDataSource.class);
+        when(owner.getConnection()).thenThrow(new IllegalArgumentException("no drop"));
+        doThrow(ownerNotClosed).when(owner).close();
+        doThrow(appNotClosed).when(app).close();
+        TestDatabase database = new TestDatabase(SETTINGS, owner, app);
+        database.reserveSchemaName();
+
+        assertThat(catchThrowable(database::shutDown)).isSameAs(ownerNotClosed);
+
+        assertThat(ownerNotClosed.getSuppressed()).containsExactly(appNotClosed);
+        verify(owner).getConnection();
+        verify(app).close();
+        assertThat(database.isOpen()).isFalse();
     }
 }

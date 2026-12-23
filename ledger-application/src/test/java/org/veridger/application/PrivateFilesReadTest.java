@@ -30,6 +30,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.BroadAccess;
+import org.veridger.testing.DirectoryLinks;
 
 /**
  * Read rules for secret attachment files in the personal
@@ -87,34 +88,41 @@ class PrivateFilesReadTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1460")
     @Test
-    @DisplayName("SFR-002: a key file that is a link to a valid key file, a key folder that is a link and a storage folder that is a link are read and used (a link is not refused); the case is skipped where this process cannot make links")
+    @DisplayName("SFR-002: a key folder that is a link and a storage folder that is a link are read and used (a link is not refused)")
     void sfr002_linksAreFollowed() throws Exception {
         Path keyDirectory = fixture.properties().keyDirectory();
-        String second = fixture.keys().create();
-        Path realKeyFile = fixture.root().resolve("key-file-real");
-        Files.move(keyDirectory.resolve(second), realKeyFile);
-        assumeTrue(BroadAccess.link(keyDirectory.resolve(second), realKeyFile), "this process may not make symbolic links");
-
-        assertThat(fixture.keys().byId(second).id()).as("the key file is a link").isEqualTo(second);
-
         Path realKeys = fixture.root().resolve("keys-real");
         Path realStorage = fixture.root().resolve("attachments-real");
         Files.move(keyDirectory, realKeys);
         Files.move(fixture.properties().directory(), realStorage);
-        assertThat(BroadAccess.link(keyDirectory, realKeys)).isTrue();
-        assertThat(BroadAccess.link(fixture.properties().directory(), realStorage)).isTrue();
+        DirectoryLinks.createDirectoryLink(keyDirectory, realKeys);
+        DirectoryLinks.createDirectoryLink(fixture.properties().directory(), realStorage);
 
         assertThat(fixture.keys().byId(fixture.keyId()).id()).as("the key folder is a link").isEqualTo(fixture.keyId());
-        fixture.keys().requirePresent(List.of(fixture.keyId(), second));
+        fixture.keys().requirePresent(List.of(fixture.keyId()));
         Written written = fixture.write(fixture.keyId(), "through a link".getBytes());
         fixture.store().requireDiskSpace(600);
         assertThat(Files.size(fixture.fileOf(written.key()))).as("the storage folder is a link").isPositive();
     }
 
     @Test
+    @DisplayName("a key file that is a link to a valid key file is read and used; the case is skipped where this process cannot make "
+            + "a link to a file")
+    void aKeyFileThatIsALinkIsFollowed() throws Exception {
+        Path keyDirectory = fixture.properties().keyDirectory();
+        String second = fixture.keys().create();
+        Path realKeyFile = fixture.root().resolve("key-file-real");
+        Files.move(keyDirectory.resolve(second), realKeyFile);
+        assumeTrue(BroadAccess.link(keyDirectory.resolve(second), realKeyFile), "this process may not make symbolic links");
+
+        assertThat(fixture.keys().byId(second).id()).isEqualTo(second);
+        fixture.keys().requirePresent(List.of(fixture.keyId(), second));
+    }
+
+    @Test
     @DisplayName("a stored file that is replaced by a link to a file outside the storage is opened by no method: each open is "
             + "refused as ARTIFACT_STORAGE_UNSAFE (where the open comes first, by the open itself, which does not follow the link), "
-            + "and the outside file is neither read nor changed; the case is skipped where this process cannot make links")
+            + "and the outside file is neither read nor changed; the case is skipped where this process cannot make a link to a file")
     void aStoredFileThatIsALinkIsNotOpened() throws Exception {
         Written written = fixture.write(fixture.keyId(), "stored".getBytes());
         Path stored = fixture.fileOf(written.key());
@@ -138,15 +146,14 @@ class PrivateFilesReadTest {
 
     @Test
     @DisplayName("a folder of the storage that is replaced by a link to a folder outside it is not used: opening a stored file in it "
-            + "and making a new one there are refused as ARTIFACT_STORAGE_UNSAFE, and nothing is made in the outside folder; the case "
-            + "is skipped where this process cannot make links")
+            + "and making a new one there are refused as ARTIFACT_STORAGE_UNSAFE, and nothing is made in the outside folder")
     void aStorageFolderThatIsALinkIsNotUsed() throws Exception {
         Written written = fixture.write(fixture.keyId(), "stored".getBytes());
         Path stored = fixture.fileOf(written.key());
         Path folder = stored.getParent();
         Path outside = fixture.root().resolve("outside-folder");
         Files.move(folder, outside);
-        assumeTrue(BroadAccess.link(folder, outside), "this process may not make symbolic links");
+        DirectoryLinks.createDirectoryLink(folder, outside);
 
         for (ThrowingOpen open : List.<ThrowingOpen>of(fixture.files()::openRead, fixture.files()::openExistingReadWrite,
                 fixture.files()::openReadWrite)) {

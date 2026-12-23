@@ -30,7 +30,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.HistoryMilestoneFillRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository.Conflict;
-import org.veridger.database.repository.MigrationDataCheckRepository.Refusal;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.TestTagFillRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
@@ -73,8 +72,7 @@ class SchemaFileApplierTest {
         DataSource dataSource = mock(DataSource.class);
         SchemaHistoryRepository history = mock(SchemaHistoryRepository.class);
         MigrationDataCheckRepository checks = mock(MigrationDataCheckRepository.class);
-        when(checks.conflictsBefore(FILE)).thenReturn(List.of(new Conflict("a.check", 2, Refusal.ROWS_LOST),
-                new Conflict("b.check", 3, Refusal.ROWS_LOST)));
+        when(checks.conflictsBefore(FILE)).thenReturn(List.of(new Conflict("a.check", 2), new Conflict("b.check", 3)));
         HistoryMilestoneFillRepository after = mock(HistoryMilestoneFillRepository.class);
         TestTagFillRepository tags = mock(TestTagFillRepository.class);
 

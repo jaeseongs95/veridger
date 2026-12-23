@@ -17,11 +17,6 @@ import org.veridger.domain.value.TestCaseText;
  * before their file.
  *
  * <ul>
- * <li>{@code V57__oauth_pending_consent_state.sql} is the first file after the last release of the previous major version. It
- *     loses nothing: its check counts the test cases that the {@code migrate} of that release did not give their number yet. V56
- *     keeps the id of an earlier release both as {@code id} and as {@code prior_id}, and the same {@code migrate} then gives each
- *     such case its number as {@code id}, one project after the other; no other statement writes {@code prior_id}. So a case with
- *     both the same is one of an upgrade that stopped part way, whatever its texts are, and this release has no way to finish it.
  * <li>{@code V59__test_case_alias_project_keys.sql} keys the cases of an alias by their project and requires a kind, a title and
  *     a purpose that hold a character other than the blanks of {@link #ONLY_BLANKS}. The checks count the aliases that name a
  *     case of another project and the cases whose kind, title or purpose is empty or holds only such blanks, which the new keys
@@ -53,43 +48,31 @@ public class MigrationDataCheckRepository {
     static final String ONLY_BLANKS = "[\\u0009-\\u000D\\u001C-\\u0020\\u00A0\\u034F\\u115F\\u1160\\u1680\\u2000-\\u200A"
             + "\\u2028\\u2029\\u202F\\u205F\\u2800\\u3000\\u3164\\uFFA0]*";
 
-    /** A check that found rows: its name, how many, and the refusal they lead to. */
-    public record Conflict(String check, long rows, Refusal refusal) {
-    }
-
-    /** Why rows that a check found stop the run. */
-    public enum Refusal {
-        /** The file would drop or orphan them; the operator decides what happens to them. */
-        ROWS_LOST,
-        /** The upgrade of an earlier release left them half done; the operator finishes it with that release. */
-        UPGRADE_UNFINISHED
+    /** A check that found rows, which the file would drop or orphan: its name and how many. */
+    public record Conflict(String check, long rows) {
     }
 
     private enum Check {
-        TEST_CASE_NOT_NUMBERED("test_case.not_numbered", Refusal.UPGRADE_UNFINISHED,
-                "SELECT COUNT(*) FROM test_case WHERE prior_id = id"),
-        ALIAS_OTHER_PROJECT("test_case_alias.case_other_project", Refusal.ROWS_LOST, """
+        ALIAS_OTHER_PROJECT("test_case_alias.case_other_project", """
                 SELECT COUNT(*) FROM test_case_alias a
                 WHERE NOT EXISTS (SELECT 1 FROM test_case tc WHERE tc.project_id = a.project_id AND tc.id = a.old_case_id)
                    OR NOT EXISTS (SELECT 1 FROM test_case tc WHERE tc.project_id = a.project_id AND tc.id = a.new_case_id)
                 """),
-        TEST_CASE_BLANK_TEXT("test_case.blank_text", Refusal.ROWS_LOST, """
+        TEST_CASE_BLANK_TEXT("test_case.blank_text", """
                 SELECT COUNT(*) FROM test_case tc
                 WHERE tc.kind_code SIMILAR TO '%1$s' OR tc.title SIMILAR TO '%1$s' OR tc.purpose SIMILAR TO '%1$s'
                 """.formatted(ONLY_BLANKS)),
-        TEST_CASE_LONG_TAG("test_case.long_tag", Refusal.ROWS_LOST,
+        TEST_CASE_LONG_TAG("test_case.long_tag",
                 "SELECT COUNT(*) FROM test_case WHERE case_tags SIMILAR TO '%[^,]{" + (TestCaseText.MAX_TAG_NAME + 1) + "}%'"),
-        TEST_SELECTOR_LONG_TAG("test_selector.long_tag", Refusal.ROWS_LOST,
+        TEST_SELECTOR_LONG_TAG("test_selector.long_tag",
                 "SELECT COUNT(*) FROM test_selector WHERE pattern_kind = 'TAG' AND CHAR_LENGTH(pattern) > "
                         + TestCaseText.MAX_TAG_NAME);
 
         private final String checkName;
-        private final Refusal refusal;
         private final String sql;
 
-        Check(String checkName, Refusal refusal, String sql) {
+        Check(String checkName, String sql) {
             this.checkName = checkName;
-            this.refusal = refusal;
             this.sql = sql;
         }
     }
@@ -99,7 +82,6 @@ public class MigrationDataCheckRepository {
      * lock them in the same order; the selectors before the members, as the change of a test scope writes them).
      */
     private static final Map<String, List<SqlBuilder.LockTable>> TABLES = Map.of(
-            "V57__oauth_pending_consent_state.sql", List.of(SqlBuilder.LockTable.TEST_CASE),
             "V59__test_case_alias_project_keys.sql", List.of(SqlBuilder.LockTable.TEST_CASE,
                     SqlBuilder.LockTable.TEST_CASE_ALIAS),
             "V61__test_case_numbers.sql", List.of(SqlBuilder.LockTable.TEST_SELECTOR,
@@ -110,7 +92,6 @@ public class MigrationDataCheckRepository {
             "V64__test_tags.sql", List.of(SqlBuilder.LockTable.TEST_CASE, SqlBuilder.LockTable.TEST_SELECTOR));
 
     private static final Map<String, List<Check>> CHECKS = Map.of(
-            "V57__oauth_pending_consent_state.sql", List.of(Check.TEST_CASE_NOT_NUMBERED),
             "V59__test_case_alias_project_keys.sql", List.of(
                     Check.ALIAS_OTHER_PROJECT,
                     Check.TEST_CASE_BLANK_TEXT),
@@ -138,7 +119,7 @@ public class MigrationDataCheckRepository {
         for (Check check : CHECKS.getOrDefault(fileName, List.of())) {
             long rows = jdbc.sql(check.sql).query(Long.class).single();
             if (rows > 0) {
-                found.add(new Conflict(check.checkName, rows, check.refusal));
+                found.add(new Conflict(check.checkName, rows));
             }
         }
         return found;

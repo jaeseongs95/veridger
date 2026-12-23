@@ -3,6 +3,8 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.failedWith;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -13,8 +15,11 @@ import java.util.concurrent.Callable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.history.Change;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.read.DetailService;
@@ -94,13 +99,34 @@ class FreeTextIdsTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE id_key = ?").param(task.toUpperCase(Locale.ROOT)).query(Long.class).single()).isEqualTo(1);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"task", "spec", "criterion"})
+    @DisplayName("a create whose id a record of another project has, in other letters, names the id as that record writes it only to a session with a grant in that project; any other session gets back the id it gave")
+    void aTakenIdOfAHiddenProjectIsNotSpelledOut(String entity, Scenario s) {
+        String other = s.otherProject();
+        s.grant(Scenario.AUTHOR, other, "task", "spec");
+        s.bean(MilestoneService.class).add(other, "r", null);
+        s.ensureMilestone("r");
+        String stranger = s.actorWith("task", "spec");
+        Map<String, String> fields = Map.of("task", s.taskFields("t"), "spec", s.specFields("t"), "criterion",
+                s.criterionFields("r", "c")).get(entity);
+        String existing = create(s, entity, s.code() + ":MixedCase", inProject(fields, other));
+        String given = s.code() + ":mixedcase";
+        SaveService saves = s.bean(SaveService.class);
+
+        assertThatThrownBy(() -> saves.save(stranger, s.create(entity, given, fields)))
+                .satisfies(failedWith(ConflictCode.DUPLICATE_KEY, entity + " " + given));
+        assertThatThrownBy(() -> saves.save(Scenario.AUTHOR, s.create(entity, given, fields)))
+                .satisfies(failedWith(ConflictCode.DUPLICATE_KEY, entity + " " + existing));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8232")
     @Test
     @DisplayName("two creates at the same moment that differ only in case (in two projects, so the write gate does not serialise them): exactly one succeeds, the other is DUPLICATE_KEY, one row stays, no raw exception reaches the caller")
     void id05_race(Scenario s) {
         String other = s.otherProject();
         s.ensureMilestone("r");
-        s.bean(org.veridger.application.admin.MilestoneService.class).add(other, "r", null);
+        s.bean(MilestoneService.class).add(other, "r", null);
         String second = "claude:reh3-" + Scenario.uuid().substring(0, 8);
         s.grant(second, other, "task");
         SaveService save = s.bean(SaveService.class);

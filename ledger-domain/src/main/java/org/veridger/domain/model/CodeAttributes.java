@@ -42,12 +42,7 @@ public record CodeAttributes(List<@Nullable String> values) {
     }
 
     private static @Nullable String normalize(int slot, @Nullable String value) {
-        try {
-            return TextRule.CODE_ATTRIBUTE.optional(value);
-        } catch (ValidationException tooLong) {
-            throw ValidationException.invalid(CodeAttributeSlot.column(slot), ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    tooLong, String.valueOf(TextRule.CODE_ATTRIBUTE.max()));
-        }
+        return TextRule.CODE_ATTRIBUTE.optional(CodeAttributeSlot.column(slot), value);
     }
 
     /** The value of a slot (1 to 10), or {@code null}. */

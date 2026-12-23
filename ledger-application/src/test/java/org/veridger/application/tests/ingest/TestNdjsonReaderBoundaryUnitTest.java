@@ -54,4 +54,24 @@ class TestNdjsonReaderBoundaryUnitTest {
     private static String text(String field, String json) {
         return ",\"" + field + "\":\"" + json + "\"";
     }
+
+    @Test
+    @DisplayName("the tool of a manifest is one clean line of at most 100 characters: blank is none, ids are masked, a control or format character is refused")
+    void theToolIsOneCleanLine() {
+        assertThat(tool(" ")).isNull();
+        assertThat(tool(" runner of ACME-T-0001 ")).isEqualTo("runner of [id]");
+        for (String bad : List.of("\\t", "run\\u0000ner", "run\\u202Ener", "r".repeat(101))) {
+            IngestFormatException refused = ManifestText.refusal(headerOf(bad));
+            assertThat(refused.problem()).as(bad).isEqualTo(IngestProblem.BAD_FIELD);
+            assertThat(refused.line()).isEqualTo(1L);
+        }
+    }
+
+    private static @Nullable String tool(String json) {
+        return ((TestRecord.Header) ManifestText.read(headerOf(json) + ManifestText.test("pkg.A.t1", "")).getFirst()).tool();
+    }
+
+    private static String headerOf(String json) {
+        return "{\"format_version\":3,\"kind\":\"header\",\"suite\":\"backend\"" + text("tool", json) + "}\n";
+    }
 }

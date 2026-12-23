@@ -45,6 +45,7 @@ import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestCaseText;
 import org.veridger.domain.value.TestRunId;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Reads project-owned test cases, runs, gaps, scopes, and waivers for {@code ledger_tests}. Supported views:
@@ -186,18 +187,19 @@ public class TestReadService {
     }
 
     public View read(Query q) {
-        if (q.project() == null || q.project().isBlank()) {
+        String project = VisibleText.text("project_id", q.project(), false, true);
+        if (project == null) {
             throw ValidationException.invalid("project_id", ValidationReason.REQUIRED);
         }
-        String project = q.project().strip();
         if (!projects.existsById(ProjectId.of(project))) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("project", project));
         }
-        TestView view = q.view() == null ? defaultView(q) : Tokens.parse("view", q.view(), TestView.values());
+        String id = VisibleText.text("id", q.id(), false, true);
+        TestView view = q.view() == null ? defaultView(id) : Tokens.parse("view", q.view(), TestView.values());
         int limit = cursors.maxRows(q.maxRows()).value();
-        String contains = view == TestView.CATALOG ? limitedContains(q.contains()) : null;
+        String contains = view == TestView.CATALOG
+                ? VisibleText.text("contains", q.contains(), true, true, MAX_CONTAINS) : null;
         boolean unmetOnly = view == TestView.RUN && Boolean.TRUE.equals(q.unmetOnly());
-        String id = q.id() == null || q.id().isBlank() ? null : q.id().strip();
         return switch (view) {
             case CATALOG -> catalog(project, q, contains, limit);
             case CASE -> singleCase(project, id);
@@ -212,15 +214,15 @@ public class TestReadService {
 
     private View catalog(String project, Query q, @Nullable String contains, int limit) {
         String milestoneId = null;
-        if (!isBlank(q.milestoneId()) || !isBlank(q.milestone())) {
+        if (!VisibleText.isBlank("milestone_id", q.milestoneId()) || !VisibleText.isBlank("milestone", q.milestone())) {
             milestoneId = milestones.milestone(project, q.milestoneId(), q.milestone()).id();
         }
-        String kind = isBlank(q.kind()) ? null : TestCaseText.requiredKindCode(q.kind(), "kind");
-        TestCaseState state = isBlank(q.state()) ? null : TestCaseState.parse("state", q.state());
+        String kind = VisibleText.isBlank("kind", q.kind()) ? null : TestCaseText.requiredKindCode(q.kind(), "kind");
+        TestCaseState state = VisibleText.isBlank("state", q.state()) ? null : TestCaseState.parse("state", q.state());
         TestCasePriority priority = TestCaseText.optionalPriority(q.priority(), "priority");
-        String specId = isBlank(q.specId()) ? null : SpecId.of(q.specId().strip()).value();
+        String specId = VisibleText.text("spec_id", q.specId(), false, true);
         TestCaseRepository.CaseFilter wanted = new TestCaseRepository.CaseFilter(milestoneId, kind, state, priority,
-                specId, Boolean.TRUE.equals(q.withoutTest()), contains);
+                specId == null ? null : SpecId.of(specId).value(), Boolean.TRUE.equals(q.withoutTest()), contains);
         Filter filter = new Filter(project, milestoneId, "catalog", null, wanted, false);
         long after = cursors.decode(q.cursor(), PageCursor.Kind.TESTS, filter).map(Cursors.Position::number).orElse(0L);
         List<TestCaseRepository.Case> rows = caseRepo.casePage(project, wanted, after, limit + 1);
@@ -398,18 +400,6 @@ public class TestReadService {
                 filter, view, _ -> null, id);
     }
 
-    private static @Nullable String limitedContains(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        String value = raw.strip();
-        if (value.codePointCount(0, value.length()) > MAX_CONTAINS) {
-            throw ValidationException.invalid("contains", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    Integer.toString(MAX_CONTAINS));
-        }
-        return value;
-    }
-
     /** What the cases of a page are linked to, by case. */
     private record CaseLinks(Map<String, List<TestCaseRepository.CaseMilestone>> milestones,
             Map<String, List<TestCaseSpecRepository.Link>> specs, Map<String, LinkedTestRepository.LinkedTest> tests,
@@ -444,14 +434,10 @@ public class TestReadService {
                 r.pass(), r.fail(), r.error(), r.skip(), r.flaky(), r.createdBy(), r.createdAt(), r.publishedAt());
     }
 
-    private static TestView defaultView(Query q) {
-        if (!isBlank(q.id())) {
-            return TestRunId.FORMAT.matcher(q.id().strip()).matches() ? TestView.RUN : TestView.CASE;
+    private static TestView defaultView(@Nullable String id) {
+        if (id == null) {
+            return TestView.CATALOG;
         }
-        return TestView.CATALOG;
-    }
-
-    private static boolean isBlank(@Nullable String text) {
-        return text == null || text.isBlank();
+        return TestRunId.FORMAT.matcher(id).matches() ? TestView.RUN : TestView.CASE;
     }
 }

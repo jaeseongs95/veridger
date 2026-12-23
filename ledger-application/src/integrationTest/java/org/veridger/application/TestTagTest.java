@@ -171,7 +171,7 @@ class TestTagTest {
         record Bad(BatchOpInput.TestTag op, String path, ValidationReason reason) {
         }
         for (Bad bad : List.of(new Bad(op(s, "delete", "AUTH", null, 0L), "action", ValidationReason.UNKNOWN_VALUE),
-                new Bad(op(s, "create", "auth", "a", null), "code", ValidationReason.MUST_MATCH),
+                new Bad(op(s, "create", "auth", "a", null), "code", ValidationReason.TEST_CASE_KIND_FORMAT),
                 new Bad(op(s, "create", "NEW", "a,b", null), "name", ValidationReason.MUST_MATCH),
                 new Bad(op(s, "create", "NEW", null, null), "name", ValidationReason.REQUIRED),
                 new Bad(op(s, "create", "NEW", "new", 0L), "expected_version", ValidationReason.EXISTS_ONLY_FOR),

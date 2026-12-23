@@ -7,12 +7,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeDirection;
@@ -84,5 +86,13 @@ class CodeAttributesTest {
                 "웹 설명", "Web text", 1, CodeState.ACTIVE, CodeDirection.CANONICAL, AuthorId.OWNER);
         assertThat(given.nameEn()).isEqualTo("Web");
         assertThat(given.descriptionEn()).isEqualTo("Web text");
+    }
+
+    @Test
+    @DisplayName("an attribute with a control or format character is refused for that character, at the column of its slot")
+    void anAttributeTellsTheCharacterItMayNotHold() {
+        Map.of("a\u202Eb", "U+202E", "\t", "U+0009").forEach((raw, name) -> assertThatThrownBy(() -> CodeAttributes.of("ok", raw))
+                .isInstanceOfSatisfying(ValidationException.class, failure -> assertThat(failure.issues()).containsExactly(
+                        new ValidationIssue("atrb02", ValidationReason.CONTAINS_CONTROL_CHAR, List.of(name)))));
     }
 }

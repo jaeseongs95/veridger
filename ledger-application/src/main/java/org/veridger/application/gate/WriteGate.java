@@ -138,8 +138,12 @@ public class WriteGate {
      * owner sees every project.
      */
     public LedgerException elsewhere(GateSession session, Resolution.Found other, LedgerException failure) {
-        boolean owner = session.console() || session.channel() == Channel.ADMIN;
-        return owner || projectsOf(session.author()).contains(other.project()) ? failure : notFound(other);
+        return sees(session, other.project()) ? failure : notFound(other);
+    }
+
+    /** Whether the session may learn of the records of {@code project}: it has a live grant there, or it is the owner. */
+    public boolean sees(GateSession session, ProjectId project) {
+        return session.console() || session.channel() == Channel.ADMIN || projectsOf(session.author()).contains(project);
     }
 
     private Set<ProjectId> projectsOf(AuthorId author) {

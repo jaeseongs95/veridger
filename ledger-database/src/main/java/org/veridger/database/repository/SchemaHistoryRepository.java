@@ -201,6 +201,16 @@ public class SchemaHistoryRepository {
     }
 
     /**
+     * The test cases of a database at V56 that the {@code migrate} of the last release of the previous major version did not give
+     * their number yet. V56 keeps the id of an earlier release both as {@code id} and as {@code prior_id}, and the same
+     * {@code migrate} then gives each such case its number as {@code id}, one project after the other; no other statement writes
+     * {@code prior_id}. So a case with both the same is one of an upgrade that stopped part way, whatever its texts are.
+     */
+    public long unnumberedTestCases() {
+        return jdbc.sql("SELECT COUNT(*) FROM test_case WHERE prior_id = id").query(Long.class).single();
+    }
+
+    /**
      * Whether the schema of the connection holds the history table. The database itself is asked for the schema: a pooled
      * connection goes on answering {@code getSchema} with what it was before the transaction made the schema. A connection
      * without a schema has no history table, whatever other schemas hold.

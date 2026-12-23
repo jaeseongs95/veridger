@@ -26,7 +26,6 @@ import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.tests.ingest.IngestLimits;
-import org.veridger.application.tests.ingest.ResultMessage;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.write.SuiteTests.SuiteTest;
@@ -160,9 +159,9 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             // the header of the file names the suite
             throw ValidationException.invalid("suite", ValidationReason.EXISTS_ONLY_FOR, SuiteTests.FIELD);
         }
-        String sourceRef = limited("source_ref", c.sourceRef(), MAX_SOURCE_REF);
-        int requestedMilestones = (c.milestoneId() != null && !c.milestoneId().isBlank() ? 1 : 0)
-                + (c.milestone() != null && !c.milestone().isBlank() ? 1 : 0)
+        String sourceRef = VisibleText.text("source_ref", c.sourceRef(), false, true, MAX_SOURCE_REF);
+        int requestedMilestones = (VisibleText.isBlank("milestone_id", c.milestoneId()) ? 0 : 1)
+                + (VisibleText.isBlank("milestone", c.milestone()) ? 0 : 1)
                 + (c.milestoneIds() == null ? 0 : c.milestoneIds().size())
                 + (c.milestones() == null ? 0 : c.milestones().size());
         if (requestedMilestones > TestCaseSaveCommand.MAX_MILESTONES) {
@@ -276,8 +275,8 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         if (!file.purgeAfter().isAfter(now)) {
             throw new ConflictException(ConflictCode.ARTIFACT_EXPIRED, List.of(file.id()));
         }
-        boolean callerSuppliedTargets = (c.milestoneId() != null && !c.milestoneId().isBlank())
-                || (c.milestone() != null && !c.milestone().isBlank())
+        boolean callerSuppliedTargets = !VisibleText.isBlank("milestone_id", c.milestoneId())
+                || !VisibleText.isBlank("milestone", c.milestone())
                 || (c.milestoneIds() != null && !c.milestoneIds().isEmpty())
                 || (c.milestones() != null && !c.milestones().isEmpty());
         List<TestMilestones.Milestone> targets;
@@ -610,20 +609,10 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     }
 
     /**
-     * An optional text, trimmed, refused when it is longer than {@code max} characters or holds what the database cannot store
-     * as it is: a NUL or half of a surrogate pair.
+     * An optional text of many lines (a reason, an environment) by the one rule of human-entered text ({@link VisibleText#text}),
+     * trimmed and refused when it is longer than {@code max} characters.
      */
     static @Nullable String limited(String path, @Nullable String raw, int max) {
-        String value = raw == null || raw.isBlank() ? null : raw.strip();
-        if (value == null) {
-            return null;
-        }
-        value.codePoints().filter(ResultMessage::unstorable).findFirst().ifPresent(cp -> {
-            throw ValidationException.invalid(path, ValidationReason.CONTAINS_CONTROL_CHAR, VisibleText.codePointName(cp));
-        });
-        if (value.codePointCount(0, value.length()) > max) {
-            throw ValidationException.invalid(path, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(max));
-        }
-        return value;
+        return VisibleText.text(path, raw, true, true, max);
     }
 }

@@ -197,13 +197,14 @@ class UpgradePathMigrationTest {
     }
 
     @Test
-    @DisplayName("a database whose upgrade to 17.0.2 stopped before every test case had its number is refused with the number of those cases and the release that finishes it, and nothing is changed: no history row, no table, the cases as they were")
+    @DisplayName("a database whose upgrade to 17.0.2 stopped before every test case had its number is refused with the number of those cases and the release that finishes it, and nothing is changed: no history row, no table, no constraint, the cases as they were")
     void anUnfinishedNumberingIsRefusedBeforeAnyChange(Databases databases) {
         Target schema = at(databases, 56);
         project(schema.dataSource());
         testCase(schema.dataSource(), "LEDGER-TC-UNIT-0001", 1, "LEDGER-TC-000001", "numbered");
         testCase(schema.dataSource(), "LEDGER-TC-000002", 2, "LEDGER-TC-000002", "not numbered");
         testCase(schema.dataSource(), "LEDGER-TC-000003", 3, "LEDGER-TC-000003", "not numbered");
+        List<String> constraintsBefore = constraints(schema);
         List<String> historyBefore = history(schema.dataSource());
         List<String> tablesBefore = tables(schema.dataSource(), schema.name());
         List<String> casesBefore = testCases(schema.dataSource());
@@ -215,6 +216,13 @@ class UpgradePathMigrationTest {
         assertThat(history(schema.dataSource())).isEqualTo(historyBefore);
         assertThat(tables(schema.dataSource(), schema.name())).isEqualTo(tablesBefore);
         assertThat(testCases(schema.dataSource())).isEqualTo(casesBefore);
+        assertThat(constraints(schema)).isEqualTo(constraintsBefore).contains("schema_history:ck_schema_history_outcome");
+    }
+
+    private static List<String> constraints(Target schema) {
+        return JdbcClient.create(schema.dataSource()).sql("SELECT table_name || ':' || constraint_name "
+                + "FROM information_schema.table_constraints WHERE constraint_schema = ? AND constraint_name LIKE 'ck!_%' ESCAPE '!' "
+                + "ORDER BY table_name, constraint_name").param(schema.name()).query((rs, _) -> rs.getString(1)).list();
     }
 
     @Test

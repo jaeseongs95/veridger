@@ -43,6 +43,7 @@ import org.veridger.database.schema.SchemaFileApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Parallel;
+import org.veridger.database.time.UtcTime;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.testing.database.TestSchemaServices;
@@ -213,6 +214,46 @@ class SchemaPlacementTest {
             assertThat(databaseDefaultSearchPath(ownerJdbc)).isEmpty();
             assertThat(publicJdbc.sql("SELECT title FROM project").query(String.class).list()).containsExactly("Legacy project");
         }
+    }
+
+    @Test
+    @DisplayName("a database of 17.0.2 in public whose test cases do not all have their number is refused before anything is changed: its tables stay in public with their constraints and rows, and no schema and no default schema are made")
+    void aDatabaseInPublicWithAnUnfinishedNumberingIsNotMoved() {
+        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
+            applyShippedV56InPublic(db);
+            JdbcClient publicJdbc = publicJdbc(db);
+            seedLegacyProject(publicJdbc);
+            // the check as 17.0.2 made it with the table; migrate drops it before the first file of this release
+            publicJdbc.sql("ALTER TABLE schema_history ADD CONSTRAINT ck_schema_history_outcome "
+                    + "CHECK (outcome IN ('SUCCEEDED', 'FAILED'))").update();
+            publicJdbc.sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, test_ref_key, "
+                    + "prior_id, state, version, created_by, created_at, updated_by, updated_at) VALUES ('LEGP-TC-000001', "
+                    + "'legacy-p1', 'UNIT', 1, 1, 'not numbered', 'a purpose', 'LEGP-TC-000001', 'LEGP-TC-000001', 'ACTIVE', 0, "
+                    + "'claude:a', :at, 'claude:a', :at)").param("at", UtcTime.toDb(T0)).update();
+            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            List<String> tablesBefore = tablesIn(ownerJdbc, "public");
+            List<String> checksBefore = checksInPublic(ownerJdbc);
+
+            assertThatThrownBy(() -> migrator(db.owner(), SchemaProperties.DEFAULT_NAME).migrate())
+                    .isInstanceOfSatisfying(InfrastructureException.class, e -> {
+                        assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_UPGRADE_UNFINISHED);
+                        assertThat(e.args()).containsExactly("1", "17.0.2");
+                    });
+
+            assertThat(tablesIn(ownerJdbc, "public")).isEqualTo(tablesBefore).contains("test_case", "schema_history");
+            assertThat(checksInPublic(ownerJdbc)).isEqualTo(checksBefore).contains("ck_schema_history_outcome");
+            assertThat(ledgerSchemaExists(ownerJdbc)).isFalse();
+            assertThat(databaseDefaultSearchPath(ownerJdbc)).isEmpty();
+            assertThat(publicJdbc.sql("SELECT MAX(version) FROM schema_history").query(Integer.class).single())
+                    .isEqualTo(RELEASE_17_0_2_VERSION);
+            assertThat(publicJdbc.sql("SELECT id || ':' || prior_id FROM test_case").query(String.class).list())
+                    .containsExactly("LEGP-TC-000001:LEGP-TC-000001");
+        }
+    }
+
+    private static List<String> checksInPublic(JdbcClient jdbc) {
+        return jdbc.sql("SELECT conname FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND contype = 'c' "
+                + "ORDER BY conname").query((rs, _) -> rs.getString(1)).list();
     }
 
     @Test

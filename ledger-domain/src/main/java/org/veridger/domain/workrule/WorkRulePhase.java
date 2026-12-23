@@ -70,7 +70,7 @@ public enum WorkRulePhase implements Token {
 
     /** Decodes a comma-separated stored phases string into canonical order. */
     public static List<WorkRulePhase> decode(@Nullable String encoded) {
-        if (!VisibleText.hasVisibleGlyph(encoded)) {
+        if (encoded == null || VisibleText.isBlank("phases", encoded)) {
             throw ValidationException.invalid("phases", ValidationReason.REQUIRED);
         }
         List<String> parts = new ArrayList<>();

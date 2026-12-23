@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -189,8 +190,8 @@ class WriteSchemaTest {
 
     @Test
     @DisplayName("MCW-016: the kind of a batch operation is the kind of that operation: the active TEST_CASE_KIND codes "
-            + "fill the kind of test_case_save only, the kind of link, record_deliverable, test_scope and test_waiver "
-            + "names no test case kind")
+            + "fill the kind of test_case_save only, link and record_deliverable have the kinds of their tools, and the kind of "
+            + "test_scope and test_waiver has no enumeration")
     void theKindOfABatchOperationBelongsToThatOperation(McpSession session, Scenario scenario) {
         SchemaView batch = input(session, "ledger_batch");
         List<CodeRow> testCaseKinds = CodeListing.active(session, scenario.actorWith("reader", "read"), "TEST_CASE_KIND");
@@ -199,9 +200,13 @@ class WriteSchemaTest {
         assertThat(testCaseKind.allowed()).isEqualTo(CodeListing.codes(testCaseKinds));
         assertThat(testCaseKind.description()).contains(testCaseKinds.stream().map(CodeListing::line)
                 .toArray(String[]::new));
-        for (String op : List.of("link", "record_deliverable", "test_scope", "test_waiver")) {
+        Map<String, List<String>> kinds = Map.of(
+                "link", input(session, "ledger_link").properties().get("kind").allowed(),
+                "record_deliverable", input(session, "ledger_record_deliverable").properties().get("kind").allowed(),
+                "test_scope", List.of(), "test_waiver", List.of());
+        for (String op : kinds.keySet()) {
             SchemaView kind = opProperty(batch, op, "kind");
-            assertThat(kind.allowed()).as("enumeration of the kind of %s", op).isEmpty();
+            assertThat(kind.allowed()).as("enumeration of the kind of %s", op).isEqualTo(kinds.get(op));
             assertThat(String.valueOf(kind.description())).as("description of the kind of %s", op)
                     .doesNotContain(testCaseKinds.stream().map(CodeListing::line).toArray(String[]::new));
         }

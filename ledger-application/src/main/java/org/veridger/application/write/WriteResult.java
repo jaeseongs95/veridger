@@ -157,8 +157,8 @@ public sealed interface WriteResult {
     }
 
     /**
-     * A change of the test scope of an issue or a task: the selector added or taken away, the milestone whose plan it picks from,
-     * and how many cases of the head of that plan the scope holds after it.
+     * A change of the test scope of an issue or a task: the selector added or taken away, the milestone whose linked cases it picks
+     * from, and how many cases the scope holds after it.
      */
     record TestScopeResult(WriteStatus status, String projectId, String entity, String id, String milestoneId,
             String action, int selectorNo, int members, int left, long historyId, String author, String login)

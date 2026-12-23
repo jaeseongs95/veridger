@@ -46,11 +46,20 @@ class FlakyWindowQueryPlanTest {
     private static final String SHA = "c".repeat(64);
     /** An executed index scan of the results in a plan: one loop is one probe. */
     private static final Pattern RESULT_PROBES = Pattern.compile("Scan using \\w+ on test_result\\b.*\\bloops=(\\d+)\\)");
+    /** What only the statement has that finds the results from the runs, and only the one that reads those of the cases. */
+    private static final String FROM_RUNS = "r.run_id = n.id";
+    private static final String OWN_RESULTS = "u.id = o.run_id";
     private static final Pattern BUFFERS = Pattern.compile("Buffers: shared hit=(\\d+)(?: read=(\\d+))?");
 
     @Test
-    @DisplayName("flakyInWindow uses partial publish_seq DESC indexes and bounded lookups of the results without Seq Scan or Sort across 200 mixed CI and non-CI runs")
-    void flakyInWindowUsesIndexedLateralTopNWithoutSeqScanOrSort(LedgerTestContext ctx) {
+    @DisplayName("flakyInWindow uses partial publish_seq DESC indexes and bounded lookups of the results without Seq Scan or Sort across 200 mixed CI and non-CI runs, without statistics of the new rows")
+    void flakyInWindowUsesIndexedLateralTopNWithoutSeqScanOrSort() {
+        try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
+            ctx.txVoid(() -> topNOverMixedRuns(ctx));
+        }
+    }
+
+    private static void topNOverMixedRuns(LedgerTestContext ctx) {
         Project project = new Seed(ctx).project();
         String pid = project.id().value();
         String code = project.code().value();
@@ -116,20 +125,17 @@ class FlakyWindowQueryPlanTest {
                     caseIds.stream().map(id -> new Result(id, 1, TestOutcome.PASS, true, 2, 5L, null)).toList());
         });
 
-        jdbc.sql("ANALYZE test_run").update();
-        jdbc.sql("ANALYZE test_result").update();
-        jdbc.sql("ANALYZE test_case_milestone").update();
-
+        List<Object> newest = List.of(pid, msId, TestRunRepository.RECENT_RUNS, window, pid, msId);
         // Newest 5 published runs (196..200) are all CI; runs 198, 199, 200 and 197 (odd) are flaky on odd case indices.
         ctx.spy().clear();
         Map<String, Integer> allCounts = runs.flakyInWindow(pid, msId, caseIds, window, true);
         String allSql = ctx.spy().statements().stream()
-                .filter(s -> s.contains("CROSS JOIN LATERAL") && !s.contains("source <> 'CI'"))
+                .filter(s -> s.contains(FROM_RUNS) && !s.contains("source <> 'CI'"))
                 .findFirst().orElseThrow();
         assertThat(allCounts.get(caseIds.get(0))).isZero();
         assertThat(allCounts.get(caseIds.get(1))).isEqualTo(4);
 
-        List<String> allPlan = explainPlan(jdbc, allSql, pid, msId, window, caseIds);
+        List<String> allPlan = explainPlan(jdbc, allSql, newest, caseIds);
         String allPlanText = String.join("\n", allPlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) flakyInWindow(includeCi=true):\n{}", allPlanText);
         assertBoundedLateralPlan(allPlan, "includeCi=true", "ix_trun_proj_ms_pub", caseCount, window);
@@ -138,12 +144,12 @@ class FlakyWindowQueryPlanTest {
         ctx.spy().clear();
         Map<String, Integer> nonCiCounts = runs.flakyInWindow(pid, msId, caseIds, window, false);
         String nonCiSql = ctx.spy().statements().stream()
-                .filter(s -> s.contains("CROSS JOIN LATERAL") && s.contains("source <> 'CI'"))
+                .filter(s -> s.contains(FROM_RUNS) && s.contains("source <> 'CI'"))
                 .findFirst().orElseThrow();
         assertThat(nonCiCounts.get(caseIds.get(0))).isEqualTo(3);
         assertThat(nonCiCounts.get(caseIds.get(1))).isZero();
 
-        List<String> nonCiPlan = explainPlan(jdbc, nonCiSql, pid, msId, window, caseIds);
+        List<String> nonCiPlan = explainPlan(jdbc, nonCiSql, newest, caseIds);
         String nonCiPlanText = String.join("\n", nonCiPlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) flakyInWindow(includeCi=false):\n{}", nonCiPlanText);
         assertBoundedLateralPlan(nonCiPlan, "includeCi=false", "ix_trun_proj_ms_pub_nonci", caseCount, window);
@@ -190,71 +196,136 @@ class FlakyWindowQueryPlanTest {
         }
     }
 
-    @Test
-    @DisplayName("over 1,000 runs and 2,000 cases, of which 1,900 take part in one run of 50, flakyInWindow probes no case in more than the newest runs, reads only the cases without a full window from their own results, and counts right")
-    void flakyInWindowStaysBoundedForCasesThatTakePartInFewRuns(LedgerTestContext ctx) {
-        Project project = new Seed(ctx).project();
-        String pid = project.id().value();
-        String msId = "ms-flaky-many-" + UUID.randomUUID().toString().substring(0, 8);
-        TestRunRepository runs = ctx.bean(TestRunRepository.class);
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
-        int runCount = 1000;
-        int dense = 100;
-        int caseCount = 2000;
-        int window = 20;
-        List<String> ids = seedCases(ctx, project, msId, caseCount);
-        // every second run is of CI; a dense case takes part in every run, a sparse one in each fiftieth
-        ctx.txVoid(() -> {
-            jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, run_key, params_sha256, source, "
-                    + "expected_shards, state, publish_seq, pass_count, fail_count, error_count, skip_count, flaky_count, "
-                    + "created_by, created_at, published_at, version) SELECT :project || '-many-' || r, :project, :milestone, r, "
-                    + "'many-' || r, :sha, CASE WHEN MOD(r, 2) = 0 THEN 'CI' ELSE 'LOCAL' END, 1, 'PUBLISHED', r, 0, 0, 0, 0, 0, "
-                    + ":author, CAST(:at AS TIMESTAMP), CAST(:at AS TIMESTAMP), 1 FROM generate_series(1, :runs) AS r")
-                    .param("project", pid).param("milestone", msId).param("sha", SHA).param("author", Seed.ALICE.value())
-                    .param("at", UtcTime.toDb(T0)).param("runs", runCount).update();
-            jdbc.sql("INSERT INTO test_result (run_id, case_id, shard_no, outcome, flaky_flag, attempts) "
-                    + "SELECT :project || '-many-' || r, tc.id, 1, 'PASS', CASE WHEN MOD(r + tc.case_no, 3) = 0 THEN 1 ELSE 0 END, 1 "
-                    + "FROM test_case tc CROSS JOIN generate_series(1, :runs) AS r WHERE tc.project_id = :project "
-                    + "AND (tc.case_no <= :dense OR MOD(r + tc.case_no, 50) = 0)")
-                    .param("project", pid).param("runs", runCount).param("dense", dense).update();
-        });
-        jdbc.sql("ANALYZE test_run").update();
-        jdbc.sql("ANALYZE test_result").update();
-        jdbc.sql("ANALYZE test_case_milestone").update();
+    /** Which cases have a result in which run of the large test, by the number of the run and of the case. */
+    private static final int RUNS = 1000;
+    private static final int CASES = 2000;
+    /** The cases up to this one take part in every run. */
+    private static final int LAST_DENSE = 100;
+    /** The cases from there up to this one took part in every run up to {@link #LAST_OLD_RUN} and in none since. */
+    private static final int LAST_OLD = 150;
+    private static final int LAST_OLD_RUN = 900;
+    /** Each other case takes part in one run of so many. */
+    private static final int SPARSE = 50;
 
-        for (boolean includeCi : new boolean[] {true, false}) {
-            Map<String, Integer> expected = new HashMap<>();
-            for (int no = 1; no <= caseCount; no++) {
-                int found = 0;
-                int flaky = 0;
-                for (int r = runCount; r >= 1 && found < window; r--) {
-                    if ((includeCi || r % 2 == 1) && (no <= dense || (r + no) % 50 == 0)) {
-                        found++;
-                        flaky += (r + no) % 3 == 0 ? 1 : 0;
-                    }
-                }
-                if (found > 0) {
-                    expected.put(ids.get(no - 1), flaky);
+    private static boolean takesPart(int run, int no) {
+        return no <= LAST_DENSE || (no <= LAST_OLD ? run <= LAST_OLD_RUN : (run + no) % SPARSE == 0);
+    }
+
+    @Test
+    @DisplayName("over 1,000 runs and 2,000 cases of two projects, flakyInWindow looks up each case once in each of the newest runs, reads cases with few results from those and cases with a long history from the runs backwards, reads no result of the other project, and counts right, without statistics of the new rows")
+    void flakyInWindowStaysBoundedForCasesThatTakePartInFewRuns() {
+        try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
+            sparseCasesStayBounded(ctx);
+        }
+    }
+
+    private static void sparseCasesStayBounded(LedgerTestContext ctx) {
+        Seed seed = new Seed(ctx);
+        Project other = seed.project();
+        ctx.txVoid(() -> seedManyRuns(ctx, other));
+        Project project = seed.project();
+        ctx.txVoid(() -> {
+            List<String> ids = seedManyRuns(ctx, project);
+            for (boolean includeCi : new boolean[] {true, false}) {
+                assertSparseCases(ctx, project.id().value(), ids, includeCi);
+            }
+        });
+    }
+
+    /** The runs and results of {@link #takesPart} in the milestone {@code ms-<project>}: every second run is of CI. */
+    private static List<String> seedManyRuns(LedgerTestContext ctx, Project project) {
+        String pid = project.id().value();
+        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        List<String> ids = seedCases(ctx, project, "ms-" + pid, CASES);
+        jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, run_key, params_sha256, source, "
+                + "expected_shards, state, publish_seq, pass_count, fail_count, error_count, skip_count, flaky_count, "
+                + "created_by, created_at, published_at, version) SELECT :project || '-many-' || r, :project, :milestone, r, "
+                + "'many-' || r, :sha, CASE WHEN MOD(r, 2) = 0 THEN 'CI' ELSE 'LOCAL' END, 1, 'PUBLISHED', r, 0, 0, 0, 0, 0, "
+                + ":author, CAST(:at AS TIMESTAMP), CAST(:at AS TIMESTAMP), 1 FROM generate_series(1, :runs) AS r")
+                .param("project", pid).param("milestone", "ms-" + pid).param("sha", SHA).param("author", Seed.ALICE.value())
+                .param("at", UtcTime.toDb(T0)).param("runs", RUNS).update();
+        jdbc.sql("INSERT INTO test_result (run_id, case_id, shard_no, outcome, flaky_flag, attempts) "
+                + "SELECT :project || '-many-' || r, tc.id, 1, 'PASS', CASE WHEN MOD(r + tc.case_no, 3) = 0 THEN 1 ELSE 0 END, 1 "
+                + "FROM test_case tc CROSS JOIN generate_series(1, :runs) AS r WHERE tc.project_id = :project "
+                + "AND (tc.case_no <= :dense OR (tc.case_no > :dense AND tc.case_no <= :old AND r <= :oldRun) "
+                + "OR (tc.case_no > :old AND MOD(r + tc.case_no, :sparse) = 0))")
+                .param("project", pid).param("runs", RUNS).param("dense", LAST_DENSE).param("old", LAST_OLD)
+                .param("oldRun", LAST_OLD_RUN).param("sparse", SPARSE).update();
+        return ids;
+    }
+
+    private static Map<String, Integer> expectedFlaky(List<String> ids, int window, boolean includeCi) {
+        Map<String, Integer> expected = new HashMap<>();
+        for (int no = 1; no <= ids.size(); no++) {
+            int found = 0;
+            int flaky = 0;
+            for (int r = RUNS; r >= 1 && found < window; r--) {
+                if ((includeCi || r % 2 == 1) && takesPart(r, no)) {
+                    found++;
+                    flaky += (r + no) % 3 == 0 ? 1 : 0;
                 }
             }
-            ctx.spy().clear();
-
-            assertThat(runs.flakyInWindow(pid, msId, ids, window, includeCi)).isEqualTo(expected);
-
-            List<String> statements = List.copyOf(ctx.spy().statements());
-            List<String> newestRuns = statements.stream().filter(s -> s.contains("CROSS JOIN LATERAL")).toList();
-            List<String> ownResults = statements.stream().filter(s -> s.contains("PARTITION BY r.case_id")).toList();
-            assertThat(newestRuns).hasSize(caseCount / InLists.CHUNK_SIZE);
-            // each of them binds the project, the milestone and the window besides the ids
-            assertThat(ownResults.stream().mapToLong(s -> s.chars().filter(c -> c == '?').count() - 3).sum())
-                    .as("only the sparse cases are read from their own results").isEqualTo(caseCount - dense);
-            List<String> plan = explainPlan(jdbc, newestRuns.getFirst(), pid, msId, window, ids.subList(0, InLists.CHUNK_SIZE));
-            LOG.info("EXPLAIN (ANALYZE, BUFFERS) flakyInWindow over sparse cases (includeCi={}):\n{}", includeCi,
-                    String.join("\n", plan));
-            assertBoundedLateralPlan(plan, "sparse, includeCi=" + includeCi,
-                    includeCi ? "ix_trun_proj_ms_pub" : "ix_trun_proj_ms_pub_nonci", InLists.CHUNK_SIZE,
-                    TestRunRepository.RECENT_RUNS);
+            if (found > 0) {
+                expected.put(ids.get(no - 1), flaky);
+            }
         }
+        return expected;
+    }
+
+    private static void assertSparseCases(LedgerTestContext ctx, String pid, List<String> ids, boolean includeCi) {
+        int window = 20;
+        int recent = TestRunRepository.RECENT_RUNS;
+        int old = LAST_OLD - LAST_DENSE;
+        int sparse = CASES - LAST_OLD;
+        String msId = "ms-" + pid;
+        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        Map<String, Integer> expected = expectedFlaky(ids, window, includeCi);
+        ctx.spy().clear();
+        long resultsBefore = rowsRead(jdbc, "test_result");
+        long runsBefore = rowsRead(jdbc, "test_run");
+
+        assertThat(ctx.bean(TestRunRepository.class).flakyInWindow(pid, msId, ids, window, includeCi)).isEqualTo(expected);
+
+        long results = rowsRead(jdbc, "test_result") - resultsBefore;
+        long runs = rowsRead(jdbc, "test_run") - runsBefore;
+        List<String> statements = List.copyOf(ctx.spy().statements());
+        List<String> fromRuns = statements.stream().filter(s -> s.contains(FROM_RUNS)).toList();
+        List<String> ownResults = statements.stream().filter(s -> s.contains(OWN_RESULTS)).toList();
+        // the newest runs once a chunk, then the runs backwards for the cases with a long history, which are all in the first chunk
+        assertThat(fromRuns).hasSize(CASES / InLists.CHUNK_SIZE + 1);
+        // each of them binds the number of results, the project and the milestone besides the ids
+        assertThat(ownResults.stream().mapToLong(s -> s.chars().filter(c -> c == '?').count() - 3).sum())
+                .as("only the cases without a full window are read from their own results").isEqualTo(old + sparse);
+        // a dense case fills its window; an old one reads one result more than the limit and then its window; a sparse one has a
+        // result in at most two of the newest runs and then all its own
+        assertThat(results).as("rows of test_result read, includeCi=%s", includeCi).isLessThanOrEqualTo(
+                (long) LAST_DENSE * window + (long) old * (recent + 1 + window) + (long) sparse * (2 + RUNS / SPARSE));
+        // the newest runs of each case, the run of each own result, and the runs back to the last ones of the old cases
+        int walked = RUNS - LAST_OLD_RUN + window;
+        assertThat(runs).as("rows of test_run read, includeCi=%s", includeCi).isLessThanOrEqualTo(
+                (long) CASES * recent + (long) old * (recent + 1) + (long) sparse * RUNS / SPARSE + (long) old * walked);
+
+        String runIndex = includeCi ? "ix_trun_proj_ms_pub" : "ix_trun_proj_ms_pub_nonci";
+        String label = "includeCi=" + includeCi;
+        assertBoundedLateralPlan(explainPlan(jdbc, fromRuns.getFirst(), List.of(pid, msId, recent, window, pid, msId),
+                ids.subList(0, InLists.CHUNK_SIZE)), "newest runs, " + label, runIndex, InLists.CHUNK_SIZE, recent);
+        assertBoundedLateralPlan(explainPlan(jdbc, fromRuns.get(1), List.of(pid, msId, Integer.MAX_VALUE, window, pid, msId),
+                ids.subList(LAST_DENSE, LAST_OLD)), "runs backwards, " + label, runIndex, old, walked);
+
+        List<String> ownPlan = explainPlan(jdbc, ownResults.getFirst(), List.of(recent + 1, pid, msId),
+                ids.subList(LAST_DENSE, InLists.CHUNK_SIZE));
+        LOG.info("EXPLAIN (ANALYZE, BUFFERS) own results, {}:\n{}", label, String.join("\n", ownPlan));
+        assertThat(String.join("\n", ownPlan)).as("own results, %s", label).contains("ix_tres_case", "pk_test_run")
+                .doesNotContain("Seq Scan on test_result", "Seq Scan on test_run", "Sort Key:");
+        long ownRows = (long) old * (recent + 1) + (long) (InLists.CHUNK_SIZE - LAST_OLD) * RUNS / SPARSE;
+        assertThat(rootSharedBuffers(ownPlan)).as("shared buffers for %d own results, %s", ownRows, label)
+                .isLessThanOrEqualTo(ownRows * 10L);
+    }
+
+    /** The rows of the table that the current transaction has read, by an index or in the order of the table. */
+    private static long rowsRead(JdbcClient jdbc, String table) {
+        return jdbc.sql("SELECT COALESCE(idx_tup_fetch, 0) + seq_tup_read FROM pg_stat_xact_user_tables WHERE relname = ?")
+                .param(table).query(Long.class).single();
     }
 
     /** The milestone with {@code count} cases linked to it from its start, numbered from 1; returns their ids in that order. */
@@ -393,32 +464,19 @@ class FlakyWindowQueryPlanTest {
         return new Result(caseId, 1, TestOutcome.PASS, true, 2, 5L, null);
     }
 
-    private static List<String> explainPlan(JdbcClient jdbc, String sql, String project, String milestone, int window,
-            List<String> caseIds) {
-        JdbcClient.StatementSpec spec = jdbc.sql("EXPLAIN (ANALYZE, BUFFERS) " + sql);
-        int idx = 1;
-        spec = spec.param(idx++, project);
-        spec = spec.param(idx++, milestone);
-        spec = spec.param(idx++, TestRunRepository.RECENT_RUNS);
-        spec = spec.param(idx++, window);
-        spec = spec.param(idx++, project);
-        spec = spec.param(idx++, milestone);
-        for (String caseId : caseIds) {
-            spec = spec.param(idx++, caseId);
-        }
-        return spec.query((rs, _) -> rs.getString(1)).list();
+    /** The plan of {@code sql} with its parameters: the {@code leading} ones, then the ids of the cases. */
+    private static List<String> explainPlan(JdbcClient jdbc, String sql, List<Object> leading, List<String> caseIds) {
+        return jdbc.sql("EXPLAIN (ANALYZE, BUFFERS) " + sql).params(leading).params(caseIds)
+                .query((rs, _) -> rs.getString(1)).list();
     }
 
-    /**
-     * The plan probes the results by an index, for each case in at most {@code runsPerCase} runs. The flag of a run is a scalar
-     * subquery that is both selected and tested for null, which the planner evaluates once for each use.
-     */
+    /** The plan looks up the results by an index, for each case once in each of at most {@code runsPerCase} runs. */
     private static void assertBoundedLateralPlan(List<String> plan, String label, String expectedRunIndex,
             int caseCount, int runsPerCase) {
-        long maxResultProbes = 2L * caseCount * runsPerCase;
+        long maxResultProbes = (long) caseCount * runsPerCase;
         String text = String.join("\n", plan);
-        assertThat(text).as("%s must not sequentially scan test_result", label)
-                .doesNotContain("Seq Scan on test_result");
+        assertThat(text).as("%s must not sequentially scan the results or the runs", label)
+                .doesNotContain("Seq Scan on test_result", "Seq Scan on test_run");
         assertThat(text).as("%s must not sort test_result rows or spill to disk", label)
                 .doesNotContain("Sort Key:")
                 .doesNotContain("external");

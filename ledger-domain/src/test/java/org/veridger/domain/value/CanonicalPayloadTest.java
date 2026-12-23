@@ -4,6 +4,7 @@ package org.veridger.domain.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -38,5 +39,13 @@ class CanonicalPayloadTest {
                 .isNotEqualTo(CanonicalPayload.digest("x", Fields.empty().text("a", "bc")));
         assertThat(CanonicalPayload.digest("save", Fields.empty().text("id", "E2E-D-0001").text("v", "1")).hex())
                 .isEqualTo(GOLDEN);
+    }
+
+    @Test
+    @DisplayName("payloads that differ only in a lone half of a surrogate pair have different digests")
+    void loneSurrogatesAreToldApart() {
+        List<String> texts = List.of("\uD800", "\uD801", "\uDC00", "?", "\uFFFD");
+        assertThat(texts.stream().map(text -> CanonicalPayload.digest("save", Fields.empty().text("title", text))).distinct())
+                .hasSameSizeAs(texts);
     }
 }

@@ -3,6 +3,8 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.veridger.apptest.Refusals.failedWith;
 
 import java.util.List;
 import java.util.Map;
@@ -210,6 +212,28 @@ class MilestoneLockRaceTest {
                 .isEqualTo("G-1");
     }
 
+    // ---- a batch edit of a specification that moves between two other projects ----
+
+    @Test
+    @DisplayName("a batch that edits a specification while it moves between two projects answers a session without a grant there as for an id that no record has, and a session with the grants with CONCURRENT_MODIFICATION")
+    void batchEditOfAMovingSpecTellsAStrangerNothing(Scenario s) throws Exception {
+        String from = s.otherProject();
+        String to = s.otherProject();
+        s.grant(Scenario.AUTHOR, from, "spec");
+        s.grant(Scenario.AUTHOR, to, "spec");
+        String stranger = s.actorWith("spec");
+        SaveService saves = s.bean(SaveService.class);
+        Map<String, String> fields = s.specFields("moving");
+        fields.put("project_id", from);
+        String spec = saves.save(Scenario.AUTHOR, s.create("spec", s.code() + ":MOVING", fields)).id();
+
+        Throwable hidden = whileMovingSpec(s, spec, 1L, to, stranger);
+        Throwable known = whileMovingSpec(s, spec, 2L, from, Scenario.AUTHOR);
+
+        assertThat(hidden).satisfies(failedWith(LookupCode.NOT_FOUND, "spec", spec));
+        assertThat(known).satisfies(failedWith(ConflictCode.CONCURRENT_MODIFICATION, "spec", spec));
+    }
+
     // ---- a move of a task to another project against a milestone link in the project it leaves ----
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8371")
@@ -324,6 +348,23 @@ class MilestoneLockRaceTest {
         Optional<ErrorCode> outcome = move.commitAgainst(write);
         assertThat(s.criterion(criterion).projectId().value()).isEqualTo(target);
         return outcome;
+    }
+
+    /**
+     * Moves the specification to {@code target} in a transaction that stays open, starts a batch of {@code editor} that would
+     * bring it into the project of the scenario, and lets the move commit.
+     *
+     * @return what the batch failed with
+     */
+    private static Throwable whileMovingSpec(Scenario s, String spec, long version, String target, String editor)
+            throws Exception {
+        SaveService saves = s.bean(SaveService.class);
+        BatchService batch = s.bean(BatchService.class);
+        HeldTransaction<SaveResult> move = HeldTransaction.start(s.ctx(), () -> saves.save(Scenario.AUTHOR,
+                s.edit("spec", spec, version, Map.of("project_id", target))));
+        return move.commitBefore(() -> catchThrowable(() -> batch.batch(editor, Scenario.uuid(), List.of(
+                new BatchOpInput.Save("spec", Fields.of("project_id", s.projectId()), Scenario.REASON, spec,
+                        version + 1)))));
     }
 
     /** Moves the task to {@code target} in a transaction that stays open, runs {@code write}, and lets the move commit. */

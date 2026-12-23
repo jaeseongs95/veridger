@@ -57,9 +57,11 @@ import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WorkRuleWriteService;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.application.write.WriteResult.TestWaiverResult;
+import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
+import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
@@ -127,7 +129,7 @@ class HiddenRecordsTest {
     }
 
     /** One write that names a record of the project of the scenario: {@code hidden} is its id and {@code write} the write for an id. */
-    private record Attempt(String hidden, Function<String, BatchOpInput> write) {
+    private record Attempt(String hidden, Function<String, BatchOpInput> write, ErrorCode refusal) {
     }
 
     /** One kind of write, by name; {@code prepare} makes the record and says how it is written to. */
@@ -140,7 +142,12 @@ class HiddenRecordsTest {
 
     private static Named<Attempt> of(String name, Function<World, String> hidden,
             Function<World, Function<String, BatchOpInput>> write) {
-        return new Named<>(name, w -> new Attempt(hidden.apply(w), write.apply(w)));
+        return new Named<>(name, w -> new Attempt(hidden.apply(w), write.apply(w), LookupCode.NOT_FOUND));
+    }
+
+    /** A write that is wrong whatever record it names, so it is refused before any record is looked up. */
+    private static Named<Attempt> malformed(String name, Function<World, String> hidden, Function<String, BatchOpInput> write) {
+        return new Named<>(name, w -> new Attempt(hidden.apply(w), write, ValidationCode.VALIDATION_FAILED));
     }
 
     static List<Named<Attempt>> operations() {
@@ -167,7 +174,7 @@ class HiddenRecordsTest {
                         _ -> id -> move("issue", id, "VERIFIED", null)),
                 of("move a verified issue as its author", w -> w.s().verifiedIssue("hidden").id(),
                         _ -> id -> move("issue", id, "OPEN", null)),
-                of("move an issue to a state that is none", issue, _ -> id -> move("issue", id, "SOMEWHERE", null)),
+                malformed("move an issue to a state that is none", issue, id -> move("issue", id, "SOMEWHERE", null)),
                 of("merge an own issue into another", issue, w -> {
                     String own = w.ownIssue();
                     return id -> move("issue", own, "MERGED", id);
@@ -175,7 +182,7 @@ class HiddenRecordsTest {
                 of("hand in a deliverable of an issue", issue, _ -> id -> deliverable("issue", id, "code_change")),
                 of("hand in a deliverable of a specification", spec, _ -> id -> deliverable("spec", id, "code_change")),
                 of("hand in a deliverable of a task", task, _ -> id -> deliverable("task", id, "code_change")),
-                of("hand in a deliverable without a kind", task, _ -> id -> deliverable("task", id, "")),
+                malformed("hand in a deliverable without a kind", task, id -> deliverable("task", id, "")),
                 of("record an observation", issue,
                         _ -> id -> new BatchOpInput.RecordCase(id, "seen", Scenario.REASON, null, null, null, null)),
                 of("link from an issue to an own task", issue, w -> {
@@ -186,7 +193,7 @@ class HiddenRecordsTest {
                     String own = w.ownIssue();
                     return id -> link("issue_task", own, id);
                 }),
-                of("link from an issue to a task that is none", issue, _ -> id -> link("issue_task", id, "no task at all?")),
+                malformed("link from an issue to a task that is none", issue, id -> link("issue_task", id, "no task at all?")),
                 of("link from an own issue to a specification", spec, w -> {
                     String own = w.ownIssue();
                     return id -> link("issue_spec", own, id);
@@ -260,6 +267,7 @@ class HiddenRecordsTest {
 
         LedgerException hidden = refused(call, attempt.hidden());
 
+        assertThat(hidden.code()).isEqualTo(attempt.refusal());
         assertThat(hidden.details()).containsEntry("op_index", List.of("2"));
         String absent = absent(attempt.hidden());
         assertThat(text(hidden, attempt.hidden())).isEqualTo(text(refused(call, absent), absent));

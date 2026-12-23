@@ -48,4 +48,12 @@ class ActorIdTest {
         Expect.assertInvalid(() -> new ImportedActorId(null));
         assertThat(new ImportedActorId("old\tname").value()).isEqualTo("old\tname");
     }
+
+    @Test
+    @DisplayName("the length of an imported actor id counts characters: 200 outside the basic plane pass, 201 do not")
+    void anImportedActorCountsCharacters() {
+        String astral = "\uD83D\uDE00";
+        assertThat(new ImportedActorId(astral.repeat(200)).value()).isEqualTo(astral.repeat(200));
+        Expect.assertInvalid(() -> new ImportedActorId(astral.repeat(201)));
+    }
 }

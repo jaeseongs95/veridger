@@ -66,7 +66,7 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
         String resolvedDefault = type == AttributeFormat.CODE
                 ? TextRule.ATTRIBUTE_NAME.optional("default_val", defaultValue)
                 : type.normalize("default_val", TextRule.ATTRIBUTE_NAME.optional("default_val", defaultValue));
-        String resolvedShowWhen = VisibleText.hasVisibleGlyph(showWhen) ? checkedName("show_when", showWhen) : null;
+        String resolvedShowWhen = VisibleText.isBlank("show_when", showWhen) ? null : checkedName("show_when", showWhen);
         if (Objects.equals(checkedAttrName, resolvedShowWhen)) {
             throw ValidationException.invalid("show_when", ValidationReason.MUST_DIFFER_FROM, "attr_name");
         }

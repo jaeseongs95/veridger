@@ -146,7 +146,7 @@ public class TestMilestones {
     /**
      * Refuses ({@link TransitionCode#MILESTONE_NOT_ACTIVE}) when one of {@code ids} names a milestone of {@code project} that
      * no longer takes work (closed or archived): what it holds is its record, and a change through another path (a sync, a
-     * save of a case) may not rewrite it, as an unlink or a new link may not. Missing ids are left to the caller.
+     * save of a case, a decision on a waiver) may not rewrite it, as an unlink or a new link may not. Missing ids are left to the caller.
      */
     public void requireAccepting(String project, Collection<String> ids) {
         for (String id : new TreeSet<>(ids)) {
@@ -159,10 +159,9 @@ public class TestMilestones {
     }
 
     /**
-     * The milestones whose record a change of the state or the tags of one case
-     * touches, given its {@code links}: a milestone that counts the case and, when the change brings a retired case back,
-     * one that holds it disabled too. The one rule of every path that changes a case (a save and a sync); its result goes to
-     * {@link #requireAccepting}.
+     * The milestones whose record a save that changes the state or the tags of one case touches, given its {@code links}: a
+     * milestone that counts the case and, when the save brings a retired case back, one that holds it disabled too. The result
+     * goes to {@link #requireAccepting}. A sync needs no such rule: it refuses a retired case and changes no tags.
      */
     static Set<String> recordsTouched(Collection<TestCaseRepository.CaseMilestone> links, boolean reactivated) {
         return links.stream().filter(link -> reactivated || !link.disabled())

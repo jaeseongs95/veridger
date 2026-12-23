@@ -175,7 +175,7 @@ public final class TestNdjsonReader {
         if (suite == null) {
             throw fields.bad(SUITE);
         }
-        return new Header(fields.toolText(TOOL), fields.toolText(TOOL_VERSION), suite, fields.label(VARIANT), fields.line());
+        return new Header(fields.singleLine(TOOL, MAX_TOOL), fields.singleLine(TOOL_VERSION, MAX_TOOL), suite, fields.label(VARIANT), fields.line());
     }
 
     private static TestLine test(Fields fields) {
@@ -270,19 +270,6 @@ public final class TestNdjsonReader {
                 throw bad(name);
             }
             return value;
-        }
-
-        /** An optional text of the header: masked of ledger ids and refused when longer than {@link #MAX_TOOL} code points. */
-        @Nullable String toolText(String name) {
-            String value = text(name);
-            if (value == null || value.isBlank()) {
-                return null;
-            }
-            String masked = Objects.requireNonNull(TestCaseKey.withoutLedgerIds(value.strip()));
-            if (masked.codePointCount(0, masked.length()) > MAX_TOOL) {
-                throw bad(name);
-            }
-            return masked;
         }
 
         /** The name of a suite or of a variant; null when the field is not there. */

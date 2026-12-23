@@ -304,6 +304,23 @@ class OAuthKeyStoreFaultTest {
         }
     }
 
+    @Test
+    @DisplayName("a key directory whose path steps back over a directory link is OAUTH_KEY_STORAGE_UNSAFE, and no key is made on either "
+            + "side of the link")
+    void aStepBackOverALinkIsRefused() throws IOException {
+        Path outside = Files.createDirectories(temp.resolve("outside").resolve("deep"));
+        Path link = temp.resolve("link");
+        createDirectoryLink(link, outside);
+        OAuthKeyStore store = new OAuthKeyStore();
+
+        refused(() -> store.prepareOnDisk(link.resolve("..").resolve("keys")), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
+                "oauth key directory must not traverse a symbolic link");
+
+        assertThat(temp.resolve("keys")).doesNotExist();
+        assertThat(outside.resolveSibling("keys")).doesNotExist();
+        nothingSigns(store);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0972")
     @Test
     @DisplayName("an existing key file with exposed permissions or a non-regular entry named *.ed25519 is OAUTH_KEY_STORAGE_UNSAFE and nothing signs")

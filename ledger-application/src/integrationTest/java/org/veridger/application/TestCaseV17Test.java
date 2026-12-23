@@ -4,12 +4,14 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.failedWith;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,9 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.ci.CiAuthService;
+import org.veridger.application.ci.CiCaller;
+import org.veridger.application.ci.CiTokenService;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -39,6 +44,8 @@ import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.application.write.TestMilestones;
+import org.veridger.application.write.TestResultsCommand;
+import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
@@ -398,7 +405,7 @@ class TestCaseV17Test {
         }
 
         // 3. TestCaseSaveOperation validation boundaries: expected_version/state/milestone_ids/tags
-        var versionOnCreate = Expect.failure(() -> save(s, unitCase(s, 0L, null, null, null)),
+        var versionOnCreate = Expect.failure(() -> save(s, unitCase(s, 1L, null, null, null)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(versionOnCreate).path()).isEqualTo("expected_version");
 
@@ -520,6 +527,64 @@ class TestCaseV17Test {
         // a change that leaves the selector as it is (the title) is still taken
         save(s, edit(s, closedCase.id(), closedCase.version(), null, "Closed ms case, renamed", null));
         assertThat(standings.of(s.projectId(), ms2Id).get(closedCase.id())).isEqualTo(TestStanding.FAIL);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = MilestoneStatus.class, names = {"CLOSED", "ARCHIVED"})
+    @DisplayName("a closed or archived milestone refuses to let a case go, to have it retired and to take its results, alone, in a batch and from CI; its links and its summary stay")
+    void anInactiveMilestoneRefusesEveryPath(MilestoneStatus inactive, Scenario s) {
+        enable(s);
+        String ms1Id = milestoneId(s, MS1);
+        TestCaseSaveResult met = TestRuns.newCase(s, "in::met", MS1);
+        pass(s, "in::met");
+        CiCaller ci = s.bean(CiAuthService.class).authenticateBearer(s.bean(CiTokenService.class).issue(
+                new CiTokenService.IssueCommand(s.projectId(), ms1Id, "ci-runner", 7), TestOwners.OWNER).rawToken())
+                .orElseThrow();
+        s.bean(MilestoneService.class).changeStatus(s.projectId(), ms1Id, inactive, true, TestOwners.OWNER);
+        BatchService batch = s.bean(BatchService.class);
+        TestSyncService tests = s.bean(TestSyncService.class);
+        TestCaseRepository.Case before = stored(s, met.id());
+        long summary = summaryVersion(s, ms1Id);
+        List<ThrowingCallable> writes = List.of(
+                () -> TestRuns.unlink(s, "in::met", ms1Id),
+                () -> batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.Link("test_case_milestone",
+                        met.id(), ms1Id, Scenario.REASON, true))),
+                () -> save(s, change(s, met.id(), met.version(), "RETIRED", null)),
+                () -> batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestCaseSave(s.projectId(),
+                        met.id(), met.version(), null, null, null, null, null, null, null, null, null, null, null, "RETIRED",
+                        null, null, null, Scenario.REASON))),
+                () -> TestRuns.sync(s, MS1, TestRuns.tests(s, "in::met")),
+                () -> pass(s, "in::met"),
+                () -> tests.resultsAsCi(ci, new TestResultsCommand(Scenario.uuid(), s.projectId(), ms1Id, null, null, "ci",
+                        List.of(TestRuns.result(s, "in::met", "PASS")), Scenario.REASON)));
+
+        for (ThrowingCallable write : writes) {
+            assertThatThrownBy(write).satisfies(failedWith(TransitionCode.MILESTONE_NOT_ACTIVE, MS1, inactive.name()));
+        }
+
+        assertThat(stored(s, met.id())).isEqualTo(before);
+        assertThat(s.bean(TestCaseRepository.class).findMilestoneLink(s.projectId(), met.id(), ms1Id)).isPresent();
+        assertThat(summaryVersion(s, ms1Id)).isEqualTo(summary);
+    }
+
+    @Test
+    @DisplayName("results name only cases that are on in the milestone: a case that is switched off there, one without a link to it and one of another project are refused at their place, and no run is written")
+    void resultsOfACaseThatIsNotOnInTheMilestoneAreRefused(Scenario s) {
+        enable(s);
+        TestRuns.sync(s, MS1, List.of(TestRuns.test(s, "on::one", false), TestRuns.test(s, "off::two", true)));
+        String on = TestRuns.caseId(s, "on::one");
+        List<String> refused = List.of(TestRuns.caseId(s, "off::two"), TestRuns.newCase(s, "un::linked", MS2).id(),
+                TestRuns.caseOfAnotherProject(s));
+
+        for (String caseId : refused) {
+            Expect.refused(() -> s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(
+                    Scenario.uuid(), s.projectId(), null, MS1, null, "linux", List.of(
+                            new ResultInput(on, "PASS", null, null, null, null, null),
+                            new ResultInput(caseId, "PASS", null, null, null, null, null)), Scenario.REASON)),
+                    "results[1]", ValidationReason.TEST_CASE_NOT_IN_MILESTONE, caseId);
+        }
+
+        assertThat(s.testRunCountInProject()).isZero();
     }
 
     private static long summaryVersion(Scenario s, String milestoneId) {

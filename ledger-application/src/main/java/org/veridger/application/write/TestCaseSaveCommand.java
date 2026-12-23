@@ -32,8 +32,4 @@ public record TestCaseSaveCommand(String operationKey, @Nullable String projectI
         milestones = milestones == null ? null : Collections.unmodifiableList(new ArrayList<>(milestones));
         specIds = specIds == null ? null : Collections.unmodifiableList(new ArrayList<>(specIds));
     }
-
-    public boolean isCreate() {
-        return id == null || id.isBlank();
-    }
 }

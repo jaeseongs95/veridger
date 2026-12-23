@@ -4,6 +4,8 @@ package org.veridger.domain.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -22,5 +24,14 @@ class Sha256Test {
                 .isEqualTo("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
         byte[] bytes = {0, 1, 2, (byte) 0xff};
         assertThat(Sha256.ofBytes(bytes).hex()).isEqualTo(org.veridger.attestation.Sha256Hex.of(bytes));
+    }
+
+    @Test
+    @DisplayName("half of a surrogate pair that stands alone has a digest of its own: it is neither the other halves nor the characters that replace it")
+    void loneSurrogatesHaveTheirOwnDigests() {
+        List<String> texts = List.of("a\uD800", "a\uD801", "a\uDC00", "a?", "a\uFFFD", "a\uD800\uDC00", "a\uDC00\uD800");
+        assertThat(texts.stream().map(Sha256::ofText).distinct()).hasSameSizeAs(texts);
+        assertThat(Sha256.ofText("가\uD83D\uDE00")).as("a text with a form in UTF-8 keeps the digest of that form")
+                .isEqualTo(Sha256.ofBytes("가\uD83D\uDE00".getBytes(StandardCharsets.UTF_8)));
     }
 }

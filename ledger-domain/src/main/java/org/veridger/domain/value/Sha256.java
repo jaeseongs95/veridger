@@ -2,6 +2,7 @@
 
 package org.veridger.domain.value;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -29,7 +30,24 @@ public record Sha256(String hex) {
         return new Sha256(Sha256Hex.of(bytes));
     }
 
+    /**
+     * The digest of the text in UTF-8. Half of a surrogate pair that stands alone has no form there and would be replaced, the
+     * same way for every half; it counts with the three bytes of its code point, so that two texts never share a digest.
+     */
     public static Sha256 ofText(String text) {
-        return ofBytes(text.getBytes(StandardCharsets.UTF_8));
+        if (StandardCharsets.UTF_8.newEncoder().canEncode(text)) {
+            return ofBytes(text.getBytes(StandardCharsets.UTF_8));
+        }
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        text.codePoints().forEach(cp -> {
+            if (cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE) {
+                bytes.write(0xE0 | cp >> 12);
+                bytes.write(0x80 | cp >> 6 & 0x3F);
+                bytes.write(0x80 | cp & 0x3F);
+            } else {
+                bytes.writeBytes(Character.toString(cp).getBytes(StandardCharsets.UTF_8));
+            }
+        });
+        return ofBytes(bytes.toByteArray());
     }
 }

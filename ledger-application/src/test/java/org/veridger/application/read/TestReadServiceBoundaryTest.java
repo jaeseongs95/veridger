@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -52,6 +53,7 @@ import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.rule.TestWaiverKind;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.VisibleText;
 
 @VeridgerKind("UNIT")
 class TestReadServiceBoundaryTest {
@@ -356,5 +358,30 @@ class TestReadServiceBoundaryTest {
         assertThat(wPage1.truncated()).isTrue();
         View wPage2 = h.service.read(new Query("P1", "M1", null, "waivers", null, null, null, 1, wPage1.nextCursor()));
         assertThat(wPage2.waivers()).singleElement().satisfies(w -> assertThat(w.id()).isEqualTo(w2.id()));
+    }
+
+    @Test
+    @DisplayName("a filter with a control or format character is refused by name, whether it stands alone or in a text; a search text may hold line breaks")
+    void aFilterRefusesControlCharacters() {
+        Harness h = harness();
+        for (String bad : List.of("\u0000", "a\u0000b", "a\uD800b", "\u202E", "\u001F")) {
+            assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "catalog", null, bad, null, 10, null))).as(bad)
+                    .satisfies(refusal("contains", ValidationReason.CONTAINS_CONTROL_CHAR,
+                            VisibleText.codePointName(VisibleText.firstDisallowed(bad, true))));
+        }
+        TestCaseRepository.Case found = TestCases.active("ACME-TC-UNIT-0001", "P1");
+        when(h.cases.casePage("P1", containing("a\n\tb"), 0L, 11)).thenReturn(List.of(found));
+        assertThat(h.service.read(new Query("P1", null, null, "catalog", null, " a\n\tb ", null, 10, null)).cases()).hasSize(1);
+
+        assertThatThrownBy(() -> h.service.read(new Query("\t", null, null, "catalog", null, null, null, 10, null)))
+                .satisfies(refusal("project_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, null, "\t", null, null, 10, null)))
+                .satisfies(refusal("id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, "\t", "catalog", null, null, null, 10, null)))
+                .satisfies(refusal("milestone", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+        assertThatThrownBy(() -> h.service.read(catalog("\t", "P2", null, null)))
+                .satisfies(refusal("kind", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+        assertThatThrownBy(() -> h.service.read(catalog("UNIT", "P2", "\t", null)))
+                .satisfies(refusal("spec_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
     }
 }

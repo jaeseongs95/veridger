@@ -37,13 +37,13 @@ class TestResultRows {
     sealed interface Resolution {
     }
 
-    /** Every result names an active case linked to the milestone, each case once: the results in the order of their case ids. */
+    /** Every result names an active case that is on in the milestone, each case once: the results in the order of their case ids. */
     record Resolved(List<CaseResult> rows) implements Resolution {
     }
 
     /**
-     * The result at {@code index} names no case of the project, a case that is not active, or a case not linked to the
-     * milestone.
+     * The result at {@code index} names no case of the project, a case that is not active, or a case that is not linked to the
+     * milestone or is switched off there.
      */
     record NotInPlan(int index) implements Resolution {
     }
@@ -53,8 +53,8 @@ class TestResultRows {
     }
 
     /**
-     * Checks that every result of {@code reported} names a case of {@code project} that is active and linked to
-     * {@code milestoneId}. The results are checked in their order, and the first that is refused is the answer.
+     * Checks that every result of {@code reported} names a case of {@code project} that is active, linked to
+     * {@code milestoneId} and switched on there. The results are checked in their order, and the first that is refused is the answer.
      */
     Resolution resolve(String project, String milestoneId, List<CaseResult> reported) {
         List<String> ids = reported.stream().map(CaseResult::caseId).distinct().toList();
@@ -64,7 +64,8 @@ class TestResultRows {
         for (int i = 0; i < reported.size(); i++) {
             String id = reported.get(i).caseId();
             TestCaseRepository.Case found = cases.get(id);
-            if (found == null || found.state() != TestCaseState.ACTIVE || !links.containsKey(id)) {
+            TestCaseRepository.MilestoneLink link = links.get(id);
+            if (found == null || found.state() != TestCaseState.ACTIVE || link == null || link.disabled()) {
                 return new NotInPlan(i);
             }
             if (!seen.add(id)) {

@@ -93,12 +93,14 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
     private final MilestoneRepository milestones;
     private final MilestoneRefs milestoneRefs;
     private final TestCaseSpecs testCaseSpecs;
+    private final TestScopeOperation testScopes;
     private final Clock clock;
 
     public SaveOperation(WriteGate gate, ReceiptService receipts, EntityEditors editors, Rows rows,
             CodeRules codeRules, IssueRepository issues, SpecRepository specs, TaskRepository tasks,
             CriterionRepository criteria, IdAllocator ids, HistoryWriter history, Clock clock,
-            MilestoneRepository milestones, MilestoneRefs milestoneRefs, TestCaseSpecs testCaseSpecs) {
+            MilestoneRepository milestones, MilestoneRefs milestoneRefs, TestCaseSpecs testCaseSpecs,
+            TestScopeOperation testScopes) {
         super(gate, receipts, ReceiptOperation.SAVE, SaveResult.class);
         this.gate = gate;
         this.editors = editors;
@@ -113,6 +115,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         this.milestones = milestones;
         this.milestoneRefs = milestoneRefs;
         this.testCaseSpecs = testCaseSpecs;
+        this.testScopes = testScopes;
         this.clock = clock;
     }
 
@@ -223,7 +226,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 version = saved.version();
             }
             case SpecFields f -> {
-                SpecId specId = specId(project, explicitId);
+                SpecId specId = specId(ctx, project, explicitId);
                 if (f.parentId().orNull() != null) {
                     ctx.pinProject(rows, project.id());
                 }
@@ -235,7 +238,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 version = saved.version();
             }
             case TaskFields f -> {
-                TaskId taskId = taskId(project, explicitId);
+                TaskId taskId = taskId(ctx, project, explicitId);
                 Task saved = inserted(() -> tasks.save(Task.plan(taskId, f, now)), HistoryEntity.TASK,
                         project, taskId.value(), issued);
                 ctx.markCreatedTask(saved.id());
@@ -248,7 +251,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 }
                 CriterionId criterionId = CriterionId.of(explicitId);
                 criteria.findByIdKey(criterionId.key()).ifPresent(existing -> {
-                    throw duplicate(HistoryEntity.CRITERION, existing.id().value());
+                    throw taken(ctx, HistoryEntity.CRITERION, existing.projectId(), existing.id().value(), explicitId);
                 });
                 MilestoneService.Milestone target = milestoneRefs.require(project.id().value(),
                         f.milestoneId().orNull(), f.milestone().orNull());
@@ -310,7 +313,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         return candidate;
     }
 
-    private SpecId specId(Project project, @Nullable String explicit) {
+    private SpecId specId(WriteContext ctx, Project project, @Nullable String explicit) {
         if (explicit == null || explicit.isBlank()) {
             return SpecId.issue(project.code(), ids.nextSpecNo(project.code()));
         }
@@ -323,7 +326,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         candidate.numberIn(project.code()).ifPresent(number -> requireCanonical(explicit, number,
                 numberOfId -> SpecId.issue(project.code(), numberOfId).value()));
         specs.findByIdKey(candidate.key()).ifPresent(existing -> {
-            throw duplicate(HistoryEntity.SPEC, existing.id().value());
+            throw taken(ctx, HistoryEntity.SPEC, existing.projectId(), existing.id().value(), explicit);
         });
         OptionalLong explicitNumber = candidate.numberIn(project.code());
         if (explicitNumber.isPresent()) {
@@ -334,7 +337,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         return candidate;
     }
 
-    private TaskId taskId(Project project, @Nullable String explicit) {
+    private TaskId taskId(WriteContext ctx, Project project, @Nullable String explicit) {
         if (explicit == null || explicit.isBlank()) {
             return TaskId.issue(project.code(), ids.nextTaskNo(project.code()));
         }
@@ -347,7 +350,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         candidate.numberIn(project.code()).ifPresent(number -> requireCanonical(explicit, number,
                 numberOfId -> TaskId.issue(project.code(), numberOfId).value()));
         tasks.findByIdKey(candidate.key()).ifPresent(existing -> {
-            throw duplicate(HistoryEntity.TASK, existing.id().value());
+            throw taken(ctx, HistoryEntity.TASK, existing.projectId(), existing.id().value(), explicit);
         });
         OptionalLong explicitNumber = candidate.numberIn(project.code());
         if (explicitNumber.isPresent()) {
@@ -670,8 +673,12 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                     ChangeSet.empty().with("milestone", milestone.name(), null))
                     .withProject(left).unlinking(left, entity, id, milestone.id()));
         }
-        if (entity == HistoryEntity.SPEC && movedOut.project() != null) {
-            testCaseSpecs.unlinkMoved(ctx, SpecId.of(id));
+        if (movedOut.project() != null) {
+            if (entity == HistoryEntity.SPEC) {
+                testCaseSpecs.unlinkMoved(ctx, SpecId.of(id));
+            } else {
+                testScopes.endMoved(ctx, TaskId.of(id));
+            }
         }
         return new SaveResult(WriteStatus.COMMITTED, entity.token(), id, version, historyId, ctx.author().value(),
                 ctx.login());
@@ -725,6 +732,15 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         } catch (DuplicateKeyException e) {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of(entity.token() + " " + id), e);
         }
+    }
+
+    /**
+     * The refusal of an id that a record of {@code holder} has, in any case of its letters. A session that does not see that
+     * project gets back only the id as it wrote it, not how the record writes it.
+     */
+    private ConflictException taken(WriteContext ctx, HistoryEntity entity, ProjectId holder, String existing,
+            String given) {
+        return duplicate(entity, gate.sees(ctx.session(), holder) ? existing : given);
     }
 
     private static ConflictException duplicate(HistoryEntity entity, String id) {

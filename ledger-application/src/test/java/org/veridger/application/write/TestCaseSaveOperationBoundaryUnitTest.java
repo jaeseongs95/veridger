@@ -66,6 +66,7 @@ import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.ProjectCode;
@@ -295,5 +296,33 @@ class TestCaseSaveOperationBoundaryUnitTest {
                 new TestCaseSpecRepository.Link("p1", "DEMO-TC-UNIT-0002", S1.value(), "claude:a", T0)));
         specs.unlinkMoved(author(), S1);
         assertThat(historyOps(2)).containsOnly(HistoryOp.UNLINK);
+    }
+
+    /** A new case that gives a version, a state or an id where none belongs. */
+    private static TestCaseSaveCommand createWith(@Nullable String id, @Nullable Long version, String kind,
+            @Nullable String state) {
+        return new TestCaseSaveCommand("op", "p1", id, version, kind, "T", "P", null, null, null, null, null, null, null,
+                null, state, null, null, null, "r");
+    }
+
+    @Test
+    @DisplayName("a new case may give version 0, which is the same call as one without a version; another version is refused")
+    void aNewCaseMayGiveVersionZero() {
+        TestCaseSaveCommand zero = createWith(null, 0L, "UNIT", null);
+        assertThat(CanonicalPayload.digest("save", op.prepare(zero).payload()))
+                .isEqualTo(CanonicalPayload.digest("save", op.prepare(createWith(null, null, "UNIT", null)).payload()));
+        refused(createWith(null, 1L, "UNIT", null), "expected_version", ValidationReason.EXISTS_ONLY_FOR, "edit");
+
+        assertThat(op.prepare(zero).execute().apply(author()).id()).isEqualTo(CASE);
+        verify(cases).insertCases(any());
+    }
+
+    @Test
+    @DisplayName("an id, a kind or a state of a control character is refused for that character, not taken for one that was left out")
+    void aControlCharacterIsNoMissingField() {
+        refused(createWith("\t", null, "UNIT", null), "id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
+        refused(createWith(null, null, "UNIT", "\u001F"), "state", ValidationReason.CONTAINS_CONTROL_CHAR, "U+001F");
+        when(cases.findCase("p1", CASE)).thenReturn(Optional.of(withInputs("1")));
+        refused(createWith(CASE, 1L, "\t", null), "kind", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
     }
 }

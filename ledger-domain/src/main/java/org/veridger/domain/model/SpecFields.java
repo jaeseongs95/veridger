@@ -28,7 +28,7 @@ public record SpecFields(Patch<ProjectId> projectId, Patch<SpecId> parentId, Pat
     }
 
     private static @Nullable SpecId specId(@Nullable String raw) {
-        return VisibleText.hasVisibleGlyph(raw) ? SpecId.of(raw) : null;
+        return VisibleText.isBlank("parent_id", raw) ? null : SpecId.of(raw);
     }
 
     @Override

@@ -70,6 +70,7 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
+import org.veridger.domain.value.Sha256;
 
 /**
  * TRR-01 to TRR-05: the results of a run become the same rows whichever way they are sent. The same results go through the inline
@@ -89,6 +90,7 @@ class TestResultRowsTest {
     private static final String NOWHERE = "ACME-TC-UNIT-0003";
     private static final String RETIRED = "ACME-TC-UNIT-0004";
     private static final String UNLINKED = "ACME-TC-UNIT-0005";
+    private static final String SWITCHED_OFF = "ACME-TC-UNIT-0006";
     private static final String OTHER = "OTHER-TC-UNIT-0009";
 
     private static final CaseResult PASS_A = new CaseResult(A,
@@ -126,8 +128,9 @@ class TestResultRowsTest {
         // the repository answers the case of another project as no case of this one
         when(cases.casesOfProject(eq("P1"), any())).thenReturn(TestCases.byId(TestCases.active(A, "P1"),
                 TestCases.active(B, "P1"), TestCases.of(RETIRED, "P1", TestCaseState.RETIRED),
-                TestCases.active(UNLINKED, "P1")));
+                TestCases.active(UNLINKED, "P1"), TestCases.active(SWITCHED_OFF, "P1")));
         Map<String, TestCaseRepository.MilestoneLink> links = TestCases.links("P1", "M1", List.of(A, B, RETIRED));
+        links.put(SWITCHED_OFF, new TestCaseRepository.MilestoneLink("P1", SWITCHED_OFF, "M1", true, 0L, AUTHOR.value(), NOW));
         when(cases.milestoneLinksAmong(eq("P1"), eq("M1"), any())).thenReturn(links);
         when(cases.milestoneLinks("P1", "M1")).thenReturn(links);
         Project project = mock(Project.class);
@@ -205,6 +208,8 @@ class TestResultRowsTest {
                 Arguments.of("a case of another project", OTHER, IngestProblem.NOT_IN_PLAN, notInMilestone, "results[1]"),
                 Arguments.of("a retired case", RETIRED, IngestProblem.NOT_IN_PLAN, notInMilestone, "results[1]"),
                 Arguments.of("a case not linked to the milestone", UNLINKED, IngestProblem.NOT_IN_PLAN, notInMilestone,
+                        "results[1]"),
+                Arguments.of("a case switched off in the milestone", SWITCHED_OFF, IngestProblem.NOT_IN_PLAN, notInMilestone,
                         "results[1]"),
                 Arguments.of("a number of no case", NOWHERE, IngestProblem.NOT_IN_PLAN, notInMilestone, "results[1]"),
                 Arguments.of("the case of an earlier result", A, IngestProblem.KEY_TWICE, ValidationReason.LISTED_TWICE,
@@ -347,5 +352,33 @@ class TestResultRowsTest {
 
     private void refusedParts(String outcome, List<PartInput> parts, String path, ValidationReason reason, String... args) {
         refusedInline(new ResultInput(B, outcome, null, null, null, null, parts), path, reason, args);
+    }
+
+    @Test
+    @DisplayName("results sent again under the run key of a run that release 17 stored are refused as another run, since the digest is made in another way now; nothing is written")
+    void aRunOfTheEarlierDigestIsNotTheSameRun() {
+        String earlier = Sha256.ofText("environment\u0000ci\n" + A + "\u0000PASS\u00000\u00001\u00002\u0000ok\n").hex();
+        when(runs.runByKey("P1", "rk")).thenReturn(Optional.of(new TestRunRepository.Run("ACME-TR-0001", "P1", "M1", 1, "rk",
+                earlier, "ci", TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0,
+                AUTHOR.value(), NOW, NOW, 1L)));
+        assertThatThrownBy(() -> inline.prepare(new TestResultsCommand("op", "P1", "M1", null, "rk", "ci",
+                List.of(input(PASS_A)), "results of the parity test")).execute().apply(ctx()))
+                .satisfies(refusal("run_key", ValidationReason.TEST_RUN_KEY_REUSED, "ACME-TR-0001"));
+        verify(runs, never()).insertRun(any());
+        verify(runs, never()).addShard(anyString(), any(), any(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("a run key, a milestone, a case number or a variant of a control character is refused for that character, not taken for one that was left out")
+    void aControlCharacterIsNoMissingField() {
+        List<ResultInput> one = List.of(input(PASS_A));
+        assertThatThrownBy(() -> inline.prepare(new TestResultsCommand("op", "P1", "M1", null, "\t", null, one, "r")))
+                .satisfies(refusal("run_key", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+        assertThatThrownBy(() -> inline.prepare(new TestResultsCommand("op", "P1", "M1", "a\uD800", null, null, one, "r")))
+                .satisfies(refusal("milestone", ValidationReason.CONTAINS_CONTROL_CHAR, "U+D800"));
+        refusedInline(new ResultInput("\t", "PASS", null, null, null, null, null), "results[1].case_id",
+                ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
+        refusedParts("PASS", List.of(new PartInput("\t", null, "PASS", null, null, null)), "results[1].parts[0].variant",
+                ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
     }
 }

@@ -22,7 +22,7 @@ public record TestCaseKey(String value) {
 
     /** An id of the ledger anywhere in a text: an issue, defect, spec, task, decision record, verification or test id (both pre-v17 and v17 kind-coded TC IDs). */
     private static final Pattern LEDGER_ID = Pattern.compile(
-            "(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])");
+            "(?<![A-Za-z0-9])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])");
 
     public TestCaseKey(@Nullable String value) {
         if (value == null || value.isEmpty() || !Objects.equals(value, normalized(value))) {

@@ -34,7 +34,7 @@ public record TestSelector(TestSelectorMode mode, TestPatternKind kind, String p
     }
 
     /**
-     * The cases of {@code plan} that a scope of {@code selectors} holds: those that an INCLUDE selector matches and no EXCLUDE
+     * The given cases that a scope of {@code selectors} holds: those that an INCLUDE selector matches and no EXCLUDE
      * selector matches. A scope without an INCLUDE selector is empty. The patterns are looked up and not compared one by one, so a
      * scope that names each of its cases costs as much as one that names their tag.
      */

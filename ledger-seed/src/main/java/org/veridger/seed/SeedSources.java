@@ -12,8 +12,10 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * The two text files of the seed (written in {@code ledger-cli/src/seed}, packed as class path resources), checked: a bad line is
@@ -79,7 +81,7 @@ public final class SeedSources {
                 if (hasDisallowed(cell)) {
                     throw problem(file, number, "a column holds a control character");
                 }
-                if (cell.isEmpty() || hasInvisibleEdge(cell) || lacksVisibleGlyph(cell)) {
+                if (isBlankOrPadded(cell)) {
                     throw problem(file, number, "a column is empty or has white space around it");
                 }
             }
@@ -122,8 +124,7 @@ public final class SeedSources {
             if (!DEFAULT_NAME.matcher(name).matches()) {
                 throw problem(file, number, "the name must be lower case letters, digits and hyphens, a letter first");
             }
-            if (value.isEmpty() || hasDisallowed(value) || hasInvisibleEdge(value) || lacksVisibleGlyph(value)
-                    || length(value) > MAX_VALUE) {
+            if (hasDisallowed(value) || isBlankOrPadded(value) || length(value) > MAX_VALUE) {
                 throw problem(file, number, "the value is empty, has white space around it, holds a control character or is "
                         + "longer than " + MAX_VALUE);
             }
@@ -145,47 +146,14 @@ public final class SeedSources {
         return line.chars().allMatch(c -> c == ' ' || c == '\t');
     }
 
-    /** Matches the disallowed character rule of the ledger text fields without pulling in the domain module. */
+    /** Whether the text holds a character that no one-line text field of the ledger may hold. */
     private static boolean hasDisallowed(String text) {
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            int type = Character.getType(cp);
-            if (type == Character.CONTROL || type == Character.FORMAT || type == Character.SURROGATE
-                    || type == Character.UNASSIGNED || type == Character.PRIVATE_USE
-                    || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR) {
-                return true;
-            }
-            i += Character.charCount(cp);
-        }
-        return false;
+        return VisibleText.firstDisallowed(text, false) >= 0;
     }
 
-    /** Matches the invisible edge character rule of the ledger text fields (code-point safe). */
-    private static boolean isInvisibleEdge(int cp) {
-        return Character.isWhitespace(cp)
-                || Character.getType(cp) == Character.SPACE_SEPARATOR
-                || cp == 0x3164
-                || cp == 0x115F
-                || cp == 0x1160
-                || cp == 0xFFA0
-                || cp == 0x2800
-                || cp == 0x034F;
-    }
-
-    private static boolean hasInvisibleEdge(String text) {
-        return isInvisibleEdge(text.codePointAt(0)) || isInvisibleEdge(text.codePointBefore(text.length()));
-    }
-
-    private static boolean lacksVisibleGlyph(String text) {
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            int type = Character.getType(cp);
-            if (!isInvisibleEdge(cp) && type != Character.NON_SPACING_MARK && type != Character.ENCLOSING_MARK) {
-                return false;
-            }
-            i += Character.charCount(cp);
-        }
-        return true;
+    /** Whether the text shows nothing or has an invisible character at an edge, as the text fields of the ledger judge it. */
+    private static boolean isBlankOrPadded(String text) {
+        return !VisibleText.hasVisibleGlyph(text) || !Objects.equals(VisibleText.stripEdges(text), text);
     }
 
     /**

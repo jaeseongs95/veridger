@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.text.Normalizer;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -115,5 +116,15 @@ class GrantPresetTest {
             assertThat(issue.reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
             assertThat(issue.reasonArgs()).containsExactly("1", "3650");
         }
+    }
+
+    @Test
+    @DisplayName("a missing scope in the list is a refusal of the scopes, not a failure of the program")
+    void aMissingScopeIsRefused() {
+        Scope[] second = new Scope[2];
+        second[1] = Scope.READ;
+        assertThat(Expect.invalid(() -> new GrantPreset("p", "name", null, Arrays.asList(second), null, 1L, T0, T0)))
+                .isInstanceOfSatisfying(ValidationException.class, failure -> assertThat(failure.issues())
+                        .containsExactly(new ValidationIssue("scopes", ValidationReason.REQUIRED, List.of())));
     }
 }
