@@ -18,6 +18,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.schema.LedgerSchemaGuardConfiguration;
@@ -35,12 +37,13 @@ import org.veridger.testing.database.TestSchemaServices;
  * web import) does not start on a schema that has a pending (unapplied) file or a FAILED row, and the refused start writes
  * nothing to the old schema: the history and the tables are what they were.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class SchemaGuardRefusalTest {
 
     private static final Instant T0 = Instant.parse("2026-11-05T10:00:00Z");
-    private static final String ONE = "CREATE TABLE t_one (id INTEGER NOT NULL, note VARCHAR(50), "
-            + "CONSTRAINT pk_t_one PRIMARY KEY (id));\n";
+    private static final String ONE = "CREATE TABLE code_revision (id INTEGER NOT NULL, revision BIGINT NOT NULL, "
+            + "CONSTRAINT pk_code_revision PRIMARY KEY (id));\n";
     private static final String TWO = "CREATE TABLE t_two (id INTEGER NOT NULL, CONSTRAINT pk_t_two PRIMARY KEY (id));\n";
     private static final String THREE = "CREATE TABLE t_three (id INTEGER NOT NULL, "
             + "CONSTRAINT pk_t_three PRIMARY KEY (id));\n";
@@ -69,7 +72,7 @@ class SchemaGuardRefusalTest {
     }
 
     private SchemaMigrator migrator(Path dir) {
-        return TestSchemaServices.migrator(pool, new SchemaProperties(dir.toUri().toString(), true, null), clock);
+        return TestSchemaServices.migrator(pool, new SchemaProperties(dir.toUri().toString(), true, schema), clock);
     }
 
     private List<Row> history() {
@@ -78,7 +81,7 @@ class SchemaGuardRefusalTest {
 
     private List<String> tables() {
         return JdbcClient.create(pool).sql("SELECT table_name FROM information_schema.tables WHERE table_schema = :schema "
-                + "ORDER BY table_name").param("schema", schema).query(String.class).list();
+                + "ORDER BY table_name").param("schema", schema).query((rs, _) -> rs.getString(1)).list();
     }
 
     /** Starts the application on the schema files of {@code dir}; the cases expect the start to fail. */
@@ -86,12 +89,13 @@ class SchemaGuardRefusalTest {
         SchemaFiles.startGuard(pool, clock, dir);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0100")
     @DisplayName("SCH-010: a pending file makes the start fail with SCHEMA_PENDING naming the version and the file, and the old schema has no new table, no new history row and no changed row")
     @Test
     void sch010_pendingFileRefusesTheStartAndWritesNothing() {
         Path two = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO));
         migrator(two).migrate();
-        JdbcClient.create(pool).sql("INSERT INTO t_one (id, note) VALUES (1, 'kept')").update();
+        JdbcClient.create(pool).sql("INSERT INTO code_revision (id, revision) VALUES (1, 42)").update();
         List<Row> historyBefore = history();
         List<String> tablesBefore = tables();
         Path three = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", THREE));
@@ -101,11 +105,12 @@ class SchemaGuardRefusalTest {
 
         assertThat(history()).isEqualTo(historyBefore);
         assertThat(tables()).isEqualTo(tablesBefore).doesNotContain("t_three");
-        assertThat(JdbcClient.create(pool).sql("SELECT note FROM t_one WHERE id = 1").query(String.class).single())
-                .isEqualTo("kept");
-        assertThat(JdbcClient.create(pool).sql("SELECT COUNT(*) FROM t_one").query(Integer.class).single()).isEqualTo(1);
+        assertThat(JdbcClient.create(pool).sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).single())
+                .isEqualTo(42L);
+        assertThat(JdbcClient.create(pool).sql("SELECT COUNT(*) FROM code_revision").query(Integer.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0099")
     @DisplayName("SCH-010: a FAILED row makes the start fail with SCHEMA_RECORDED_FAILED; the refused start changes neither the history nor the tables")
     @Test
     void sch010_failedRowRefusesTheStartAndWritesNothing() {

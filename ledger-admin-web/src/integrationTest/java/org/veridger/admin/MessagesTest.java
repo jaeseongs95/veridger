@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
@@ -52,9 +53,12 @@ import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.rule.TestWaiverKind;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.rule.VerificationGap;
@@ -64,16 +68,25 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-047: every sentence the owner sees comes from the message bundles, in Korean or English by the one locale resolver
  * of the application; a language that is not supported shows the English text.
  */
+@VeridgerKind("INT")
 @AdminTest
 class MessagesTest {
 
     private static final Path TEMPLATES = Path.of("src", "main", "resources", "templates");
     private static final Pattern KEY = Pattern.compile("#\\{([A-Za-z][A-Za-z0-9.]*)[}(]");
+    private static final Path MAIN = Path.of("src", "main");
+    private static final Path VENDOR = MAIN.resolve(Path.of("resources", "static", "js", "vendor"));
+    /** A dotted name in a source, as a whole key may be written there. */
+    private static final Pattern NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_-]+)+");
+    /** A quoted text that ends with a dot: the prefix a key is built from ({@code 'issue.status.' + status}). */
+    private static final Pattern PREFIX = Pattern.compile("['\"]([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)*\\.)['\"]");
 
     @Autowired
     private MockMvc mvc;
@@ -84,6 +97,7 @@ class MessagesTest {
         return bundle;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7745")
     @Test
     @DisplayName("ADM-047: the Korean and the English bundle have the same keys")
     void bundlesHaveTheSameKeys() throws IOException {
@@ -93,6 +107,7 @@ class MessagesTest {
         assertThat(korean).isEqualTo(english);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7746")
     @Test
     @DisplayName("ADM-047: every message key a template names, also the ones made from an enum, is in both bundles; "
             + "no template has a sentence that is not a key")
@@ -202,6 +217,9 @@ class MessagesTest {
         }
         names.add("tests.caseState.ACTIVE");
         names.add("tests.caseState.RETIRED");
+        for (TestTagState state : TestTagState.values()) {
+            names.add("tests.tagState." + state);
+        }
         for (String legacyPlanState : List.of("STAGING", "PUBLISHED", "HELD", "ABANDONED")) {
             names.add("tests.planState." + legacyPlanState);
         }
@@ -226,6 +244,13 @@ class MessagesTest {
         for (TestWaiverState state : TestWaiverState.values()) {
             names.add("tests.waiverState." + state);
         }
+        // the selectors of a test scope on the tests card of a record
+        for (TestSelectorMode mode : TestSelectorMode.values()) {
+            names.add("testsCard.selector.mode." + mode);
+        }
+        for (TestPatternKind kind : TestPatternKind.values()) {
+            names.add("testsCard.selector.kind." + kind);
+        }
         List<String> missing = new ArrayList<>();
         for (String file : List.of("admin.properties", "admin_ko.properties")) {
             Properties bundle = bundle(file);
@@ -233,19 +258,42 @@ class MessagesTest {
                     .forEach(key -> missing.add(file + ": " + key));
         }
         assertThat(missing).isEmpty();
-
-        // Guard against known retired v16 orphan keys re-entering the message bundles.
-        List<String> retiredOrphans = List.of("tests.review.hint", "testsCard.status.noPlan",
-                "tests.change.ADDED", "tests.change.REMOVED", "tests.change.RENAMED_FROM",
-                "tests.change.RENAMED_TO", "tests.change.DISABLED", "tests.change.ENABLED");
-        for (String file : List.of("admin.properties", "admin_ko.properties")) {
-            Properties bundle = bundle(file);
-            for (String retired : retiredOrphans) {
-                assertThat(bundle.containsKey(retired)).as(file + " must not keep orphan key " + retired).isFalse();
-            }
-        }
     }
 
+    @Test
+    @DisplayName("ADM-047: every key of the bundles is used: a template, a script or a class of the console names it, or "
+            + "names a prefix that it builds the key from")
+    void noKeyOfTheBundlesIsAnOrphan() throws IOException {
+        Set<String> named = new HashSet<>();
+        Set<String> prefixes = new TreeSet<>();
+        try (Stream<Path> files = Files.walk(MAIN)) {
+            for (Path file : files.filter(MessagesTest::isSource).toList()) {
+                String source = Files.readString(file, StandardCharsets.UTF_8);
+                NAME.matcher(source).results().forEach(found -> named.add(found.group()));
+                PREFIX.matcher(source).results().forEach(found -> prefixes.add(found.group(1)));
+            }
+        }
+        assertThat(named).as("names read from the sources").isNotEmpty();
+
+        List<String> orphans = new ArrayList<>();
+        for (String file : List.of("admin.properties", "admin_ko.properties")) {
+            for (String key : new TreeSet<>(bundle(file).stringPropertyNames())) {
+                if (!named.contains(key) && prefixes.stream().noneMatch(key::startsWith)) {
+                    orphans.add(file + ": " + key);
+                }
+            }
+        }
+        assertThat(orphans).isEmpty();
+    }
+
+    /** A template, a script of the console (not a vendored one) or a class of the main sources. */
+    private static boolean isSource(Path file) {
+        String name = file.getFileName().toString();
+        return Files.isRegularFile(file) && !file.startsWith(VENDOR)
+                && (name.endsWith(".java") || name.endsWith(".html") || name.endsWith(".js"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7747")
     @Test
     @DisplayName("No template combines th:replace with th:if or th:unless on the same element")
     void noTemplateCombinesThReplaceWithConditionalOnSameElement() throws IOException {
@@ -267,6 +315,7 @@ class MessagesTest {
         assertThat(violations).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7748")
     @ParameterizedTest
     @ValueSource(strings = {"ko", "ko-KR,ko;q=0.9,en;q=0.5", "en-US,en;q=0.9", "fr-FR,fr;q=0.9", "de"})
     @DisplayName("ADM-047: the language of the page and of the problem follows Accept-Language; any other language is English")
@@ -280,7 +329,7 @@ class MessagesTest {
                 .header(HttpHeaders.ACCEPT_LANGUAGE, acceptLanguage)).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.detail").value(korean ? "인증이 필요합니다." : "Authentication is required."));
 
-        // the login page has no token form any more: it offers the passkey and the one-time code (the sign-in text per language)
+        // the login page no longer has a token form: it offers the passkey and the one-time code (the sign-in text per language)
         assertThat(page).contains(korean ? "패스키로 로그인" : "Sign in with a passkey")
                 .contains(korean ? "<html lang=\"ko\">" : "<html lang=\"en\">");
         assertThat(page).doesNotContain(korean ? "Sign in with a passkey" : "패스키로 로그인");

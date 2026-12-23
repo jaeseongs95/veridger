@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.veridger.files.FileLocks;
@@ -67,7 +68,7 @@ final class FakeTicker implements Ticker {
         try {
             while (true) {
                 if (tryLock(channel)) {
-                    return channel::close;
+                    return channel;
                 }
                 if (waited >= millis) {
                     channel.close();
@@ -78,7 +79,7 @@ final class FakeTicker implements Ticker {
                 waited += step;
                 // the real wait leaves a holder on another thread of the test its time: a short look in real time
                 if (Waits.until(HOLDER_LOOK, () -> tryLock(channel))) {
-                    return channel::close;
+                    return channel;
                 }
             }
         } catch (InterruptedException interrupted) {
@@ -101,7 +102,7 @@ final class FakeTicker implements Ticker {
         List<Runnable> due = new ArrayList<>();
         synchronized (this) {
             now += millis * NANOS_PER_MILLI;
-            scheduled.sort((a, b) -> Long.compare(a.atNanos(), b.atNanos()));
+            scheduled.sort(Comparator.comparingLong(Scheduled::atNanos));
             while (!scheduled.isEmpty() && scheduled.getFirst().atNanos() - now <= 0) {
                 due.add(scheduled.removeFirst().action());
             }

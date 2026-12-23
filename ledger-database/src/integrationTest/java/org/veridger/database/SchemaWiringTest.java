@@ -4,7 +4,6 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.zaxxer.hikari.HikariDataSource;
 import java.time.Clock;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
@@ -26,7 +25,10 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * SCH-031: the schema services are components found by the scan of their configuration (not {@code @Bean} methods), and
@@ -34,20 +36,24 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * on demand, the web applications import the guard and refuse to start on a schema that is not up to date. Tested with the
  * Spring Boot {@code ApplicationContextRunner} on the PostgreSQL of the test PC (a schema of its own per test).
  */
+@VeridgerKind("INT")
 class SchemaWiringTest {
 
     private static ApplicationContextRunner runner(DataSource pool, Class<?> configuration) {
+        String schema = JdbcClient.create(pool).sql("SELECT current_schema()").query(String.class).single();
         return new ApplicationContextRunner().withUserConfiguration(configuration)
                 // the pool belongs to the test, which runs several contexts on it: a context must not close it with itself
                 .withBean(DataSource.class, () -> pool, definition -> definition.setDestroyMethodName(""))
-                // the JdbcClient and the transaction manager are the ones Spring Boot makes for an application
+                // the JdbcClient, the JdbcTemplate and the transaction manager are the ones Spring Boot makes for an application
                 .withBean(JdbcClient.class, () -> JdbcClient.create(pool))
+                .withBean(JdbcTemplate.class, () -> new JdbcTemplate(pool))
                 .withConfiguration(AutoConfigurations.of(DataSourceTransactionManagerAutoConfiguration.class,
                         TransactionAutoConfiguration.class))
                 .withBean(Clock.class, Clock::systemUTC)
-                .withPropertyValues("ledger.schema.require-utc=false");
+                .withPropertyValues("ledger.schema.name=" + schema, "ledger.schema.require-utc=false");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0110")
     @Test
     @DisplayName("SCH-031 / TXD-011 / RUN-029 the schema configuration makes the four services and no guard")
     void theServicesAreComponentsAndThereIsNoGuard() {
@@ -67,6 +73,7 @@ class SchemaWiringTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0111")
     @Test
     @DisplayName("SCH-031 the guard configuration adds the guard: it stops the start on a database that was never migrated (SCHEMA_HISTORY_MISSING) and lets an up-to-date schema start")
     void theGuardStopsOrLetsTheApplicationStart() {

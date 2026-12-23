@@ -28,9 +28,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
@@ -74,8 +77,8 @@ public final class TestDatabases {
     private final Object lock = new Object();
     /** Set by {@link #shutDown} under {@link #lock}: the copies are dropped and the pool is closed. */
     private boolean closed;
-    private HikariDataSource admin;
-    private String template;
+    private @Nullable HikariDataSource admin;
+    private @Nullable String template;
     private final Map<Integer, String> versionTemplates = new HashMap<>();
     private boolean hookInstalled;
 
@@ -125,39 +128,42 @@ public final class TestDatabases {
     }
 
     private ClonedDatabase copyOf(String source) {
-        String name = newName();
-        open.add(name);
-        try {
-            execute("CREATE DATABASE " + name + " TEMPLATE " + source + copyStrategy());
-            restrictConnect(name);
-        } catch (RuntimeException e) {
-            open.remove(name);
-            throw e;
-        }
-        return new ClonedDatabase(this, name, SCHEMA);
+        return new ClonedDatabase(this, make(name -> createDatabaseFromTemplate(name, source)), SCHEMA);
     }
 
     /** A database of its own without any table (no schema of the product): for the tests of the migration itself. */
     public ClonedDatabase newEmptyDatabase() {
+        return new ClonedDatabase(this, make(this::createEmptyDatabase), null);
+    }
+
+    /** Makes a database under a new name with {@code create} and returns the name; a failure leaves no database behind. */
+    private String make(Consumer<String> create) {
         String name = newName();
         open.add(name);
         try {
-            execute("CREATE DATABASE " + name + " TEMPLATE template0" + localeOfBase());
+            create.accept(name);
             restrictConnect(name);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException failure) {
+            try {
+                dropDatabase(name);
+            } catch (RuntimeException dropFailure) {
+                failure.addSuppressed(dropFailure);
+            }
             open.remove(name);
-            throw e;
+            throw failure;
         }
-        return new ClonedDatabase(this, name, null);
+        return name;
     }
 
     /** The name of the template of the schema files on the class path (built when it is missing). */
     public String template() {
         synchronized (lock) {
-            if (template == null) {
-                template = ensureTemplate(settings.baseDatabase() + "_tpl_" + schemaDigest(), Integer.MAX_VALUE);
+            String current = template;
+            if (current == null) {
+                current = ensureTemplate(settings.baseDatabase() + "_tpl_" + schemaDigest(), Integer.MAX_VALUE);
+                template = current;
             }
-            return template;
+            return current;
         }
     }
 
@@ -172,8 +178,38 @@ public final class TestDatabases {
      * from its template, and a new database lets every account connect.
      */
     private void restrictConnect(String name) {
-        execute("REVOKE CONNECT, TEMPORARY ON DATABASE " + name + " FROM PUBLIC");
-        execute("GRANT CONNECT ON DATABASE " + name + " TO " + settings.appUser());
+        String database = requirePlainDatabaseName(name);
+        String grantee = settings.appUser().toLowerCase(java.util.Locale.ROOT);
+        try (Connection connection = admin().getConnection()) {
+            // the pool puts the auto-commit mode back when the connection is returned
+            connection.setAutoCommit(false);
+            try {
+                setLocalConfig(connection, "ledger.database", database);
+                setLocalConfig(connection, "ledger.grantee", grantee);
+                try (PreparedStatement statement = connection.prepareStatement("""
+                        DO $$
+                        BEGIN
+                          EXECUTE format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', current_setting('ledger.database'));
+                          EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I',
+                            current_setting('ledger.database'), current_setting('ledger.grantee'));
+                        END
+                        $$
+                        """)) {
+                    statement.execute();
+                }
+                connection.commit();
+            } catch (SQLException | RuntimeException failure) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                }
+                throw failure;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("the test database refused to restrict connect privileges on " + database + ": "
+                    + Pools.reasonOf(e), e);
+        }
     }
 
     /**
@@ -196,9 +232,14 @@ public final class TestDatabases {
      */
     private void dropDatabase(String name) {
         try {
-            execute("DROP DATABASE IF EXISTS " + name);
+            dropDatabaseIfExists(name, false);
         } catch (IllegalStateException first) {
-            execute("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)");
+            try {
+                dropDatabaseIfExists(name, true);
+            } catch (IllegalStateException forced) {
+                forced.addSuppressed(first);
+                throw forced;
+            }
         }
     }
 
@@ -212,24 +253,14 @@ public final class TestDatabases {
     private String ensureTemplate(String name, int last) {
         String build = buildName(name);
         try (Connection connection = admin().getConnection()) {
-            long key = lockKey(name);
-            try (PreparedStatement acquire = connection.prepareStatement("SELECT pg_advisory_lock(?)")) {
-                acquire.setLong(1, key);
-                acquire.execute();
-            }
-            try {
+            try (AdvisoryLock _ = AdvisoryLock.acquire(connection, lockKey(name))) {
                 if (!databaseExists(connection, name)) {
                     long started = System.nanoTime();
                     dropDatabase(build);
-                    execute("CREATE DATABASE " + build + " TEMPLATE template0" + localeOfBase());
+                    createEmptyDatabase(build);
                     migrate(build, last);
-                    execute("ALTER DATABASE " + build + " RENAME TO " + name);
+                    renameDatabase(build, name);
                     LOG.info("built the test template database {} in {} ms", name, (System.nanoTime() - started) / 1_000_000);
-                }
-            } finally {
-                try (PreparedStatement release = connection.prepareStatement("SELECT pg_advisory_unlock(?)")) {
-                    release.setLong(1, key);
-                    release.execute();
                 }
             }
         } catch (SQLException e) {
@@ -256,25 +287,31 @@ public final class TestDatabases {
                         new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, SCHEMA), Clock.systemUTC()).migrate();
                 return;
             }
-            Path directory = Files.createTempDirectory("ledger-schema-v" + last + "-");
-            try {
+            try (SchemaFolder folder = new SchemaFolder(Files.createTempDirectory("ledger-schema-v" + last + "-"))) {
                 for (MigrationFile file : shippedFiles()) {
                     if (file.version() <= last) {
-                        Files.writeString(directory.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
+                        Files.writeString(folder.directory().resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
                     }
                 }
                 SchemaServices.migrator(new SchemaDataSource(pool, SCHEMA),
-                        new SchemaProperties(directory.toUri().toString(), true, SCHEMA), Clock.systemUTC()).migrate();
-            } finally {
-                try (var files = Files.list(directory)) {
-                    for (Path file : files.toList()) {
-                        Files.delete(file);
-                    }
-                }
-                Files.delete(directory);
+                        new SchemaProperties(folder.directory().toUri().toString(), true, SCHEMA), Clock.systemUTC()).migrate();
             }
         } catch (IOException e) {
             throw new UncheckedIOException("the schema files up to V" + last + " cannot be copied for the template", e);
+        }
+    }
+
+    /** The folder of a part of the schema files; closing it removes it with its files. */
+    private record SchemaFolder(Path directory) implements AutoCloseable {
+
+        @Override
+        public void close() throws IOException {
+            try (Stream<Path> files = Files.list(directory)) {
+                for (Path file : files.toList()) {
+                    Files.delete(file);
+                }
+            }
+            Files.delete(directory);
         }
     }
 
@@ -341,7 +378,7 @@ public final class TestDatabases {
                 + " FROM pg_database WHERE datname = current_database()";
         try (Connection connection = admin().getConnection(); Statement statement = connection.createStatement();
                 ResultSet row = statement.executeQuery(sql)) {
-            row.next();
+            AdvisoryLock.requireRow(row);
             StringBuilder clause = new StringBuilder(" ENCODING ").append(literal(row.getString(1)));
             String provider = row.getString(4);
             String locale = row.getString(5);
@@ -364,7 +401,7 @@ public final class TestDatabases {
     private int serverVersion() {
         try (Connection connection = admin().getConnection(); Statement statement = connection.createStatement();
                 ResultSet row = statement.executeQuery("SHOW server_version_num")) {
-            row.next();
+            AdvisoryLock.requireRow(row);
             return Integer.parseInt(row.getString(1));
         } catch (SQLException e) {
             throw new IllegalStateException("cannot read the version of the test PostgreSQL instance: " + Pools.reasonOf(e), e);
@@ -388,13 +425,18 @@ public final class TestDatabases {
      */
     private DataSource admin() {
         synchronized (lock) {
-            if (admin == null) {
-                admin = Pools.open(settings, settings.baseDatabase(), settings.user(), settings.ownerPassword().orElse(null),
+            HikariDataSource pool = admin;
+            if (closed) {
+                throw new IllegalStateException("the test databases are closed");
+            }
+            if (pool == null) {
+                pool = Pools.open(settings, settings.baseDatabase(), settings.user(), settings.ownerPassword().orElse(null),
                         ADMIN_POOL_SIZE, DatabaseSettings.USER_PROPERTY);
+                admin = pool;
                 installHook();
                 sweep(LEFTOVER_AGE);
             }
-            return admin;
+            return pool;
         }
     }
 
@@ -454,32 +496,197 @@ public final class TestDatabases {
     private boolean dropUnderLock(Connection connection, String name) throws SQLException {
         String templateName = name.replace("_tpb_", "_tpl_").replaceFirst("_tpw(\\d+)_", "_tpv$1_");
         long key = lockKey(templateName);
-        try (PreparedStatement acquire = connection.prepareStatement("SELECT pg_try_advisory_lock(?)")) {
-            acquire.setLong(1, key);
-            try (ResultSet got = acquire.executeQuery()) {
-                got.next();
-                if (!got.getBoolean(1)) {
-                    return false;
-                }
-            }
+        if (!AdvisoryLock.isAcquiredAtOnce(connection, key)) {
+            return false;
         }
-        try {
+        try (AdvisoryLock _ = new AdvisoryLock(connection, key)) {
             dropDatabase(name);
             return true;
-        } finally {
-            try (PreparedStatement release = connection.prepareStatement("SELECT pg_advisory_unlock(?)")) {
-                release.setLong(1, key);
-                release.execute();
+        }
+    }
+
+    private static String requirePlainDatabaseName(String name) {
+        if (!DatabaseSettings.PLAIN_NAME.matcher(name).matches()) {
+            throw new IllegalArgumentException("not a plain database name: " + name);
+        }
+        return name;
+    }
+
+    private static void setLocalConfig(Connection connection, String key, String value) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT set_config(?, ?, true)")) {
+            statement.setString(1, key);
+            statement.setString(2, value);
+            statement.execute();
+        }
+    }
+
+    /** Opens the owner pool on the base database (and verifies it with a constant probe query). */
+    void openAdminPool() {
+        try (Connection connection = admin().getConnection();
+                PreparedStatement statement = connection.prepareStatement("SELECT 1")) {
+            statement.execute();
+        } catch (SQLException e) {
+            throw new IllegalStateException("the test database refused the readiness probe: " + Pools.reasonOf(e), e);
+        }
+    }
+
+    /** Isolated leftover databases used by sweep tests without exposing raw DDL helpers. */
+    final class SweepFixture implements AutoCloseable {
+
+        private final TestDatabases isolated;
+        private final String baseName;
+        private final String oldCopy;
+        private final String youngCopy;
+        private final String otherTemplate;
+        private final String currentTemplate;
+
+        private SweepFixture(TestDatabases isolated, String baseName, String oldCopy, String youngCopy,
+                String otherTemplate, String currentTemplate) {
+            this.isolated = isolated;
+            this.baseName = baseName;
+            this.oldCopy = oldCopy;
+            this.youngCopy = youngCopy;
+            this.otherTemplate = otherTemplate;
+            this.currentTemplate = currentTemplate;
+        }
+
+        TestDatabases isolated() {
+            return isolated;
+        }
+
+        String oldCopy() {
+            return oldCopy;
+        }
+
+        String youngCopy() {
+            return youngCopy;
+        }
+
+        String otherTemplate() {
+            return otherTemplate;
+        }
+
+        String currentTemplate() {
+            return currentTemplate;
+        }
+
+        /** Closes the pool of the isolated databases and drops every database of the fixture, also when one of them fails. */
+        @Override
+        public void close() {
+            isolated.shutDown();
+            RuntimeException failure = null;
+            for (String name : List.of(oldCopy, youngCopy, otherTemplate, currentTemplate, baseName)) {
+                try {
+                    dropDatabase(name);
+                } catch (RuntimeException e) {
+                    if (failure == null) {
+                        failure = e;
+                    } else {
+                        failure.addSuppressed(e);
+                    }
+                }
+            }
+            if (failure != null) {
+                throw failure;
             }
         }
     }
 
-    /** Runs one statement with the owner account on the base database. */
-    void execute(String sql) {
+    /** Creates an isolated sweep fixture prefix and leftover databases for {@link #sweep(Duration)} tests. */
+    SweepFixture createSweepFixture(Duration oldAge) {
+        String baseName = settings.baseDatabase() + "_swp_"
+                + java.util.UUID.randomUUID().toString().substring(0, 8);
+        DatabaseSettings isolatedSettings = new DatabaseSettings(settings.urlOf(baseName), settings.user(),
+                settings.appUser(), settings.ownerPasswordFile(), settings.appPasswordFile());
+        TestDatabases isolated = new TestDatabases(isolatedSettings);
+        String stamp = LocalDateTime.now(ZoneOffset.UTC).minus(oldAge).format(STAMP);
+        String youngStamp = LocalDateTime.now(ZoneOffset.UTC).format(STAMP);
+        String oldCopy = baseName + "_c" + stamp + "_0badc0de";
+        String youngCopy = baseName + "_c" + youngStamp + "_12345678";
+        String otherTemplate = baseName + "_tpl_000000000000";
+        String currentTemplate = baseName + "_tpl_" + schemaDigest();
+        SweepFixture fixture = new SweepFixture(isolated, baseName, oldCopy, youngCopy, otherTemplate, currentTemplate);
+        try {
+            createDatabase(baseName);
+            // Open the isolated admin pool before seeding leftovers so its first-use sweep does not drop them early.
+            isolated.openAdminPool();
+            createDatabase(oldCopy);
+            createDatabase(youngCopy);
+            createDatabase(otherTemplate);
+            createDatabase(currentTemplate);
+            return fixture;
+        } catch (RuntimeException failure) {
+            try {
+                fixture.close();
+            } catch (RuntimeException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
+            throw failure;
+        }
+    }
+
+    /** Creates an empty stale version template database for sweep tests and returns its name. */
+    String createStaleVersionTemplate(int version) {
+        String stale = settings.baseDatabase() + "_tpv" + version + "_000000000000";
+        createDatabase(stale);
+        return stale;
+    }
+
+    /** Creates a database whose name matches {@link DatabaseSettings#PLAIN_NAME}. */
+    private void createDatabase(String name) {
+        String database = requirePlainDatabaseName(name);
+        try (Connection connection = admin().getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("CREATE DATABASE " + database);
+        } catch (SQLException e) {
+            throw new IllegalStateException("the test database refused to create database " + database + ": "
+                    + Pools.reasonOf(e), e);
+        }
+    }
+
+    private void createDatabaseFromTemplate(String name, String source) {
+        String database = requirePlainDatabaseName(name);
+        String template = requirePlainDatabaseName(source);
+        // Compute before borrowing a connection so serverVersion() never borrows a second slot from ADMIN_POOL_SIZE (2).
+        String strategy = copyStrategy();
+        try (Connection connection = admin().getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("CREATE DATABASE " + database + " TEMPLATE " + template + strategy);
+        } catch (SQLException e) {
+            throw new IllegalStateException("the test database refused to create database " + database + " from template "
+                    + template + ": " + Pools.reasonOf(e), e);
+        }
+    }
+
+    private void createEmptyDatabase(String name) {
+        String database = requirePlainDatabaseName(name);
+        // Compute before borrowing a connection so serverVersion() never borrows a second slot from ADMIN_POOL_SIZE (2).
+        String locale = localeOfBase();
+        try (Connection connection = admin().getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("CREATE DATABASE " + database + " TEMPLATE template0" + locale);
+        } catch (SQLException e) {
+            throw new IllegalStateException("the test database refused to create empty database " + database + ": "
+                    + Pools.reasonOf(e), e);
+        }
+    }
+
+    private void renameDatabase(String currentName, String newName) {
+        String current = requirePlainDatabaseName(currentName);
+        String target = requirePlainDatabaseName(newName);
+        try (Connection connection = admin().getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("ALTER DATABASE " + current + " RENAME TO " + target);
+        } catch (SQLException e) {
+            throw new IllegalStateException("the test database refused to rename database " + current + " to " + target + ": "
+                    + Pools.reasonOf(e), e);
+        }
+    }
+
+    /** Drops a database if it exists, optionally forcing connected sessions closed. */
+    private void dropDatabaseIfExists(String name, boolean force) {
+        String database = requirePlainDatabaseName(name);
+        String sql = force ? "DROP DATABASE IF EXISTS " + database + " WITH (FORCE)" : "DROP DATABASE IF EXISTS " + database;
         try (Connection connection = admin().getConnection(); Statement statement = connection.createStatement()) {
             statement.execute(sql);
         } catch (SQLException e) {
-            throw new IllegalStateException("the test database refused a statement of the test support: " + sql + ": "
+            throw new IllegalStateException("the test database refused to drop database " + database + ": "
                     + Pools.reasonOf(e), e);
         }
     }
@@ -496,10 +703,12 @@ public final class TestDatabases {
         }
     }
 
-    /** Drops the copies that are still there, then closes the pool: one hook, so the order is fixed. */
+    /** Drops the copies that are still there, then closes the pool: one hook, so the order is fixed. Done once. */
     private void shutDown() {
         synchronized (lock) {
-            closed = true;
+            if (closed) {
+                return;
+            }
             for (String name : List.copyOf(open)) {
                 try {
                     dropDatabase(name);
@@ -510,6 +719,7 @@ public final class TestDatabases {
             if (admin != null) {
                 admin.close();
             }
+            closed = true;
         }
     }
 }

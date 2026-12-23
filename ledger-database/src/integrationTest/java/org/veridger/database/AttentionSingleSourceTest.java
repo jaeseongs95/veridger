@@ -15,25 +15,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AttentionQueryRepository;
-import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.DeliverableRepository;
-import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueQueryRepository;
 import org.veridger.database.repository.IssueQueryRepository.Filter;
 import org.veridger.database.repository.IssueQueryRepository.Order;
-import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.IssueSummary;
 import org.veridger.database.support.LedgerDataJdbcTest;
-import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
-import org.veridger.domain.model.Deliverable;
-import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.AttentionKind;
-import org.veridger.domain.rule.DeliverableTarget;
-import org.veridger.domain.rule.IssueStatus;
-import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.MaxRows;
 
@@ -41,30 +33,26 @@ import org.veridger.domain.value.MaxRows;
  * REPO-062 (attention, one text): the attention list, the filters of the entity lists and the counts are made from the one
  * {@code AttentionSql}, so a kind means the same thing in all of them. The sources say it, and the rows of the database show it.
  */
+@VeridgerKind("INT")
 @LedgerDataJdbcTest
 class AttentionSingleSourceTest {
 
     private static final Path REPOSITORIES = Path.of("src", "main", "java", "org", "veridger", "database",
             "repository");
 
-    /** Pieces of the meaning of the six kinds: they are written in {@code AttentionSql} and nowhere else. */
-    private static final List<String> MEANINGS = List.of("status IN ('RESOLVED', 'VERIFIED')", "FROM deliverable x",
-            "state = 'UNKNOWN'", "status = 'OPEN' AND owner_actor_id IS NULL", "status = 'COMPLETED'");
+    /**
+     * Pieces of the meaning of the six kinds: they are written in {@code AttentionSql} and nowhere else. The states are
+     * bound parameters, so the pieces are the Java text that names them.
+     */
+    private static final List<String> MEANINGS = List.of("text(IssueStatus.RESOLVED, IssueStatus.VERIFIED)",
+            "FROM deliverable x", "text(TaskState.UNKNOWN)", "text(IssueStatus.OPEN) + \" AND owner_actor_id IS NULL",
+            "text(SpecStatus.COMPLETED)");
 
     @Autowired
     private ApplicationContext context;
 
     @Autowired
     private IssueQueryRepository queries;
-
-    @Autowired
-    private IssueRepository issues;
-
-    @Autowired
-    private DeliverableRepository deliverables;
-
-    @Autowired
-    private IdAllocator ids;
 
     @Autowired
     private AttentionQueryRepository attention;
@@ -80,13 +68,14 @@ class AttentionSingleSourceTest {
         return Files.readString(REPOSITORIES.resolve(file));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0310")
     @Test
     @DisplayName("REPO-062: the attention list and its counts, the issue list, the spec list and the task list read the meaning of a kind from AttentionSql, and none of the repositories writes it a second time")
     void repo062_theKindsAreWrittenOnce() throws IOException {
         assertThat(source("AttentionQueryRepository.java")).contains("AttentionSql.branch(", "AttentionSql.countLimited(");
-        assertThat(source("IssueQueryRepository.java")).contains("AttentionSql.condition(filter.attention(), HistoryEntity.ISSUE)");
-        assertThat(source("SpecQueryRepository.java")).contains("AttentionSql.condition(filter.attention(), HistoryEntity.SPEC)");
-        assertThat(source("TaskQueryRepository.java")).contains("AttentionSql.condition(filter.attention(), HistoryEntity.TASK)");
+        assertThat(source("IssueQueryRepository.java")).contains("AttentionSql.condition(attention, HistoryEntity.ISSUE)");
+        assertThat(source("SpecQueryRepository.java")).contains("AttentionSql.condition(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED, HistoryEntity.SPEC)");
+        assertThat(source("TaskQueryRepository.java")).contains("AttentionSql.condition(attention, HistoryEntity.TASK)");
 
         List<String> writtenTwice = new ArrayList<>();
         try (Stream<Path> files = Files.list(REPOSITORIES)) {
@@ -108,21 +97,15 @@ class AttentionSingleSourceTest {
         for (String meaning : MEANINGS) {
             assertThat(text).contains(meaning);
         }
-        assertThat(text).contains("state = 'COMPLETED'");
+        assertThat(text).contains("text(TaskState.COMPLETED)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0311")
     @Test
     @DisplayName("REPO-062: for each issue kind the filter of the issue list, the items of the attention list and the count are the same rows")
     void repo062_listFilterAndCountAgree() {
         Project project = seed.project();
-        Issue openWithDeliverable = seed.issue(project, 1, "open with deliverable", LedgerTestContext.START);
-        Issue openNoOwner = seed.issue(project, 2, "open no owner", LedgerTestContext.START);
-        Issue resolvedNoDeliverable = LedgerTestContext.as(Seed.ALICE, () -> issues.save(
-                seed.issue(project, 3, "resolved", LedgerTestContext.START)
-                        .transitioned(IssueStatus.RESOLVED, null, LedgerTestContext.START)));
-        deliverables.insert(Deliverable.record(ids.next(Counter.DELIVERABLE), DeliverableTarget.ISSUE,
-                openWithDeliverable.id().value(), CodeValue.of("CODE_PATCH"), "d".repeat(40), null, "a deliverable",
-                null, null, null, null, Seed.ALICE, LedgerTestContext.START));
+        Seed.AttentionIssues seeded = seed.attentionIssues(project);
         var counts = attention.counts(project.id(), 10);
 
         for (AttentionKind kind : List.of(AttentionKind.OPEN_WITH_DELIVERABLE,
@@ -137,11 +120,13 @@ class AttentionSingleSourceTest {
             assertThat(counts.get(kind).atLeast()).isFalse();
         }
         assertThat(attention.page(project.id(), AttentionKind.OPEN_WITH_DELIVERABLE, MaxRows.DEFAULT, null).rows())
-                .extracting(AttentionQueryRepository.Item::id).containsExactly(openWithDeliverable.id().value());
+                .extracting(AttentionQueryRepository.Item::id).containsExactly(seeded.openWithDeliverable().id().value());
         assertThat(attention.page(project.id(), AttentionKind.OPEN_NO_OWNER, MaxRows.DEFAULT, null).rows())
                 .extracting(AttentionQueryRepository.Item::id)
-                .containsExactlyInAnyOrder(openWithDeliverable.id().value(), openNoOwner.id().value());
+                .containsExactlyInAnyOrder(seeded.openWithDeliverable().id().value(),
+                        seeded.openWithoutDeliverable().id().value());
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, MaxRows.DEFAULT, null)
-                .rows()).extracting(AttentionQueryRepository.Item::id).containsExactly(resolvedNoDeliverable.id().value());
+                .rows()).extracting(AttentionQueryRepository.Item::id)
+                .containsExactly(seeded.resolvedWithoutDeliverable().id().value());
     }
 }

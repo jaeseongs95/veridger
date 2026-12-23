@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -59,7 +60,7 @@ public class OAuthAuthCodeRepository {
     public Optional<OAuthAuthCode> findByHandoffHash(String handoffHash) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_auth_code WHERE handoff_hash = :hash")
                 .param("hash", handoffHash)
-                .query((rs, n) -> readRow(rs))
+                .query((rs, _) -> readRow(rs))
                 .optional();
     }
 
@@ -82,7 +83,7 @@ public class OAuthAuthCodeRepository {
     public Optional<OAuthAuthCode> findByCodeHash(String codeHash) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_auth_code WHERE code_hash = :hash")
                 .param("hash", codeHash)
-                .query((rs, n) -> readRow(rs))
+                .query((rs, _) -> readRow(rs))
                 .optional();
     }
 
@@ -109,7 +110,7 @@ public class OAuthAuthCodeRepository {
         List<Long> ids = jdbc.sql(selectSql)
                 .param("cutoff", UtcTime.toDb(cutoff))
                 .param("row_count", batchSize)
-                .query(Long.class)
+                .query((rs, _) -> rs.getLong(1))
                 .list();
         if (ids.isEmpty()) {
             return 0;
@@ -136,10 +137,10 @@ public class OAuthAuthCodeRepository {
                 rs.getString("code_challenge"),
                 rs.getString("resource_uri"),
                 rs.getString("granted_scopes"),
-                UtcTime.read(rs, "issued_at"),
-                UtcTime.read(rs, "handoff_expires_at"),
+                Objects.requireNonNull(UtcTime.read(rs, "issued_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "handoff_expires_at")),
                 UtcTime.read(rs, "handed_off_at"),
-                UtcTime.read(rs, "expires_at"),
+                Objects.requireNonNull(UtcTime.read(rs, "expires_at")),
                 UtcTime.read(rs, "consumed_at"),
                 rs.getString("family_id"));
     }

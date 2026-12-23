@@ -4,14 +4,16 @@ package org.veridger.cli.deploy;
 
 import java.nio.file.Path;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
+import org.veridger.database.schema.SchemaProperties;
 
 /**
  * The plain forms a deployment value may have, as the regular expressions of the Jakarta constraints of
- * {@link DeployParameters}. The values are written into unit files, XML and YAML settings, where a space, a quote, a newline,
- * {@code $} (a Spring placeholder), {@code %} (a systemd specifier) or {@code <} would change what the file means, so each value
- * is restricted to the plain characters it needs. Nothing is quoted or escaped to make a value pass.
+ * {@link DeployParameters}. The values are written into unit files, XML and YAML settings. A space, a quote, a newline,
+ * {@code $} (a Spring placeholder), {@code %} (a systemd specifier) or {@code <} would change what such a file means, so each
+ * value is restricted to the plain characters it needs. Nothing is quoted or escaped to make a value pass.
  */
 public final class DeployForms {
 
@@ -22,7 +24,7 @@ public final class DeployForms {
     static final int MAX_URL = 600;
 
     /**
-     * The characters of a name in a path, written out so that no other character gets in: the letters, the combining marks and
+     * One character of a name in a path, written out so that no other character gets in: the letters, the combining marks and
      * the digits of Unicode (a folder of Korean letters, {@code café}), and {@code . _ + - ( )}. A parenthesis is plain in every
      * file that a path is written to (an XML text, a single-quoted YAML scalar, a systemd {@code ExecStart} word, a word of the
      * command line of a Windows service, a quoted word of {@code cmd.exe}); controls, format characters (a zero width space, the
@@ -31,14 +33,14 @@ public final class DeployForms {
      * refused. The one platform that allows a space ({@code Program Files}) adds it for the Java runtime only
      * ({@link WindowsPlatform}).
      */
-    static final String NAME_CHARACTERS = "\\p{L}\\p{M}\\p{N}._+()-";
+    static final String NAME_CHARACTER = "[\\p{L}\\p{M}\\p{N}._+()-]";
 
     /**
-     * A path segment of plain characters ({@link #NAME_CHARACTERS}); {@code .} and {@code ..} are no segment (they would
+     * A path segment of plain characters ({@link #NAME_CHARACTER}); {@code .} and {@code ..} are no segment (they would
      * leave the directory). The form of a whole path, with its slashes and its drive, is the platform's that writes it
      * ({@link ServicePlatform}); this is what the platforms share.
      */
-    static final String SEGMENT = "(?!\\.{1,2}(?:/|$))[" + NAME_CHARACTERS + "]+";
+    static final String SEGMENT = "(?!\\.{1,2}(?:/|$))" + NAME_CHARACTER + "+";
     static final String HOST = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*+";
     /**
      * The characters of a URI without quotes, backslash, {@code $}, braces and white space, and no password word anywhere:
@@ -48,10 +50,10 @@ public final class DeployForms {
     /**
      * The name of an instance becomes a system user, unit and service names, directory names and a file name, so it is a short
      * plain word: lower-case letters, digits and hyphens, a letter first, a letter or digit last, at most 23 characters (the
-     * user name of a Linux system is at most 32 and the admin service adds {@code -admin}).
+     * username of a Linux system is at most 32 and the admin service adds {@code -admin}).
      */
     static final String NAME = "[a-z](?:[a-z0-9-]{0,21}[a-z0-9])?";
-    static final String SCHEMA ="[a-z][a-z0-9_]{0,29}";
+    static final String SCHEMA = SchemaProperties.NAME_PATTERN;
 
     private DeployForms() {
     }
@@ -61,7 +63,7 @@ public final class DeployForms {
      * The one place of the rule; the migration tool (which depends on the classes of this module) asks it for its own options of the
      * same name.
      */
-    public static boolean isHostName(String value) {
+    public static boolean isHostName(@Nullable String value) {
         return value != null && value.length() <= MAX_HOST && Pattern.matches(HOST, value);
     }
 
@@ -70,7 +72,7 @@ public final class DeployForms {
      *
      * @throws UsageException INVALID_DEPLOY_VALUE naming the option, never the value
      */
-    public static String requireName(String value, String option) {
+    public static String requireName(@Nullable String value, String option) {
         if (value == null || !Pattern.matches(NAME, value) || value.endsWith("-admin")) {
             throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, option);
         }
@@ -78,7 +80,7 @@ public final class DeployForms {
     }
 
     /** Whether the value has the form and is not longer than a path may be. */
-    public static boolean isPath(String value, String form) {
+    public static boolean isPath(@Nullable String value, String form) {
         return value != null && value.length() <= MAX_PATH && Pattern.matches(form, value);
     }
 
@@ -104,7 +106,7 @@ public final class DeployForms {
      *
      * @throws UsageException INVALID_DEPLOY_VALUE naming the option, never the value
      */
-    public static String requirePath(String value, String form, String option) {
+    public static String requirePath(@Nullable String value, String form, String option) {
         if (!isPath(value, form)) {
             throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, option);
         }

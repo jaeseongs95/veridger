@@ -18,9 +18,9 @@ import java.util.logging.Logger;
 /**
  * The PostgreSQL driver with a count of its loads: the class of the jar that {@link CountingDriverJar} makes, never made from
  * the test class path. The loader of the product makes a new class loader for every load and creates the driver in it, so each
- * creation of this class is one load. It counts itself in a system property named by the key that its jar holds (one key per
- * jar, so tests that run at the same time do not count each other), with the place it was loaded from (the private copy of the
- * load). A jar whose key says so refuses to be made after it counted: a load that fails after the jar was read.
+ * creation of this class is one load. It counts itself in a system property named by the key that its jar holds. There is one key
+ * per jar, so tests that run at the same time do not count each other. The property also holds the place it was loaded from (the
+ * private copy of the load). A jar whose key says so refuses to be made after it counted: a load that fails after the jar was read.
  *
  * <p>It uses only classes of the JDK and of its own jar, which holds the PostgreSQL driver it hands every call to.
  */

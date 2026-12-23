@@ -19,8 +19,6 @@ public interface CriterionRepository extends Repository<Criterion, CriterionId>,
 
     Optional<Criterion> findById(CriterionId id);
 
-    boolean existsById(CriterionId id);
-
     Optional<Criterion> findByIdKey(String key);
 
     List<Criterion> findByIdIn(Collection<CriterionId> ids);

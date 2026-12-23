@@ -16,12 +16,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * SET-005, SET-101 and SET-102: the seed that {@link SeedBundle} reads from its two text files, from a folder and from the class
  * path, checked by {@link SeedSources}. The class path of a read is a class loader of the test over a temporary folder, with no
  * parent, so it holds the two files and nothing else.
  */
+@VeridgerKind("UNIT")
 class SeedBundleTest {
 
     private static final String CATEGORIES = """
@@ -44,12 +46,12 @@ class SeedBundleTest {
     Path directory;
 
     private Path sources(String defaults) throws IOException {
-        return sources(directory.resolve("sources"), CATEGORIES, defaults);
+        return sources(directory.resolve("sources"), defaults);
     }
 
-    private static Path sources(Path folder, String categories, String defaults) throws IOException {
+    private static Path sources(Path folder, String defaults) throws IOException {
         Files.createDirectories(folder);
-        Files.writeString(folder.resolve(SeedSources.CATEGORIES), categories, StandardCharsets.UTF_8);
+        Files.writeString(folder.resolve(SeedSources.CATEGORIES), CATEGORIES, StandardCharsets.UTF_8);
         Files.writeString(folder.resolve(SeedSources.DEFAULTS_FILE), defaults, StandardCharsets.UTF_8);
         return folder;
     }
@@ -57,7 +59,7 @@ class SeedBundleTest {
     /** A class path root that holds the two files below {@link SeedBundle#RESOURCE_DIRECTORY}. */
     private Path classPathRoot() throws IOException {
         Path root = directory.resolve("classes");
-        sources(root.resolve(SeedBundle.RESOURCE_DIRECTORY), CATEGORIES, DEFAULTS);
+        sources(root.resolve(SeedBundle.RESOURCE_DIRECTORY), DEFAULTS);
         return root;
     }
 
@@ -66,7 +68,7 @@ class SeedBundleTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedBuilderTest.buildAndReadBack()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2658")
     @DisplayName("SET-005 the seed reads as its files say: the codes in their sort order, the defaults, the digest of the codes; a "
             + "default that is not there is refused by name")
     void theSeedReadsAsItsFilesSay() throws IOException {
@@ -105,7 +107,7 @@ class SeedBundleTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedBuilderTest.badCategoryFile(String, String, String)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2659")
     @DisplayName("SET-005 a bad category file is refused with the file and the line, on the first question")
     void aBadCategoryFileIsRefused() throws IOException {
         Path sources = sources(DEFAULTS);
@@ -118,7 +120,7 @@ class SeedBundleTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedBuilderTest.badDefaultsFile(String, String, String)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2657")
     @DisplayName("SET-005 a bad defaults file is refused with the file and the line, and no code is given either")
     void aBadDefaultsFileIsRefused() throws IOException {
         SeedBundle bundle = SeedBundle.ofDirectory(sources("instance-name=demo\ninstance name=other\n"));
@@ -129,7 +131,7 @@ class SeedBundleTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedBuilderTest.missingFiles()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2654")
     @DisplayName("SET-005 a missing file and a missing folder stop with a message that names the file")
     void missingFilesAreNamed() throws IOException {
         Path sources = sources(DEFAULTS);
@@ -144,7 +146,7 @@ class SeedBundleTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedBundlePackagedTest.packagedLoadsFromClassLoaderAndHandlesMissingDefault(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2670")
     @DisplayName("SET-101 the packaged seed is read from the resources of the class path, with nothing else on it: no database "
             + "driver and no temporary file")
     void thePackagedSeedIsReadFromTheClassPath() throws IOException {
@@ -161,7 +163,7 @@ class SeedBundleTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedBundlePackagedTest.failurePathsThrowClearExceptions(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2669")
     @DisplayName("SET-102 a seed that is not on the class path, one file of it that is missing and a resource that is not UTF-8 "
             + "text fail with a message that names the resource")
     void failuresSayWhatIsMissing() throws IOException {

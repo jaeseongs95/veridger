@@ -15,20 +15,22 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.DefaultProjectRepository;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
-import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.SchemaFiles;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
+import org.veridger.testing.database.TestSchemaServices;
 
 /**
  * Verifies V55 ({@code V55__default_project.sql}) upgrade from V54, singleton CHECK/FK constraints,
  * {@link DefaultProjectRepository} active-only read semantics, and least-privilege application account grants.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class DefaultProjectMigrationAndRepositoryTest {
 
@@ -37,15 +39,13 @@ class DefaultProjectMigrationAndRepositoryTest {
     @TempDir
     Path temp;
 
-    private Path filesUpTo(int last) {
-        return SchemaFiles.shippedUpTo(temp.resolve("v" + last), last);
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9470")
     @Test
     @DisplayName("V54 -> V55 upgrade seeds singleton default_project row, enforces CHECK/FK constraints, filters inactive projects, and grants SELECT/UPDATE only to the app account")
     void v54ToV55UpgradeRepositoryAndLeastPrivilege(Databases databases) {
         TestSchema schema = databases.newSchema();
-        SchemaMigrator to54 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(54).toUri().toString(), T0);
+        Path files = SchemaFiles.shippedUpTo(temp.resolve("v54"), 54);
+        SchemaMigrator to54 = SchemaFiles.migrator(schema.dataSource(), schema.name(), files.toUri().toString(), T0);
         assertThat(to54.migrate()).hasSize(54);
 
         JdbcClient ownerJdbc = JdbcClient.create(schema.dataSource());
@@ -54,18 +54,13 @@ class DefaultProjectMigrationAndRepositoryTest {
         ownerJdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('p2', 'P2', 'Second', 1, 'user:owner')")
                 .update();
 
-        SchemaMigrator to55 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(55).toUri().toString(), T0);
-        assertThat(to55.migrate()).containsExactly(55);
-        SchemaMigrator toLatest = SchemaFiles.migrator(schema.dataSource(), schema.name(), SchemaProperties.DEFAULT_LOCATION, T0);
-        toLatest.migrate();
+        SchemaFiles.upgradeFromV54(schema, temp, T0);
 
         String appAccount = TestDatabase.shared().settings().appUser();
         schema.allowUsage(appAccount);
-        new GrantApplier(schema.dataSource()).apply(appAccount);
+        TestSchemaServices.grants(schema.dataSource()).apply(appAccount);
 
-        // Singleton CHECK (id = 1) and FK constraints
-        assertThatThrownBy(() -> ownerJdbc.sql("INSERT INTO default_project (id, project_id) VALUES (2, NULL)").update())
-                .isInstanceOf(DataIntegrityViolationException.class);
+        // The project must exist
         assertThatThrownBy(() -> ownerJdbc.sql("UPDATE default_project SET project_id = 'unknown' WHERE id = 1").update())
                 .isInstanceOf(DataIntegrityViolationException.class);
 

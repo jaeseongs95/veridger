@@ -8,7 +8,9 @@ import java.security.PublicKey;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.McpCallerResolver.Proof;
 import org.veridger.attestation.AttestationClaims;
 import org.veridger.attestation.AttestationException;
@@ -45,9 +47,9 @@ public class SignedAttestationVerifier implements AttestationVerifier {
 
     /**
      * The public key of an Ed25519 key pair that is generated when the verifier is made (JDK {@code KeyPairGenerator},
-     * https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/security/KeyPairGenerator.html) and whose private
+     * <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/security/KeyPairGenerator.html">Javadoc</a>) and whose private
      * key is dropped at once, so nobody can sign for it. It is a real curve point, so a check against it costs what a
-     * check against a registered key costs. A token whose key id is not live is checked against it ({@link #provenKey});
+     * check against a registered key costs. A token whose key id is not live is checked against it ({@link #requireProven});
      * the result of that check is never used for anything but the time it takes.
      */
     private final String dummyPublicKey;
@@ -80,7 +82,7 @@ public class SignedAttestationVerifier implements AttestationVerifier {
     }
 
     @Override
-    public Proof prove(String presented, ToolCall call, String operationKey) {
+    public Proof prove(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
         return check(presented, call, operationKey);
     }
 
@@ -93,13 +95,14 @@ public class SignedAttestationVerifier implements AttestationVerifier {
      * ({@code ATTESTATION_SIGNATURE_INVALID}).
      */
     @Override
-    public AuthorId verifyForWrite(String presented, ToolCall call, String operationKey) {
+    public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
         return check(presented, call, operationKey).requireAuthor();
     }
 
-    private Proof check(String presented, ToolCall call, String operationKey) {
+    private Proof check(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
         requireTokenForm(presented);
-        if (!looksLikeToken(presented)) {
+        Objects.requireNonNull(presented);
+        if (isNoToken(presented)) {
             // not a token and not a bare author (requireTokenForm refused that): a malformed author
             return new Proof.MalformedAuthor(presented);
         }
@@ -115,7 +118,7 @@ public class SignedAttestationVerifier implements AttestationVerifier {
             return new Proof.MalformedAuthor(claims.author());
         }
         AuthorId author = AuthorId.of(claims.author());
-        provenKey(token);
+        requireProven(token);
         verifyBinding(claims, call, operationKey);
         verifyWindow(claims);
         return new Proof.Proven(author);
@@ -126,25 +129,25 @@ public class SignedAttestationVerifier implements AttestationVerifier {
      * versions before the host key (ATTESTATION_UNSIGNED); nothing at all, or blank, is HOST_ATTESTATION_REQUIRED. Any other
      * value that is not a token has a malformed author, which the caller decides.
      */
-    private static void requireTokenForm(String presented) {
+    private static void requireTokenForm(@Nullable String presented) {
         if (presented == null || presented.isBlank()) {
             throw new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of());
         }
-        if (!looksLikeToken(presented) && AuthorId.matches(presented)) {
+        if (isNoToken(presented) && AuthorId.matches(presented)) {
             throw new TrustException(TrustCode.ATTESTATION_UNSIGNED, List.of());
         }
     }
 
     /**
-     * Whether the text is meant as a token: its first part, up to the first dot, is a version prefix, and no colon comes
-     * before that dot (an author holds dots in its session id, after its colon). A token of another format generation
+     * Whether the text is not meant as a token. A text is meant as one when its first part, up to the first dot, is a version
+     * prefix, and no colon comes before that dot (an author holds dots in its session id, after its colon). A token of another format generation
      * ({@code ala4} and older) is refused as {@link TrustCode#CLIENT_VERSION_UNSUPPORTED}; any other prefix is meant as a
      * token too, and refused as {@link TrustCode#ATTESTATION_MALFORMED} by the parse.
      */
-    private static boolean looksLikeToken(String presented) {
+    private static boolean isNoToken(String presented) {
         int dot = presented.indexOf('.');
         int colon = presented.indexOf(':');
-        return dot > 0 && (colon < 0 || dot < colon);
+        return dot <= 0 || (colon >= 0 && colon < dot);
     }
 
     /**
@@ -174,12 +177,12 @@ public class SignedAttestationVerifier implements AttestationVerifier {
     }
 
     /**
-     * The live host key that the token names, once the signature is proven under it; every other outcome is one answer. A
+     * Proves the signature of the token under the live host key that it names; every other outcome is one answer. A
      * key id that is not live (never registered, or revoked) is answered after the same work as one that is: the signature
      * is checked against {@link #dummyPublicKey}, a valid key made at start that nobody can sign for, so the time of the
      * answer does not tell a caller which keys are registered (the answer itself is already one for all cases).
      */
-    private HostKey provenKey(AttestationToken token) {
+    private void requireProven(AttestationToken token) {
         Optional<HostKey> registered = keys.findLiveByFingerprint(token.claims().keyId());
         String keyText = registered.map(HostKey::publicKey).orElse(dummyPublicKey);
         try {
@@ -193,18 +196,18 @@ public class SignedAttestationVerifier implements AttestationVerifier {
             throw new TrustException(TrustCode.ATTESTATION_SIGNATURE_INVALID, List.of(), Map.of(), failure);
         }
         // an empty registration is not reachable (nobody can sign for the dummy key); the answer would be the same if it were
-        return registered.orElseThrow(() -> {
+        if (registered.isEmpty()) {
             LOG.warn("attestation of {} verified under the dummy key and is refused: no live host key {}",
                     token.claims().author(), token.claims().keyId());
-            return signatureInvalid();
-        });
+            throw signatureInvalid();
+        }
     }
 
     private static TrustException signatureInvalid() {
         return new TrustException(TrustCode.ATTESTATION_SIGNATURE_INVALID, List.of());
     }
 
-    private static void verifyBinding(AttestationClaims claims, ToolCall call, String operationKey) {
+    private static void verifyBinding(AttestationClaims claims, ToolCall call, @Nullable String operationKey) {
         call.firstMismatch(claims, operationKey).ifPresent(field -> {
             throw mismatch(field.token());
         });

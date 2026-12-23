@@ -51,7 +51,7 @@ export function startNavigation() {
     if (!alerts) { return; }
     clearNavError();
     const banner = document.createElement("div");
-    banner.className = "alert alert-danger nav-error-banner";
+    banner.className = "alert alert-danger";
     banner.setAttribute("role", "alert");
     banner.dataset.spaNavError = "";
 
@@ -60,13 +60,14 @@ export function startNavigation() {
     banner.appendChild(msg);
 
     const actions = document.createElement("div");
-    actions.className = "nav-error-actions";
+    actions.dataset.spaNavErrorActions = "";
 
     const retryBtn = document.createElement("button");
     retryBtn.type = "button";
     retryBtn.className = "secondary btn-sm";
     retryBtn.textContent = status.dataset.retry || "Retry";
     retryBtn.addEventListener("click", () => {
+      if (refusedWhileWriting()) { return; }
       clearNavError();
       void navigate(url, { entry });
     });
@@ -119,17 +120,17 @@ export function startNavigation() {
     document.dispatchEvent(new Event("veridger:page"));
   }
 
-  // Whether node a comes before node b in the document: b is inside a, or starts after the end of a.
-  function precedes(a, b) {
-    if (a.contains(b)) { return a !== b; }
+  // Whether the node "first" comes before the node "second" in the document: "second" is inside "first" or starts after it.
+  function precedes(first, second) {
+    if (first.contains(second)) { return first !== second; }
     const range = document.createRange();
-    range.selectNode(a);
-    return range.comparePoint(b, 0) > 0;
+    range.selectNode(first);
+    return range.comparePoint(second, 0) > 0;
   }
 
-  // What a sent form came back with, where the page shows it: the first input the server marked as wrong (with the result
-  // that describes it), or else the result of the form (data-form-result). None while a dialog shows the form again; what
-  // a dialog holds is the dialog's to show.
+  // What a form came back with after it was sent, where the page shows it: the first input the server marked as wrong (with
+  // the result that describes it), or else the result of the form (data-form-result). None while a dialog shows the form
+  // again; what a dialog holds is the dialog's to show.
   function formOutcome(main) {
     if (main.querySelector("dialog[open]")) { return undefined; }
     const onPage = (selector) => [...main.querySelectorAll(selector)].find((element) => !element.closest("dialog"));
@@ -146,8 +147,8 @@ export function startNavigation() {
     return result ? { focus: result, shown: [result] } : undefined;
   }
 
-  // Brings what the form came back with into view from the top of the page (from its first part, below the sticky bar,
-  // when it does not fit there) and puts the keyboard focus on the input to correct or on the result.
+  // Brings what the form came back with into view from the top of the page, or from its first part, below the sticky bar,
+  // when it does not fit there. The keyboard focus goes to the input to correct or to the result.
   function showOutcome(outcome) {
     window.scrollTo(0, 0);
     const [first] = outcome.shown;
@@ -186,7 +187,7 @@ export function startNavigation() {
     return false;
   }
 
-  // The result of a sent form that kept the scroll position is also told in a toast, which the next page removes.
+  // The result of a form that kept the scroll position is also told in a toast, which the next page removes.
   function announceResult() {
     const results = [...document.querySelectorAll(".global-alerts .alert-success[role='status']")];
     if (results.length === 0) { return; }
@@ -198,6 +199,57 @@ export function startNavigation() {
     resultToasts.clear();
   });
 
+  // Whether a form that changes something is still being sent. A link, a form, the retry or the back button used meanwhile
+  // is refused, since it would abort that request: the page says so instead of doing nothing, and a refused form learns that
+  // it was not sent.
+  function refusedWhileWriting(form) {
+    if (!pending?.write) { return false; }
+    showToast(status.dataset.writePending || "A form is being sent. Try again once it is done.");
+    form?.dispatchEvent(new CustomEvent("veridger:write-failed", { bubbles: true }));
+    return true;
+  }
+
+  // Loads destination from the server. An address that differs from the shown one by its fragment only would just scroll
+  // the page as it is, so that page is reloaded.
+  function loadDocument(destination) {
+    const shown = new URL(window.location.href);
+    if (destination.hash && destination.pathname === shown.pathname && destination.search === shown.search) {
+      window.history.replaceState(window.history.state, "", destination);
+      window.location.reload();
+    } else {
+      window.location.assign(destination);
+    }
+  }
+
+  // Shows the page a request came back with. The request itself succeeded (its change is saved): a failure here is a fault of
+  // the page, logged, and the result page is then loaded by the browser instead of being reported as a failed write.
+  function showLoaded(incoming, destination, { url, body, form, entry, response, preservedScroll }) {
+    try {
+      if (body && !response.redirected && destination.pathname !== displayed.pathname) {
+        destination.href = displayed.href;
+      }
+      destination.hash = (body && response.redirected && form.dataset.spaAnchor) || url.hash;
+      replacePage(incoming);
+      if (entry === undefined && destination.href !== displayed.href) {
+        currentEntry = ++nextEntry;
+        window.history.pushState({ veridgerEntry: currentEntry }, "", destination);
+      } else if (entry !== undefined) {
+        currentEntry = entry;
+        if (destination.href !== window.location.href) {
+          window.history.replaceState({ veridgerEntry: entry }, "", destination);
+        }
+      }
+      displayed = destination;
+      const restoreScroll = entry !== undefined ? scrollPositions.get(entry)
+        : (response.redirected ? preservedScroll : undefined);
+      const showedOutcome = focusPage(destination, restoreScroll, Boolean(body));
+      if (preservedScroll && response.redirected && !showedOutcome) { announceResult(); }
+    } catch (fault) {
+      console.error("Failed to show the loaded page", fault);
+      loadDocument(destination);
+    }
+  }
+
   async function navigate(url, { body, form, entry } = {}) {
     pending?.controller.abort();
     clearNavError();
@@ -208,7 +260,7 @@ export function startNavigation() {
       : undefined;
     scrollPositions.set(currentEntry, [window.scrollX, window.scrollY]);
     setBusy(true);
-    // a write that failed is told on its form (with the reason when the server gave one); a page that failed to load is told
+    // a change that failed is told on its form (with the reason when the server gave one); a page that failed to load is told
     // in the navigation status
     const reportFailure = (reason) => {
       if (body) {
@@ -255,27 +307,11 @@ export function startNavigation() {
         return;
       }
 
-      if (body && !response.redirected && destination.pathname !== displayed.pathname) {
-        destination.href = displayed.href;
-      }
-      destination.hash = (body && response.redirected && form.dataset.spaAnchor) || url.hash;
-      replacePage(incoming);
-      if (entry === undefined && destination.href !== displayed.href) {
-        currentEntry = ++nextEntry;
-        window.history.pushState({ veridgerEntry: currentEntry }, "", destination);
-      } else if (entry !== undefined) {
-        currentEntry = entry;
-        if (destination.href !== window.location.href) {
-          window.history.replaceState({ veridgerEntry: entry }, "", destination);
-        }
-      }
-      displayed = destination;
-      const restoreScroll = entry !== undefined ? scrollPositions.get(entry)
-        : (response.redirected ? preservedScroll : undefined);
-      const showedOutcome = focusPage(destination, restoreScroll, Boolean(body));
-      if (preservedScroll && response.redirected && !showedOutcome) { announceResult(); }
+      showLoaded(incoming, destination, { url, body, form, entry, response, preservedScroll });
     } catch (failure) {
-      if (pending !== request || failure.name === "AbortError") { return; }
+      // a request that a later one replaced has nothing to tell
+      if (pending !== request || request.controller.signal.aborted) { return; }
+      console.error("Failed to load the page", failure);
       reportFailure(undefined);
     } finally {
       if (pending === request) {
@@ -296,7 +332,7 @@ export function startNavigation() {
     const url = new URL(link.href, window.location.href);
     if (!isPage(url) || (url.hash && url.pathname === displayed.pathname && url.search === displayed.search)) { return; }
     event.preventDefault();
-    if (!pending?.write) { void navigate(url); }
+    if (!refusedWhileWriting()) { void navigate(url); }
   });
 
   document.addEventListener("submit", (event) => {
@@ -311,8 +347,10 @@ export function startNavigation() {
         || !["get", "post"].includes(method) || encoding !== "application/x-www-form-urlencoded"
         || form.querySelector('input[type="file"]') || (method === "get" && !isPage(action))) { return; }
     event.preventDefault();
-    if (pending?.write) { return; }
-    const fields = new URLSearchParams(new FormData(form, button));
+    if (refusedWhileWriting(form)) { return; }
+    const fields = new URLSearchParams();
+    // a form with a file input was left to the browser above, so every value is text
+    new FormData(form, button).forEach((value, name) => { fields.append(name, String(value)); });
     if (method === "get") {
       action.search = fields.toString();
       void navigate(action);
@@ -324,6 +362,7 @@ export function startNavigation() {
   window.addEventListener("popstate", (event) => {
     if (pending?.write) {
       window.history.pushState({ veridgerEntry: currentEntry }, "", displayed);
+      refusedWhileWriting();
       return;
     }
     const url = new URL(window.location.href);

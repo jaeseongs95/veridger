@@ -10,9 +10,11 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.value.Sha256;
 
 /** The canonical bytes and digest of a work rule set. */
+@VeridgerKind("UNIT")
 class WorkRuleCanonicalTest {
 
     private static WorkRuleCanonical.RuleEntry demoRule() {
@@ -31,6 +33,7 @@ class WorkRuleCanonicalTest {
                 "완료 전에 전체 테스트를 돌린다.\n결과를 VER에 남긴다.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2108")
     @Test
     @DisplayName("Fixed SHA-256 vectors: DEMO set, DEMO project, ALPHA project, empty BETA project, and distinct id alpha-1")
     void fixedSha256Vectors() {
@@ -52,6 +55,7 @@ class WorkRuleCanonicalTest {
         assertThat(alphaOne.hex()).isEqualTo("454380143f8addadef7710db9e2da3591ebde2cf418a39ab102f6102970cfa71");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2107")
     @Test
     @DisplayName("Shifting field boundaries produces distinct canonical hashes")
     void fieldBoundaryShiftChangesHash() {
@@ -66,6 +70,7 @@ class WorkRuleCanonicalTest {
                 .isNotEqualTo(WorkRuleCanonical.setHash("DEMO", List.of(second)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2106")
     @Test
     @DisplayName("CRLF vs LF and NFD vs NFC inputs normalize to identical canonical hashes")
     void lineEndingsAndUnicodeNormalizationMatch() {
@@ -94,6 +99,7 @@ class WorkRuleCanonicalTest {
         assertThat(WorkRuleCanonical.setHash("DEMO", List.of(fromCr))).isEqualTo(expected);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2105")
     @Test
     @DisplayName("Source quote change, sort order change, and rule ordering determinism")
     void quoteAndSortOrderAffectHash() {
@@ -122,7 +128,7 @@ class WorkRuleCanonicalTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainBoundaryTest.canonicalByteTotalClampsAtIntegerMax()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2206")
     @DisplayName("WorkRuleCanonical clamps totalCanonicalBytes at Integer.MAX_VALUE without overflow")
     void canonicalByteTotalClampsAtIntegerMax() {
         byte[] oneMegabyte = new byte[1_000_000];

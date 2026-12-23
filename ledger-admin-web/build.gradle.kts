@@ -10,6 +10,10 @@ dependencies {
     implementation(project(":ledger-application"))
     // The request body limit filter shared with the MCP server (RequestSizeFilter extends it).
     implementation(project(":ledger-web"))
+    // Release signature/checksum verification and SemVer (JDK only, shared with ledger-cli).
+    implementation(project(":ledger-release"))
+    // The update queue writes the staged files through the pinned directory of this module.
+    implementation(project(":ledger-files"))
     // Spring MVC with server-side rendering by Thymeleaf; the CSRF token is added to th:action forms by Spring Security.
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
@@ -22,7 +26,7 @@ dependencies {
     // Passkeys: the WebAuthn support of Spring Security (sign-in, registration, the check of every approval; WebAuthn4J is its
     // engine, Apache-2.0) and the one-time token sign-in that carries the code of the owner's shell are in spring-security-core/web.
     implementation(libs.spring.security.webauthn)
-    // RestClient (with its builder auto-configuration) for the MCP health check of the overview.
+    // RestClient (with its autoconfigured builder) for the MCP health check of the overview.
     implementation("org.springframework.boot:spring-boot-starter-restclient")
     // /healthz is the Actuator health endpoint.
     implementation("org.springframework.boot:spring-boot-starter-actuator")
@@ -51,6 +55,7 @@ dependencies {
         // TestOwners and OwnerOnlyFiles (they need a domain class) stay in the domain test fixtures.
         suite(testFixtures(project(":ledger-attestation")))
         suite(testFixtures(project(":ledger-files")))
+        suite(testFixtures(project(":ledger-release")))
         suite(testFixtures(project(":ledger-domain")))
         // The tests play the client hook of an author: they make an Ed25519 key pair and sign as the hook does (JDK only).
         suite(project(":ledger-attestation"))
@@ -127,6 +132,7 @@ springBoot {
     }
 }
 val generateVersionProperties = tasks.register<WriteProperties>("generateVersionProperties") {
+    description = "Writes the current project version to the generated application.properties resource."
     destinationFile.set(layout.buildDirectory.file("generated/version/application.properties"))
     property("ledger.admin.update.current-version", veridgerVersion)
 }

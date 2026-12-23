@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Base64;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Sha256;
 
 /**
@@ -30,14 +31,15 @@ public final class AttachmentCalls {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Begin(String operationKey, List<BeginFile> files, String purpose,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record Begin(@Nullable String operationKey, List<BeginFile> files, @Nullable String purpose,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static Begin of(String operationKey, String fileName, String mediaType, byte[] body, String author) {
+        public static Begin of(@Nullable String operationKey, String fileName, String mediaType, byte[] body,
+                @Nullable String author) {
             return new Begin(operationKey, List.of(BeginFile.of(fileName, mediaType, body)), null, author);
         }
 
-        public static Begin ofBundle(String operationKey, List<BeginFile> files, String author) {
+        public static Begin ofBundle(@Nullable String operationKey, List<BeginFile> files, @Nullable String author) {
             return new Begin(operationKey, files, null, author);
         }
 
@@ -52,36 +54,37 @@ public final class AttachmentCalls {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Chunk(String uploadId, Long sequence, String data, String chunkSha256,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static Chunk of(String uploadId, long sequence, byte[] bytes, String author) {
+        public static Chunk of(String uploadId, long sequence, byte[] bytes, @Nullable String author) {
             return new Chunk(uploadId, sequence, Base64.getEncoder().encodeToString(bytes),
                     AttachmentCalls.sha256(bytes), author);
         }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Finish(String attachmentId, @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record Finish(@Nullable String attachmentId,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Status(String uploadId, String attachmentId,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record Status(@Nullable String uploadId, @Nullable String attachmentId,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static Status ofUpload(String uploadId, String author) {
+        public static Status ofUpload(String uploadId, @Nullable String author) {
             return new Status(uploadId, null, author);
         }
 
-        public static Status ofAttachment(String attachmentId, String author) {
+        public static Status ofAttachment(String attachmentId, @Nullable String author) {
             return new Status(null, attachmentId, author);
         }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Read(String attachmentId, Integer seq,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
+    public record Read(String attachmentId, @Nullable Integer seq,
+            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static Read of(String attachmentId, String author) {
+        public static Read of(String attachmentId, @Nullable String author) {
             return new Read(attachmentId, null, author);
         }
     }

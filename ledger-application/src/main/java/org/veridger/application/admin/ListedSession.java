@@ -3,6 +3,7 @@
 package org.veridger.application.admin;
 
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.model.LedgerSession;
 
 /**
@@ -14,5 +15,6 @@ import org.veridger.domain.model.LedgerSession;
  * @param earliestExpiry the earliest end of a live grant, or {@code null} when none ends
  * @param aliasKey       the alias in lower case, or the author where there is no alias
  */
-public record ListedSession(LedgerSession session, Instant lastUsedAt, Instant earliestExpiry, String aliasKey) {
+public record ListedSession(LedgerSession session, @Nullable Instant lastUsedAt, @Nullable Instant earliestExpiry,
+        String aliasKey) {
 }

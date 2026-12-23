@@ -33,7 +33,7 @@
     </form>
   </div>
 
-  <p th:if="${enrolling and !registered and !registrationOpen}" id="passkey-only-one" class="alert alert-warning" role="status" th:text="#{passkeys.onlyOne}">
+  <p th:if="${enrolling and !registered and !registrationOpen}" th:id="'passkey-only-one'" class="alert alert-warning" role="status" th:text="#{passkeys.onlyOne}">
     Only one passkey can be registered, and one is registered already.
   </p>
 
@@ -58,8 +58,10 @@
     </div>
     <p th:if="${#lists.isEmpty(passkeys)}" class="hint" th:text="#{passkeys.none}">None yet.</p>
     <p class="results-count" th:text="#{common.rowCount(${passkeys.size()})}">0 records</p>
-    <div th:if="${!#lists.isEmpty(passkeys)}" class="table-wrap">
+    <p th:if="${!enrolling and #lists.size(passkeys) == 1}" id="passkey-last" class="hint" th:text="#{passkeys.revoke.lastBlocked}">The last active passkey cannot be revoked here.</p>
+    <div th:if="${!#lists.isEmpty(passkeys)}" class="table-wrap" role="region" tabindex="0" th:attr="aria-label=#{passkeys.list}">
       <table class="adaptive-table" role="table">
+        <caption class="sr-only" th:text="#{passkeys.list}">Registered passkeys</caption>
         <thead role="rowgroup">
           <tr role="row">
             <th scope="col" role="columnheader" class="col-p1" th:text="#{passkeys.label}">Label</th>
@@ -75,7 +77,7 @@
               <span class="cell-label" th:text="#{passkeys.fingerprint}">Fingerprint</span>
               <span class="cell-code">
                 <code th:text="${passkey.fingerprint()}">0000-0000-0000-0000</code>
-                <button type="button" class="ghost btn-sm" th:attr="data-copy=${passkey.fingerprint()},aria-label=#{common.copy}" th:text="#{common.copy}">Copy</button>
+                <button type="button" class="ghost btn-sm" th:attr="data-copy=${passkey.fingerprint()},aria-label=#{passkeys.copyFingerprint(${passkey.label()})}" th:text="#{common.copy}">Copy</button>
               </span>
             </td>
             <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{passkeys.registeredAt}">Registered</span><th:block th:replace="~{fragments :: time(${passkey.registeredAt()})}"></th:block></td>
@@ -86,8 +88,8 @@
                 <input type="hidden" name="credentialId" th:value="${passkey.credentialId()}">
                 <button type="submit" class="secondary btn-sm"
                         th:disabled="${#lists.size(passkeys) <= 1}"
-                        th:attr="title=${#lists.size(passkeys) <= 1} ? #{passkeys.revoke.lastBlocked} : null,aria-label=#{confirm.passkeyRevoke.actionNamed(${passkey.label()})}"
-                        th:text="#{passkeys.revoke}">Close</button>
+                        th:attr="aria-describedby=${#lists.size(passkeys) <= 1} ? 'passkey-last' : null,aria-label=#{confirm.passkeyRevoke.actionNamed(${passkey.label()})}"
+                        th:text="#{passkeys.revoke}">Revoke</button>
               </form>
             </td>
           </tr>

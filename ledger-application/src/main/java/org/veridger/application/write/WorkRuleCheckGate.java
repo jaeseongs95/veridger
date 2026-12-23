@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.workrule.WorkRuleHeadCache.HeadSnapshot;
@@ -68,7 +69,7 @@ public class WorkRuleCheckGate {
         return evaluate(null, entity, targetId, projectId);
     }
 
-    RuleCheckStatus evaluate(WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId) {
+    RuleCheckStatus evaluate(@Nullable WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId) {
         HeadSnapshot head = ctx != null ? ctx.workRuleHead(projectId, ackGate::loadHead) : ackGate.loadHead(projectId);
         if (head.enforce() != RulesEnforce.CHECK || head.revNo() <= 0) {
             return new RuleCheckStatus(false, head.revNo(), List.of());
@@ -79,13 +80,14 @@ public class WorkRuleCheckGate {
         }
 
         VerificationGate.Status verStatus = verificationGate.status(entity, targetId, projectId, ctx);
-        boolean verPassing = verStatus.missing() == null && verStatus.latestId() != null
+        String latestId = verStatus.latestId();
+        boolean verPassing = verStatus.missing() == null && latestId != null
                 && Objects.equals(VerificationVerdict.PASS.name(), verStatus.latestVerdict());
         List<VerificationRepository.Item> items = List.of();
         if (verPassing) {
             Optional<List<VerificationRepository.Item>> batchItems = ctx == null
-                    ? Optional.empty() : ctx.batchVerificationItems(verStatus.latestId());
-            items = batchItems.isPresent() ? batchItems.orElseThrow() : verifications.items(verStatus.latestId());
+                    ? Optional.empty() : ctx.batchVerificationItems(latestId);
+            items = batchItems.isPresent() ? batchItems.orElseThrow() : verifications.items(latestId);
         }
         return new RuleCheckStatus(true, head.revNo(), missingRules(required, items));
     }
@@ -131,9 +133,9 @@ public class WorkRuleCheckGate {
      * (or for owner console transitions, which never block), returns a {@link WaiverPlan} when waived, or throws
      * {@code RULES_UNCHECKED}.
      */
-    WaiverPlan waiverOf(WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId,
-            LifecycleState to, String waiverReason) {
-        if (!VerificationGate.covers(entity, to)) {
+    @Nullable WaiverPlan waiverOf(@Nullable WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId,
+            LifecycleState to, @Nullable String waiverReason) {
+        if (VerificationGate.isExempt(entity, to)) {
             return null;
         }
         if (ctx != null && ctx.session().console()) {
@@ -152,7 +154,8 @@ public class WorkRuleCheckGate {
             details.put("rules_rev", List.of(Long.toString(status.rulesRev())));
             details.put("missing_rules", tokens);
             throw new TransitionException(TransitionCode.RULES_UNCHECKED,
-                    List.of(entity.token(), targetId, String.join(", ", tokens)), details);
+                    List.of(entity.token(), targetId, String.join(", ", tokens), Long.toString(status.rulesRev())),
+                    details);
         }
         return new WaiverPlan(status.rulesRev(), String.join(",", tokens), waiverReason);
     }
@@ -163,8 +166,9 @@ public class WorkRuleCheckGate {
         java.time.Instant now = clock.instant();
         String by = ctx.author().value();
         DeliverableTarget kind = DeliverableTarget.of(entity);
-        if (ctx.isBatched()) {
-            ctx.batch().afterHistory(historyId, realId -> ackRepo.insertWaiver(realId, projectId.value(), kind,
+        BatchBuffer batch = ctx.batch();
+        if (batch != null) {
+            batch.afterHistory(historyId, realId -> ackRepo.insertWaiver(realId, projectId.value(), kind,
                     targetId, toState, plan.rulesRev(), plan.missingRules(), plan.reason(), by, now));
         } else {
             ackRepo.insertWaiver(historyId, projectId.value(), kind, targetId, toState, plan.rulesRev(),

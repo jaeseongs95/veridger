@@ -22,11 +22,14 @@ import org.springframework.security.oauth2.client.authentication.OAuth2Authentic
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.web.context.request.ServletWebRequest;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-PRN-05: the resolver of the owner identity that the controllers take as an argument. It is made from the identity
  * the owner signed in with, and it refuses one that the audit trail cannot hold instead of cutting it.
  */
+@VeridgerKind("UNIT")
 class OwnerActorResolverTest {
 
     private static final OwnerActorResolver RESOLVER = new OwnerActorResolver();
@@ -58,6 +61,7 @@ class OwnerActorResolverTest {
         return actor;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0451")
     @Test
     @DisplayName("ADM-PRN-05: the resolver serves the argument of the type OwnerIdentity and no other")
     void itServesTheOwnerIdentityOnly() throws Exception {
@@ -69,6 +73,7 @@ class OwnerActorResolverTest {
         assertThat(RESOLVER.supportsParameter(text)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0448")
     @Test
     @DisplayName("ADM-PRN-05: the token sign-in is token:owner, an OpenID Connect sign-in is oidc:<issuer>#<subject>")
     void theIdentityIsHowTheOwnerSignedIn() throws Exception {
@@ -77,6 +82,7 @@ class OwnerActorResolverTest {
                 .isEqualTo("oidc:https://issuer.example#subject-1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0449")
     @Test
     @DisplayName("ADM-PRN-05: an identity of 300 characters is accepted; a longer one is refused (UNAUTHORIZED), never "
             + "cut, so two that differ only after the 300th character never become one audit actor")
@@ -92,6 +98,7 @@ class OwnerActorResolverTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0450")
     @Test
     @DisplayName("ADM-PRN-05: a request without a signed-in principal is UNAUTHORIZED")
     void noPrincipalIsUnauthorized() throws Exception {

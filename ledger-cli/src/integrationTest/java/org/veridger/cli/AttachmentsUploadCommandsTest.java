@@ -18,11 +18,15 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentProperties;
+import org.veridger.cli.attachment.PreparedFile;
 import org.veridger.cli.attachment.UploadClient;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
@@ -33,6 +37,7 @@ import org.veridger.cli.support.TransferTestServer;
 import org.veridger.cli.support.TransferTestServer.Reply;
 import org.veridger.cli.support.TransferTestServer.Request;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.DirectoryLinks;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -40,6 +45,7 @@ import tools.jackson.databind.json.JsonMapper;
  * upload ticket of {@code artifact_begin} and nothing else: no MCP connection, no bearer token, no browser sign-in. A fake of
  * the transfer path of the server plays the staged uploads and records what the client sends.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class AttachmentsUploadCommandsTest {
 
@@ -70,9 +76,9 @@ class AttachmentsUploadCommandsTest {
             this.declared = declared;
         }
 
-        void preload(int bytes, int chunks) {
+        void preload(int bytes) {
             received.write(declared, 0, bytes);
-            sequence.set(chunks);
+            sequence.set(1);
         }
     }
 
@@ -82,7 +88,7 @@ class AttachmentsUploadCommandsTest {
         final String attachmentId = UUID.randomUUID().toString();
         final Map<String, Upload> uploads = new ConcurrentHashMap<>();
         final List<Upload> order = new java.util.ArrayList<>();
-        volatile Function<Request, Reply> override = request -> null;
+        volatile Function<Request, @Nullable Reply> override = _ -> null;
 
         Upload stage(String ticket, String fileName, byte[] declared) {
             Upload upload = new Upload(ticket, fileName, declared);
@@ -138,6 +144,7 @@ class AttachmentsUploadCommandsTest {
                         server.order.indexOf(upload), "uploadId", upload.id, "uploadTicket", upload.ticket)).toList())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8936")
     @Test
     @DisplayName("ATA-046: a bundle is planned locally and sent with the upload tickets alone, each file resumed at its server offset")
     void plansAndSendsABundleWithTheTicketsAlone(Cli cli) throws Exception {
@@ -158,7 +165,7 @@ class AttachmentsUploadCommandsTest {
         FakeServer fake = new FakeServer();
         Upload firstUpload = fake.stage(TICKET_A, one.getFileName().toString(), first);
         Upload secondUpload = fake.stage(TICKET_B, two.getFileName().toString(), second);
-        firstUpload.preload(4, 1);
+        firstUpload.preload(4);
         Path staging = staging(fake);
         try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
             String[] send = {"attachments-upload", "send", "--file-list=" + list, "--staging=" + staging,
@@ -189,6 +196,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8937")
     @Test
     void rejectsInconsistentBundleInputsBeforeConnecting(Cli cli) throws Exception {
         Path file = Files.writeString(tmp.resolve("content.txt"), "evidence");
@@ -250,10 +258,53 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @Test
+    @DisplayName("a file to send is measured only as the plain file it names: one behind a link or a junction, or a folder, is "
+            + "refused and its bytes are never read")
+    void aFileBehindALinkIsNeverMeasured() throws Exception {
+        Path outside = Files.createDirectories(tmp.resolve("outside"));
+        Files.writeString(outside.resolve("secret.txt"), "secret");
+        Path link = tmp.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, outside);
+        Path plain = Files.writeString(tmp.resolve("plain.txt"), "evidence");
+
+        assertThat(PreparedFile.measure(plain).sha256()).isEqualTo(Sha256.ofBytes("evidence".getBytes(StandardCharsets.UTF_8)).hex());
+        for (Path refused : List.of(link.resolve("secret.txt"), link.resolve("..").resolve("plain.txt"), outside)) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> PreparedFile.measure(refused)).as("%s", refused)
+                    .isInstanceOfSatisfying(UsageException.class,
+                            e -> assertThat(e.code()).isEqualTo(ErrorCode.ATTACHMENTS_FILE_INVALID));
+        }
+    }
+
+    @Test
+    @DisplayName("a line of the file list that steps back over a link, lies behind one or carries a control character is refused "
+            + "with that line, and nothing is planned")
+    void refusesLinkPathsInTheFileList(Cli cli) throws Exception {
+        Path outside = Files.createDirectories(tmp.resolve("outside").resolve("deep"));
+        Files.writeString(outside.resolve("secret.txt"), "secret");
+        Files.writeString(tmp.resolve("plain.txt"), "evidence");
+        DirectoryLinks.createDirectoryLink(tmp.resolve("link"), outside);
+        Path list = tmp.resolve("files.txt");
+        for (String line : List.of("link/../plain.txt", "link/secret.txt", "pl\u202eain.txt")) {
+            Files.writeString(list, "plain.txt\n" + line + "\n");
+            RecordingOutput output = new RecordingOutput();
+            Outcome refused = run(cli, output, "attachments-upload", "plan", "--file-list=" + list, "--operation-key=links");
+            assertThat(refused.code()).as(line).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+            assertThat(refused.refusal().orElseThrow().getCause()).as(line).isNotNull();
+            assertThat(output.info()).as(line).isEmpty();
+        }
+        Files.writeString(list, "plain.txt\n");
+        assertThat(run(cli, new RecordingOutput(), "attachments-upload", "plan", "--file-list=" + list,
+                "--operation-key=links").exitCode()).isZero();
+        assertThat(run(cli, new RecordingOutput(), "attachments-upload", "plan", "--file-list=" + list,
+                "--operation-key=a\u0007b").code()).contains(ErrorCode.INVALID_OPTION_VALUE);
+    }
+
     private String staging(String attachment, Map<String, ?> first, Map<String, ?> second) {
         return mapper.writeValueAsString(Map.of("attachmentId", attachment, "files", List.of(first, second)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8938")
     @Test
     @DisplayName("ATA-046: attachments-send sends a multi-chunk file with the ticket, resuming from the server position")
     void sendsAMultiChunkFileAndResumes(Cli cli) throws Exception {
@@ -265,7 +316,7 @@ class AttachmentsUploadCommandsTest {
         assertThat(mapper.readTree(prepared.info()).path("sha256").asString()).isEqualTo(Sha256.ofBytes(body).hex());
         FakeServer fake = new FakeServer();
         Upload upload = fake.stage(TICKET_A, file.getFileName().toString(), body);
-        upload.preload(AttachmentProperties.CHUNK_BYTES, 1);
+        upload.preload(AttachmentProperties.CHUNK_BYTES);
 
         try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
             RecordingOutput sent = new RecordingOutput();
@@ -282,13 +333,14 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8939")
     @Test
     void aCompletedUploadIsDoneAndAMismatchedFileIsRefusedBeforeAnyChunk(Cli cli) throws Exception {
         byte[] hello = "hello".getBytes(StandardCharsets.UTF_8);
         Path small = write("small.txt", hello);
         FakeServer fake = new FakeServer();
         Upload completed = fake.stage(TICKET_A, "small.txt", hello);
-        completed.preload(hello.length, 1);
+        completed.preload(hello.length);
         completed.state = "COMPLETED";
         Upload other = fake.stage(TICKET_B, "small.txt", "hello, but longer".getBytes(StandardCharsets.UTF_8));
 
@@ -304,6 +356,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8940")
     @Test
     @DisplayName("a file of 0 bytes is sent as no chunk at all: the server refuses an empty chunk and seals the file at finish")
     void anEmptyFileIsSentAsNoChunk(Cli cli) throws Exception {
@@ -319,6 +372,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8941")
     @DisplayName("ATA-046: a refusal of the server is named and never retried")
     @Test
     void aRefusalOfTheServerIsNamedAndNeverRetried(Cli cli) throws Exception {
@@ -345,6 +399,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8942")
     @DisplayName("ATA-046: an interrupted chunk probes the server and either stops with resume coordinates or finds the file complete")
     @Test
     void anInterruptedChunkProbesTheServerAndEitherStopsWithResumeCoordinatesOrFindsTheFileComplete(Cli cli)
@@ -393,26 +448,28 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8943")
     @Test
     void anAnswerThatIsNotTheStatusOfAnUploadAndAnUnreachableServerAreFailedTransfers(Cli cli) throws Exception {
         byte[] content = "payload".getBytes(StandardCharsets.UTF_8);
         Path data = write("data.bin", content);
         String gone;
-        try (TransferTestServer garbage = TransferTestServer.start(request -> Reply.json(200, "{not-json"))) {
+        try (TransferTestServer garbage = TransferTestServer.start(_ -> Reply.json(200, "{not-json"))) {
             assertThat(send(cli, new RecordingOutput(), data, UUID.randomUUID().toString(), TICKET_A, garbage.url())
                     .code()).contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
         }
-        try (TransferTestServer empty = TransferTestServer.start(request -> Reply.json(200, "null"))) {
+        try (TransferTestServer empty = TransferTestServer.start(_ -> Reply.json(200, "null"))) {
             assertThat(send(cli, new RecordingOutput(), data, UUID.randomUUID().toString(), TICKET_A, empty.url())
                     .code()).contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
         }
-        try (TransferTestServer closed = TransferTestServer.start(request -> Reply.of(200, new byte[0]))) {
+        try (TransferTestServer closed = TransferTestServer.start(_ -> Reply.of(200, new byte[0]))) {
             gone = closed.url();
         }
         assertThat(send(cli, new RecordingOutput(), data, UUID.randomUUID().toString(), TICKET_A, gone).code())
                 .contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8944")
     @Test
     @DisplayName("the ticket is never an argument: --upload-ticket is refused, the ticket comes from a file or from the standard input")
     void theSingleFileSendTakesTheTicketFromAFileOrTheStandardInputOnly(Cli cli) throws Exception {
@@ -438,6 +495,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8945")
     @Test
     void aTicketFileThatIsMissingEmptyOrNotATicketIsRefusedWithoutShowingIt(Cli cli) throws Exception {
         Path data = write("data.bin", new byte[] {1});
@@ -467,6 +525,7 @@ class AttachmentsUploadCommandsTest {
                 "--oauth").code()).contains(ErrorCode.UNKNOWN_OPTION);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8946")
     @Test
     @DisplayName("a chunk that the server answers with 409 ARTIFACT_BUSY is sent again, and a server that stays busy stops the transfer with the advice to run the same command")
     void aBusyChunkIsRetriedAndAnEndlessBusyServerStopsTheTransfer(Cli cli) throws Exception {
@@ -508,17 +567,19 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8947")
     @Test
     @DisplayName("a 2xx answer that is far larger than an answer of the server is refused instead of read in full")
     void anAnswerThatIsTooLargeIsAFailedTransfer(Cli cli) throws Exception {
         Path data = write("data.bin", new byte[] {1});
         String huge = "{\"state\":\"" + "x".repeat(100_000) + "\"}";
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.json(200, huge))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200, huge))) {
             assertThat(send(cli, new RecordingOutput(), data, UUID.randomUUID().toString(), TICKET_A, server.url())
                     .code()).contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8948")
     @Test
     @DisplayName("a file that gets shorter or changes while it is being sent is refused, never sent as something else")
     void aFileThatChangesWhileItIsSentIsRefused(Cli cli) throws Exception {
@@ -533,7 +594,7 @@ class AttachmentsUploadCommandsTest {
         fake.override = request -> {
             if ("POST".equals(request.method()) && Objects.equals(first.id, request.field("uploadId"))
                     && first.sequence.get() == 0) {
-                truncate(shrinking, AttachmentProperties.CHUNK_BYTES);
+                truncate(shrinking);
             }
             if ("POST".equals(request.method()) && Objects.equals(second.id, request.field("uploadId"))) {
                 rewrite(rewritten, "SAME LENGTH, ONE CHUNK".getBytes(StandardCharsets.UTF_8));
@@ -551,9 +612,9 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
-    private static void truncate(Path file, int length) {
+    private static void truncate(Path file) {
         try (var channel = java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.WRITE)) {
-            channel.truncate(length);
+            channel.truncate(AttachmentProperties.CHUNK_BYTES);
         } catch (java.io.IOException failure) {
             throw new java.io.UncheckedIOException(failure);
         }
@@ -576,6 +637,7 @@ class AttachmentsUploadCommandsTest {
         return json.append('}').toString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8949")
     @Test
     @DisplayName("a status that leaves fields out is read with the defaults, and a probe that finds every byte staged is a success")
     void sparseStatusesAreReadWithTheDefaults(Cli cli) throws Exception {
@@ -597,11 +659,11 @@ class AttachmentsUploadCommandsTest {
             assertThat(mapper.readValue(sent.info(), UploadClient.Sent.class).seq()).isZero();
 
             // COMPLETED without a count, and a status without a size
-            fake.override = request -> Reply.json(200, statusJson(Map.of("state", "COMPLETED")));
+            fake.override = _ -> Reply.json(200, statusJson(Map.of("state", "COMPLETED")));
             RecordingOutput completed = new RecordingOutput();
             assertThat(send(cli, completed, data, upload.id, TICKET_A, server.url()).exitCode()).isZero();
             assertThat(mapper.readValue(completed.info(), UploadClient.Sent.class).received()).isZero();
-            fake.override = request -> Reply.json(200, statusJson(Map.of("state", "STAGING")));
+            fake.override = _ -> Reply.json(200, statusJson(Map.of("state", "STAGING")));
             assertThat(send(cli, new RecordingOutput(), data, upload.id, TICKET_A, server.url()).code())
                     .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
 
@@ -622,6 +684,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8950")
     @Test
     @DisplayName("a bundle whose staged upload contradicts the file, or reports an impossible position, is refused before any chunk")
     void aBundleThatContradictsTheServerIsRefusedBeforeAnyChunk(Cli cli) throws Exception {
@@ -641,7 +704,7 @@ class AttachmentsUploadCommandsTest {
                 without(good, "sequence"));
 
         for (Map<String, Object> status : bad) {
-            try (TransferTestServer server = TransferTestServer.start(request -> Reply.json(200, statusJson(status)))) {
+            try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200, statusJson(status)))) {
                 assertThat(run(cli, new RecordingOutput(), "attachments-upload", "send", "--file-list=" + list,
                         "--staging=" + staging, "--url=" + server.url()).code())
                         .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);

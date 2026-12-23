@@ -5,27 +5,32 @@ package org.veridger.testplatform.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 
+@VeridgerKind("INT")
 class TestDatabasesTest {
 
     private static final TestDatabases DATABASES = TestDatabases.shared();
-    private static com.zaxxer.hikari.HikariDataSource base;
+    private static @Nullable HikariDataSource base;
 
     @BeforeAll
     static void openBase() {
@@ -36,17 +41,20 @@ class TestDatabasesTest {
 
     @AfterAll
     static void closeBase() {
-        base.close();
+        if (base != null) {
+            base.close();
+        }
     }
 
     private static JdbcClient onBase() {
-        return JdbcClient.create(base);
+        return JdbcClient.create(Objects.requireNonNull(base, "base"));
     }
 
     private static boolean exists(String database) {
         return onBase().sql("SELECT count(*) FROM pg_database WHERE datname = ?").param(database).query(Integer.class).single() == 1;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7508")
     @Test
     @DisplayName("a new database holds the schema of the product at the version of the newest schema file, in the schema ledger")
     void aNewDatabaseIsMigrated() {
@@ -54,7 +62,7 @@ class TestDatabasesTest {
                 .mapToInt(MigrationFile::version).max().orElseThrow();
 
         try (ClonedDatabase database = DATABASES.newDatabase()) {
-            JdbcClient owner = JdbcClient.create(new SchemaDataSource(database.owner(), database.schema()));
+            JdbcClient owner = JdbcClient.create(new SchemaDataSource(database.owner(), Objects.requireNonNull(database.schema(), "schema")));
 
             assertThat(database.schema()).isEqualTo(TestDatabases.SCHEMA);
             assertThat(owner.sql("SELECT max(version) FROM schema_history WHERE outcome = 'SUCCEEDED'").query(Integer.class).single())
@@ -63,22 +71,32 @@ class TestDatabasesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7509")
     @Test
-    @DisplayName("two databases are independent: a table that one test creates and fills is not in the other one")
+    @DisplayName("two databases are independent: a table and row written in one are absent in the other")
     void databasesAreIndependent() {
         try (ClonedDatabase first = DATABASES.newDatabase(); ClonedDatabase second = DATABASES.newDatabase()) {
-            JdbcClient one = JdbcClient.create(new SchemaDataSource(first.owner(), first.schema()));
-            JdbcClient two = JdbcClient.create(new SchemaDataSource(second.owner(), second.schema()));
+            JdbcClient one = JdbcClient.create(new SchemaDataSource(first.owner(), Objects.requireNonNull(first.schema(), "schema")));
+            JdbcClient two = JdbcClient.create(new SchemaDataSource(second.owner(), Objects.requireNonNull(second.schema(), "schema")));
             one.sql("CREATE TABLE probe_only_here (n integer)").update();
-            one.sql("INSERT INTO probe_only_here VALUES (1)").update();
+            one.sql("""
+                    INSERT INTO project (id, code, title, next_issue_no, next_spec_no, next_task_no, version, created_by)
+                    VALUES ('probe-1', 'PROBE', 'Probe', 0, 0, 0, 1, 'test:isolation')
+                    """).update();
 
             assertThat(first.name()).isNotEqualTo(second.name());
-            assertThat(one.sql("SELECT count(*) FROM probe_only_here").query(Integer.class).single()).isEqualTo(1);
-            assertThat(two.sql("SELECT count(*) FROM information_schema.tables WHERE table_name = 'probe_only_here'")
+            assertThat(one.sql("SELECT COUNT(*) FROM project").query(Integer.class).single()).isEqualTo(1);
+            assertThat(two.sql("SELECT COUNT(*) FROM project").query(Integer.class).single()).isZero();
+            assertThat(one.sql("SELECT COUNT(*) FROM information_schema.tables "
+                    + "WHERE table_schema = current_schema() AND table_name = 'probe_only_here'")
+                    .query(Integer.class).single()).isEqualTo(1);
+            assertThat(two.sql("SELECT COUNT(*) FROM information_schema.tables "
+                    + "WHERE table_schema = current_schema() AND table_name = 'probe_only_here'")
                     .query(Integer.class).single()).isZero();
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7510")
     @Test
     @DisplayName("closing a database closes its pools and drops it; closing it twice does nothing")
     void closeDropsTheDatabase() {
@@ -96,6 +114,7 @@ class TestDatabasesTest {
         assertThatThrownBy(database::owner).isInstanceOf(IllegalStateException.class).hasMessageContaining("closed");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7511")
     @Test
     @DisplayName("only the owner and the application account may connect: PUBLIC holds no right on a new database")
     void onlyTheTwoAccountsMayConnect() throws SQLException {
@@ -111,6 +130,7 @@ class TestDatabasesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7512")
     @Test
     @DisplayName("an empty database has no schema of the product and the encoding and collation of the base database")
     void anEmptyDatabaseHasTheLocaleOfTheBase() {
@@ -126,6 +146,7 @@ class TestDatabasesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7513")
     @Test
     @DisplayName("the template is named after the digest of the schema files, built once and reused: another JVM's view copies the same one")
     void theTemplateIsReused() {
@@ -143,28 +164,46 @@ class TestDatabasesTest {
     }
 
     @Test
-    @DisplayName("the sweep drops a copy of an earlier run and the template of other schema files, and keeps a young copy and the current template")
-    void theSweepDropsLeftovers() {
-        String baseName = DATABASES.settings().baseDatabase();
-        String stamp = LocalDateTime.now(ZoneOffset.UTC).minusHours(3).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
-        String old = baseName + "_c" + stamp + "_0badc0de";
-        String otherTemplate = baseName + "_tpl_000000000000";
-        DATABASES.execute("CREATE DATABASE " + old);
-        DATABASES.execute("CREATE DATABASE " + otherTemplate);
-        try (ClonedDatabase young = DATABASES.newDatabase()) {
-            List<String> dropped = DATABASES.sweep(Duration.ofHours(2));
+    @DisplayName("a database whose rights cannot be set is dropped again: nothing is left of it, and the failure names the reason")
+    void aDatabaseThatCannotBeFinishedIsDropped() {
+        DatabaseSettings real = DATABASES.settings();
+        TestDatabases broken = new TestDatabases(new DatabaseSettings(real.url(), real.user(), "ledger_no_such_account",
+                real.ownerPasswordFile(), real.appPasswordFile()));
 
-            assertThat(dropped).contains(old, otherTemplate).doesNotContain(young.name(), DATABASES.template());
-            assertThat(exists(old)).isFalse();
-            assertThat(exists(otherTemplate)).isFalse();
-            assertThat(exists(young.name())).isTrue();
-            assertThat(exists(DATABASES.template())).isTrue();
-        } finally {
-            DATABASES.execute("DROP DATABASE IF EXISTS " + old);
-            DATABASES.execute("DROP DATABASE IF EXISTS " + otherTemplate);
-        }
+        assertThatThrownBy(() -> broken.newEmptyDatabase().close()).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("ledger_no_such_account").satisfies(failure -> {
+                    assertThat(failure.getSuppressed()).isEmpty();
+                    Matcher name = Pattern.compile(real.baseDatabase() + "_c\\d{14}_[0-9a-f]{8}").matcher(failure.getMessage());
+                    assertThat(name.find()).as("the message names the database").isTrue();
+                    assertThat(exists(name.group())).isFalse();
+                });
+        assertThat(broken.openDatabases()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7514")
+    @Test
+    @DisplayName("the sweep drops a copy of an earlier run and the template of other schema files, and keeps a young copy and the current template")
+    void theSweepDropsLeftovers() {
+        // Use an isolated database prefix so a concurrent test JVM sweeping the shared prefix cannot remove the fixtures.
+        TestDatabases.SweepFixture closed;
+        try (TestDatabases.SweepFixture fixture = DATABASES.createSweepFixture(Duration.ofHours(3))) {
+            closed = fixture;
+            List<String> dropped = fixture.isolated().sweep(Duration.ofHours(2));
+
+            assertThat(dropped).contains(fixture.oldCopy(), fixture.otherTemplate())
+                    .doesNotContain(fixture.youngCopy(), fixture.currentTemplate());
+            assertThat(exists(fixture.oldCopy())).isFalse();
+            assertThat(exists(fixture.otherTemplate())).isFalse();
+            assertThat(exists(fixture.youngCopy())).isTrue();
+            assertThat(exists(fixture.currentTemplate())).isTrue();
+        }
+        assertThat(exists(closed.youngCopy())).isFalse();
+        assertThat(exists(closed.currentTemplate())).isFalse();
+        assertThatThrownBy(() -> closed.isolated().openAdminPool()).as("the pool of the fixture is closed with it")
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("closed");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7515")
     @Test
     @DisplayName("a copy takes a fraction of the time of the migration it replaces (printed, not asserted: the time is the machine's)")
     void copyTimeIsPrinted() {
@@ -188,6 +227,7 @@ class TestDatabasesTest {
         assertThat(perCopy).isPositive();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7516")
     @Test
     @DisplayName("a database at a version holds exactly the schema files up to it, from a template named after that version and the digest "
             + "of those files; a version without a template (none, the newest or beyond) is refused")
@@ -196,7 +236,7 @@ class TestDatabasesTest {
         int last = newest - 1;
 
         try (ClonedDatabase database = DATABASES.newDatabaseAt(last)) {
-            JdbcClient owner = JdbcClient.create(new SchemaDataSource(database.owner(), database.schema()));
+            JdbcClient owner = JdbcClient.create(new SchemaDataSource(database.owner(), Objects.requireNonNull(database.schema(), "schema")));
 
             assertThat(owner.sql("SELECT version FROM schema_history WHERE outcome = 'SUCCEEDED' ORDER BY version").query(Integer.class)
                     .list()).containsExactlyElementsOf(IntStream.rangeClosed(1, last).boxed().toList());
@@ -208,14 +248,14 @@ class TestDatabasesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7517")
     @Test
     @DisplayName("a template of a version is kept by the sweep while its files are those on the class path; one of other files is dropped")
     void theSweepKeepsTheTemplatesOfTheCurrentFiles() {
         int last = TestDatabases.newestVersion() - 1;
         DATABASES.newDatabaseAt(last).close();
         String current = DATABASES.settings().baseDatabase() + "_tpv" + last + "_" + TestDatabases.schemaDigest(last);
-        String stale = DATABASES.settings().baseDatabase() + "_tpv" + last + "_000000000000";
-        onBase().sql("CREATE DATABASE " + stale).update();
+        String stale = DATABASES.createStaleVersionTemplate(last);
 
         List<String> dropped = DATABASES.sweep(TestDatabases.LEFTOVER_AGE);
 
@@ -224,6 +264,7 @@ class TestDatabasesTest {
         assertThat(exists(stale)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7518")
     @Test
     @DisplayName("a pool of its own runs its sessions in the zone asked for; a text that is no zone name is refused")
     void aPoolOfItsOwnRunsInItsZone() {

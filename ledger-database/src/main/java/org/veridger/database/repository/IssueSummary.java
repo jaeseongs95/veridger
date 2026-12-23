@@ -3,14 +3,14 @@
 package org.veridger.database.repository;
 
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.IssueId;
 
 /**
- * The columns an issue list shows. {@code owner} is the owner of the issue, or the actor of its latest deliverable
- * when the issue has no explicit owner.
+ * The columns an issue list shows. {@code owner} is the assigned owner of the issue, null when none is assigned.
  */
 public record IssueSummary(IssueId id, String title, CodeValue category, CodeValue severity, IssueStatus status,
-        IssueId mergedInto, String owner, long version, Instant createdAt, Instant updatedAt) {
+        @Nullable IssueId mergedInto, @Nullable String owner, long version, Instant createdAt, Instant updatedAt) {
 }

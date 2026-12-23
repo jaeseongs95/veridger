@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 import org.veridger.testing.TestOwners;
 
 import java.time.Instant;
@@ -16,12 +17,15 @@ import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.history.ChangeSet;
@@ -73,7 +77,8 @@ import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.JsonDocument;
 
-/** MCR-H01 .. H15, MCR-S01 .. S08, MCR-L01 .. L05, MCR-ST01, ST02, MCR-P01, MCR-K01, MCR-010, MCR-012 and SVC-BEF-12. */
+/** MCR-H01 to H15, MCR-S01 to S08, MCR-L01 to L05, MCR-ST01, ST02, MCR-P01, MCR-K01, MCR-010, MCR-012 and SVC-BEF-12. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ReadQueryTest {
 
@@ -81,7 +86,7 @@ class ReadQueryTest {
         return s.bean(HistoryService.class);
     }
 
-    private static HistoryQuery history(String project, Boolean includeBefore) {
+    private static HistoryQuery history(@Nullable String project, @Nullable Boolean includeBefore) {
         return new HistoryQuery(null, null, null, null, null, project, null, null, null, null, includeBefore, 1000,
                 null);
     }
@@ -90,6 +95,7 @@ class ReadQueryTest {
         return history(s).history(history(s.projectId(), null)).items();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8588")
     @Test
     @DisplayName("MCR-H01: a list of ids returns exactly those rows, ascending")
     void h01_ids(Scenario s) {
@@ -101,6 +107,7 @@ class ReadQueryTest {
         assertThat(page.items()).extracting(HistoryView::id).containsExactly(all.get(2), all.get(6), all.get(8));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8589")
     @Test
     @DisplayName("MCR-H02: an id range is inclusive at both ends")
     void h02_range(Scenario s) {
@@ -111,6 +118,7 @@ class ReadQueryTest {
         assertThat(page.items()).extracting(HistoryView::id).containsExactlyElementsOf(all.subList(3, 8));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8590")
     @Test
     @DisplayName("E-30 / MCR-H03: the history of one issue: create, edit, deliverable resolution, verification, ascending")
     void h03_entityHistory(Scenario s) {
@@ -129,6 +137,7 @@ class ReadQueryTest {
         assertThat(page.items().getLast().login()).isEqualTo("ledger_reviewer");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8591")
     @Test
     @DisplayName("MCR-H04: the project filter; an unknown project is an empty list, not an error")
     void h04_project(Scenario s) {
@@ -139,6 +148,7 @@ class ReadQueryTest {
         assertThat(rows(s)).isNotEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8592")
     @Test
     @DisplayName("MCR-H05: op and author are combined with AND")
     void h05_combined(Scenario s) {
@@ -158,6 +168,7 @@ class ReadQueryTest {
                 Arguments.of("2026-11-05T14:59:59Z", "2026-11-05T15:00:00Z", List.of("c", "d")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8593")
     @ParameterizedTest
     @MethodSource("timeRanges")
     @DisplayName("MCR-H06: a time range is inclusive and judged in UTC")
@@ -174,6 +185,7 @@ class ReadQueryTest {
         assertThat(found).containsExactlyElementsOf(titles.stream().map(t -> ids.get(t.charAt(0) - 'a')).toList());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8594")
     @Test
     @DisplayName("MCR-H08: changes are pairs, corrections show corrects_id, vendor comes from the author")
     void h08_shape(Scenario s) {
@@ -193,6 +205,7 @@ class ReadQueryTest {
         assertThat(corrected.correctsId()).isEqualTo(edited.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8595")
     @Test
     @DisplayName("MCR-H09: the history row of a write has the operation key and author of the call")
     void h09_historyIsTheReceipt(Scenario s) {
@@ -206,6 +219,7 @@ class ReadQueryTest {
         assertThat(page.items().getFirst().authorId()).isEqualTo(Scenario.AUTHOR);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8596")
     @Test
     @DisplayName("MCR-H10: imported rows are visible with their source reference and assurance")
     void h10_importedRows(Scenario s) {
@@ -215,16 +229,20 @@ class ReadQueryTest {
                 + "changes, reason, operation_key, source_ref) VALUES (?, TIMESTAMP '2025-01-01 00:00:00', "
                 + "'claude:old', 'ledger_author', 'IMPORTED_LOGIN', 'ISSUE', ?, 'IMPORT', '{}', "
                 + "'imported by a migration', ?, 'import-7')")
-                .param(s.count("SELECT MAX(id) FROM history") + 1).param(i.id()).param(Scenario.uuid()).update();
+                .param(s.ctx().jdbc().sql("SELECT MAX(id) FROM history").query(Long.class).single() + 1).param(i.id()).param(Scenario.uuid()).update();
         // SQL, not a service: the history counter moves past the id of the inserted row, as the import does it
         s.ctx().jdbc().sql("UPDATE id_counter SET issued_no = issued_no + 1 WHERE name = 'HISTORY'").update();
-        HistoryView imported = rows(s).stream().filter(h -> "IMPORT".equals(h.op())).findFirst().orElseThrow();
+        // the history of one record has no period: the imported row is older than the last seven days
+        assertThat(rows(s)).extracting(HistoryView::op).doesNotContain("IMPORT");
+        HistoryView imported = history(s).history(new HistoryQuery(null, null, null, null, i.id(), null, null, null, null, null,
+                null, null, null)).items().stream().filter(h -> "IMPORT".equals(h.op())).findFirst().orElseThrow();
         assertThat(imported.sourceRef()).isEqualTo("import-7");
         assertThat(imported.actorAssurance()).isEqualTo("IMPORTED_LOGIN");
         assertThat(imported.vendor()).isEqualTo("claude");
         assertThat(imported.beforeData()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8597")
     @Test
     @DisplayName("MCR-H11 / SVC-BEF-12: before_data comes only with include_before, and only where a row has it")
     void h11_includeBefore(Scenario s) {
@@ -257,9 +275,11 @@ class ReadQueryTest {
     }
 
     private static JsonDocument beforeOf(List<HistoryView> rows, long id) {
-        return rows.stream().filter(h -> h.id() == id).findFirst().orElseThrow().beforeData();
+        return Objects.requireNonNull(rows.stream().filter(h -> h.id() == id).findFirst().orElseThrow().beforeData(),
+                "missing beforeData for history id " + id);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8598")
     @Test
     @DisplayName("MCR-H12: a full page of before_data rows is complete or truncated by max_rows, never silently cut")
     void h12_includeBeforeAtTheLimit(Scenario s) {
@@ -277,7 +297,7 @@ class ReadQueryTest {
         assertThat(all.truncated()).isFalse();
     }
 
-    private Page<SearchService.Hit> search(Scenario s, List<String> keywords, String match) {
+    private Page<SearchService.Hit> search(Scenario s, List<String> keywords, @Nullable String match) {
         return s.bean(SearchService.class).search(new SearchQuery(s.projectId(), null, keywords, match, null, null,
                 null, null, null));
     }
@@ -286,6 +306,7 @@ class ReadQueryTest {
         return IntStream.range(0, count).mapToObj(i -> "k" + i).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8599")
     @Test
     @DisplayName("MCR-S08: 20 keywords are accepted, 21 are refused before any SQL runs")
     void s08_keywordCount(Scenario s) {
@@ -300,6 +321,7 @@ class ReadQueryTest {
         assertThat(s.ctx().spy().statements()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8600")
     @Test
     @DisplayName("MCR-H15: 200 ids are accepted, 201 are refused before any SQL runs")
     void h15_idCount(Scenario s) {
@@ -318,6 +340,7 @@ class ReadQueryTest {
         assertThat(s.ctx().spy().statements()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8601")
     @ParameterizedTest
     @ValueSource(strings = {"login", "LOGIN", "LoGiN"})
     @DisplayName("MCR-S01: the keyword is found in every text field of issues, specs, tasks and criteria, in any case")
@@ -347,6 +370,7 @@ class ReadQueryTest {
                 .containsExactlyInAnyOrderElementsOf(ids);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8602")
     @Test
     @DisplayName("MCR-S02: ANY by default, ALL on request, a wrong spelling of match is refused")
     void s02_match(Scenario s) {
@@ -362,10 +386,12 @@ class ReadQueryTest {
                 "ANY").items());
         ValidationException e = (ValidationException) Expect.failure(() -> search(s, List.of("alpha"), "any"),
                 ValidationCode.VALIDATION_FAILED);
+        assertThat(e).satisfies(refusal("match", ValidationReason.UNKNOWN_VALUE, "any"));
         assertThat(e.issues().getFirst().allowed()).containsExactly("ANY", "ALL");
-        Expect.fails(() -> search(s, List.of("alpha"), "AND"), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> search(s, List.of("alpha"), "AND"), "match", ValidationReason.UNKNOWN_VALUE, "AND");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8603")
     @Test
     @DisplayName("MCR-S03: the creation range is inclusive and judged in UTC")
     void s03_createdRange(Scenario s) {
@@ -380,6 +406,7 @@ class ReadQueryTest {
         assertThat(page.items()).extracting(SearchService.Hit::id).containsExactlyInAnyOrder(ids.get(1), ids.get(2));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8604")
     @Test
     @DisplayName("MCR-S04: kinds, project and excluded states narrow the result")
     void s04_filters(Scenario s) {
@@ -402,8 +429,14 @@ class ReadQueryTest {
         assertThat(withoutMerged.items()).hasSize(3);
         assertThat(s.bean(SearchService.class).search(new SearchQuery(null, null, List.of("common word elsewhere"),
                 null, null, null, null, null, null)).items()).hasSize(1);
+        ValidationException unknownKind = (ValidationException) Expect.failure(() -> s.bean(SearchService.class).search(
+                new SearchQuery(s.projectId(), List.of("Issue"), List.of("common"), null, null, null, null, null, null)),
+                ValidationCode.VALIDATION_FAILED);
+        assertThat(unknownKind.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "criterion", "adr");
+        assertThat(unknownKind).satisfies(refusal("entities", ValidationReason.UNKNOWN_VALUE, "Issue"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8605")
     @Test
     @DisplayName("MCR-S05: newest first")
     void s05_newestFirst(Scenario s) {
@@ -415,6 +448,7 @@ class ReadQueryTest {
                 .containsExactly("ordered 3", "ordered 2", "ordered 1", "ordered 0");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8606")
     @ParameterizedTest
     @ValueSource(strings = {"100%", "_x", "a\\b", "'; DROP TABLE project; --"})
     @DisplayName("MCR-S06: percent, underscore and backslash are text, injection text is data")
@@ -423,9 +457,10 @@ class ReadQueryTest {
         s.newIssue("1000 and axb");
         assertThat(search(s, List.of(keyword), null).items()).extracting(SearchService.Hit::id)
                 .containsExactly(hit.id());
-        assertThat(s.count("SELECT COUNT(*) FROM project WHERE id = ?", s.projectId())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM project WHERE id = ?").param(s.projectId()).query(Long.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8607")
     @ParameterizedTest
     @ValueSource(strings = {"", "   "})
     @DisplayName("MCR-S06: a blank keyword is refused")
@@ -436,6 +471,7 @@ class ReadQueryTest {
         assertThat(Expect.firstIssue(e).reasonArgs()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8608")
     @Test
     @DisplayName("MCR-S06: a keyword of 1000 characters is refused")
     void s06_tooLong(Scenario s) {
@@ -446,6 +482,7 @@ class ReadQueryTest {
         assertThat(Expect.firstIssue(e).reasonArgs()).containsExactly("200");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8609")
     @Test
     @DisplayName("MCR-S07: ASCII ignores case, Korean text is matched as written")
     void s07_korean(Scenario s) {
@@ -456,6 +493,7 @@ class ReadQueryTest {
         assertThat(search(s, List.of("로그아웃"), null).items()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8610")
     @Test
     @DisplayName("MCR-L01: only the project's issues, and the project is required")
     void l01_projectRequired(Scenario s) {
@@ -481,14 +519,20 @@ class ReadQueryTest {
         assertThat(Expect.firstIssue(longOwner).reasonArgs()).containsExactly("200");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8611")
     @Test
-    @DisplayName("MCR-L02: status, severity, category, attention and owner narrow with AND; owner falls back to the deliverable recorder")
+    @DisplayName("MCR-L02: status, severity, category, attention and owner narrow with AND; owner is the assigned owner, not the author of a deliverable")
     void l02_filters(Scenario s) {
         SaveResult open = s.newIssue("open");
         SaveResult resolved = s.resolvedIssue("resolved");
         var p1 = s.issueFields("urgent");
         p1.put("severity", "P1");
         SaveResult urgent = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, p1));
+        SaveResult unowned = s.newIssue("deliverable without an owner");
+        s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
+                s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", unowned.id(), "code_change",
+                        Scenario.ref('b'), Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null,
+                        false)));
         // SQL, not a service: UNRATED is a severity of old rows only, no save accepts it (SVC-SAV-03)
         s.ctx().jdbc().sql("UPDATE issue SET severity = 'UNRATED' WHERE id = ?").param(open.id()).update();
         ListService lists = s.bean(ListService.class);
@@ -502,11 +546,18 @@ class ReadQueryTest {
                 .items()).extracting(ListService.IssueItem::id).containsExactly(resolved.id());
         assertThat(lists.issues(new IssuesQuery(s.projectId(), "OPEN", "P1", null, null, "OPEN_NO_OWNER", null,
                 null)).items()).extracting(ListService.IssueItem::id).containsExactly(urgent.id());
+        assertThat(lists.issues(new IssuesQuery(s.projectId(), null, null, null, null, "OPEN_WITH_DELIVERABLE", null,
+                null)).items()).singleElement().satisfies(item -> {
+            assertThat(item.id()).isEqualTo(unowned.id());
+            assertThat(item.owner()).isNull();
+        });
         ValidationException e = (ValidationException) Expect.failure(() -> lists.issues(new IssuesQuery(
                 s.projectId(), "FIXED", null, null, null, null, null, null)), ValidationCode.VALIDATION_FAILED);
+        assertThat(e).satisfies(refusal("status", ValidationReason.UNKNOWN_VALUE, "FIXED"));
         assertThat(e.issues().getFirst().allowed()).contains("OPEN", "RESOLVED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8612")
     @Test
     @DisplayName("MCR-L03: specs by status/parent/priority/owner, tasks by state and owner, criteria by state and milestone")
     void l03_specsTasksAndCriteria(Scenario s) {
@@ -537,6 +588,7 @@ class ReadQueryTest {
                 .getFirst().title()).as("newest first").isEqualTo("plain");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8613")
     @Test
     @DisplayName("MCR-L04: all six attention kinds appear when triggered and disappear when resolved")
     void l04_attentionKinds(Scenario s) {
@@ -567,8 +619,8 @@ class ReadQueryTest {
                 "SPEC_COMPLETED_NOT_VERIFIED:" + completedSpec.id(),
                 "TASK_UNKNOWN:" + unknownTask.id(),
                 "DONE_NOT_VERIFIED:" + done.id(),
-                "OPEN_NO_OWNER:" + bare.id());
-        assertThat(found).doesNotContain("OPEN_NO_OWNER:" + withDeliverable.id());
+                "OPEN_NO_OWNER:" + bare.id(),
+                "OPEN_NO_OWNER:" + withDeliverable.id());
         s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("task", done.id(), 2, "VERIFIED",
                 Scenario.EVIDENCE)));
         s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("spec", completedSpec.id(), 2, "VERIFIED",
@@ -579,6 +631,7 @@ class ReadQueryTest {
                 .items()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8614")
     @Test
     @DisplayName("MCR-L05: attention can be narrowed by project and kind")
     void l05_attentionFilters(Scenario s) {
@@ -592,6 +645,7 @@ class ReadQueryTest {
                 .allSatisfy(i -> assertThat(i.entity()).isEqualTo("task"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8615")
     @Test
     @DisplayName("MCR-ST01: every state is counted, zero when empty, and the totals equal the row counts")
     void st01_counts(Scenario s) {
@@ -612,8 +666,7 @@ class ReadQueryTest {
         assertThat(stats.specsByStatus()).containsEntry("PLANNED", 1L).hasSize(7);
         assertThat(stats.tasksByState()).containsEntry("PLANNED", 1L).hasSize(7);
         assertThat(stats.criteriaByState()).containsEntry("UNKNOWN", 1L).hasSize(6);
-        assertThat(stats.issues()).isEqualTo(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?",
-                s.projectId()));
+        assertThat(stats.issues()).isEqualTo(s.issueCountInProject());
         assertThat(stats.specs()).isEqualTo(1);
         assertThat(stats.tasks()).isEqualTo(1);
         assertThat(stats.criteria()).isEqualTo(1);
@@ -621,6 +674,7 @@ class ReadQueryTest {
                 .isGreaterThanOrEqualTo(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8616")
     @Test
     @DisplayName("MCR-ST02: the day bucket is a UTC day, a local midnight changes nothing")
     void st02_utcDays(Scenario s) {
@@ -634,8 +688,8 @@ class ReadQueryTest {
         assertThat(days).extracting(StatsService.DayCount::day).containsExactly(LocalDate.of(2026, 11, 5),
                 LocalDate.of(2026, 11, 6));
         assertThat(days).extracting(StatsService.DayCount::issues).containsExactly(3L, 1L);
-        Expect.fails(() -> s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), "hour")),
-                ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), "hour")), "bucket",
+                ValidationReason.UNKNOWN_VALUE, "hour");
     }
 
     /**
@@ -643,7 +697,7 @@ class ReadQueryTest {
      * service test classes and every test adds a project of its own, so a list of all projects is as long as the run
      * has made it; a test that looks only at the first page depends on how many tests ran before it.
      */
-    private static <T> List<T> everyPage(int pageSize, Function<String, Page<T>> read) {
+    private static <T> List<T> everyPage(int pageSize, Function<@Nullable String, Page<T>> read) {
         List<T> rows = new ArrayList<>();
         String cursor = null;
         do {
@@ -655,11 +709,12 @@ class ReadQueryTest {
         return rows;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8617")
     @Test
     @DisplayName("MCR-P01 / FUP-01: projects with id, code and title, ordered by code, found however many projects there are")
     void p01_projects(Scenario s) {
         CatalogService catalog = s.bean(CatalogService.class);
-        long count = s.count("SELECT COUNT(*) FROM project");
+        long count = s.projectCount();
         int small = (int) Math.max(1, count / 3);
         for (int pageSize : new int[] {1000, small}) {
             List<CatalogService.ProjectView> all = everyPage(pageSize,
@@ -674,6 +729,7 @@ class ReadQueryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8618")
     @Test
     @DisplayName("MCR-K01: codes of the five groups, retired ones only on request, a change is visible at once")
     void k01_codes(Scenario s) {
@@ -704,9 +760,11 @@ class ReadQueryTest {
         assertThat(catalog.codes(new CodesQuery(null, true, 1000, null)).items()).extracting(
                 CatalogService.CodeView::group).containsOnly("ISSUE_CATEGORY", "ISSUE_SEVERITY", "DELIVERABLE_KIND",
                         "RELATION_KIND", "PROJECT_KIND", "WORK_RULE_KIND", "RULES_ENFORCEMENT", "TEST_CASE_KIND");
-        Expect.fails(() -> catalog.codes(new CodesQuery("X", null, null, null)), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> catalog.codes(new CodesQuery("X", null, null, null)), "group", ValidationReason.UNKNOWN_VALUE,
+                "X");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8619")
     @Test
     @DisplayName("DBN-003: get takes 200 ids and refuses 201 before any SQL runs")
     void dbn003_getIdCount(Scenario s) {
@@ -723,26 +781,29 @@ class ReadQueryTest {
         assertThat(s.ctx().spy().statements()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8620")
     @Test
     @DisplayName("E-31 / MCR-010: reading changes nothing, needs no attestation and no grant")
     void mcr010_readsAreReadOnly(Scenario s) {
         SaveResult i = s.newIssue("i");
         s.newTask("t");
-        String state = "SELECT COUNT(*) + SUM(version) FROM issue WHERE project_id = ?";
-        long before = s.count(state, s.projectId());
-        long history = s.count("SELECT COUNT(*) FROM history");
-        IntStream.range(0, 100).forEach(n -> {
+        long before = s.ctx().jdbc().sql("SELECT COUNT(*) + SUM(version) FROM issue WHERE project_id = ?")
+                .param(s.projectId()).query(Long.class).single();
+        long history = s.historyCount();
+        IntStream.range(0, 100).forEach(_ -> {
             s.bean(GetService.class).get(List.of(i.id()));
             s.bean(DetailService.class).issue(i.id());
             rows(s);
             search(s, List.of("i"), null);
         });
-        assertThat(s.count(state, s.projectId())).isEqualTo(before);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) + SUM(version) FROM issue WHERE project_id = ?")
+                .param(s.projectId()).query(Long.class).single()).isEqualTo(before);
+        assertThat(s.historyCount()).isEqualTo(history);
     }
 
     private static final Pattern INSTANT = Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z)?");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8621")
     @Test
     @DisplayName("MCR-012: every instant of an output ends with Z")
     void mcr012_instantsEndWithZ(Scenario s) {

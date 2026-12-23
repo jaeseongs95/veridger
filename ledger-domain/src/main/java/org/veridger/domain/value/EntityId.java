@@ -3,7 +3,9 @@
 package org.veridger.domain.value;
 
 import java.util.Locale;
+import java.util.Objects;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -25,27 +27,25 @@ public record EntityId(String value) {
     /** No separator (spaces, no-break space, line and paragraph separators) and no control or format character. */
     public static final Pattern PATTERN = Pattern.compile("[^\\p{Z}\\p{C}]{1," + MAX_LENGTH + "}");
 
-    /**
-     * The key that makes the id unique whatever the collation of the database is: the id in upper case ({@link Locale#ROOT},
-     * so the language of the machine does not matter). A case mapping can lengthen a text (the German sharp s is two letters), at
-     * most three times, so the column of the key is three times as long as the id.
-     */
-    public static final int MAX_KEY_LENGTH = 3 * MAX_LENGTH;
-
-    public EntityId {
+    public EntityId(@Nullable String value) {
         requireValid("id", value);
+        this.value = Objects.requireNonNull(value);
     }
 
-    public static EntityId of(String value) {
+    public static EntityId of(@Nullable String value) {
         return new EntityId(value);
     }
 
-    /** The upper-case key of an id (the id is not checked here). */
+    /**
+     * The key that makes the id unique whatever the collation of the database is: the id in upper case ({@link Locale#ROOT},
+     * so the language of the machine does not matter). A case mapping can lengthen a text (the German sharp s is two letters), at
+     * most three times, so the column of the key is three times as long as the id. The id is not checked here.
+     */
     public static String key(String id) {
         return id.toUpperCase(Locale.ROOT);
     }
 
-    static boolean isValid(String value) {
+    static boolean isValid(@Nullable String value) {
         return value != null && PATTERN.matcher(value).matches();
     }
 
@@ -53,7 +53,7 @@ public record EntityId(String value) {
         return ValidationException.invalid(path, ValidationReason.MUST_BE_ID, Integer.toString(MAX_LENGTH));
     }
 
-    static void requireValid(String path, String value) {
+    static void requireValid(String path, @Nullable String value) {
         if (!isValid(value)) {
             throw malformed(path);
         }

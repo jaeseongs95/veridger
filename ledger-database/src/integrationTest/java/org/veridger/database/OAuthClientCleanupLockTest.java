@@ -15,6 +15,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.OAuthAuthCodeRepository;
@@ -32,10 +34,11 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * LKO-09 .. LKO-11: the cleanup of unused dynamic clients locks each client row before it reads its references. The
+ * LKO-09 to LKO-11: the cleanup of unused dynamic clients locks each client row before it reads its references. The
  * client rows of this class are dated in 2000, after the rows of the other cleanup test of the shared schema and decades
- * before every other row, and a cleanup of the range runs before each test, so the cutoff here reaches only them.
+ * before every other row. A cleanup of the range runs before each test, so the cutoff here reaches only them.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class OAuthClientCleanupLockTest {
 
@@ -58,10 +61,7 @@ class OAuthClientCleanupLockTest {
         ClientRow row = new ClientRow("oc_l" + UUID.randomUUID().toString().replace("-", ""), null, "Lock Order Test",
                 JsonDocument.of("[\"http://127.0.0.1:9/cb\"]"), OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE,
                 OLD, "dcr:anonymous", null, null);
-        ctx.tx(() -> {
-            clients.insert(row);
-            return null;
-        });
+        ctx.txVoid(() -> clients.insert(row));
         return row;
     }
 
@@ -74,7 +74,7 @@ class OAuthClientCleanupLockTest {
         CountDownLatch held = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger holderPid = new AtomicInteger();
-        Future<Void> holder = Parallel.start(() -> tx.execute(status -> {
+        Future<Void> holder = Parallel.start(() -> tx.execute(_ -> {
             work.run();
             holderPid.set(LockWaits.backendPid(jdbc));
             held.countDown();
@@ -86,13 +86,14 @@ class OAuthClientCleanupLockTest {
             return null;
         }));
         assertThat(held.await(30, TimeUnit.SECONDS)).isTrue();
-        Future<Integer> cleanup = Parallel.start(() -> tx.execute(status -> clients.deleteUnusedDynamic(CUTOFF, 1000)));
+        Future<Integer> cleanup = Parallel.start(() -> tx.execute(_ -> clients.deleteUnusedDynamic(CUTOFF, 1000)));
         LockWaits.awaitWaitingFor(jdbc, holderPid.get());
         release.countDown();
         holder.get(30, TimeUnit.SECONDS);
         return cleanup.get(30, TimeUnit.SECONDS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0307")
     @Test
     @DisplayName("LKO-09: a cleanup that waits for a transaction that locked a live client and wrote a code for it keeps the client: no foreign key error, nothing deleted")
     void cleanupKeepsAClientThatGotACodeWhileItWaited() throws Exception {
@@ -116,6 +117,7 @@ class OAuthClientCleanupLockTest {
                 .isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0308")
     @Test
     @DisplayName("LKO-10: a cleanup whose chosen client is deleted by another transaction while it waits for its row skips it")
     void cleanupSkipsAClientDeletedWhileItWaited() throws Exception {
@@ -128,6 +130,7 @@ class OAuthClientCleanupLockTest {
         assertThat(clients.findByClientId(client.clientId())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0306")
     @Test
     @DisplayName("LKO-11: a revoked unused dynamic client is not live (a second revocation and the lock of a live client change nothing) and the cleanup deletes it without locking it")
     void cleanupDeletesARevokedClient() {

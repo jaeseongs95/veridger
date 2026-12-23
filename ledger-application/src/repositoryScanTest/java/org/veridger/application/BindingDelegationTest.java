@@ -8,8 +8,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.ToolCall;
 import org.veridger.attestation.AttestationClaims;
 import org.veridger.attestation.AttestationClaims.Field;
@@ -19,6 +22,7 @@ import org.veridger.attestation.AttestationClaims.Field;
  * {@link AttestationClaims#firstMismatch}. {@code SignedAttestationVerifier.verifyBinding} only hands the call on, and each
  * variant of {@link ToolCall} only hands over what it knows.
  */
+@VeridgerKind("UNIT")
 class BindingDelegationTest {
 
     private static final Path GATE = Path.of("src", "main", "java", "org", "veridger", "application", "gate");
@@ -27,7 +31,8 @@ class BindingDelegationTest {
     private static final AttestationClaims CLAIMS = new AttestationClaims("claude:s-1", "tool-a", "key-a", DIGEST_A, 1L,
             "b".repeat(64));
 
-    private static String methodBody(String source, String signature) {
+    private static String methodBody(String source) {
+        String signature = "private static void verifyBinding(";
         int start = source.indexOf(signature);
         assertThat(start).as("the method %s exists", signature).isNotNegative();
         int open = source.indexOf('{', start);
@@ -42,11 +47,12 @@ class BindingDelegationTest {
         throw new AssertionError("the method " + signature + " does not end");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1431")
     @Test
     @DisplayName("REM-003: SignedAttestationVerifier.verifyBinding delegates the three-field check solely to firstMismatch of the call (and so of AttestationClaims): it compares no field itself")
     void rem003_verifyBindingOnlyDelegates() throws IOException {
         String verifier = Files.readString(GATE.resolve("SignedAttestationVerifier.java"));
-        String body = methodBody(verifier, "private static void verifyBinding(");
+        String body = methodBody(verifier);
 
         assertThat(body).contains("call.firstMismatch(claims, operationKey)");
         assertThat(body).doesNotContain("Objects.equals").doesNotContain(".tool()").doesNotContain(".operationKey()")
@@ -61,11 +67,12 @@ class BindingDelegationTest {
                 .hasSize(4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1432")
     @Test
     @DisplayName("REM-003: every variant of the call answers what AttestationClaims.firstMismatch answers for what it knows, in the order tool, operationKey, arguments, and keeps ATTESTATION_BINDING_MISMATCH details.field")
     void rem003_callsAnswerAsTheClaimsDo() {
         for (String tool : new String[] {"tool-a", "tool-b"}) {
-            for (String key : new String[] {"key-a", "key-b", null}) {
+            for (@Nullable String key : new @Nullable String[] {"key-a", "key-b", null}) {
                 for (String digest : new String[] {DIGEST_A, DIGEST_C}) {
                     assertThat(new ToolCall.Digested(tool, digest).firstMismatch(CLAIMS, key))
                             .isEqualTo(CLAIMS.firstMismatch(tool, key, digest));
@@ -74,7 +81,7 @@ class BindingDelegationTest {
                         .isEqualTo(CLAIMS.firstMismatch(tool, key, null));
             }
         }
-        for (String key : new String[] {"key-a", "key-b", null}) {
+        for (@Nullable String key : new @Nullable String[] {"key-a", "key-b", null}) {
             assertThat(new ToolCall.Outside().firstMismatch(CLAIMS, key)).isEqualTo(CLAIMS.firstMismatch(null, key, null));
         }
 

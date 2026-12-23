@@ -4,36 +4,32 @@ package org.veridger.hook;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 
-/** HK-001..HK-006, HK-009, HK-020: the stamping rules (a token signed with the host key of the PC for the server), identical for the two clients. */
+/** HK-001 to HK-006, HK-009, HK-020: the stamping rules (a token signed with the host key of the PC for the server), identical for the two clients. */
+@VeridgerKind("INT")
 @ExtendWith(HookExtension.class)
 class StampingTest {
-
-    record Sentinel(boolean sentinel) {}
-
-    record Nested(List<@Nullable Object> items) {}
 
     /** The operation key of the nested input: a text of any content, blanks and Korean included. */
     private static final String KEY = "작업 키 1/a.b";
 
     /** Nested data, Korean text, a {@code __proto__} key, an {@code operationKey} and a deprecated {@code author_id}. */
-    record ModelInput(String project, Nested nested, String note, Sentinel __proto__, String author_id,
-            String operationKey) {}
+    private static final JsonNode NESTED_INPUT = Json.of("""
+            {"project": "TEST", "nested": {"items": [1, null, false]}, "note": "한글", "__proto__": {"sentinel": true},
+             "author_id": "other:declared", "operationKey": "%s"}""".formatted(KEY));
 
-    private static final JsonNode NESTED_INPUT = Json.tree(new ModelInput(
-            "TEST", new Nested(Arrays.asList(1, null, false)), "한글", new Sentinel(true), "other:declared", KEY));
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9430")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#withWriteOps")
     @DisplayName("HK-001 each write tool: _hostAttestation is an ala5 token signed by the host key of the server (client version = the version of the hook build (CMP-04), author <vendor>:<host id>, tool ledger_<op>, operation key = the operationKey argument (empty for whoami), keyId = the key's fingerprint, fixed issue time), every other field unchanged, exactly the host's answer shape")
@@ -48,6 +44,7 @@ class StampingTest {
         assertThat(run.document()).isEqualTo(host.allowed(NESTED_INPUT, stamp.token()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9431")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-002 an absent author_id is not created")
@@ -58,6 +55,7 @@ class StampingTest {
         assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9432")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#withWriteOps")
     @DisplayName("HK-003 an existing author_id (cached connector schema) is kept and never copied into _hostAttestation (no operationKey in it: the claim's key is empty and none is added, OPK-009)")
@@ -83,6 +81,7 @@ class StampingTest {
                         .map(op -> Arguments.argumentSet(host + " " + op + " " + value, host, op, value))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9433")
     @ParameterizedTest
     @MethodSource("reservedValues")
     @DisplayName("HK-004 a model-supplied _hostAttestation of any value (token look-alikes included) is denied as reserved, nothing is rewritten or signed, no key is created")
@@ -104,6 +103,7 @@ class StampingTest {
         return Hosts.cross(INVALID_IDS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9434")
     @ParameterizedTest
     @MethodSource("invalidIds")
     @DisplayName("HK-005 an invalid host id is denied, with no fallback to an agent id or author_id")
@@ -115,6 +115,7 @@ class StampingTest {
         assertThat(fixture.keyDirectory()).as("nothing was signed, so no key was created").doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9435")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-005 a missing host id is denied, with no fallback to an agent id")
@@ -129,6 +130,7 @@ class StampingTest {
         return Hosts.cross(List.of("x", "a._-Z9", "x".repeat(128)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9436")
     @ParameterizedTest
     @MethodSource("validIds")
     @DisplayName("HK-006 ids of 1 char, the full character set and 128 chars are used as they are")
@@ -148,6 +150,7 @@ class StampingTest {
                 Arguments.argumentSet(host + " A then A", host, "parent-A", "parent-A")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9437")
     @ParameterizedTest
     @MethodSource("idSequences")
     @DisplayName("HK-009 each invocation uses the id it is given (A, B, A), no state between runs")
@@ -167,6 +170,7 @@ class StampingTest {
                 Arguments.of(Hosts.ALL.get(2), "gemini"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9438")
     @ParameterizedTest
     @MethodSource("vendorPrefixes")
     @DisplayName("HK-020 the vendor prefix of the stamped author follows the client enum (claude:, codex:, gemini:)")

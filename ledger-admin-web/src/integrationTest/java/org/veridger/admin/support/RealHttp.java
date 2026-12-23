@@ -83,10 +83,6 @@ public final class RealHttp {
                 .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(10));
     }
 
-    public int port() {
-        return port;
-    }
-
     public Reply get(String target, String... headers) {
         return send(request(target, headers).GET().build());
     }
@@ -131,7 +127,7 @@ public final class RealHttp {
 
     /**
      * Asserts that the sign-in {@code login}, sent with the session {@code before}, gave a new session id (fixation): it
-     * redirects, its cookie is HttpOnly and SameSite=Strict, the new id is a session and the old one is not any more.
+     * redirects, its cookie is HttpOnly and SameSite=Strict, the new id is a session and the old one is no longer one.
      */
     public void assertSessionRenewed(Reply login, String before) {
         String after = login.sessionId().orElseThrow();
@@ -140,12 +136,12 @@ public final class RealHttp {
         assertThat(login.sessionCookieLine().orElseThrow()).contains("HttpOnly").contains("SameSite=Strict");
         assertThat(get("/api/session", "Cookie", cookie(after), "Accept", "application/json").status()).isEqualTo(200);
         assertThat(get("/api/session", "Cookie", cookie(before), "Accept", "application/json").status())
-                .as("the session id from before the sign-in is not a session any more").isEqualTo(401);
+                .as("the session id from before the sign-in is no longer a session").isEqualTo(401);
     }
 
     /**
-     * Signs in with the one-time code of the owner's shell over the form of the login page, the way a browser does; returns the
-     * session id after the sign-in (the session of the enrolment account).
+     * Signs in with the one-time code of the owner's shell over the form of the login page, the way a browser does. The
+     * answer is the session id after the sign-in (the session of the enrolment account).
      */
     public String signIn(String code) {
         Reply page = get("/login");

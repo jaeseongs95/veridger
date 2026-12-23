@@ -5,18 +5,23 @@ package org.veridger.application.gate;
 import java.time.Clock;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.workrule.WorkRuleHeadCache;
 import org.veridger.database.repository.GrantStateRepository;
+import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.model.SessionGrant;
@@ -28,14 +33,18 @@ import org.veridger.domain.value.ProjectId;
 import org.springframework.stereotype.Component;
 
 /**
- * Decides whether a write may start. The order is fixed: a verification through the author channel, the host
- * attestation (present; a signed token with an author of the right format; the signature under the live key of the
- * author, which is read and not locked; the tool, operation key and arguments digest of the call; the time
- * window), the project, the grant. The attestation is checked by the {@link AttestationVerifier}: nothing is looked up
- * for a caller that cannot prove its author, and the grant is only asked for the author the signature proves. The grant
- * of a replay of a call that was answered is the grant of that call ({@link AnsweredCall}), still live: what changed in
- * the entities since (a verification, a move) neither refuses the replay nor changes what it answers, and a revoked
- * grant refuses it.
+ * Decides whether a write may start. The order is fixed: the host attestation (present; a signed token with an author
+ * of the right format; the signature under the live key of the author, which is read and not locked; the tool,
+ * operation key and arguments digest of the call; the time window), the records and their projects, a verification
+ * through the author channel, the grant. The attestation is checked by the {@link AttestationVerifier}: nothing is
+ * looked up for a caller that cannot prove its author, and the grant is only asked for the author the signature proves.
+ * The grant of a replay of a call that was answered is the grant of that call ({@link AnsweredCall}), still live: what
+ * changed in the entities since (a verification, a move) neither refuses the replay nor changes what it answers, and a
+ * revoked grant refuses it.
+ *
+ * <p>A record in a project in which the author has no live grant at all is answered as an id that no record has
+ * ({@link #requireVisible}); a project that the request names is refused the same way whether it exists or not. This is
+ * asked only when a write is refused anyway, so a write that goes on costs no lookup for it.
  *
  * <p>To prevent {@code session_grant} AB-BA deadlocks when movable entities change projects concurrently or grants are
  * revoked/re-issued concurrently, {@link #open} performs a read-only grant liveness pre-check (taking no
@@ -73,63 +82,72 @@ public class WriteGate {
      * @param actor        the host attestation or caller token as the caller sent it
      * @param operationKey the operation key the attestation must be bound to (the key of the call; of a batch, the one
      *                     of the whole batch), as the caller sent it
+     * @param lookup       finds what the write touches; it is run once, for a caller that proved its author
      * @param answered     the targets of the call that this author already got an answer to under the key of the call, if
      *                     any: a replay needs the grants of that call and not those the entities need now (see
      *                     {@link AnsweredCall})
+     * @param preAuthorized the targets of an operation of a batch that {@code BatchLockPlanner} already locked and found
+     *                     live, which need no second look at the grants; null outside a batch
      */
-    public GateSession open(String actor, String operationKey, Channel channel, Lookup lookup,
-            AnsweredCall answered) {
-        return open(actor, operationKey, channel, lookup, answered, null);
-    }
-
-    /**
-     * Variant of {@link #open(String, String, Channel, Lookup, AnsweredCall)} for batched operations: any target
-     * accepted by {@code preAuthorized} was already locked and verified live by {@code BatchLockPlanner} in Phase 1.5,
-     * avoiding redundant {@code session_grant} pre-check queries per operation.
-     */
-    public GateSession open(String actor, String operationKey, Channel channel, Lookup lookup,
-            AnsweredCall answered, Predicate<Target> preAuthorized) {
-        // a verification through the author channel is refused first, so it is looked up first (once); it is refused
-        // here, before the attestation, for a caller that cannot prove its author, and for the author that has no
-        // answer to the key (below), so a replay of a call that was answered before the entity was verified goes on
-        Optional<Resolution> early = !channel.mayVerify() && lookup.mayVerify() ? Optional.of(lookup.find().get())
-                : Optional.empty();
+    public GateSession open(@Nullable String actor, String operationKey, Channel channel, Supplier<Resolution> lookup,
+            AnsweredCall answered, @Nullable Predicate<Target> preAuthorized) {
         // outside a tool call there is no tool and no digest: that is the call ToolCall.Outside, which matches nothing signed
-        AuthorId author = early.filter(WriteGate::needsVerification).isPresent() ? provenOrRefusedAsVerification(actor,
-                operationKey) : callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey);
-        Resolution resolution = early.orElseGet(lookup.find());
-        return switch (resolution) {
-            case Resolution.Unresolved unresolved -> throw unresolved.failure();
-            case Resolution.Resolved resolved -> {
-                List<Target> needed = answered.targets(author, resolved.targets()).orElse(resolved.targets());
-                requireReviewerForVerification(channel, needed);
-                Set<Target> distinct = new LinkedHashSet<>(needed);
-                distinct.stream().sorted(TARGET_LOCK_ORDER).forEach(target -> {
-                    if (preAuthorized == null || !preAuthorized.test(target)) {
-                        requireLive(author, target);
-                    }
-                });
-                yield new GateSession(author, channel);
+        AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey);
+        Resolution resolution = lookup.get();
+        LedgerException failure = resolution.failure();
+        if (failure != null) {
+            requireVisible(author, resolution.found());
+            throw failure;
+        }
+        Optional<List<Target>> replayed = answered.targets(author, resolution.targets());
+        Optional<TrustException> refusal = refusal(author, channel, replayed.orElse(resolution.targets()), preAuthorized);
+        if (refusal.isPresent()) {
+            if (replayed.isEmpty()) {
+                requireVisible(author, resolution.found());
             }
-        };
+            throw refusal.orElseThrow();
+        }
+        return new GateSession(author, channel);
     }
 
-    private static boolean needsVerification(Resolution resolution) {
-        return resolution instanceof Resolution.Resolved(List<Target> targets)
-                && targets.stream().anyMatch(t -> t.scope() == Scope.VERIFY);
+    /** Why the author may not do what needs {@code targets}; none when every grant is live. */
+    private Optional<TrustException> refusal(AuthorId author, Channel channel, List<Target> targets,
+            @Nullable Predicate<Target> preAuthorized) {
+        if (!channel.mayVerify() && targets.stream().anyMatch(target -> target.scope() == Scope.VERIFY)) {
+            return Optional.of(new TrustException(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN, List.of()));
+        }
+        return targets.stream().distinct().sorted(TARGET_LOCK_ORDER)
+                .filter(target -> preAuthorized == null || !preAuthorized.test(target))
+                .filter(target -> lacks(author, target)).findFirst().map(target -> notGranted(author, target));
+    }
+
+    /** Refuses the first record of a project in which the author has no live grant as an id that no record has. */
+    private void requireVisible(AuthorId author, List<Resolution.Found> found) {
+        if (found.isEmpty()) {
+            return;
+        }
+        Set<ProjectId> visible = projectsOf(author);
+        found.stream().filter(record -> !visible.contains(record.project())).findFirst().ifPresent(hidden -> {
+            throw notFound(hidden);
+        });
     }
 
     /**
-     * The author of a call that looks like a verification through the author channel. A caller that cannot prove its
-     * author is refused as a verification, as it always was; one that can goes on, and is refused as a verification
-     * unless it has an answer to the key of the call (the targets of that answer are checked, not these).
+     * The refusal of a record that a write names beside its target and that is in another project than the write is for:
+     * {@code failure}, or for a session without any live grant in that project the answer to an id that no record has. The
+     * owner sees every project.
      */
-    private AuthorId provenOrRefusedAsVerification(String actor, String operationKey) {
-        try {
-            return callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey);
-        } catch (TrustException unproven) {
-            throw new TrustException(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN, List.of(), Map.of(), unproven);
-        }
+    public LedgerException elsewhere(GateSession session, Resolution.Found other, LedgerException failure) {
+        boolean owner = session.console() || session.channel() == Channel.ADMIN;
+        return owner || projectsOf(session.author()).contains(other.project()) ? failure : notFound(other);
+    }
+
+    private Set<ProjectId> projectsOf(AuthorId author) {
+        return grants.findLive(author, clock.instant()).stream().map(SessionGrant::projectId).collect(Collectors.toSet());
+    }
+
+    private static LookupException notFound(Resolution.Found hidden) {
+        return new LookupException(LookupCode.NOT_FOUND, List.of(hidden.what(), hidden.id()));
     }
 
     /**
@@ -139,7 +157,7 @@ public class WriteGate {
      *
      * @param operationKey the operation key the attestation must be bound to, as the caller sent it
      */
-    public AuthorId verifyAuthor(String actor, String operationKey) {
+    public AuthorId verifyAuthor(@Nullable String actor, String operationKey) {
         return callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey);
     }
 
@@ -147,7 +165,7 @@ public class WriteGate {
      * The gate of a call that touches no project (attachment read status/file lookups): caller identity is checked like
      * for every call, and the author needs at least one live grant.
      */
-    public GateSession openWithAnyGrant(String actor, Channel channel) {
+    public GateSession openWithAnyGrant(@Nullable String actor, Channel channel) {
         AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), "");
         requireAnyLiveGrant(author);
         return new GateSession(author, channel);
@@ -158,15 +176,10 @@ public class WriteGate {
      * caller identity is verified and the author must hold at least one live write grant (a {@link Scope#READ}-only
      * session is refused so read-only callers cannot consume staging storage or quota).
      */
-    public GateSession openWithAnyWriteGrant(String actor, Channel channel) {
+    public GateSession openWithAnyWriteGrant(@Nullable String actor, Channel channel) {
         AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), "");
         requireAnyLiveWriteGrant(author);
         return new GateSession(author, channel);
-    }
-
-    public List<String> liveProjects(AuthorId author) {
-        return grants.findLive(author, clock.instant()).stream().map(SessionGrant::projectId)
-                .map(ProjectId::value).distinct().toList();
     }
 
     /** Distinct project IDs on which {@code author} currently holds a live {@link Scope#READ} grant. */
@@ -213,17 +226,15 @@ public class WriteGate {
         }
     }
 
-    private static void requireReviewerForVerification(Channel channel, List<Target> targets) {
-        if (!channel.mayVerify() && targets.stream().anyMatch(t -> t.scope() == Scope.VERIFY)) {
-            throw new TrustException(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN, List.of());
+    /** Read-only liveness check for one grant without locking {@code session_grant}. */
+    public void requireLive(AuthorId author, Target target) {
+        if (lacks(author, target)) {
+            throw notGranted(author, target);
         }
     }
 
-    /** Read-only liveness check for one grant without locking {@code session_grant}. */
-    public void requireLive(AuthorId author, Target target) {
-        if (liveGrantTarget(author, target).isEmpty()) {
-            throw notGranted(author, target);
-        }
+    private boolean lacks(AuthorId author, Target target) {
+        return !grants.hasLive(author, target.project(), target.scope(), clock.instant());
     }
 
     /**
@@ -232,16 +243,15 @@ public class WriteGate {
      * of the operation have been acquired.
      */
     public void authorizeAll(AuthorId author, Collection<Target> targets) {
-        Map<Target, Target> required = new LinkedHashMap<>();
-        for (Target requested : targets) {
-            Target live = liveGrantTarget(author, requested).orElseThrow(() -> notGranted(author, requested));
-            required.putIfAbsent(live, requested);
+        List<Target> required = targets.stream().distinct().sorted(TARGET_LOCK_ORDER).toList();
+        for (Target target : targets) {
+            requireLive(author, target);
         }
-        required.keySet().stream().sorted(TARGET_LOCK_ORDER).forEach(live -> {
-            if (!stamp(author, live)) {
-                throw notGranted(author, required.get(live));
+        for (Target target : required) {
+            if (!stamp(author, target)) {
+                throw notGranted(author, target);
             }
-        });
+        }
     }
 
     /**
@@ -251,20 +261,13 @@ public class WriteGate {
      * {@code SESSION_NOT_GRANTED} at the exact failing operation index.
      */
     public Set<Target> authorizeAvailable(AuthorId author, Collection<Target> targets) {
-        Map<Target, Target> requestedToLive = new LinkedHashMap<>();
-        for (Target requested : new LinkedHashSet<>(targets)) {
-            liveGrantTarget(author, requested).ifPresent(live -> requestedToLive.put(requested, live));
-        }
         Set<Target> authorized = new LinkedHashSet<>();
-        requestedToLive.values().stream().distinct().sorted(TARGET_LOCK_ORDER)
-                .filter(live -> stamp(author, live)).forEach(authorized::add);
-        Set<Target> accepted = new LinkedHashSet<>();
-        requestedToLive.forEach((requested, live) -> {
-            if (authorized.contains(live)) {
-                accepted.add(requested);
+        for (Target target : targets.stream().distinct().sorted(TARGET_LOCK_ORDER).toList()) {
+            if (stamp(author, target)) {
+                authorized.add(target);
             }
-        });
-        return Set.copyOf(accepted);
+        }
+        return Set.copyOf(authorized);
     }
 
     /** Checks and stamps the exact permission used by a single-target write. */
@@ -283,24 +286,12 @@ public class WriteGate {
 
     /** Enforces lockless work-rule acknowledgement across every distinct project in {@code targets}. */
     public void requireWorkRulesAcknowledged(AuthorId author, Channel channel, boolean console,
-            Collection<Target> targets, WorkRuleHeadCache cache) {
+            @Nullable Collection<Target> targets, WorkRuleHeadCache cache) {
         if (console || channel == Channel.ADMIN || targets == null || targets.isEmpty()) {
             return;
         }
         List<ProjectId> projectIds = targets.stream().map(Target::project).distinct().toList();
         workRuleAckGate.requireAcknowledged(author, channel, false, projectIds, cache);
-    }
-
-    private Optional<Target> liveGrantTarget(AuthorId author, Target requested) {
-        var now = clock.instant();
-        if (grants.hasLive(author, requested.project(), requested.scope(), now)) {
-            return Optional.of(requested);
-        }
-        Scope bundle = requested.scope().bundledScope();
-        if (bundle != null && grants.hasLive(author, requested.project(), bundle, now)) {
-            return Optional.of(new Target(requested.project(), bundle));
-        }
-        return Optional.empty();
     }
 
     private boolean stamp(AuthorId author, Target target) {

@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.HookBeans;
 import org.veridger.hookclient.HookAnswer;
 import org.veridger.hookclient.HookCall;
@@ -22,10 +23,25 @@ import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.ResidentClient;
 import org.veridger.hookclient.Wire;
 
-/** {@link CallHandler} admits a call by the memory it declares, over loopback HTTP. */
+/** {@link CallHandler} admits a call by the memory it declares, over loopback HTTP, and reads the declared length strictly. */
+@VeridgerKind("INT")
 class CallHandlerMemoryTest {
 
     private static final long MIB = 1024L * 1024L;
+
+    @Test
+    @DisplayName("the declared length is read only as a plain decimal number: a sign, a blank inside or other text is no length")
+    void theDeclaredLengthIsAPlainNumber() {
+        assertThat(CallHandler.declaredLength("42")).isEqualTo(42);
+        assertThat(CallHandler.declaredLength(" 042 ")).isEqualTo(42);
+        assertThat(CallHandler.declaredLength("+42")).isEqualTo(-1);
+        assertThat(CallHandler.declaredLength("-1")).isEqualTo(-1);
+        assertThat(CallHandler.declaredLength("4 2")).isEqualTo(-1);
+        assertThat(CallHandler.declaredLength("")).isEqualTo(-1);
+        assertThat(CallHandler.declaredLength("abc")).isEqualTo(-1);
+        assertThat(CallHandler.declaredLength("9".repeat(18))).isEqualTo(999_999_999_999_999_999L);
+        assertThat(CallHandler.declaredLength("9".repeat(30))).isEqualTo(Long.MAX_VALUE);
+    }
 
     @Test
     @DisplayName("a call whose share is not free within the wait is answered as busy (exit 2, a message) without its body being read, and is answered when the share is free")

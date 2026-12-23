@@ -4,8 +4,11 @@ package org.veridger.database.support;
 
 import com.zaxxer.hikari.HikariDataSource;
 import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -35,17 +38,20 @@ public final class LedgerTestContext implements AutoCloseable {
     private static final String SCHEMA = TestDatabases.SCHEMA;
 
     private final DataSource pool;
-    private final HikariDataSource owned;
+    private final String schema;
+    private final @Nullable HikariDataSource owned;
     /** The database this context made and drops at its end; null for a database of the caller. */
-    private final ClonedDatabase database;
+    private final @Nullable ClonedDatabase database;
     private final RecordingDataSource spy;
     private final TestClock clock = new TestClock(START);
     private final ConfigurableApplicationContext context;
     private final TransactionTemplate transactions;
 
-    private LedgerTestContext(DataSource pool, HikariDataSource owned, ClonedDatabase database, String schema, boolean migrate) {
+    private LedgerTestContext(DataSource pool, @Nullable HikariDataSource owned, @Nullable ClonedDatabase database,
+            String schema, boolean migrate) {
         this.database = database;
         this.pool = pool;
+        this.schema = schema;
         this.owned = owned;
         this.spy = new RecordingDataSource(pool);
         if (migrate) {
@@ -76,7 +82,8 @@ public final class LedgerTestContext implements AutoCloseable {
         if ("UTC".equals(zone)) {
             ClonedDatabase copy = TestDatabases.shared().newDatabase();
             try {
-                return new LedgerTestContext(new SchemaDataSource(copy.owner(), copy.schema()), null, copy, copy.schema(), false);
+                String copySchema = Objects.requireNonNull(copy.schema(), "copy schema");
+                return new LedgerTestContext(new SchemaDataSource(copy.owner(), copySchema), null, copy, copySchema, false);
             } catch (RuntimeException e) {
                 copy.close();
                 throw e;
@@ -104,6 +111,23 @@ public final class LedgerTestContext implements AutoCloseable {
         return new LedgerTestContext(pool, null, null, schema, false);
     }
 
+    /**
+     * A context on a database of its own whose sessions are those of the application account, with the rights that the grant
+     * template gives it and no others: the account the servers run as.
+     */
+    public static LedgerTestContext createForApplicationAccount() {
+        ClonedDatabase copy = TestDatabases.shared().newDatabase();
+        try {
+            String copySchema = Objects.requireNonNull(copy.schema(), "copy schema");
+            TestSchemaServices.grants(new SchemaDataSource(copy.owner(), copySchema))
+                    .apply(TestDatabases.shared().settings().appUser());
+            return new LedgerTestContext(new SchemaDataSource(copy.app(), copySchema), null, copy, copySchema, false);
+        } catch (RuntimeException e) {
+            copy.close();
+            throw e;
+        }
+    }
+
     /** Sets the clock back to {@link #START} and forgets the recorded statements: the shared context does so before every test. */
     void reset() {
         clock.set(START);
@@ -114,6 +138,11 @@ public final class LedgerTestContext implements AutoCloseable {
         return pool;
     }
 
+    /** The schema name configured for this context ({@code ledger.schema.name}). */
+    public String schemaName() {
+        return schema;
+    }
+
     public RecordingDataSource spy() {
         return spy;
     }
@@ -122,18 +151,37 @@ public final class LedgerTestContext implements AutoCloseable {
         return clock;
     }
 
+    /** The names of all beans: for a test about every bean of the context. */
+    public List<String> beanNames() {
+        return List.of(context.getBeanDefinitionNames());
+    }
+
+    public Object bean(String name) {
+        return context.getBean(name);
+    }
+
     public <T> T bean(Class<T> type) {
         return context.getBean(type);
     }
 
     /** Runs {@code work} inside a transaction managed here (the repositories join it). */
     public <T> T tx(Supplier<T> work) {
-        return transactions.execute(status -> work.get());
+        return transactions.execute(_ -> work.get());
+    }
+
+    /** Runs {@code work} inside a transaction managed here (the repositories join it) without returning a value. */
+    public void txVoid(Runnable work) {
+        transactions.executeWithoutResult(_ -> work.run());
     }
 
     /** Runs {@code work} with {@code actor} bound for auditing. */
     public static <T> T as(ActorId actor, Supplier<T> work) {
         return ScopedValue.where(ActorScope.CURRENT, actor).call(work::get);
+    }
+
+    /** Runs {@code work} with {@code actor} bound for auditing without returning a value. */
+    public static void asVoid(ActorId actor, Runnable work) {
+        ScopedValue.where(ActorScope.CURRENT, actor).run(work);
     }
 
     @Override

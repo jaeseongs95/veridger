@@ -13,11 +13,14 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdminSessionPruner;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
@@ -45,6 +48,7 @@ import org.veridger.testing.database.LockWaits;
  * tables are global and the clock of the context is shared; no other test of this context relies on session rows that an
  * earlier test left).
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class AdminSessionPruneTest {
 
@@ -56,11 +60,14 @@ class AdminSessionPruneTest {
     @BeforeEach
     void noSessionRecords(Scenario scenario) {
         JdbcClient jdbc = scenario.ctx().jdbc();
-        jdbc.sql("DELETE FROM admin_session_token").update();
-        jdbc.sql("DELETE FROM admin_session_family").update();
+        // every token belongs to a family, so no token is left after the first statement and no family after the second
+        jdbc.sql("DELETE FROM admin_session_token WHERE family_id IN (SELECT family_id FROM admin_session_family)").update();
+        jdbc.sql("DELETE FROM admin_session_family WHERE family_id NOT IN (SELECT family_id FROM admin_session_token)")
+                .update();
         scenario.bean(AdminSessionService.class).updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", OWNER);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7968")
     @Test
     @DisplayName("with more prunable families than one batch holds (7 families with 2 tokens each, batches of 3) one run deletes all of them in 3 batches (3 + 3 + 1) and is not capped; the live session, a family revoked inside the retention and a family expired inside it are kept, and the live one still verifies")
     void aRunDeletesEveryPrunableFamilyInSeveralBatchesAndKeepsTheRest(Scenario scenario) {
@@ -85,6 +92,7 @@ class AdminSessionPruneTest {
         assertThat(pruner.prune(RETENTION, 3, 10)).isEqualTo(new AdminSessionPruner.Run(0, 0, 1, false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7969")
     @Test
     @DisplayName("each batch commits before the next one starts: while the third batch (batches of 2 over 5 families) waits for a row that another transaction holds, the first four families are already gone for every other connection and only the fifth is left; the run then ends with all 5 deleted in 3 batches")
     void eachBatchCommitsBeforeTheNextOneStarts(Scenario scenario)
@@ -109,6 +117,7 @@ class AdminSessionPruneTest {
         assertThat(present(scenario, stale)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7970")
     @Test
     @DisplayName("a failure of the second batch (a token row that another transaction adds to one of its families makes its delete fail) rolls back only that batch: the run fails, the two families of the first batch stay deleted, the two of the second batch and their tokens stay; the next run deletes them")
     void aFailedBatchKeepsTheBatchesBeforeIt(Scenario scenario) throws InterruptedException, ExecutionException,
@@ -142,6 +151,7 @@ class AdminSessionPruneTest {
         assertThat(present(scenario, stale)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7971")
     @Test
     @DisplayName("a run stops at its batch limit: 5 prunable families, batches of 2 and a limit of 2 batches delete 4 and report the run as capped; the next run deletes the fifth and is not capped")
     void aRunStopsAtItsBatchLimit(Scenario scenario) {
@@ -157,6 +167,7 @@ class AdminSessionPruneTest {
         assertThat(present(scenario, stale)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7972")
     @Test
     @DisplayName("a run refuses a missing retention, a retention under one day, a batch size or a batch limit under 1, and a batch refuses a missing cutoff or a batch size under 1, before anything is deleted; the product run uses the product bounds (500 families a batch, 20 batches a run)")
     void theBoundsAreChecked(Scenario scenario) {
@@ -165,12 +176,18 @@ class AdminSessionPruneTest {
         Instant now = scenario.bean(TestClock.class).instant();
         List<String> stale = stale(scenario, now, 1);
 
-        assertThatThrownBy(() -> pruner.prune(null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> pruner.prune(Duration.ofHours(23))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> pruner.prune(RETENTION, 0, 1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> pruner.prune(RETENTION, 1, 0)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.pruneBatch(null, 1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.pruneBatch(now, 0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> pruner.prune(null)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("retention must be at least " + AdminSessionService.MIN_RETENTION);
+        assertThatThrownBy(() -> pruner.prune(Duration.ofHours(23))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("retention must be at least " + AdminSessionService.MIN_RETENTION);
+        assertThatThrownBy(() -> pruner.prune(RETENTION, 0, 1)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("batchSize and maxBatches must be at least 1");
+        assertThatThrownBy(() -> pruner.prune(RETENTION, 1, 0)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("batchSize and maxBatches must be at least 1");
+        assertThatThrownBy(() -> service.pruneBatch(null, 1)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("cutoff is required");
+        assertThatThrownBy(() -> service.pruneBatch(now, 0)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("batchSize must be at least 1");
         assertThat(present(scenario, stale)).isEqualTo(1);
 
         assertThat(AdminSessionService.PRUNE_BATCH_SIZE).isEqualTo(500);
@@ -191,7 +208,8 @@ class AdminSessionPruneTest {
         return ids;
     }
 
-    private static String family(Scenario scenario, String name, Instant created, Instant expires, Instant revoked,
+    private static String family(Scenario scenario, String name, Instant created, Instant expires,
+            @Nullable Instant revoked,
             int tokens) {
         AdminSessionRepository repository = scenario.bean(AdminSessionRepository.class);
         String id = Scenario.uuid();

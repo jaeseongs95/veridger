@@ -9,8 +9,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
@@ -48,8 +49,6 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
 
     /** The entity of a waiver of a case as {@code ledger_review} names it. */
     public static final String WAIVER = "test_waiver";
-    /** The most characters of the reason of a decision. */
-    public static final int MAX_REASON = 1000;
 
     private final WriteGate gate;
     private final Rows rows;
@@ -79,7 +78,7 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     /** Whether {@code entity} names a test waiver decision handled by this operation. */
-    public static boolean handles(String entity) {
+    public static boolean handles(@Nullable String entity) {
         if (entity == null) {
             return false;
         }
@@ -87,13 +86,15 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     /** The decision as read. */
-    record Decision(String id, String to, long expectedVersion, String reason, String evidenceUri) {
+    record Decision(String id, String to, long expectedVersion, String reason, @Nullable String evidenceUri) {
     }
 
     @Override
-    protected Lookup resolve(TransitionCommand c) {
+    protected Resolution resolve(TransitionCommand c) {
         Decision d = decision(c);
-        return Lookup.afterActor(() -> List.of(new Target(project(d), Scope.TEST_REVIEW)));
+        return waivers.find(d.id())
+                .map(waiver -> Resolution.found(ProjectId.of(waiver.projectId()), WAIVER, d.id(), Scope.TEST_REVIEW))
+                .orElseGet(() -> Resolution.failed(Rows.notFound(WAIVER, d.id())));
     }
 
     @Override
@@ -145,7 +146,7 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
             }
         }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        if (!waivers.decide(w.id(), w.version(), to, ctx.author().value(), now, d.reason())) {
+        if (!waivers.decide(w.id(), w.version(), new TestWaiverRepository.Decision(to, ctx.author().value(), now, d.reason()))) {
             long current = waivers.find(w.id()).map(TestWaiverRepository.Waiver::version).orElse(-1L);
             throw Rows.versionConflict(WAIVER, w.id(), d.expectedVersion(), current);
         }
@@ -156,7 +157,7 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
                 .with("reason", null, d.reason());
         HistoryWriter.Entry entry = HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, w.caseId(), HistoryOp.TRANSITION,
                 changes).withStates(TestWaiverState.REQUESTED.name(), to.name()).withOwner(w.id())
-                .withProject(project.value());
+                .withProject(project.value()).ofMilestone(w.milestoneId());
         if (ctx.session().console() && d.evidenceUri() != null) {
             entry = entry.withEvidence(Evidence.of(d.evidenceUri(), null, null));
         }

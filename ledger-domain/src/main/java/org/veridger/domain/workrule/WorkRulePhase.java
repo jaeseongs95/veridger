@@ -6,10 +6,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Work phases when a work rule applies. The declaration order is the canonical serialization order:
@@ -27,7 +29,7 @@ public enum WorkRulePhase implements Token {
     }
 
     /** Returns the distinct phases sorted in canonical declaration order; rejects empty collections. */
-    public static List<WorkRulePhase> canonicalRequired(Collection<WorkRulePhase> phases) {
+    public static List<WorkRulePhase> canonicalRequired(@Nullable Collection<@Nullable WorkRulePhase> phases) {
         if (phases == null || phases.isEmpty()) {
             throw ValidationException.invalid("phases", ValidationReason.REQUIRED);
         }
@@ -42,7 +44,7 @@ public enum WorkRulePhase implements Token {
     }
 
     /** Parses a list of phase tokens into distinct phases in canonical declaration order. */
-    public static List<WorkRulePhase> parseRequired(List<String> raw) {
+    public static List<WorkRulePhase> parseRequired(@Nullable List<@Nullable String> raw) {
         if (raw == null || raw.isEmpty()) {
             throw ValidationException.invalid("phases", ValidationReason.REQUIRED);
         }
@@ -54,7 +56,7 @@ public enum WorkRulePhase implements Token {
     }
 
     /** Encodes phases as a comma-separated canonical string for draft and proposal storage. */
-    public static String encode(Collection<WorkRulePhase> phases) {
+    public static String encode(@Nullable Collection<@Nullable WorkRulePhase> phases) {
         List<WorkRulePhase> ordered = canonicalRequired(phases);
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < ordered.size(); i++) {
@@ -67,14 +69,14 @@ public enum WorkRulePhase implements Token {
     }
 
     /** Decodes a comma-separated stored phases string into canonical order. */
-    public static List<WorkRulePhase> decode(String encoded) {
-        if (encoded == null || encoded.isBlank()) {
+    public static List<WorkRulePhase> decode(@Nullable String encoded) {
+        if (!VisibleText.hasVisibleGlyph(encoded)) {
             throw ValidationException.invalid("phases", ValidationReason.REQUIRED);
         }
         List<String> parts = new ArrayList<>();
         for (String piece : encoded.split(",")) {
-            if (!piece.isBlank()) {
-                parts.add(piece.strip());
+            if (VisibleText.hasVisibleGlyph(piece)) {
+                parts.add(VisibleText.token(piece));
             }
         }
         return parseRequired(parts);

@@ -4,6 +4,7 @@ package org.veridger.cli.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import io.modelcontextprotocol.client.transport.McpHttpClientTransportAuthorizationException;
 import io.modelcontextprotocol.spec.McpSchema.Implementation;
@@ -12,11 +13,15 @@ import java.net.URI;
 import java.nio.channels.UnresolvedAddressException;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.cli.CliCommand;
+import org.veridger.cli.CliMessages;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
@@ -28,13 +33,15 @@ import tools.jackson.databind.json.JsonMapper;
  * Unit tests for {@link McpCheckCommand} and {@link McpCheckProperties} covering URL validation, token redaction,
  * and exception-chain translation without leaking bearer tokens.
  */
+@VeridgerKind("UNIT")
 class McpCheckCommandUnitTest {
 
-    private static McpCheckCommand command(String token, List<String> lines) {
+    private static McpCheckCommand command(@Nullable String token, List<String> lines) {
         return new McpCheckCommand(new McpCheckProperties(token), new InstallDefaults(new PackagedSeed()),
-                JsonMapper.builder().build(), lines::add, null, null);
+                JsonMapper.builder().build(), lines::add, mock(CliMessages.class), mock(OAuthAccessTokenProvider.class));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6346")
     @Test
     @DisplayName("MCHK-01 McpCheckProperties hides token in toString and command validates metadata, operands, and token")
     void propertiesRedactionAndBasicValidation() {
@@ -63,6 +70,7 @@ class McpCheckCommandUnitTest {
         assertThat(valid.requireToken()).isEqualTo("valid-token");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6347")
     @Test
     @DisplayName("MCHK-02 resolveEndpoint and shown validate schemes, hosts, secrets in URI, and default /mcp path")
     void endpointValidationAndFormatting() {
@@ -89,7 +97,8 @@ class McpCheckCommandUnitTest {
         for (String bad : List.of(
                 "://not-a-uri",
                 "ftp://example.test/mcp",
-                "http:///no-host",
+                "https:///no-host",
+                "http:/no-host",
                 "http://user:pass@127.0.0.1:8080/mcp",
                 "http://127.0.0.1:8080/mcp?token=leak",
                 "http://127.0.0.1:8080/mcp#frag")) {
@@ -100,6 +109,7 @@ class McpCheckCommandUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6348")
     @Test
     @DisplayName("resolveEndpoint takes https of any host and http of a loopback host only, and refuses http of every other host")
     void plainHttpIsForALoopbackHostOnly() {
@@ -117,6 +127,7 @@ class McpCheckCommandUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6349")
     @Test
     @DisplayName("mcp-check with plain http of a remote host stops with INVALID_OPTION_VALUE before the token is read, the OAuth sign-in starts or anything is printed")
     void aRemotePlainHttpAddressStopsTheCommandFirst() {
@@ -134,15 +145,16 @@ class McpCheckCommandUnitTest {
         assertThat(lines).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6350")
     @Test
     @DisplayName("MCHK-03 callTool translates authorization, unreachable, and generic failures without leaking messages")
     void callToolExceptionTranslation() {
         McpCheckCommand cmd = command("tok", new ArrayList<>());
         String shown = "http://127.0.0.1:8080/mcp";
 
-        assertThat(cmd.callTool(null, shown, () -> "ok")).isEqualTo("ok");
+        assertThat(cmd.callTool(shown, () -> "ok")).isEqualTo("ok");
 
-        assertThatThrownBy(() -> cmd.callTool(null, shown, () -> {
+        assertThatThrownBy(() -> cmd.callTool(shown, () -> {
             throw new RuntimeException("outer Bearer secret-xyz",
                     new McpHttpClientTransportAuthorizationException("401 Bearer secret-xyz", null, null));
         })).isInstanceOfSatisfying(FailureException.class, e -> {
@@ -151,21 +163,21 @@ class McpCheckCommandUnitTest {
             assertThat(e.arguments()).doesNotContain("secret-xyz");
         });
 
-        assertThatThrownBy(() -> cmd.callTool(null, shown, () -> {
+        assertThatThrownBy(() -> cmd.callTool(shown, () -> {
             throw new RuntimeException("outer", new IOException("connection refused"));
         })).isInstanceOfSatisfying(FailureException.class, e -> {
             assertThat(e.code()).isEqualTo(ErrorCode.MCP_UNREACHABLE);
             assertThat(e.getCause()).isNull();
         });
 
-        assertThatThrownBy(() -> cmd.callTool(null, shown, () -> {
+        assertThatThrownBy(() -> cmd.callTool(shown, () -> {
             throw new RuntimeException("outer", new UnresolvedAddressException());
         })).isInstanceOfSatisfying(FailureException.class, e -> {
             assertThat(e.code()).isEqualTo(ErrorCode.MCP_UNREACHABLE);
             assertThat(e.getCause()).isNull();
         });
 
-        assertThatThrownBy(() -> cmd.callTool(null, shown, () -> {
+        assertThatThrownBy(() -> cmd.callTool(shown, () -> {
             throw new IllegalStateException("Bearer secret-must-not-appear");
         })).isInstanceOfSatisfying(FailureException.class, e -> {
             assertThat(e.code()).isEqualTo(ErrorCode.MCP_FAILED);
@@ -174,6 +186,7 @@ class McpCheckCommandUnitTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6351")
     @Test
     @DisplayName("CMP-12 mcp-check works with a server of the major version of ledger-cli only: another major version, or no version, is CLIENT_VERSION_UNSUPPORTED naming the server major (or a dash); the same major with any minor or patch passes")
     void theServerMustBeOfTheSameMajorVersion() {
@@ -188,14 +201,14 @@ class McpCheckCommandUnitTest {
                                 Integer.toString(ProductVersion.parse(other).orElseThrow().major()));
                     });
         }
-        for (String none : new String[] {null, "", "1.0", "dev"}) {
+        for (String none : new @Nullable String[] {null, "", "1.0", "dev"}) {
             assertThatThrownBy(() -> McpCheckCommand.requireSameMajor(none, shown)).isInstanceOfSatisfying(
                     FailureException.class, e -> assertThat(e.arguments()).containsExactly(shown, cli.text(), "-"));
         }
         McpCheckCommand.requireSameMajor(cli.text(), shown);
         McpCheckCommand.requireSameMajor(new ProductVersion(cli.major(), cli.minor() + 3, 0).text(), shown);
         McpCheckCommand.requireSameMajor(new ProductVersion(cli.major(), 0, 9).text(), shown);
-        assertThat(McpCheckCommand.versionOf(null)).isNull();
-        assertThat(McpCheckCommand.versionOf(Implementation.builder("veridger", cli.text()).build())).isEqualTo(cli.text());
+        assertThat(McpCheckCommand.versionOf(null)).isEmpty();
+        assertThat(McpCheckCommand.versionOf(Implementation.builder("veridger", cli.text()).build())).contains(cli.text());
     }
 }

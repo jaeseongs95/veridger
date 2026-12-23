@@ -19,8 +19,8 @@
     <div class="page-header-text">
       <h1 th:text="${issue.id()} + ' - ' + ${issue.title()}">Issue</h1>
       <div class="form-actions">
-        <span th:class="'badge badge-' + ${issue.status()}" th:text="${@labels.issueStatus(issue.status())}">Open</span>
-        <span th:class="'badge badge-' + ${issue.severity()}" th:attr="title=${issue.severity()}" th:text="${@labels.codeName('ISSUE_SEVERITY', issue.severity())}">P1</span>
+        <span class="badge" th:data-state="${issue.status()}" th:text="${@labels.issueStatus(issue.status())}">Open</span>
+        <span class="badge" th:data-state="${issue.severity()}" th:attr="title=${issue.severity()}" th:text="${@labels.codeName('ISSUE_SEVERITY', issue.severity())}">P1</span>
         <span class="badge" th:attr="title=${issue.category()}" th:text="${@labels.codeName('ISSUE_CATEGORY', issue.category())}">ARC</span>
       </div>
     </div>
@@ -32,13 +32,13 @@
   <div class="detail-layout">
     <aside class="detail-aside">
       <th:block th:if="${verification != null}">
-        <th:block th:replace="~{verification-card :: card(${verification}, ${statusChoices.entity()}, ${statusChoices.id()})}"></th:block>
+        <th:block th:replace="~{verification-card :: card(state=${verification}, id=${statusChoices.id()})}"></th:block>
       </th:block>
 
-      <th:block th:replace="~{status-panel :: panel(${statusChoices})}"></th:block>
+      <th:block th:replace="~{status-panel :: panel(choices=${statusChoices})}"></th:block>
 
       <th:block th:if="${testsCard != null}">
-        <th:block th:replace="~{tests-card :: card(${testsCard})}"></th:block>
+        <th:block th:replace="~{tests-card :: card(tc=${testsCard})}"></th:block>
       </th:block>
 
       <section class="card">
@@ -46,8 +46,8 @@
         <dl class="facts">
           <dt th:text="#{common.project}">Project</dt>
           <dd><a th:href="@{/(project=${issue.projectId()})}" th:text="${@choices.projectName(issue.projectId())}">p1</a></dd>
-          <dt th:text="#{common.status}">Status</dt><dd><span th:class="'badge badge-' + ${issue.status()}" th:text="${@labels.issueStatus(issue.status())}">Open</span></dd>
-          <dt th:text="#{common.severity}">Severity</dt><dd><span th:class="'badge badge-' + ${issue.severity()}" th:attr="title=${issue.severity()}" th:text="${@labels.codeName('ISSUE_SEVERITY', issue.severity())}">P1</span></dd>
+          <dt th:text="#{common.status}">Status</dt><dd><span class="badge" th:data-state="${issue.status()}" th:text="${@labels.issueStatus(issue.status())}">Open</span></dd>
+          <dt th:text="#{common.severity}">Severity</dt><dd><span class="badge" th:data-state="${issue.severity()}" th:attr="title=${issue.severity()}" th:text="${@labels.codeName('ISSUE_SEVERITY', issue.severity())}">P1</span></dd>
           <dt th:text="#{common.category}">Category</dt><dd th:attr="title=${issue.category()}" th:text="${@labels.codeName('ISSUE_CATEGORY', issue.category())}">ARC</dd>
           <dt th:text="#{common.owner}">Owner</dt><dd th:text="${issue.ownerActorId() != null} ? ${@sessionNames.label(issue.ownerActorId())} : #{common.noneValue}">owner</dd>
           <dt th:text="#{item.createdBy}">Created by</dt><dd th:text="${@sessionNames.label(issue.createdBy(), issue.createdAt())}">author</dd>
@@ -102,7 +102,7 @@
           <ul class="link-list">
             <li th:each="t : ${issue.tasks()}">
               <a class="code" th:href="@{/tasks/detail(id=${t.task()})}" th:text="${t.task()}">task</a>
-              <span th:class="'badge badge-' + ${t.state()}" th:text="${@labels.taskState(t.state())}">Active</span>
+              <span class="badge" th:data-state="${t.state()}" th:text="${@labels.taskState(t.state())}">Active</span>
             </li>
             <li th:each="s : ${issue.specs()}">
               <a class="code" th:href="@{/specs/detail(id=${s})}" th:text="${s}">spec</a>
@@ -113,41 +113,13 @@
             <li th:each="r : ${issue.relations()}">
               <span class="badge" th:attr="title=${r.kind()}" th:text="${@labels.codeName('RELATION_KIND', r.kind())}">kind</span>
               <a class="code" th:href="@{/issues/{id}(id=${r.other()})}" th:text="${r.other()}">ID</a>
-              <small class="hint" th:text="#{'issue.relationEnd.' + ${r.end().token()}}">this issue is a</small>
+              <small class="hint" th:text="${@labels.issueRelationEnd(r.end().token())}">this issue is a</small>
             </li>
           </ul>
         </div>
       </details>
 
-      <section class="card">
-        <div class="card-header">
-          <h2 th:text="#{item.recent}">Recent changes</h2>
-          <a class="button secondary btn-sm" th:href="@{/history(project=${issue.projectId()}, entity='issue', entityId=${issue.id()})}" th:text="#{item.fullHistory}">Full history</a>
-        </div>
-        <div th:if="${!#lists.isEmpty(issue.recentChanges())}" class="table-wrap">
-          <table class="adaptive-table" role="table">
-            <thead role="rowgroup">
-              <tr role="row">
-                <th scope="col" role="columnheader" class="col-p1" th:text="#{history.op}">Operation</th>
-                <th scope="col" role="columnheader" class="col-p1" th:text="#{history.reason}">Reason</th>
-                <th scope="col" role="columnheader" class="col-p2" th:text="#{history.author}">Author</th>
-                <th scope="col" role="columnheader" class="col-p1" th:text="#{col.at}">At</th>
-                <th scope="col" role="columnheader" class="col-p3" th:text="#{col.id}">ID</th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup">
-              <tr th:each="h : ${issue.recentChanges()}" role="row">
-                <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{history.op}">Operation</span><th:block th:text="${@labels.historyOp(h.op())}">Create</th:block></td>
-                <td class="cell-reason col-p1" role="cell"><span class="cell-label" th:text="#{history.reason}">Reason</span><th:block th:replace="~{fragments :: textPreview(${h.reason()}, 96)}"></th:block></td>
-                <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{history.author}">Author</span><th:block th:text="${@sessionNames.labelHistory(h.author(), h.id())}">author</th:block></td>
-                <td class="cell-time col-p1" role="cell"><span class="cell-label" th:text="#{col.at}">At</span><time th:replace="~{fragments :: time(${h.at()})}">t</time></td>
-                <td class="num cell-nowrap col-p3" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><th:block th:text="${h.id()}">1</th:block></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p th:if="${#lists.isEmpty(issue.recentChanges())}" class="hint" th:text="#{item.noChanges}">No recent changes.</p>
-      </section>
+      <section th:replace="~{fragments :: recentChanges(changes=${issue.recentChanges()}, historyHref=@{/history(project=${issue.projectId()}, entity='issue', entityId=${issue.id()})})}"></section>
     </div>
   </div>
 </main>

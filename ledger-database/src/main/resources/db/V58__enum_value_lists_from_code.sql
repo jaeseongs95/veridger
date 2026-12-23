@@ -1,12 +1,13 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
--- V58: the value lists of the enumerated columns have one source, the Java enums of the code. Each CHECK dropped here
--- listed exactly the constants of one enum (checked against the compiled enums when this file was written), so every new
--- constant needed a migration that rewrote the whole list, which a change could forget and which locks and revalidates
--- the table. The application writes these columns only from the enum types and validates its input before it writes.
--- The CHECKs that state a rule rather than repeat an enum stay: a subset of an enum, a value list that no enum holds, and
--- every rule over more than one column. The check of schema_history stays as well: the migration runners coordinate on that
--- table, and altering it inside a migration deadlocks two runners that migrate at the same time.
+-- V58: use the Java enums in code as the single source for enumerated column value lists.
+-- Each dropped CHECK constraint listed the exact constants of one enum (verified against compiled enums when written).
+-- Previously, every new enum constant required a migration rewriting the full list, which locked and revalidated the table.
+-- The application writes these columns only from enum types and validates input before writing.
+-- CHECK constraints that express rules instead of repeating an enum remain.
+-- Those include enum subsets, value lists without an enum, and multi-column rules.
+-- The CHECK constraint on schema_history also remains because migration runners coordinate on that table.
+-- Altering it inside a migration would deadlock concurrent migration runners.
 
 ALTER TABLE admin_session_family DROP CONSTRAINT ck_admin_sess_method;
 ALTER TABLE admin_session_family DROP CONSTRAINT ck_admin_sess_rev_reason;

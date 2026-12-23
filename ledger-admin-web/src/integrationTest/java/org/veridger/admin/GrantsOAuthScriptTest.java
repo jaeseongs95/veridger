@@ -19,8 +19,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.FlashMap;
+import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -31,12 +35,15 @@ import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.SessionAliasService;
+import org.veridger.application.oauth.OAuthAdminService;
+import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
+import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * GRX-10 .. GRX-13: the session grants page and the OAuth console as a browser lays them out and runs their scripts, at a
+ * GRX-10 to GRX-13: the session grants page and the OAuth console as a browser lays them out and runs their scripts, at a
  * desktop width (1280 by 800) and at a phone width (390 by 844). The page is rendered by the application (MockMvc, an owner
  * session), saved with the scripts and styles of the application, and shown in a frame of that size inside a page that a
  * headless Chrome or Edge opens from the disk ({@link HeadlessBrowser}); a headless window is never narrower than 500 pixels,
@@ -44,7 +51,9 @@ import tools.jackson.databind.json.JsonMapper;
  * which the browser prints ({@code --dump-dom}). Nothing is sent to a server: {@code fetch} answers only the pages the test
  * gave it, and a form the scripts let through is stopped and recorded.
  */
+@VeridgerKind("INT")
 @AdminTest
+@TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
 class GrantsOAuthScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
@@ -167,10 +176,13 @@ class GrantsOAuthScriptTest {
     private GrantService grants;
     @Autowired
     private SessionAliasService aliases;
+    @Autowired
+    private OAuthAdminService oauthAdmin;
 
     @TempDir
     private Path work;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7699")
     @Test
     @DisplayName("GRX-10: at 1280 by 800 the list and the detail of the selected session sit side by side without a horizontal scroll, ten rows are on the first screen and Tab reaches the second session within twelve stops; the focus is on the title of the detail; the dangerous actions are in the folded danger zone")
     void grx10_desktopLayoutAndKeyboard() throws Exception {
@@ -218,6 +230,7 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("revokeClass").asString()).contains("danger");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7700")
     @Test
     @DisplayName("GRX-11: the deletion of a session asks again in a dialog whose focus starts on Cancel; the confirm button stays off until the name of the session is typed, also while a Korean IME composes it (Enter is held back), and the form sends the name and the page to come back to; Cancel gives the focus back to the button; the editor of a project gives its first input the focus, goes to the revocation of the project and back")
     void grx11_dialogsAndTypedConfirmation() throws Exception {
@@ -275,6 +288,15 @@ class GrantsOAuthScriptTest {
                 awm.q("#modal-confirm-revoke button.secondary[data-modal-close]").click();
                 r.focusBackOnEdit = document.activeElement === edit;
                 r.focusBackOn = awm.focused();
+                // with an unsaved edit the editor asks first, and the revocation does not open on top of it
+                edit.click();
+                const box = awm.q("#modal-edit-scopes input[type='checkbox']");
+                box.checked = !box.checked;
+                box.dispatchEvent(new Event("change", { bubbles: true }));
+                awm.q("[data-revoke-project-from-editor]").click();
+                r.dirtyEditorOpen = awm.q("#modal-edit-scopes").open;
+                r.dirtyQuestion = Boolean(awm.q("#modal-edit-scopes [data-dirty-confirm]"));
+                r.dirtyRevokeOpen = awm.q("#modal-confirm-revoke").open;
                 awm.done(r);
                 """);
 
@@ -308,10 +330,14 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("revokeTitle").asString()).contains("Named " + fixture.host());
         assertThat(result.get("revokeProject").asString()).isEqualTo(fixture.project());
         assertThat(result.get("revokeFocus").asBoolean()).isTrue();
+        assertThat(result.get("dirtyEditorOpen").asBoolean()).as("the editor with an unsaved edit stays").isTrue();
+        assertThat(result.get("dirtyQuestion").asBoolean()).as("it asks about the unsaved edit").isTrue();
+        assertThat(result.get("dirtyRevokeOpen").asBoolean()).as("no second dialog on top of it").isFalse();
         assertThat(result.get("focusBackOnEdit").asBoolean()).as("focus on %s; focus moves %s",
                 result.get("focusBackOn"), result.get("focusLog")).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7701")
     @Test
     @DisplayName("GRX-12: at 390 by 844 the list is one column without a horizontal scroll, five rows are on the first screen and Tab reaches the second session within twelve stops; a selected session shows its detail in place of the list, and the link back to the list brings the same narrowing back with the focus on the row of that session")
     void grx12_phoneListDetailAndBack() throws Exception {
@@ -372,6 +398,7 @@ class GrantsOAuthScriptTest {
         assertThat(back.get("hostAfterBack").asString()).isEqualTo(fixture.host());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7702")
     @Test
     @DisplayName("GRX-13: the OAuth console at 1280 and at 390: no horizontal scroll; the credentials of a new confidential client take the focus and close only once the secret is stored, then the focus is on the client list; the revocation of a client asks again with the focus on Cancel and stays off until the name of the client is typed")
     void grx13_oauthConsoleSecretAndRevocation() throws Exception {
@@ -431,6 +458,7 @@ class GrantsOAuthScriptTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7703")
     @Test
     @DisplayName("Reopening #modal-edit-client after 400 recovery clears stale error banners, field errors, aria-invalid, and -error aria-describedby tokens; focus returns to trigger once or falls back when disabled")
     void oauthEditModalClearsRecoveryErrorsOnReopenAndRestoresFocusOnce() throws Exception {
@@ -573,8 +601,8 @@ class GrantsOAuthScriptTest {
     }
 
     @Test
-    @DisplayName("Grants Standard preset clears pre-checked test_review, verify, rule_publish, and rule_propose while keeping read and regular scopes checked")
-    void grantsStandardPresetUnchecksAllExcludedSensitiveScopes() throws Exception {
+    @DisplayName("The author preset of the grants page clears pre-checked test_review, verify, rule_publish, and rule_propose while keeping read and regular scopes checked")
+    void authorPresetUnchecksTheScopesItDoesNotHave() throws Exception {
         Browser owner = Browser.signedIn(mvc);
         String html = render(owner, "/grants");
         JsonNode result = run(html, 1280, 800, Map.of(), """
@@ -584,7 +612,7 @@ class GrantsOAuthScriptTest {
                 const excluded = ["verify", "test_review", "rule_publish", "rule_propose"];
                 form.querySelector('[data-scope-preset="all"]').click();
                 const preChecked = excluded.every((v) => byValue(v).checked);
-                form.querySelector('[data-scope-preset="standard"]').click();
+                form.querySelector('[data-scope-preset="author"]').click();
                 const excludedAfter = Object.fromEntries(excluded.map((v) => [v, byValue(v).checked]));
                 const readChecked = byValue("read").checked;
                 const issueCreateChecked = byValue("issue_create").checked;
@@ -601,19 +629,128 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("taskUpdateChecked").asBoolean()).isTrue();
     }
 
+    @Test
+    @DisplayName("the forms name the choice as it is made: the provided preset that is exactly the checked permissions, the"
+            + " number of them after one more is checked, and that nothing is chosen; the consent page does it in each project")
+    void theFormsNameTheChoice() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        String scenario = """
+                const awm = window.awm;
+                const form = awm.q(%s);
+                const line = form.querySelector("[data-preset-choice]");
+                const press = (preset) => { form.querySelector('[data-scope-preset="' + preset + '"]').click(); return line.textContent; };
+                const names = { initial: line.textContent, author: press("author"), review: press("review"), view: press("view") };
+                [...form.querySelectorAll('input[type="checkbox"]')].find((box) => box.value.endsWith("test_sync")).click();
+                names.changed = line.textContent;
+                [...form.querySelectorAll('input[type="checkbox"]')].find((box) => box.value.endsWith("test_sync")).click();
+                names.back = line.textContent;
+                names.none = press("none");
+                awm.done({ names, role: line.getAttribute("role") });
+                """;
+        for (var page : List.of(Map.entry(render(owner, "/grants"), "\"#add-project-form\""),
+                Map.entry(render(owner, consentPath("Choice client")), "\"details.oauth-project-scopes\""))) {
+            JsonNode result = run(page.getKey(), 1280, 800, Map.of(), scenario.formatted(page.getValue()));
+            JsonNode names = result.get("names");
+            assertThat(names.get("initial").asString()).isEqualTo("no permission");
+            assertThat(names.get("author").asString()).isEqualTo("Author");
+            assertThat(names.get("review").asString()).isEqualTo("Review");
+            assertThat(names.get("view").asString()).isEqualTo("View");
+            assertThat(names.get("changed").asString()).isEqualTo("Custom · 2");
+            assertThat(names.get("back").asString()).isEqualTo("View");
+            assertThat(names.get("none").asString()).isEqualTo("no permission");
+            assertThat(result.get("role").asString()).isEqualTo("status");
+        }
+    }
+
+    @Test
+    @DisplayName("the permission editor says that a changed expiry or note is not saved yet, also when no permission changed, and"
+            + " that nothing changed once it is typed back")
+    void theEditorTellsOfAChangedExpiryOrNote() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        Fixture fixture = sessions(1);
+        String html = render(owner, "/grants?q=" + fixture.named() + "&session=" + fixture.named());
+        JsonNode result = run(html, 1280, 800, Map.of(), """
+                const awm = window.awm;
+                awm.q('[data-modal-open="modal-edit-scopes"]').click();
+                const status = awm.q("[data-matrix-status]");
+                const type = (id, value) => {
+                  const input = awm.q(id);
+                  input.value = value;
+                  input.dispatchEvent(new Event("input", { bubbles: true }));
+                  return status.textContent;
+                };
+                const texts = [status.textContent, type("#edit-scopes-note", "until the release"), type("#edit-scopes-note", ""),
+                  type("#edit-scopes-expires", "2030-01-01T00:00:00Z")];
+                awm.q('#edit-scopes-form [data-expiry-days=""]').click();
+                texts.push(status.textContent);
+                awm.done({ texts, undoHidden: awm.q("[data-scope-reset]").hidden });
+                """);
+        assertThat(texts(result.get("texts"))).containsExactly("No changes", "Pending: expiry or note", "No changes",
+                "Pending: expiry or note", "No changes");
+        assertThat(result.get("undoHidden").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("saving the choice of a project of the consent page as a preset sends everything typed and chosen on the page along,"
+            + " and Enter in the name sends that form, not the approval")
+    void savingAConsentPresetSendsTheConsentFormAlong() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        seeds.project();
+        JsonNode result = run(render(owner, consentPath("Preset client")), 1280, 800, Map.of(), """
+                const awm = window.awm;
+                awm.q("#oauth-note").value = "typed note";
+                const group = awm.q("details.oauth-project-scopes");
+                group.open = true;
+                group.querySelector('[data-scope-preset="view"]').click();
+                group.querySelector('[data-modal-open="modal-consent-preset"]').click();
+                const form = awm.q("#consent-preset-form");
+                awm.q("#consent-preset-name").value = "From the consent";
+                const fields = [...new FormData(form)].map(([name, value]) => name + "=" + value);
+                awm.done({ fields, open: awm.q("#modal-consent-preset").open, formOfName: awm.q("#consent-preset-name").form.id,
+                  approvesFrom: awm.q("#oauth-approve").form.id,
+                  project: group.querySelector('[name="projectScopes"]').value.split(":")[0] });
+                """);
+        String project = result.get("project").asString();
+        List<String> fields = texts(result.get("fields"));
+        assertThat(fields).contains("decision=preset", "presetName=From the consent", "presetProject=" + project,
+                "projectScopes=" + project + ":read", "note=typed note").doesNotContain("decision=approve");
+        assertThat(fields).filteredOn(field -> field.startsWith("_csrf=")).hasSize(1);
+        assertThat(result.get("open").asBoolean()).isTrue();
+        assertThat(result.get("formOfName").asString()).isEqualTo("consent-preset-form");
+        assertThat(result.get("approvesFrom").asString()).isEqualTo("oauth-consent-form");
+    }
+
+    /** The address of the consent page for a request of a new client. */
+    private String consentPath(String clientName) {
+        String callback = "http://127.0.0.1:54321/callback";
+        DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest(clientName, List.of(callback),
+                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE);
+        assertThat(outcome).isInstanceOf(DcrOutcome.Registered.class);
+        return UriComponentsBuilder.fromPath("/oauth/authorize/consent")
+                .queryParam("client_id", ((DcrOutcome.Registered) outcome).client().client().clientId())
+                .queryParam("redirect_uri", callback)
+                .queryParam("response_type", "code")
+                .queryParam("state", "choice")
+                .queryParam("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+                .queryParam("code_challenge_method", "S256")
+                .queryParam("resource", "http://127.0.0.1:8765/mcp")
+                .queryParam("scope", "mcp:tools offline_access")
+                .build().toUriString();
+    }
+
     /** Sessions of a new host: {@code count - 1} without a name and one named one with two projects, the last in the list. */
     private Fixture sessions(int count) {
         Seeded project = seeds.project();
         Seeded other = seeds.project();
         String host = "gbx" + SEQUENCE.incrementAndGet();
         for (int i = 1; i < count; i++) {
-            grants.grant(new GrantCommand(host + ":s" + String.format("%02d", i), project.project(), List.of("issue"), null,
+            grants.grant(new GrantCommand(host + ":s" + String.format("%02d", i), project.project(), List.of("issue_create"), null,
                     null), TestOwners.OWNER);
         }
         String named = host + ":zz-named";
-        aliases.grant(new GrantCommand(named, project.project(), List.of("issue", "verify"), null, null), "Named " + host,
+        aliases.grant(new GrantCommand(named, project.project(), List.of("issue_create", "verify"), null, null), "Named " + host,
                 TestOwners.OWNER);
-        grants.grant(new GrantCommand(named, other.project(), List.of("task"), null, null), TestOwners.OWNER);
+        grants.grant(new GrantCommand(named, other.project(), List.of("task_create"), null, null), TestOwners.OWNER);
         return new Fixture(host, named, project.project());
     }
 

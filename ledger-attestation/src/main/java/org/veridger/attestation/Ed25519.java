@@ -2,6 +2,7 @@
 
 package org.veridger.attestation;
 
+import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
@@ -13,13 +14,15 @@ import java.util.Objects;
 
 /**
  * The one Ed25519 signature and the one base64url text of this module: the attestation token and the compact JWS both sign, verify
- * and read their parts here, so the two accept the same encodings and fail the same way.
+ * and read their parts here, and the key file of the hook checks its pair here ({@link Ed25519Jws#requirePair}), so all of them
+ * accept the same encodings and fail the same way.
  */
 final class Ed25519 {
 
     private static final String ALGORITHM = "Ed25519";
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
+    private static final byte[] PAIR_PROBE = "veridger/ed25519/pair-probe".getBytes(StandardCharsets.US_ASCII);
 
     private Ed25519() {
     }
@@ -64,6 +67,26 @@ final class Ed25519 {
         }
         if (!valid) {
             throw new AttestationException(AttestationException.Reason.SIGNATURE_INVALID);
+        }
+    }
+
+    /**
+     * Checks that {@code privateKey} and {@code publicKey} are one pair: a fixed message signed with the first verifies with the
+     * second.
+     *
+     * @throws AttestationException {@code KEY_INVALID} when either is no Ed25519 key or the two do not belong together
+     */
+    static void requirePair(PrivateKey privateKey, PublicKey publicKey) {
+        byte[] signature;
+        try {
+            signature = sign(PAIR_PROBE, privateKey);
+        } catch (IllegalArgumentException notAKey) {
+            throw new AttestationException(AttestationException.Reason.KEY_INVALID, notAKey);
+        }
+        try {
+            verify(PAIR_PROBE, signature, publicKey);
+        } catch (AttestationException notThePair) {
+            throw new AttestationException(AttestationException.Reason.KEY_INVALID, notThePair);
         }
     }
 

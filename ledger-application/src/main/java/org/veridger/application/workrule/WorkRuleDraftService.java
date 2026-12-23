@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -52,6 +53,7 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.veridger.domain.workrule.RuleProposalDecision;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleId;
@@ -96,18 +98,12 @@ public class WorkRuleDraftService {
     }
 
     /** Creates or updates an owner draft row ({@code origin_author = NULL}) under the set lock. */
-    public DraftItemView saveDraftAsOwner(String rawSetCode, DraftInput input, OwnerIdentity actor) {
+    public DraftItemView saveDraftAsOwner(String rawSetCode, @Nullable DraftInput input, OwnerIdentity actor) {
         WorkRuleSetCode setCode = WorkRuleSetCode.of(rawSetCode);
         if (input == null || input.action() == null) {
             throw ValidationException.invalid("action", ValidationReason.REQUIRED);
         }
-        if (!mut.lockSetForDraft(setCode.value())) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode.value()));
-        }
-        SetRow set = read.findSet(setCode.value()).orElseThrow();
-        if (set.state() != WorkRuleSetState.ACTIVE) {
-            throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, setCode.value());
-        }
+        SetRow set = lockedActiveSet(setCode);
         DraftRow saved = switch (input.action()) {
             case ADD -> saveAddDraft(set, input);
             case CHANGE -> saveChangeDraft(set, input);
@@ -157,14 +153,14 @@ public class WorkRuleDraftService {
         int created = 0;
         for (RuleVerRow r : targetRules) {
             targetIds.add(r.ruleId());
-            mut.insertDraft(r.ruleId(), setCode.value(), r.ruleId(), WorkRuleDraftAction.CHANGE, r.level(), r.role(),
+            mut.insertDraft(r.ruleId(), setCode.value(), WorkRuleDraftAction.CHANGE, r.level(), r.role(),
                     r.kindCode(), r.adrRef(), r.sourceQuote(), r.overridesRuleId(), r.sortOrder(), r.title(), r.body(),
                     r.phases(), null, null);
             created++;
         }
         for (RuleVerRow cur : currentActive) {
             if (!targetIds.contains(cur.ruleId())) {
-                mut.insertDraft(cur.ruleId(), setCode.value(), cur.ruleId(), WorkRuleDraftAction.RETIRE, cur.level(),
+                mut.insertDraft(cur.ruleId(), setCode.value(), WorkRuleDraftAction.RETIRE, cur.level(),
                         cur.role(), cur.kindCode(), cur.adrRef(), cur.sourceQuote(), cur.overridesRuleId(),
                         cur.sortOrder(), cur.title(), cur.body(), cur.phases(), null, null);
                 created++;
@@ -180,13 +176,13 @@ public class WorkRuleDraftService {
      * Parses untrusted Markdown text into {@code ADD} drafts (headings -> {@code WORK_RULE_KIND}, list items ->
      * individual rule drafts, level detected from MUST/반드시 vs SHOULD/권장, default SHOULD). Does not publish.
      */
-    public List<DraftItemView> importMarkdownAsOwner(String rawSetCode, String markdownContent, boolean dryRun,
-            OwnerIdentity actor) {
+    public List<DraftItemView> importMarkdownAsOwner(String rawSetCode, @Nullable String markdownContent,
+            boolean dryRun, OwnerIdentity actor) {
         WorkRuleSetCode setCode = WorkRuleSetCode.of(rawSetCode);
         if (markdownContent == null) {
             throw ValidationException.invalid("content", ValidationReason.REQUIRED);
         }
-        String normalized = WorkRuleText.normalize(markdownContent);
+        String normalized = VisibleText.normalize(markdownContent, true);
         CodeCatalog kindCatalog = codes.catalog(CodeGroup.WORK_RULE_KIND);
         List<ParsedImportItem> parsed = parseMarkdownItems(normalized, kindCatalog);
         if (dryRun) {
@@ -207,19 +203,13 @@ public class WorkRuleDraftService {
             return List.copyOf(preview);
         }
 
-        if (!mut.lockSetForDraft(setCode.value())) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode.value()));
-        }
-        SetRow set = read.findSet(setCode.value()).orElseThrow();
-        if (set.state() != WorkRuleSetState.ACTIVE) {
-            throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, setCode.value());
-        }
+        lockedActiveSet(setCode);
         int order = nextSortOrder(setCode.value());
         List<DraftItemView> created = new ArrayList<>(parsed.size());
         for (ParsedImportItem item : parsed) {
             long seq = mut.nextRuleNo(setCode.value());
             String ruleId = WorkRuleId.of(setCode, seq).value();
-            mut.insertDraft(ruleId, setCode.value(), null, WorkRuleDraftAction.ADD, item.level(), WorkRuleRole.ALL,
+            mut.insertDraft(ruleId, setCode.value(), WorkRuleDraftAction.ADD, item.level(), WorkRuleRole.ALL,
                     item.kindCode(), null, null, null, order, item.title(), item.body(), List.of(WorkRulePhase.GENERAL),
                     null, null);
             created.add(WorkRulePlanner.toDraftView(read.findDraft(ruleId).orElseThrow()));
@@ -233,12 +223,12 @@ public class WorkRuleDraftService {
      * Owner decision (ACCEPT/REJECT) on a pending proposal. Re-verifies target rule set membership under the set lock
      * and replaces any existing draft wholesale on ACCEPT (no field merge), recording {@code origin_author = proposedBy}.
      */
-    public long decideProposalAsOwner(String proposalId, boolean accept, String rawReason, long expectedVersion,
-            OwnerIdentity actor) {
+    public long decideProposalAsOwner(String proposalId, boolean accept, @Nullable String rawReason,
+            long expectedVersion, OwnerIdentity actor) {
         String reason = accept
                 ? (rawReason == null || rawReason.isBlank() ? "Proposal accepted by owner"
-                        : WorkRuleText.requiredReason("reason", rawReason))
-                : WorkRuleText.requiredReason("reason", rawReason);
+                        : Reason.validated(rawReason))
+                : Reason.validated(rawReason);
         ProposalRow initial = read.findProposal(proposalId)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_proposal", proposalId)));
         boolean locked = accept ? mut.lockSetForDraft(initial.setCode()) : mut.lockSet(initial.setCode());
@@ -251,12 +241,16 @@ public class WorkRuleDraftService {
         }
         SetRow set = read.findSet(proposal.setCode()).orElseThrow();
         if (proposal.action() != WorkRuleDraftAction.ADD) {
-            RuleRow targetRule = read.findRule(proposal.targetRuleId())
+            String targetRuleId = proposal.targetRuleId();
+            if (targetRuleId == null) {
+                throw ValidationException.invalid("target_rule_id", ValidationReason.WORK_RULE_WRONG_SET, "null");
+            }
+            RuleRow targetRule = read.findRule(targetRuleId)
                     .orElseThrow(() -> ValidationException.invalid("target_rule_id",
-                            ValidationReason.WORK_RULE_WRONG_SET, proposal.targetRuleId()));
+                            ValidationReason.WORK_RULE_WRONG_SET, targetRuleId));
             if (!Objects.equals(targetRule.setCode(), proposal.setCode())) {
                 throw ValidationException.invalid("target_rule_id", ValidationReason.WORK_RULE_WRONG_SET,
-                        proposal.targetRuleId());
+                        targetRuleId);
             }
         }
         Instant now = clock.instant();
@@ -277,10 +271,10 @@ public class WorkRuleDraftService {
             ChangeSet changes = ChangeSet.empty()
                     .with("state", WorkRuleProposalState.PENDING.name(), nextState)
                     .with("decided_by", null, actor.value());
-            history.append(ownerCtx, HistoryWriter.Entry.of(HistoryEntity.RULE_PROPOSAL, proposalId,
-                    HistoryOp.TRANSITION, changes)
-                    .withStates(WorkRuleProposalState.PENDING.name(), nextState)
-                    .withProject(set.projectId()));
+                    history.append(ownerCtx, HistoryWriter.Entry.of(HistoryEntity.RULE_PROPOSAL, proposalId,
+                            HistoryOp.TRANSITION, changes)
+                            .withStates(WorkRuleProposalState.PENDING.name(), nextState)
+                            .withProject(Objects.requireNonNull(set.projectId(), "project_id")));
         }
         return read.findSet(proposal.setCode()).orElseThrow().draftRev();
     }
@@ -289,53 +283,68 @@ public class WorkRuleDraftService {
      * Shared wholesale draft application used by both owner decisions and delegated {@code ledger_rule_decide}.
      * Caller MUST already hold the {@code work_rule_set} lock with {@code draft_rev} bumped.
      */
-    public String applyAcceptedProposalToDraft(String setCode, String proposalId) {
+    public void applyAcceptedProposalToDraft(String setCode, String proposalId) {
         SetRow set = read.findSet(setCode)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode)));
         ProposalRow proposal = read.findProposal(proposalId)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_proposal", proposalId)));
-        return switch (proposal.action()) {
+        switch (proposal.action()) {
             case ADD -> {
                 long seq = mut.nextRuleNo(set.setCode());
                 String ruleId = WorkRuleId.of(WorkRuleSetCode.of(set.setCode()), seq).value();
                 int order = nextSortOrder(set.setCode());
-                mut.insertDraft(ruleId, set.setCode(), null, WorkRuleDraftAction.ADD, proposal.level(),
-                        proposal.role(), proposal.kindCode(), proposal.adrRef(), proposal.sourceQuote(),
-                        proposal.overridesRuleId(), order, proposal.title(), proposal.body(), proposal.phases(),
+                mut.insertDraft(ruleId, set.setCode(), WorkRuleDraftAction.ADD,
+                        Objects.requireNonNull(proposal.level(), "level"),
+                        Objects.requireNonNull(proposal.role(), "role"),
+                        Objects.requireNonNull(proposal.kindCode(), "kind_code"),
+                        proposal.adrRef(), proposal.sourceQuote(), proposal.overridesRuleId(), order,
+                        Objects.requireNonNull(proposal.title(), "title"),
+                        Objects.requireNonNull(proposal.body(), "body"),
+                        Objects.requireNonNull(proposal.phases(), "phases"),
                         proposal.proposedBy(), proposal.proposalId());
-                yield ruleId;
             }
             case CHANGE -> {
-                RuleVerRow latest = read.findLatestRuleVer(proposal.targetRuleId())
+                String targetRuleId = proposal.targetRuleId();
+                if (targetRuleId == null) {
+                    throw ValidationException.invalid("target_rule_id", ValidationReason.WORK_RULE_WRONG_SET, "null");
+                }
+                RuleVerRow latest = read.findLatestRuleVer(targetRuleId)
                         .orElseThrow(() -> ValidationException.invalid("target_rule_id",
-                                ValidationReason.WORK_RULE_WRONG_SET, proposal.targetRuleId()));
-                upsertDraft(proposal.targetRuleId(), set.setCode(), WorkRuleDraftAction.CHANGE, proposal.level(),
-                        proposal.role(), proposal.kindCode(), proposal.adrRef(), proposal.sourceQuote(),
-                        proposal.overridesRuleId(), latest.sortOrder(), proposal.title(), proposal.body(),
-                        proposal.phases(), proposal.proposedBy(), proposal.proposalId());
-                yield proposal.targetRuleId();
+                                ValidationReason.WORK_RULE_WRONG_SET, targetRuleId));
+                upsertDraft(targetRuleId, set.setCode(), WorkRuleDraftAction.CHANGE,
+                        Objects.requireNonNull(proposal.level(), "level"),
+                        Objects.requireNonNull(proposal.role(), "role"),
+                        Objects.requireNonNull(proposal.kindCode(), "kind_code"),
+                        proposal.adrRef(), proposal.sourceQuote(), proposal.overridesRuleId(), latest.sortOrder(),
+                        Objects.requireNonNull(proposal.title(), "title"),
+                        Objects.requireNonNull(proposal.body(), "body"),
+                        Objects.requireNonNull(proposal.phases(), "phases"),
+                        proposal.proposedBy(), proposal.proposalId());
             }
             case RETIRE -> {
-                RuleVerRow latest = read.findLatestRuleVer(proposal.targetRuleId())
+                String targetRuleId = proposal.targetRuleId();
+                if (targetRuleId == null) {
+                    throw ValidationException.invalid("target_rule_id", ValidationReason.WORK_RULE_WRONG_SET, "null");
+                }
+                RuleVerRow latest = read.findLatestRuleVer(targetRuleId)
                         .orElseThrow(() -> ValidationException.invalid("target_rule_id",
-                                ValidationReason.WORK_RULE_WRONG_SET, proposal.targetRuleId()));
-                upsertDraft(proposal.targetRuleId(), set.setCode(), WorkRuleDraftAction.RETIRE, latest.level(),
+                                ValidationReason.WORK_RULE_WRONG_SET, targetRuleId));
+                upsertDraft(targetRuleId, set.setCode(), WorkRuleDraftAction.RETIRE, latest.level(),
                         latest.role(), latest.kindCode(), latest.adrRef(), latest.sourceQuote(),
                         latest.overridesRuleId(), latest.sortOrder(), latest.title(), latest.body(), latest.phases(),
                         proposal.proposedBy(), proposal.proposalId());
-                yield proposal.targetRuleId();
             }
-        };
+        }
     }
 
     /** Validates {@code adrRef} against stored ADRs (project-scoped for PROJECT sets, any project for SHARED sets). */
-    public String validateAdrRef(String setCode, String rawAdrRef) {
+    public @Nullable String validateAdrRef(String setCode, @Nullable String rawAdrRef) {
         SetRow set = read.findSet(setCode)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode)));
         return validateAdrRefRow(set, rawAdrRef);
     }
 
-    private String validateAdrRefRow(SetRow set, String rawAdrRef) {
+    private @Nullable String validateAdrRefRow(SetRow set, @Nullable String rawAdrRef) {
         String normalized = WorkRuleText.optionalAdrRef(rawAdrRef);
         if (normalized == null) {
             return null;
@@ -356,7 +365,7 @@ public class WorkRuleDraftService {
         if (input.ruleId() == null || input.ruleId().isBlank()) {
             long seq = mut.nextRuleNo(set.setCode());
             String ruleId = WorkRuleId.of(WorkRuleSetCode.of(set.setCode()), seq).value();
-            mut.insertDraft(ruleId, set.setCode(), null, WorkRuleDraftAction.ADD, f.level(), f.role(), f.kindCode(),
+            mut.insertDraft(ruleId, set.setCode(), WorkRuleDraftAction.ADD, f.level(), f.role(), f.kindCode(),
                     f.adrRef(), f.sourceQuote(), f.overridesRuleId(), sortOrder, f.title(), f.body(), f.phases(), null,
                     null);
             return read.findDraft(ruleId).orElseThrow();
@@ -373,54 +382,67 @@ public class WorkRuleDraftService {
     }
 
     private DraftRow saveChangeDraft(SetRow set, DraftInput input) {
-        WorkRuleId ruleId = WorkRuleId.of(input.ruleId());
-        RuleRow rule = read.findRule(ruleId.value())
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("work_rule", ruleId.value())));
-        if (!Objects.equals(rule.setCode(), set.setCode())) {
-            throw ValidationException.invalid("rule_id", ValidationReason.WORK_RULE_WRONG_SET, ruleId.value());
-        }
-        RuleVerRow latest = read.findRuleVer(ruleId.value(), rule.verNo()).orElseThrow();
-        ValidatedFields f = validateFields(set, input, ruleId.value());
+        RuleVerRow latest = latestOfRule(set, input);
+        String ruleId = latest.ruleId();
+        ValidatedFields f = validateFields(set, input, ruleId);
         int sortOrder = input.sortOrder() != null ? input.sortOrder() : latest.sortOrder();
-        upsertDraft(ruleId.value(), set.setCode(), WorkRuleDraftAction.CHANGE, f.level(), f.role(), f.kindCode(),
+        upsertDraft(ruleId, set.setCode(), WorkRuleDraftAction.CHANGE, f.level(), f.role(), f.kindCode(),
                 f.adrRef(), f.sourceQuote(), f.overridesRuleId(), sortOrder, f.title(), f.body(), f.phases(), null,
                 null);
-        return read.findDraft(ruleId.value()).orElseThrow();
+        return read.findDraft(ruleId).orElseThrow();
     }
 
     private DraftRow saveRetireDraft(SetRow set, DraftInput input) {
+        RuleVerRow latest = latestOfRule(set, input);
+        String ruleId = latest.ruleId();
+        upsertDraft(ruleId, set.setCode(), WorkRuleDraftAction.RETIRE, latest.level(), latest.role(),
+                latest.kindCode(), latest.adrRef(), latest.sourceQuote(), latest.overridesRuleId(), latest.sortOrder(),
+                latest.title(), latest.body(), latest.phases(), null, null);
+        return read.findDraft(ruleId).orElseThrow();
+    }
+
+    /** The current version of the published rule that the input names, which has to be a rule of the set. */
+    private RuleVerRow latestOfRule(SetRow set, DraftInput input) {
         WorkRuleId ruleId = WorkRuleId.of(input.ruleId());
         RuleRow rule = read.findRule(ruleId.value())
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("work_rule", ruleId.value())));
         if (!Objects.equals(rule.setCode(), set.setCode())) {
             throw ValidationException.invalid("rule_id", ValidationReason.WORK_RULE_WRONG_SET, ruleId.value());
         }
-        RuleVerRow latest = read.findRuleVer(ruleId.value(), rule.verNo()).orElseThrow();
-        upsertDraft(ruleId.value(), set.setCode(), WorkRuleDraftAction.RETIRE, latest.level(), latest.role(),
-                latest.kindCode(), latest.adrRef(), latest.sourceQuote(), latest.overridesRuleId(), latest.sortOrder(),
-                latest.title(), latest.body(), latest.phases(), null, null);
-        return read.findDraft(ruleId.value()).orElseThrow();
+        return read.findRuleVer(ruleId.value(), rule.verNo()).orElseThrow();
+    }
+
+    /** Locks the set for a change of its drafts and answers it; a retired set takes none. */
+    private SetRow lockedActiveSet(WorkRuleSetCode setCode) {
+        if (!mut.lockSetForDraft(setCode.value())) {
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode.value()));
+        }
+        SetRow set = read.findSet(setCode.value()).orElseThrow();
+        if (set.state() != WorkRuleSetState.ACTIVE) {
+            throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, setCode.value());
+        }
+        return set;
     }
 
     private void upsertDraft(String ruleId, String setCode, WorkRuleDraftAction action, WorkRuleLevel level,
-            WorkRuleRole role, String kindCode, String adrRef, String sourceQuote, String overridesRuleId,
-            int sortOrder, String title, String body, List<WorkRulePhase> phases, String originAuthor,
-            String originProposalId) {
+            WorkRuleRole role, String kindCode, @Nullable String adrRef, @Nullable String sourceQuote,
+            @Nullable String overridesRuleId, int sortOrder, String title, String body, List<WorkRulePhase> phases,
+            @Nullable String originAuthor, @Nullable String originProposalId) {
         if (read.findDraft(ruleId).isPresent()) {
             mut.updateDraft(ruleId, setCode, action, level, role, kindCode, adrRef, sourceQuote, overridesRuleId,
                     sortOrder, title, body, phases, originAuthor, originProposalId);
         } else {
-            String ref = action == WorkRuleDraftAction.ADD ? null : ruleId;
-            mut.insertDraft(ruleId, setCode, ref, action, level, role, kindCode, adrRef, sourceQuote, overridesRuleId,
+            mut.insertDraft(ruleId, setCode, action, level, role, kindCode, adrRef, sourceQuote, overridesRuleId,
                     sortOrder, title, body, phases, originAuthor, originProposalId);
         }
     }
 
     private record ValidatedFields(WorkRuleLevel level, List<WorkRulePhase> phases, WorkRuleRole role, String kindCode,
-            String adrRef, String sourceQuote, String overridesRuleId, String title, String body) {
+            @Nullable String adrRef, @Nullable String sourceQuote, @Nullable String overridesRuleId, String title,
+            String body) {
     }
 
-    private ValidatedFields validateFields(SetRow set, DraftInput input, String selfRuleId) {
+    private ValidatedFields validateFields(SetRow set, DraftInput input, @Nullable String selfRuleId) {
         WorkRuleLevel level = Tokens.parse("level", input.level(), WorkRuleLevel.values());
         List<WorkRulePhase> phases = WorkRulePhase.parseRequired(input.phases());
         WorkRuleRole role = Tokens.parse("role", input.role(), WorkRuleRole.values());
@@ -480,7 +502,7 @@ public class WorkRuleDraftService {
         return out;
     }
 
-    private static String parseHeading(String trimmed) {
+    private static @Nullable String parseHeading(String trimmed) {
         int len = trimmed.length();
         int i = 0;
         while (i < len && trimmed.charAt(i) == '#') {
@@ -499,7 +521,7 @@ public class WorkRuleDraftService {
         return trimmed.substring(i);
     }
 
-    private static String parseListItem(String line) {
+    private static @Nullable String parseListItem(String line) {
         int len = line.length();
         int i = 0;
         while (i < len && Character.isWhitespace(line.charAt(i))) {
@@ -552,8 +574,8 @@ public class WorkRuleDraftService {
         String lower = heading.toLowerCase(Locale.ROOT);
         for (CommonCode entry : catalog.entries()) {
             String codeLower = entry.code().value().toLowerCase(Locale.ROOT);
-            String enLower = entry.nameEn() == null ? "" : entry.nameEn().toLowerCase(Locale.ROOT);
-            String ko = entry.nameKo() == null ? "" : entry.nameKo();
+            String enLower = entry.nameEn().toLowerCase(Locale.ROOT);
+            String ko = entry.nameKo();
             if (lower.contains(codeLower) || (!enLower.isEmpty() && lower.contains(enLower))
                     || (!ko.isEmpty() && heading.contains(ko))) {
                 return entry.code().value();

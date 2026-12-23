@@ -3,7 +3,6 @@
 package org.veridger.admin.console;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -16,12 +15,16 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.ResourceBundleMessageSource;
-import org.springframework.ui.ExtendedModelMap;
+import org.springframework.web.servlet.ModelAndView;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
@@ -46,6 +49,7 @@ import org.veridger.domain.rule.MilestoneStatus;
  * Verifies {@link OverviewService} (M-2 stats-derived attention counts, empty attention skip, H-1 scoped page sessions)
  * and {@link OverviewController} (scoped page sessions).
  */
+@VeridgerKind("UNIT")
 class OverviewServiceAndControllerTest {
 
     private static final Instant NOW = Instant.parse("2026-11-10T00:00:00Z");
@@ -58,6 +62,7 @@ class OverviewServiceAndControllerTest {
             AttentionKind.DONE_TESTS_WAIVED,
             AttentionKind.DONE_THEN_FAILED);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5993")
     @Test
     @DisplayName("OverviewService derives spec/task attention counts from Stats, skips attention query when all counts are 0, and caps at 1000")
     void overviewDerivesStatsAndSkipsEmptyAttention() {
@@ -159,18 +164,19 @@ class OverviewServiceAndControllerTest {
 
         SessionNames sessionNames = new SessionNames(aliasService);
         OverviewController controller = new OverviewController(scopedService, new Pages(sessionNames, new SafeMarkdown()));
-        ExtendedModelMap model = new ExtendedModelMap();
-        assertThat(controller.page("p1", null, model)).isEqualTo("overview");
-        assertThat(model.asMap()).containsKeys("console", "overview", "projectNames", "milestoneReadiness");
+        ModelAndView one = controller.page("p1", null);
+        assertThat(one.getViewName()).isEqualTo("overview");
+        assertThat(one.getModel()).containsKeys("console", "overview", "projectNames", "milestoneReadiness");
         assertThat(sessionNames.label("claude:s1")).isEqualTo("Worker One");
         verifyNoInteractions(aliasService);
 
         // all projects: no readiness of versions
-        ExtendedModelMap allModel = new ExtendedModelMap();
-        assertThat(controller.page(null, null, allModel)).isEqualTo("overview");
-        assertThat(allModel.asMap()).containsEntry("milestoneReadiness", List.of());
+        ModelAndView all = controller.page(null, null);
+        assertThat(all.getViewName()).isEqualTo("overview");
+        assertThat(all.getModel()).containsEntry("milestoneReadiness", List.of());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5994")
     @Test
     @DisplayName("AWM-07: the overview puts blocked milestones first, then the newest by the order of the project (the highest sort order first, whatever the names), and the cap of six hides the oldest")
     void awm07_overviewOrdersTheNewestFirstByTheOrderOfTheProject() {
@@ -188,7 +194,7 @@ class OverviewServiceAndControllerTest {
         when(milestones.readiness("p1", false)).thenReturn(List.of(ready("9.0.0", 1), ready("1.0.9", 2),
                 ready("10.0.0", 3), ready("v1.0.9", 4), blocked(), ready("1.0.10", 6), ready("v1.0.10", 7)));
 
-        Map<String, Object> model = service(mcp, choices, milestones, stats, attention, mock(PageSessions.class))
+        Map<String, @Nullable Object> model = service(mcp, choices, milestones, stats, attention, mock(PageSessions.class))
                 .page("p1").attributes();
 
         assertThat((List<?>) model.get("milestoneReadiness")).extracting(m -> ((MilestoneService.Readiness) m).name())
@@ -196,6 +202,7 @@ class OverviewServiceAndControllerTest {
         assertThat(model).containsEntry("totalActiveMilestones", 7).containsEntry("hiddenMilestoneCount", 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5995")
     @Test
     @DisplayName("OverviewService defaults blank project to configured defaultProjectId, supports explicit all-projects sentinel without colliding with valid project IDs, filters attentionKind without wasted queries, and serves localized inline attentionDrilldown")
     void overviewDefaultProjectAllTokenAndInlineAttentionDrilldown() {
@@ -249,7 +256,8 @@ class OverviewServiceAndControllerTest {
 
             // Blank project resolves to defaultProjectId ("p1")
             PageModel defaultPage = service.page(null, null);
-            OverviewService.Overview ovDefault = (OverviewService.Overview) defaultPage.attributes().get("overview");
+            OverviewService.Overview ovDefault = Objects.requireNonNull(
+                    (OverviewService.Overview) defaultPage.attributes().get("overview"));
             assertThat(ovDefault.project()).isEqualTo("p1");
             assertThat(defaultPage.attributes()).containsEntry("defaultProjectId", "p1")
                     .containsEntry("allProjectsToken", OverviewService.ALL_PROJECTS);
@@ -257,7 +265,8 @@ class OverviewServiceAndControllerTest {
             // Explicit ALL_PROJECTS ("*") overrides defaultProjectId to show all projects
             assertThat(OverviewService.ALL_PROJECTS).isEqualTo("*");
             PageModel allPage = service.page(OverviewService.ALL_PROJECTS, null);
-            OverviewService.Overview ovAll = (OverviewService.Overview) allPage.attributes().get("overview");
+            OverviewService.Overview ovAll = Objects.requireNonNull(
+                    (OverviewService.Overview) allPage.attributes().get("overview"));
             assertThat(ovAll.project()).isNull();
 
             // A valid ProjectId named "__all__" is treated as a real project, not coerced to all-projects
@@ -298,50 +307,6 @@ class OverviewServiceAndControllerTest {
         } finally {
             LocaleContextHolder.resetLocaleContext();
         }
-    }
-
-    @Test
-    @DisplayName("OverviewService and OverviewController refuse to be made without any of their collaborators")
-    void overviewRefusesAMissingCollaborator() {
-        McpHealthClient mcp = mock(McpHealthClient.class);
-        ChoiceLists choices = mock(ChoiceLists.class);
-        MilestoneService milestones = mock(MilestoneService.class);
-        StatsService stats = mock(StatsService.class);
-        AttentionService attention = mock(AttentionService.class);
-        PageSessions pageSessions = mock(PageSessions.class);
-        ResourceBundleMessageSource bundle = new ResourceBundleMessageSource();
-        Labels labels = new Labels(bundle, choices);
-        Links links = new Links();
-        SessionNames names = new SessionNames(mock(SessionAliasService.class));
-
-        assertThatThrownBy(() -> new OverviewService(null, choices, milestones, stats, attention, pageSessions, labels,
-                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("mcp");
-        assertThatThrownBy(() -> new OverviewService(mcp, null, milestones, stats, attention, pageSessions, labels,
-                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("choices");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, null, stats, attention, pageSessions, labels,
-                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("milestones");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, null, attention, pageSessions, labels,
-                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("stats");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, null, pageSessions, labels,
-                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("attention");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, attention, null, labels,
-                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("pageSessions");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, null,
-                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("labels");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, labels,
-                null, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("links");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, labels,
-                links, null, bundle)).isInstanceOf(NullPointerException.class).hasMessage("sessionNames");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, labels,
-                links, names, null)).isInstanceOf(NullPointerException.class).hasMessage("messages");
-
-        OverviewService service = new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, labels,
-                links, names, bundle);
-        Pages pages = new Pages(names, new SafeMarkdown());
-        assertThatThrownBy(() -> new OverviewController(null, pages))
-                .isInstanceOf(NullPointerException.class).hasMessage("overview");
-        assertThatThrownBy(() -> new OverviewController(service, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("pages");
     }
 
     /** The service with real labels, links and names over the message bundles of the admin web. */

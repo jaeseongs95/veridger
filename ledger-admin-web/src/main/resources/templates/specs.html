@@ -100,10 +100,10 @@
           <tr th:each="s : ${page.items()}" role="row">
             <!--/*@thymesVar id="s" type="org.veridger.application.read.ListService.SpecItem"*/-->
             <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Title</span><a th:href="@{/specs/detail(id=${s.id()})}" th:text="${s.title()}">Title</a></td>
-            <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.status}">Status</span><span th:class="'badge badge-' + ${s.status()}" th:text="${@labels.specStatus(s.status())}">Draft</span></td>
+            <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.status}">Status</span><span class="badge" th:data-state="${s.status()}" th:text="${@labels.specStatus(s.status())}">Draft</span></td>
             <td class="cell-nowrap col-p1" role="cell">
               <span class="cell-label" th:text="#{specs.priority}">Priority</span>
-              <span th:if="${s.priority() != null}" th:class="'badge badge-' + ${s.priority()}" th:text="${s.priority()}">P1</span>
+              <span th:if="${s.priority() != null}" class="badge" th:data-state="${s.priority()}" th:text="${s.priority()}">P1</span>
               <span th:if="${s.priority() == null}" class="muted" th:text="#{common.noneValue}">—</span>
             </td>
             <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a th:href="@{/specs/detail(id=${s.id()})}" th:text="${s.id()}">ID</a></td>

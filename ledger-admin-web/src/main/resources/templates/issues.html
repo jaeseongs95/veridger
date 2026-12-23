@@ -116,8 +116,8 @@
           <tr th:each="i : ${page.items()}" role="row">
             <!--/*@thymesVar id="i" type="org.veridger.application.read.ListService.IssueItem"*/-->
             <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Title</span><a th:href="@{/issues/{id}(id=${i.id()})}" th:text="${i.title()}">Title</a></td>
-            <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.status}">Status</span><span th:class="'badge badge-' + ${i.status()}" th:text="${@labels.issueStatus(i.status())}">Open</span></td>
-            <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.severity}">Severity</span><span th:class="'badge badge-' + ${i.severity()}" th:attr="title=${i.severity()}" th:text="${@labels.codeName('ISSUE_SEVERITY', i.severity())}">P1</span></td>
+            <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.status}">Status</span><span class="badge" th:data-state="${i.status()}" th:text="${@labels.issueStatus(i.status())}">Open</span></td>
+            <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.severity}">Severity</span><span class="badge" th:data-state="${i.severity()}" th:attr="title=${i.severity()}" th:text="${@labels.codeName('ISSUE_SEVERITY', i.severity())}">P1</span></td>
             <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a th:href="@{/issues/{id}(id=${i.id()})}" th:text="${i.id()}">ID</a></td>
             <td class="cell-nowrap col-p2" role="cell" th:attr="title=${i.category()}"><span class="cell-label" th:text="#{common.category}">Category</span><span th:text="${@labels.codeName('ISSUE_CATEGORY', i.category())}">ARC</span></td>
             <td th:replace="~{fragments :: milestoneCell(names=${i.milestones()}, path='/issues', project=${choice.selected()})}"></td>

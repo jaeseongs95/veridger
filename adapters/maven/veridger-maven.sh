@@ -6,14 +6,22 @@
 #
 # Usage:
 #   veridger-maven.sh [--manifest-out=<file>] [--results-out=<file>] [--framework=<name>]
-#                     [--project-root=<dir>] [--mvn=<binary>] [--] [extra mvn args...]
-# The kind of each case comes from the test or from veridger-test-kinds.txt at --project-root, which is required.
+#                     [--suite=<name>] [--variant=<name>] [--project-root=<dir>] [--mvn=<binary>]
+#                     [--] [extra mvn args...]
+# Every top-level test class states the kind of its tests with @VeridgerKind; without it no manifest is written.
+# --suite names the suite of the files (the framework when it is not given): two manifests of one project need different
+# suites. --variant names the environment of the run when the same tests run in several ones, such as ubuntu and windows.
+# The wrapper only passes the settings: the adapter must be on the Maven test class path, for example with the
+# veridger-tests profile (pass -Pveridger-tests after --). It deletes the named files before Maven runs and fails when
+# Maven ends without writing them, so a file of an earlier run never passes for this one.
 
 set -eu
 
 MANIFEST_OUT=""
 RESULTS_OUT=""
 FRAMEWORK="junit5"
+SUITE=""
+VARIANT=""
 PROJECT_ROOT="$(pwd)"
 MVN_BIN="mvn"
 
@@ -29,6 +37,14 @@ while [ "$#" -gt 0 ]; do
       ;;
     --framework=*)
       FRAMEWORK="${1#--framework=}"
+      shift
+      ;;
+    --suite=*)
+      SUITE="${1#--suite=}"
+      shift
+      ;;
+    --variant=*)
+      VARIANT="${1#--variant=}"
       shift
       ;;
     --project-root=*)
@@ -54,12 +70,31 @@ if [ -z "$MANIFEST_OUT" ] && [ -z "$RESULTS_OUT" ]; then
   exit 2
 fi
 
+# Deletes the file of an earlier run (a link is removed, never followed); a directory in its place is refused.
+clear_output() {
+  if [ -n "$1" ]; then
+    if [ -d "$1" ] && [ ! -L "$1" ]; then
+      echo "veridger-maven: the output path is a directory: $1" >&2
+      exit 2
+    fi
+    rm -f -- "$1"
+  fi
+}
+clear_output "$MANIFEST_OUT"
+clear_output "$RESULTS_OUT"
+
 set -- \
   "-Dveridger.project.root=$PROJECT_ROOT" \
   "-Dveridger.framework=$FRAMEWORK" \
   "-Dveridger.tool.name=veridger-maven-adapter" \
   "$@"
 
+if [ -n "$SUITE" ]; then
+  set -- "-Dveridger.suite=$SUITE" "$@"
+fi
+if [ -n "$VARIANT" ]; then
+  set -- "-Dveridger.variant=$VARIANT" "$@"
+fi
 if [ -n "$MANIFEST_OUT" ]; then
   set -- "-Dveridger.manifest.out=$MANIFEST_OUT" "$@"
 fi
@@ -67,17 +102,17 @@ if [ -n "$RESULTS_OUT" ]; then
   set -- "-Dveridger.results.out=$RESULTS_OUT" "$@"
 fi
 
-"$MVN_BIN" test "$@"
-rc=$?
+rc=0
+"$MVN_BIN" test "$@" || rc=$?
 if [ "$rc" -ne 0 ]; then
   exit "$rc"
 fi
 if [ -n "$MANIFEST_OUT" ] && [ ! -f "$MANIFEST_OUT" ]; then
-  echo "veridger-maven: expected manifest output was not created: $MANIFEST_OUT (ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)" >&2
+  echo "veridger-maven: expected manifest output was not created: $MANIFEST_OUT (the output of the tests names what the adapter refused; without such a message, ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)" >&2
   exit 1
 fi
 if [ -n "$RESULTS_OUT" ] && [ ! -f "$RESULTS_OUT" ]; then
-  echo "veridger-maven: expected results output was not created: $RESULTS_OUT (ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)" >&2
+  echo "veridger-maven: expected results output was not created: $RESULTS_OUT (the output of the tests names what the adapter refused; without such a message, ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)" >&2
   exit 1
 fi
 exit 0

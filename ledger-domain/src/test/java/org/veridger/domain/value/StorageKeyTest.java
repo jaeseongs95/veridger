@@ -8,14 +8,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The key of a stored attachment file. */
+@VeridgerKind("UNIT")
 class StorageKeyTest {
 
     private static final String VALID_HEX = "0123456789abcdef0123456789abcdef";
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.value.PageCursorAndStorageKeyTest.storageKeyContractsAndBoundaries()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2104")
     @DisplayName("DOM-SK-01 StorageKey validates 32 lower-case hex, extracts 2-char folder, and hides key in toString")
     void storageKeyContractsAndBoundaries() {
         StorageKey key = StorageKey.of(VALID_HEX);

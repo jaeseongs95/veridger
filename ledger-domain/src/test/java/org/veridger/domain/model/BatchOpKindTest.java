@@ -8,23 +8,31 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.value.Tokens;
 
 /** DOM-025: the operations of a batch. */
+@VeridgerKind("UNIT")
 class BatchOpKindTest {
 
     @DisplayName("DOM-025: batch operation kinds carry the old key sets")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom025_batchOperationKindsCarryTheOldKeySets()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2102")
     void dom025_batchOperationKindsCarryTheOldKeySets() {
         assertThat(Tokens.allowed(BatchOpKind.values())).containsExactly("save", "transition", "record_deliverable",
                 "record_case", "link", "correct", "milestone", "record_verification", "test_scope", "test_waiver",
-                "test_case_save");
+                "test_tag", "test_case_save");
         assertThat(BatchOpKind.TEST_CASE_SAVE.requiredKeys()).containsExactlyInAnyOrder("project_id", "reason");
-        assertThat(BatchOpKind.TEST_CASE_SAVE.allowedKeys()).contains("id", "expected_version", "kind", "title",
-                "purpose", "preconditions", "steps", "expected_result", "priority", "test_ref", "framework",
-                "source_path", "tags", "state", "milestone_ids", "milestones", "op");
+        assertThat(BatchOpKind.TEST_CASE_SAVE.allowedKeys()).containsExactlyInAnyOrder("project_id", "reason", "id",
+                "expected_version", "kind", "title", "purpose", "preconditions", "inputs", "steps", "expected_result",
+                "postconditions", "environment", "priority", "tags", "state", "milestone_ids", "milestones", "spec_ids",
+                "op");
+        assertThat(BatchOpKind.TEST_WAIVER.allowedKeys()).containsExactlyInAnyOrder("project_id", "action",
+                "milestone_id", "milestone", "case_id", "kind", "waiver_id", "expected_version", "reason", "op");
+        assertThat(BatchOpKind.TEST_TAG.requiredKeys()).containsExactlyInAnyOrder("project_id", "action", "code", "reason");
+        assertThat(BatchOpKind.TEST_TAG.allowedKeys()).containsExactlyInAnyOrder("project_id", "action", "code", "name",
+                "expected_version", "reason", "op");
         // The verification record op of a batch takes the arguments of ledger_record_verification, and both completion
         // operations take the waiver reason of a completion without a passing record
         assertThat(BatchOpKind.RECORD_VERIFICATION.requiredKeys()).containsExactlyInAnyOrder("project_id", "targets",
@@ -65,13 +73,13 @@ class BatchOpKindTest {
         assertThat(BatchOpKind.SAVE.allowedKeys()).doesNotContain("attachment_id");
         assertThat(BatchOpKind.LINK.allowedKeys()).doesNotContain("attachment_id");
         // review is not a batch operation; nothing and null are not either
-        Expect.invalid(() -> Tokens.parse("op", "review", BatchOpKind.values()));
-        Expect.invalid(() -> Tokens.parse("op", null, BatchOpKind.values()));
+        Expect.assertInvalid(() -> Tokens.parse("op", "review", BatchOpKind.values()));
+        Expect.assertInvalid(() -> Tokens.parse("op", null, BatchOpKind.values()));
     }
 
     @DisplayName("DOM-025: a batch holds at most two hundred operations")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom025_aBatchHoldsAtMostTwoHundredOperations()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2099")
     void dom025_aBatchHoldsAtMostTwoHundredOperations() {
         assertThat(BatchOpKind.MAX_OPS_PER_BATCH).isEqualTo(200);
     }

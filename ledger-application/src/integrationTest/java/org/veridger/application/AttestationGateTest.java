@@ -11,6 +11,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.AttestationVerifier;
 import org.veridger.application.gate.ToolCall;
 import org.veridger.application.support.Expect;
@@ -31,7 +33,6 @@ import org.veridger.apptest.TestKeyRing;
 import org.veridger.domain.context.ToolScope;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
-import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
@@ -44,6 +45,7 @@ import org.veridger.domain.value.OperationKey;
  * test PC by the stand-in of the hook ({@code SigningAttestationVerifier}) and checked by the real verifier on every call
  * ({@link AttestationVerifier}); the tokens of the verification itself are in {@code HostKeyAttestationTest}.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class AttestationGateTest {
 
@@ -62,11 +64,12 @@ class AttestationGateTest {
     }
 
     private static long writtenBy(Scenario s, String author) {
-        return s.count("SELECT COUNT(*) FROM request_receipt WHERE author_id = ?", author)
-                + s.count("SELECT COUNT(*) FROM history WHERE author_id = ?", author)
-                + s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE author_id = ?").param(author).query(Long.class).single()
+                + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE author_id = ?").param(author).query(Long.class).single()
+                + s.issueCountInProject();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8094")
     @Test
     @DisplayName("SVC-GATE-20: a granted author writes with an attestation signed by the host key of its PC")
     void plainAuthorWritesDirectly(Scenario s) {
@@ -77,6 +80,7 @@ class AttestationGateTest {
         assertThat(s.history(HistoryEntity.ISSUE, result.id())).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8095")
     @Test
     @DisplayName("missing attestation is HOST_ATTESTATION_REQUIRED, a malformed author is AUTHOR_ID_FORMAT and a malformed token is ATTESTATION_MALFORMED")
     void missingAndMalformedAttestationsRefused(Scenario s) {
@@ -101,8 +105,9 @@ class AttestationGateTest {
         assertThat(verifier.verify("codex:session-1", CALL, "").value()).isEqualTo("codex:session-1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8096")
     @Test
-    @DisplayName("ungranted author is refused SESSION_NOT_GRANTED and unknown project is NOT_FOUND")
+    @DisplayName("an ungranted author and an unknown project are refused SESSION_NOT_GRANTED, and a caller that proves no author learns no more than that")
     void grantAndProjectChecksEnforced(Scenario s) {
         String granted = s.actorWith("issue");
         String ungranted = s.actorWithoutGrants();
@@ -111,15 +116,16 @@ class AttestationGateTest {
         fields.put("project_id", "no-such-project");
         SaveCommand unknownProject = new SaveCommand(operationKey, "issue", null, 0L, Fields.of(fields), Scenario.REASON);
 
-        Expect.fails(() -> s.bean(SaveService.class).save(granted, unknownProject), LookupCode.NOT_FOUND);
+        Expect.fails(() -> s.bean(SaveService.class).save(granted, unknownProject), TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> s.bean(SaveService.class).save(ungranted, create(s, operationKey, "no grant")),
                 TrustCode.SESSION_NOT_GRANTED);
 
         TransitionCommand verify = s.move("issue", s.newIssue("to verify").id(), 1, "VERIFIED", Scenario.EVIDENCE);
         Expect.fails(() -> s.bean(TransitionService.class).transition("garbage", s.withEvidence("garbage", verify)),
-                TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
+                TrustCode.AUTHOR_ID_FORMAT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8097")
     @Test
     @DisplayName("operationKey idempotency and conflict hold with the signed attestation: the same call again is the stored answer and writes nothing")
     void operationKeyIdempotencyAndConflict(Scenario s) {
@@ -129,9 +135,10 @@ class AttestationGateTest {
         assertThat(s.bean(SaveService.class).save(author, create(s, operationKey, "original"))).isEqualTo(first);
         Expect.fails(() -> s.bean(SaveService.class).save(author, create(s, operationKey, "different content")),
                 ConflictCode.OPERATION_CONFLICT);
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(1);
+        assertThat(s.issueCountInProject()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8098")
     @Test
     @DisplayName("OPK-023: batch writes derive per-op keys from the batch operationKey and validate attestation before ops and key")
     void batchChecksOrderAndDerivation(Scenario s) {
@@ -152,12 +159,11 @@ class AttestationGateTest {
                 new BatchOpInput.Save("issue", Fields.of(s.issueFields("two")), Scenario.REASON, null, null));
         assertThat(s.bean(BatchService.class).batch(author, batchId, ops).results()).hasSize(2);
         OperationKey batchKey = OperationKey.parse(batchId);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND operation = 'BATCH'",
-                batchId)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key IN (?, ?)",
-                batchKey.derive(0).toString(), batchKey.derive(1).toString())).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND operation = 'BATCH'").param(batchId).query(Long.class).single()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key IN (?, ?)").param(batchKey.derive(0).toString()).param(batchKey.derive(1).toString()).query(Long.class).single()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8099")
     @ParameterizedTest
     @ValueSource(strings = {"", " ", "   ", "\t"})
     @DisplayName("OPK-023: blank batch operationKey is refused VALIDATION_FAILED after attestation")
@@ -165,6 +171,7 @@ class AttestationGateTest {
         assertBatchKeyRefused(s, operationKey);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8100")
     @Test
     @DisplayName("OPK-023: 129-character batch operationKey is refused VALIDATION_FAILED")
     void longBatchKeyRefused(Scenario s) {
@@ -182,10 +189,11 @@ class AttestationGateTest {
         assertThat(writtenBy(s, author)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8101")
     @Test
     @DisplayName("whoami and review work with the signed attestation")
     void whoamiAndReview(Scenario s) {
-        String author = s.actorWith("issue");
+        String author = s.actorWith("issue_create");
         WhoamiService whoami = s.bean(WhoamiService.class);
         assertThat(whoami.whoami(author, Channel.AUTHOR).grants()).hasSize(1);
         assertThat(whoami.whoami(author, Channel.AUTHOR).author()).isEqualTo(author);
@@ -199,6 +207,7 @@ class AttestationGateTest {
         assertThat(s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer, move)).author()).isEqualTo(reviewer);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8102")
     @Test
     @DisplayName("SVC-GATE-36 (F1) a batch token signed for the arguments digest D is ATTESTATION_BINDING_MISMATCH for the batch run under another digest D' (field arguments, no op_index), outside a tool call and under a tool without a digest: nothing is written and no receipt is left; under D the batch writes once and its replay writes nothing")
     void batchTokenIsBoundToTheDigestOfItsOperations(Scenario s) {
@@ -221,14 +230,13 @@ class AttestationGateTest {
         assertThat(noDigest.details()).containsEntry("field", List.of("arguments")).doesNotContainKey("op_index");
         Expect.fails(() -> batch.batch(token, batchId, ops), TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(writtenBy(s, author)).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", batchId)).isZero();
+        assertThat(s.requestReceiptCountForKey(batchId)).isZero();
 
         ScopedValue.where(ToolScope.TOOL_NAME, "ledger_batch").where(ToolScope.ARGUMENTS_DIGEST, signedDigest)
                 .run(() -> assertThat(batch.batch(token, batchId, ops).results()).hasSize(1));
         ScopedValue.where(ToolScope.TOOL_NAME, "ledger_batch").where(ToolScope.ARGUMENTS_DIGEST, signedDigest)
                 .run(() -> assertThat(batch.batch(token, batchId, ops).results()).hasSize(1));
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND operation = 'BATCH'",
-                batchId)).isEqualTo(1);
+        assertThat(s.issueCountInProject()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND operation = 'BATCH'").param(batchId).query(Long.class).single()).isEqualTo(1);
     }
 }

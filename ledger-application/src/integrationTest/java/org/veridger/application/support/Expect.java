@@ -4,12 +4,17 @@ package org.veridger.application.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.veridger.apptest.Refusals.refusal;
 
+import java.util.function.Consumer;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 
 /** Assertions on the business failures of the services. */
 public final class Expect {
@@ -39,9 +44,29 @@ public final class Expect {
         return java.util.Optional.of(((LedgerException) failure).code());
     }
 
-    /** The call (run once) must fail with a {@link LedgerException} of exactly this code. */
+    /**
+     * The call (run once) must fail with a {@link LedgerException} of exactly this code. The code of a validation failure says
+     * only that some input was refused, so such a call is asserted with {@link #refused}.
+     */
     public static void fails(ThrowingCallable call, ErrorCode code) {
+        assertThat(code).as("a refused input is asserted with its path and its reason").isNotEqualTo(ValidationCode.VALIDATION_FAILED);
         check(catchThrowable(call), code);
+    }
+
+    /** The call (run once) must succeed without an {@code expected} failure, and otherwise fail as that one says (see {@code Refusals}). */
+    public static void ends(ThrowingCallable call, @Nullable Consumer<Throwable> expected) {
+        Throwable failure = catchThrowable(call);
+        if (expected == null) {
+            assertThat(failure).isNull();
+        } else {
+            assertThat(failure).satisfies(expected);
+        }
+    }
+
+    /** The call (run once) must be refused as a validation failure whose first issue has this path, reason and arguments. */
+    public static void refused(ThrowingCallable call, String path, ValidationReason reason, String... args) {
+        LedgerException failure = failure(call, ValidationCode.VALIDATION_FAILED);
+        assertThat(failure).satisfies(refusal(path, reason, args));
     }
 
     /**

@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
@@ -20,17 +21,21 @@ import java.util.Random;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.domain.value.Sha256;
 
 /** Boundary, multi-chunk, concurrent-modification, and unreadable-stream tests for {@link PreparedFile}. */
+@VeridgerKind("UNIT")
 class PreparedFileBoundaryTest {
 
     @TempDir
     Path tmp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6246")
     @Test
     @DisplayName("measures a multi-chunk file and falls back to application/octet-stream for unknown extensions")
     void measuresMultiChunkFileWithUnknownExtension() throws IOException {
@@ -46,6 +51,7 @@ class PreparedFileBoundaryTest {
         assertThat(prepared.mediaType()).isEqualTo("application/octet-stream");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6247")
     @Test
     @DisplayName("falls back to path string when a regular file path has no file name component")
     void fallsBackToPathStringWhenFileNameIsNull() throws IOException {
@@ -62,25 +68,30 @@ class PreparedFileBoundaryTest {
         assertThat(prepared.mediaType()).isEqualTo("application/octet-stream");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6248")
     @Test
-    @DisplayName("rejects a file whose input stream fails with IOException during measurement")
+    @DisplayName("rejects a file whose input stream fails with IOException during measurement, keeping the failure as the cause")
     void rejectsUnreadableInputStreamDuringHashPass() throws IOException {
         FileSystemProvider provider = mock(FileSystemProvider.class);
         FileSystem fileSystem = mock(FileSystem.class);
         Path file = mock(Path.class);
         BasicFileAttributes attrs = regularAttributes(10L, FileTime.fromMillis(1000L));
         when(file.getFileSystem()).thenReturn(fileSystem);
+        when(file.toAbsolutePath()).thenReturn(file);
         when(fileSystem.provider()).thenReturn(provider);
-        when(provider.readAttributes(file, BasicFileAttributes.class)).thenReturn(attrs);
-        when(provider.newInputStream(file)).thenThrow(new IOException("read failure"));
+        when(provider.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)).thenReturn(attrs);
+        IOException readFailure = new IOException("read failure");
+        when(provider.newInputStream(file, LinkOption.NOFOLLOW_LINKS)).thenThrow(readFailure);
 
         assertThatThrownBy(() -> PreparedFile.measure(file))
                 .isInstanceOfSatisfying(UsageException.class, failure -> {
                     assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_FILE_INVALID);
                     assertThat(failure.arguments()).containsExactly(file.toString(), "IOException");
+                    assertThat(failure.getCause()).isSameAs(readFailure);
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6249")
     @Test
     @DisplayName("rejects a file whose byte count, attribute size, or modification time changes while being read")
     void rejectsFileModifiedDuringRead() throws IOException {
@@ -115,9 +126,11 @@ class PreparedFileBoundaryTest {
         FileSystem fileSystem = mock(FileSystem.class);
         Path file = mock(Path.class);
         when(file.getFileSystem()).thenReturn(fileSystem);
+        // a path without a parent: the folders above it are none, so only the file itself is looked at
+        when(file.toAbsolutePath()).thenReturn(file);
         when(fileSystem.provider()).thenReturn(provider);
-        when(provider.readAttributes(file, BasicFileAttributes.class)).thenReturn(before, after);
-        when(provider.newInputStream(file)).thenReturn(new ByteArrayInputStream(content));
+        when(provider.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)).thenReturn(before, after);
+        when(provider.newInputStream(file, LinkOption.NOFOLLOW_LINKS)).thenReturn(new ByteArrayInputStream(content));
         return file;
     }
 

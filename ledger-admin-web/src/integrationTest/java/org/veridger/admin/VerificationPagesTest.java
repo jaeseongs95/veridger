@@ -25,9 +25,12 @@ import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.View;
 import org.thymeleaf.spring6.view.ThymeleafViewResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.RefusedInput;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
@@ -51,10 +54,11 @@ import org.veridger.domain.value.TaskId;
 import org.veridger.testing.TestOwners;
 
 /**
- * VER-28 .. VER-33: the verification screens of the admin web: the menu, the list with the waived completions, the page of
+ * VER-28 to VER-33: the verification screens of the admin web: the menu, the list with the waived completions, the page of
  * one record, the owner's retraction, the card on the detail pages, the completion by the owner (refused, then completed with a
  * waiver reason), and the project toggle.
  */
+@VeridgerKind("INT")
 @AdminTest
 class VerificationPagesTest {
 
@@ -127,6 +131,7 @@ class VerificationPagesTest {
         return browser.perform(browser.form(uri, Form.of(fields), browser.csrfOf(page)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7921")
     @Test
     @DisplayName("VER-28: the menu leads to the list; the list shows records and the waived completion with its reason in its own row, counts each kind, filters by result and target, and escapes what agents wrote")
     void listShowsRecordsAndWaivers() throws Exception {
@@ -162,6 +167,7 @@ class VerificationPagesTest {
         assertThat(page(browser, "/verifications?project=" + empty.project())).contains("id=\"verifications-none\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7922")
     @Test
     @DisplayName("VER-40: the list shows the last 30 days by default and every record with the period 'all'; the count links keep the period")
     void listCoversTheLastThirtyDaysByDefault() throws Exception {
@@ -193,6 +199,7 @@ class VerificationPagesTest {
         assertThat(second).contains(recent).doesNotContain(third).doesNotContain(old);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7923")
     @Test
     @DisplayName("VER-41: 'latest per target only' keeps the latest standing record of each target: an older record and a retracted newer one of the same task go, a record that is the latest of another target stays")
     void latestPerTarget() throws Exception {
@@ -227,6 +234,7 @@ class VerificationPagesTest {
                 .doesNotContainPattern("<input id=\"latest\"[^>]* checked=\"checked\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7924")
     @Test
     @DisplayName("VER-29: the page of one record shows the result, the targets with their state, the method and the numbered items as text (a failed item marked), the records of the same target with the current one marked, and the way back to the list it came from")
     void detailPage() throws Exception {
@@ -252,6 +260,7 @@ class VerificationPagesTest {
         browser.perform(browser.get("/verifications/" + project.code() + "-VER-0099")).andExpect(status().isNotFound());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7925")
     @Test
     @DisplayName("VER-30: the owner retracts a record with a reason: it reads retracted with the reason, offers no second retraction, and the history keeps the correction by the owner; a short reason is refused and changes nothing")
     void ownerRetracts() throws Exception {
@@ -268,6 +277,7 @@ class VerificationPagesTest {
                 .contains("data-open-on-load=\"true\"")
                 .contains("role=\"alert\"")
                 .contains(">short</textarea>");
+        assertThat(RefusedInput.of(refused)).extracting(RefusedInput::id).containsExactly("retract-reason");
         assertThat(verifications.retraction(recorded.id())).isEmpty();
         post(browser, uri, uri + "/retract", "reason", "Recorded against the wrong task by mistake.",
                 "operationKey", UUID.randomUUID().toString())
@@ -285,6 +295,7 @@ class VerificationPagesTest {
                 .contains("The verification record was retracted.").doesNotContain("id=\"verification-retract-open\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7926")
     @Test
     @DisplayName("VER-31: the detail pages carry the verification card above the state panel: none and needed, then the latest with the earlier ones and the link to all; a specification says it needs none; a project with the rule off says so")
     void detailCards() throws Exception {
@@ -311,6 +322,7 @@ class VerificationPagesTest {
                 .contains("This project does not require a verification record for completion.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7927")
     @Test
     @DisplayName("VER-32: the owner's completion without a passing record is warned before, refused with the way to the record and to a waiver, and completes with a waiver reason, which the history and the waiver row keep")
     void ownerCompletion() throws Exception {
@@ -339,12 +351,14 @@ class VerificationPagesTest {
         assertThat(tasks.findById(TaskId.of(task)).orElseThrow().state().name()).isEqualTo("COMPLETED");
         HistoryEntry row = history.findByEntityAndEntityIdOrderById(HistoryEntity.TASK, task).getLast();
         assertThat(row.toState()).isEqualTo("COMPLETED");
-        assertThat(verifications.waiver(row.id()).orElseThrow().reason()).isEqualTo(WAIVER);
-        assertThat(verifications.waiver(row.id()).orElseThrow().waivedBy()).isEqualTo("user:owner");
+        long historyId = Objects.requireNonNull(row.id(), "row.id");
+        assertThat(verifications.waiver(historyId).orElseThrow().reason()).isEqualTo(WAIVER);
+        assertThat(verifications.waiver(historyId).orElseThrow().waivedBy()).isEqualTo("user:owner");
         String afterWaiver = page(browser, uri);
         assertThat(afterWaiver).containsPattern("verification-waived[\\s\\S]*?<time datetime=\"[^\"]+\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7928")
     @Test
     @DisplayName("Detail templates (issue, spec, task) render cleanly without verification-card when verification model attribute is null")
     void detailTemplatesRenderCleanlyWhenVerificationIsNull() throws Exception {
@@ -373,6 +387,7 @@ class VerificationPagesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7929")
     @Test
     @DisplayName("VER-33: the projects page turns the rule of a project off and on; the change is kept and audited")
     void projectToggle() throws Exception {

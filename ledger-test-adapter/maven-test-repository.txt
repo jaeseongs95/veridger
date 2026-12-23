@@ -1,0 +1,70 @@
+# The modules of the offline Maven repository of MavenProfileProcessTest, one per line: group:artifact:version is the jar and its
+# POM, and @pom at the end is a POM alone (a parent, or an imported BOM). Maven reads the POM of every module that it meets,
+# also of the versions that lose, so this is what Maven itself asks for and not a class path that Gradle resolves.
+# The plugins and the Surefire provider are not listed here: they come from gradle/libs.versions.toml.
+# After a change of a version, the test fails and Maven names the first file that it misses. To make the list again, run the two
+# Maven commands of the test once online with an empty -Dmaven.repo.local, and list the jars and POMs in that folder.
+com.thoughtworks.qdox:qdox:2.1.0
+org.apache:apache:21@pom
+org.apache:apache:32@pom
+org.apache:apache:33@pom
+org.apache:apache:35@pom
+org.apache.commons:commons-exec:1.6.0
+org.apache.commons:commons-parent:93@pom
+org.apache.maven:maven-parent:33@pom
+org.apache.maven:maven-parent:42@pom
+org.apache.maven:maven-parent:43@pom
+org.apache.maven:maven-parent:45@pom
+org.apache.maven.resolver:maven-resolver:1.4.1@pom
+org.apache.maven.resolver:maven-resolver:1.9.24@pom
+org.apache.maven.resolver:maven-resolver-api:1.4.1
+org.apache.maven.resolver:maven-resolver-api:1.9.24
+org.apache.maven.resolver:maven-resolver-util:1.4.1
+org.apache.maven.resolver:maven-resolver-util:1.9.24
+org.apache.maven.shared:maven-common-artifact-filters:3.4.0
+org.apache.maven.shared:maven-shared-components:42@pom
+org.apache.maven.surefire:common-java5:3.5.2
+org.apache.maven.surefire:maven-surefire-common:3.5.2
+org.apache.maven.surefire:surefire:3.5.2@pom
+org.apache.maven.surefire:surefire-api:3.5.2
+org.apache.maven.surefire:surefire-booter:3.5.2
+org.apache.maven.surefire:surefire-extensions-api:3.5.2
+org.apache.maven.surefire:surefire-extensions-spi:3.5.2
+org.apache.maven.surefire:surefire-logger-api:3.5.2
+org.apache.maven.surefire:surefire-providers:3.5.2@pom
+org.apache.maven.surefire:surefire-shared-utils:3.5.2
+org.apiguardian:apiguardian-api:1.1.2
+org.codehaus.mojo:mojo-parent:97@pom
+org.codehaus.plexus:plexus:18@pom
+org.codehaus.plexus:plexus:27@pom
+org.codehaus.plexus:plexus-java:1.3.0
+org.codehaus.plexus:plexus-utils:4.1.0
+org.codehaus.plexus:plexus-xml:3.0.1
+org.jspecify:jspecify:1.0.0
+org.junit:junit-bom:5.9.3@pom
+org.junit:junit-bom:5.10.2@pom
+org.junit:junit-bom:5.10.3@pom
+org.junit:junit-bom:5.13.1@pom
+org.junit:junit-bom:5.14.1@pom
+org.junit:junit-bom:5.14.4@pom
+org.junit:junit-bom:6.0.3@pom
+org.junit.jupiter:junit-jupiter:6.0.3
+org.junit.jupiter:junit-jupiter-api:6.0.3
+org.junit.jupiter:junit-jupiter-engine:6.0.3
+org.junit.jupiter:junit-jupiter-params:6.0.3
+org.junit.platform:junit-platform-commons:1.9.3
+org.junit.platform:junit-platform-commons:6.0.3
+org.junit.platform:junit-platform-engine:1.9.3
+org.junit.platform:junit-platform-engine:6.0.3
+org.junit.platform:junit-platform-launcher:1.9.3
+org.junit.platform:junit-platform-launcher:6.0.3
+org.opentest4j:opentest4j:1.2.0
+org.opentest4j:opentest4j:1.3.0
+org.ow2:ow2:1.5.1@pom
+org.ow2.asm:asm:9.7
+org.ow2.asm:asm:9.10.1
+org.ow2.asm:asm-commons:9.10.1
+org.ow2.asm:asm-tree:9.10.1
+org.slf4j:slf4j-api:1.7.36
+org.slf4j:slf4j-parent:1.7.36@pom
+org.sonatype.oss:oss-parent:9@pom

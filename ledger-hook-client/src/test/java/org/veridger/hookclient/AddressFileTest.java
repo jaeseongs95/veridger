@@ -30,9 +30,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.ProcessAccount;
 
 /** Address file: the file the program writes and every client reads. */
+@VeridgerKind("UNIT")
 class AddressFileTest {
 
     @TempDir
@@ -42,6 +45,7 @@ class AddressFileTest {
         return OwnerOnlyFiles.forFolder(folder, ProcessAccount.name().orElse(""));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2386")
     @Test
     @DisplayName("the address written is the address read; the secret is a new 256-bit value for every start and the text of the address never shows it")
     void roundTripAndRedaction() throws IOException {
@@ -60,6 +64,7 @@ class AddressFileTest {
         assertThat(file.read().orElseThrow().port()).as("the new file replaced the old one").isEqualTo(6666);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2393")
     @Test
     @DisplayName("a file that is missing is no address; removeIfOwnedBy removes the file of this process only, never the one of a newer program")
     void missingAndOwnership() throws IOException {
@@ -74,6 +79,7 @@ class AddressFileTest {
         assertThat(folder.resolve("address")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2391")
     @ParameterizedTest
     @ValueSource(strings = {
             "", "garbage", "port=1\n", "port=0\npid=1\nprocessStart=0\nbuild=b\nsecret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -90,10 +96,11 @@ class AddressFileTest {
     @DisplayName("a file that is not an address (empty, cut, a port or pid that is no number, a port out of range, no build, a secret of the wrong size or not base64, no start time, no secret, a name without a value) is no address and never an error: it is a stale file")
     void aFileThatIsNotAnAddressIsStale(String content) throws IOException {
         Path path = folder.resolve("address");
-        Files.write(path, content.getBytes(StandardCharsets.UTF_8));
+        Files.writeString(path, content, StandardCharsets.UTF_8);
         assertThat(new AddressFile(path).read()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2389")
     @Test
     @DisplayName("a line of a later version is ignored: the five known lines still make the address")
     void unknownLinesAreIgnored() throws IOException {
@@ -103,6 +110,7 @@ class AddressFileTest {
         assertThat(new AddressFile(path).read()).contains(new ResidentAddress(81, 2, 3, "b", secret));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2392")
     @Test
     @DisplayName("3.0.1 concurrent polling reads do not break atomic AddressFile replacement")
     void concurrentReadsDoNotBreakAtomicReplacement() throws Exception {
@@ -138,6 +146,7 @@ class AddressFileTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2387")
     @Test
     @DisplayName("WCL-11: a reader that holds the address file open does not make the replacement fail: the write waits for it to let go (it lets go during the third pause of the write, on the clock of the test), then the new address is in place and no temporary file is left")
     void replacementWaitsForAReaderThatHoldsTheFileOpen() throws Exception {
@@ -164,7 +173,7 @@ class AddressFileTest {
             Future<?> holder = pool.submit(() -> {
                 try (InputStream open = Files.newInputStream(target)) {
                     opened.countDown();
-                    open.read();
+                    assertThat(open.read()).isNotNegative();
                     assertThat(letGo.await(60, TimeUnit.SECONDS)).isTrue();
                 }
                 closed.countDown();
@@ -200,7 +209,7 @@ class AddressFileTest {
         Path other = Files.createFile(folder.resolve("probe.other"));
         try (InputStream open = Files.newInputStream(probe)) {
             Files.move(other, probe, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            open.read();
+            assertThat(open.read()).isEqualTo(-1);
             return false;
         } catch (AccessDeniedException blocked) {
             return true;
@@ -216,6 +225,7 @@ class AddressFileTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2388")
     @Test
     @DisplayName("a refusal of the replacement that goes away within the wait limit is waited out with growing pauses; the write then succeeds")
     void aRefusalThatGoesAwayIsWaitedOut() throws IOException {
@@ -236,6 +246,7 @@ class AddressFileTest {
         assertOnlyTheAddressFileIsLeft(target);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2390")
     @Test
     @DisplayName("a refusal that lasts beyond the wait limit is the error of the write after the limit (pauses of 5, 10, 20, 40 and 25 ms on the clock of the test: 100 ms), with the temporary file removed and the old file untouched")
     void aRefusalThatLastsFailsAfterTheLimit() throws IOException {
@@ -260,6 +271,7 @@ class AddressFileTest {
         assertOnlyTheAddressFileIsLeft(target);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5944")
     @Test
     @DisplayName("WCL-21: a read that Windows refuses for a moment, while the resident program moves a new file over the old one, is tried again after the waits of a replacement (5 and 10 ms on the clock of the test) and gives the address")
     void aReadRefusedForAMomentIsTriedAgain() throws IOException {
@@ -283,6 +295,7 @@ class AddressFileTest {
         assertThat(ticker.elapsedMillis()).isEqualTo(15);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5945")
     @Test
     @DisplayName("WCL-21: a read refused beyond the wait limit is the error of the read after the limit (pauses of 5, 10, 20, 40 and 25 ms on the clock of the test: 100 ms)")
     void aReadRefusedBeyondTheLimitFails() {
@@ -302,6 +315,7 @@ class AddressFileTest {
         assertThat(attempts).as("six tries").hasValue(6);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5946")
     @Test
     @DisplayName("WCL-21: an interrupted wait of a read ends the read with the refusal as the error and the interrupt kept")
     void anInterruptedReadWaitEndsTheRead() {
@@ -315,10 +329,11 @@ class AddressFileTest {
                     .satisfies(failure -> assertThat(failure.getSuppressed()).hasAtLeastOneElementOfType(InterruptedException.class));
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
-            Thread.interrupted();
+            boolean _ = Thread.interrupted();
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2384")
     @Test
     @DisplayName("a refusal while the target does not exist is no busy reader: it is the error at once, with no wait")
     void aRefusalWithoutATargetIsNotWaitedOut() throws IOException {
@@ -337,6 +352,7 @@ class AddressFileTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2383")
     @Test
     @DisplayName("an interrupted wait ends the write with the refusal as the error, the interrupt kept and the temporary file removed")
     void anInterruptedWaitEndsTheWrite() throws IOException {
@@ -351,11 +367,12 @@ class AddressFileTest {
                     .satisfies(failure -> assertThat(failure.getSuppressed()).hasAtLeastOneElementOfType(InterruptedException.class));
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
-            Thread.interrupted();
+            boolean _ = Thread.interrupted();
         }
         assertOnlyTheAddressFileIsLeft(target);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2385")
     @Test
     @DisplayName("where an open reader blocks the replacement (Windows; the test is skipped elsewhere), a reader that holds the file open longer than the wait limit makes the write fail with AccessDeniedException; the temporary file is removed and the old address stays")
     void aReaderThatHoldsTheFileBeyondTheLimitFailsTheWrite() throws Exception {
@@ -371,8 +388,8 @@ class AddressFileTest {
             Future<?> holder = pool.submit(() -> {
                 try (InputStream open = Files.newInputStream(target)) {
                     opened.countDown();
-                    open.read();
-                    release.await(10, TimeUnit.SECONDS);
+                    assertThat(open.read()).isNotNegative();
+                    assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
                 }
                 return null;
             });

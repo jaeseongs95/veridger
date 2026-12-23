@@ -5,6 +5,7 @@ package org.veridger.application.read;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
@@ -28,8 +29,8 @@ public class GetWithDetailsService {
      * The items found and the ids not found, with the details of the items found when they were asked for ({@code adrs}
      * are the details of the architecture decision records among them, in the order of the request).
      */
-    public record Detailed(GetService.Result result, DetailService.Details details,
-            List<AdrReadService.AdrDetail> adrs) {
+    public record Detailed(GetService.Result result, DetailService.@Nullable Details details,
+            @Nullable List<AdrReadService.AdrDetail> adrs) {
     }
 
     private final GetService get;
@@ -48,11 +49,12 @@ public class GetWithDetailsService {
      * @throws ValidationException VALIDATION_FAILED on {@code ids} (MUST_HOLD_ITEMS) when details are asked for and
      *         more than {@link #MAX_DETAIL_IDS} ids are given, before anything is read
      */
-    public Detailed get(List<String> ids, Boolean includeDetails) {
+    public Detailed get(@Nullable List<@Nullable String> ids, @Nullable Boolean includeDetails) {
         return get(ids, includeDetails, null);
     }
 
-    public Detailed get(List<String> ids, Boolean includeDetails, Set<ProjectId> allowedProjects) {
+    public Detailed get(@Nullable List<@Nullable String> ids, @Nullable Boolean includeDetails,
+            @Nullable Set<ProjectId> allowedProjects) {
         boolean withDetails = Boolean.TRUE.equals(includeDetails);
         if (withDetails && ids != null && ids.size() > MAX_DETAIL_IDS) {
             throw ValidationException.invalid("ids", ValidationReason.MUST_HOLD_ITEMS, "1",

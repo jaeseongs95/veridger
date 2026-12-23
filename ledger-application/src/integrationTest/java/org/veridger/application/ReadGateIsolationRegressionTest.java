@@ -8,8 +8,12 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -19,7 +23,6 @@ import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.GetWithDetailsService;
 import org.veridger.application.read.HistoryService;
-import org.veridger.application.read.ListService;
 import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.read.ListService.IssueItem;
 import org.veridger.application.read.ListService.IssuesQuery;
@@ -53,29 +56,11 @@ import org.veridger.testing.TestOwners;
  * and {@code issue}, eliminates {@code taskId} existence/link oracles, and verifies ungranted, wrong-project,
  * expired, and revoked callers are refused with {@code SESSION_NOT_GRANTED} without existence oracles.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ReadGateIsolationRegressionTest {
 
-    private static Map<String, String> issueFieldsIn(String projectId, String title) {
-        Map<String, String> fields = new LinkedHashMap<>();
-        fields.put("project_id", projectId);
-        fields.put("title", title);
-        fields.put("category", "ARC");
-        fields.put("severity", "P2");
-        fields.put("symptom", "symptom of " + title);
-        fields.put("root_cause", "cause of " + title);
-        return fields;
-    }
-
-    private static Map<String, String> taskFieldsIn(String projectId, String title) {
-        Map<String, String> fields = new LinkedHashMap<>();
-        fields.put("project_id", projectId);
-        fields.put("title", title);
-        fields.put("purpose", "purpose of " + title);
-        fields.put("success_condition", "success of " + title);
-        return fields;
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8578")
     @Test
     @DisplayName("GetService, ListService, and DetailService mask cross-project mergedInto and block cross-project taskId oracles")
     void crossProjectMergedIntoAndTaskIdOracleBlocked(Scenario s) {
@@ -88,26 +73,26 @@ class ReadGateIsolationRegressionTest {
         LinkService links = s.bean(LinkService.class);
 
         String issueA1 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(issueFieldsIn(projA, "A merged to B")),
+                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A merged to B")),
                         Scenario.REASON)).id();
         String issueA2 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(issueFieldsIn(projA, "A linked to B task")),
+                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A linked to B task")),
                         Scenario.REASON)).id();
         String issueA3 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(issueFieldsIn(projA, "A same-proj target")),
+                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A same-proj target")),
                         Scenario.REASON)).id();
         String issueA4 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(issueFieldsIn(projA, "A merged to A")),
+                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A merged to A")),
                         Scenario.REASON)).id();
         String taskA1 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "task", null, 0L, Fields.of(taskFieldsIn(projA, "A local task")),
+                new SaveCommand(Scenario.uuid(), "task", null, 0L, Fields.of(Scenario.taskFieldsIn(projA, "A local task")),
                         Scenario.REASON)).id();
 
         String issueB1 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(issueFieldsIn(projB, "B secret target")),
+                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projB, "B secret target")),
                         Scenario.REASON)).id();
         String taskB1 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "task", null, 0L, Fields.of(taskFieldsIn(projB, "B secret task")),
+                new SaveCommand(Scenario.uuid(), "task", null, 0L, Fields.of(Scenario.taskFieldsIn(projB, "B secret task")),
                         Scenario.REASON)).id();
 
         // Cross-project merge (A1 -> B1), same-project merge (A4 -> A3), cross-project link (A2 <-> B-T1), local link (A3 <-> A-T1)
@@ -141,12 +126,12 @@ class ReadGateIsolationRegressionTest {
 
         GetWithDetailsService.Detailed getWithDetails = detailReads.get(readerA, List.of(issueA1, issueA4), true);
         assertThat(getWithDetails.result().items().get(0).mergedInto()).isNull();
-        assertThat(getWithDetails.details().issues().getFirst().mergedInto()).isNull();
+        assertThat(Objects.requireNonNull(getWithDetails.details()).issues().getFirst().mergedInto()).isNull();
         assertThat(getWithDetails.result().items().get(1).mergedInto()).isEqualTo(issueA3);
 
         Page<IssueItem> listedA = catalogReads.issues(readerA,
                 new IssuesQuery(projA, null, null, null, null, null, null, null, null, null, 50, null));
-        Map<String, String> mergedByIdA = new LinkedHashMap<>();
+        Map<String, @Nullable String> mergedByIdA = new LinkedHashMap<>();
         listedA.items().forEach(item -> mergedByIdA.put(item.id(), item.mergedInto()));
         assertThat(mergedByIdA.get(issueA1)).isNull();
         assertThat(mergedByIdA.get(issueA4)).isEqualTo(issueA3);
@@ -179,6 +164,7 @@ class ReadGateIsolationRegressionTest {
         assertThat(crossTaskPageAB.items()).extracting(IssueItem::id).containsExactly(issueA2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0030")
     @Test
     @DisplayName("ReadGate and MCP read facades refuse ungranted, wrong-project, expired, and revoked callers without existence oracles")
     void readGateEnforcesLiveGrantsAcrossAllMcpReadFacades(Scenario s) {

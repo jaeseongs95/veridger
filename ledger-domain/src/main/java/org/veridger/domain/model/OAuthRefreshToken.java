@@ -4,9 +4,10 @@ package org.veridger.domain.model;
 
 import java.time.Instant;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /** Single-use hashed refresh token row in {@code oauth_refresh_token}. */
-public record OAuthRefreshToken(String tokenHash, String familyId, Instant issuedAt, Instant rotatedAt) {
+public record OAuthRefreshToken(String tokenHash, String familyId, Instant issuedAt, @Nullable Instant rotatedAt) {
 
     public OAuthRefreshToken {
         Objects.requireNonNull(tokenHash, "tokenHash");

@@ -32,12 +32,12 @@ public enum BatchOpKind implements Token {
     TEST_SCOPE("test_scope", Set.of("project_id", "entity", "id", "action"),
             Set.of("milestone_id", "milestone", "mode", "kind", "pattern", "selector_no", "reason")),
     TEST_WAIVER("test_waiver", Set.of("project_id", "action"),
-            Set.of("milestone_id", "milestone", "case_id", "test_ref", "kind", "waiver_id", "expected_version",
-                    "reason")),
+            Set.of("milestone_id", "milestone", "case_id", "kind", "waiver_id", "expected_version", "reason")),
+    TEST_TAG("test_tag", Set.of("project_id", "action", "code", "reason"), Set.of("name", "expected_version")),
     TEST_CASE_SAVE("test_case_save", Set.of("project_id", "reason"),
-            Set.of("id", "expected_version", "kind", "title", "purpose", "preconditions", "steps", "expected_result",
-                    "priority", "test_ref", "framework", "source_path", "tags", "state", "milestone_ids",
-                    "milestones"));
+            Set.of("id", "expected_version", "kind", "title", "purpose", "preconditions", "inputs", "steps",
+                    "expected_result", "postconditions", "environment", "priority", "tags", "state", "milestone_ids",
+                    "milestones", "spec_ids"));
 
     /** The most operations one batch holds (a batch has 1 to this many). */
     public static final int MAX_OPS_PER_BATCH = 200;

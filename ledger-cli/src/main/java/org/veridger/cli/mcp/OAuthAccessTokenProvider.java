@@ -34,6 +34,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,6 +65,9 @@ import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.net.WebAddress;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthGrantType;
+import org.veridger.release.ResponseDeadline;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -83,8 +87,9 @@ public class OAuthAccessTokenProvider {
     static final int MAX_REDIRECTS = 3;
 
     /** Never follows a redirect by itself: the metadata redirects are followed by {@link #getJson}, address by address. */
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(HTTP_TIMEOUT)
-            .followRedirects(HttpClient.Redirect.NEVER).build();
+    private final HttpClient http;
+    /** How long one request may take, the whole body of its answer included. */
+    private final Duration requestTime;
     private final JsonMapper json;
     private final CliOutput output;
     private final CliMessages messages;
@@ -97,11 +102,18 @@ public class OAuthAccessTokenProvider {
     @Autowired
     public OAuthAccessTokenProvider(JsonMapper json, CliOutput output, CliMessages messages,
             OAuthTokenCache tokenCache) {
-        this(json, output, messages, tokenCache, OAuthAccessTokenProvider::openBrowser, Clock.systemUTC());
+        this(json, output, messages, tokenCache, OAuthAccessTokenProvider::openBrowser, Clock.systemUTC(), HTTP_TIMEOUT);
     }
 
     OAuthAccessTokenProvider(JsonMapper json, CliOutput output, CliMessages messages, OAuthTokenCache tokenCache,
             AuthorizationBrowser browser, Clock clock) {
+        this(json, output, messages, tokenCache, browser, clock, HTTP_TIMEOUT);
+    }
+
+    OAuthAccessTokenProvider(JsonMapper json, CliOutput output, CliMessages messages, OAuthTokenCache tokenCache,
+            AuthorizationBrowser browser, Clock clock, Duration requestTime) {
+        this.http = HttpClient.newBuilder().connectTimeout(requestTime).followRedirects(HttpClient.Redirect.NEVER).build();
+        this.requestTime = requestTime;
         this.json = json;
         this.output = output;
         this.messages = messages;
@@ -109,7 +121,7 @@ public class OAuthAccessTokenProvider {
         this.browser = browser;
         this.clock = clock;
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(http);
-        requestFactory.setReadTimeout(HTTP_TIMEOUT);
+        requestFactory.setReadTimeout(requestTime);
         this.tokenRestClient = RestClient.builder().requestFactory(requestFactory)
                 .configureMessageConverters(converters -> converters.disableDefaults()
                         .addCustomConverter(new FormHttpMessageConverter())
@@ -137,8 +149,7 @@ public class OAuthAccessTokenProvider {
             String tokenEndpoint;
             try {
                 protectedResource = readResourceMetadata(resource, requireHttps);
-                authorization = readAuthorizationMetadata(resource, protectedResource, requireHttps)
-                        .checked(requireHttps);
+                authorization = readAuthorizationMetadata(resource, protectedResource, requireHttps);
                 normalizedResource = normalizeUri(protectedResource.resource(), requireHttps);
                 if (!sameOrigin(requestedResource, normalizedResource)) {
                     throw metadataFailed();
@@ -164,10 +175,12 @@ public class OAuthAccessTokenProvider {
                     if (sameEndpoint(entry.tokenEndpoint(), tokenEndpoint) && isValid(entry)) {
                         return entry.accessToken();
                     }
-                    if (sameEndpoint(entry.tokenEndpoint(), tokenEndpoint) && !blank(entry.refreshToken())) {
+                    String refreshTokenValue = entry.refreshToken();
+                    if (sameEndpoint(entry.tokenEndpoint(), tokenEndpoint)
+                            && refreshTokenValue != null && !refreshTokenValue.isBlank()) {
                         try {
                             OAuthTokenCache.Entry refreshed = refresh(entry, protectedResource.resource(), issuer,
-                                    authorization, tokenEndpoint);
+                                    authorization, tokenEndpoint, refreshTokenValue);
                             cache.write(refreshed);
                             return refreshed.accessToken();
                         } catch (OAuth2AuthorizationException rejected) {
@@ -205,7 +218,7 @@ public class OAuthAccessTokenProvider {
      */
     private final class CacheSession implements AutoCloseable {
 
-        private OAuthTokenCache.Locked locked;
+        private OAuthTokenCache.@Nullable Locked locked;
 
         CacheSession(String requestedResource, String resource, String issuer) {
             try {
@@ -270,8 +283,8 @@ public class OAuthAccessTokenProvider {
             output.warn(messages.get("mcp.oauth.cache.unavailable", tokenCache.directory().toString(), reason));
         }
 
-        /** Gives the lock up; the failure to do so, if any, is for the caller to tell. */
-        private IOException release() {
+        /** Releases the lock; the failure to do so, if any, is for the caller to tell. */
+        private @Nullable IOException release() {
             OAuthTokenCache.Locked held = locked;
             locked = null;
             if (held == null) {
@@ -294,15 +307,15 @@ public class OAuthAccessTokenProvider {
         try {
             callback = HttpServer.create(callbackBindAddress(), 0);
             String redirectUri = "http://127.0.0.1:" + callback.getAddress().getPort() + "/oauth/callback";
-            Registration registration = register(authorization.registrationEndpoint(), redirectUri);
-            String state = randomUrl(32);
+            String clientId = register(authorization.registrationEndpoint(), redirectUri);
+            String state = randomUrl();
             CompletableFuture<Callback> completed = new CompletableFuture<>();
             callback.createContext("/oauth/callback", exchange -> receive(exchange, state, completed));
             callback.start();
 
             OAuth2AuthorizationRequest.Builder requestBuilder = OAuth2AuthorizationRequest.authorizationCode()
                     .authorizationUri(authorization.authorizationEndpoint())
-                    .clientId(registration.clientId())
+                    .clientId(clientId)
                     .redirectUri(redirectUri)
                     .state(state)
                     .additionalParameters(parameters -> parameters.put("resource", protectedResource.resource()));
@@ -318,7 +331,7 @@ public class OAuthAccessTokenProvider {
             browser.open(browserAddress);
 
             Callback result = completed.get(LOGIN_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
-            if (result.error() != null || result.code() == null) {
+            if (result.error() != null || result.code() == null || result.state() == null) {
                 throw failed();
             }
             OAuth2AuthorizationResponse authorizationResponse = OAuth2AuthorizationResponse.success(result.code())
@@ -326,12 +339,12 @@ public class OAuthAccessTokenProvider {
             OAuth2AuthorizationExchange exchange = new OAuth2AuthorizationExchange(authorizationRequest,
                     authorizationResponse);
             OAuth2AuthorizationCodeGrantRequest grant = new OAuth2AuthorizationCodeGrantRequest(
-                    clientRegistration(registration.clientId(), redirectUri, authorization, tokenEndpoint), exchange);
+                    clientRegistration(clientId, redirectUri, authorization, tokenEndpoint), exchange);
             RestClientAuthorizationCodeTokenResponseClient client = new RestClientAuthorizationCodeTokenResponseClient();
             client.setRestClient(tokenRestClient);
             client.addParametersConverter(ignored -> resourceParameter(protectedResource.resource()));
             TokenValues values = tokenValues(client.getTokenResponse(grant), null);
-            return new OAuthTokenCache.Entry(requestedResource, normalizedResource, issuer, registration.clientId(),
+            return new OAuthTokenCache.Entry(requestedResource, normalizedResource, issuer, clientId,
                     redirectUri, tokenEndpoint, values.accessToken(), values.refreshToken(),
                     values.expiresAtEpochMillis());
         } finally {
@@ -342,27 +355,27 @@ public class OAuthAccessTokenProvider {
     }
 
     private OAuthTokenCache.Entry refresh(OAuthTokenCache.Entry cached, String resource, String issuer,
-            AuthorizationMetadata authorization, String tokenEndpoint) {
+            AuthorizationMetadata authorization, String tokenEndpoint, String refreshTokenValue) {
         ClientRegistration registration = clientRegistration(cached.clientId(), cached.redirectUri(), authorization,
                 tokenEndpoint);
-        Instant expiresAt = cached.expiresAtEpochMillis() == null ? null
-                : Instant.ofEpochMilli(cached.expiresAtEpochMillis());
+        Long cachedExpiry = cached.expiresAtEpochMillis();
+        Instant expiresAt = cachedExpiry == null ? null : Instant.ofEpochMilli(cachedExpiry);
         OAuth2AccessToken oldAccessToken = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER,
                 cached.accessToken(), null, expiresAt, Set.of());
-        OAuth2RefreshToken refreshToken = new OAuth2RefreshToken(cached.refreshToken(), null);
+        OAuth2RefreshToken refreshToken = new OAuth2RefreshToken(refreshTokenValue, null);
         OAuth2RefreshTokenGrantRequest grant = new OAuth2RefreshTokenGrantRequest(registration, oldAccessToken,
                 refreshToken);
         RestClientRefreshTokenTokenResponseClient client = new RestClientRefreshTokenTokenResponseClient();
         client.setRestClient(tokenRestClient);
         client.addParametersConverter(ignored -> resourceParameter(resource));
-        TokenValues values = tokenValues(client.getTokenResponse(grant), cached.refreshToken());
+        TokenValues values = tokenValues(client.getTokenResponse(grant), refreshTokenValue);
         return new OAuthTokenCache.Entry(cached.requestedResource(), cached.resource(), issuer, cached.clientId(),
                 cached.redirectUri(), tokenEndpoint, values.accessToken(), values.refreshToken(),
                 values.expiresAtEpochMillis());
     }
 
     private TokenValues tokenValues(org.springframework.security.oauth2.core.endpoint.OAuth2AccessTokenResponse response,
-            String previousRefreshToken) {
+            @Nullable String previousRefreshToken) {
         OAuth2AccessToken access = response.getAccessToken();
         if (blank(access.getTokenValue())) {
             throw failed();
@@ -402,9 +415,6 @@ public class OAuthAccessTokenProvider {
     }
 
     private static boolean sameEndpoint(String left, String right) {
-        if (left == null || right == null) {
-            return false;
-        }
         try {
             return Objects.equals(normalizeUri(left), normalizeUri(right));
         } catch (FailureException | IllegalArgumentException invalid) {
@@ -425,59 +435,58 @@ public class OAuthAccessTokenProvider {
         String path = resource.getRawPath();
         URI specific = origin.resolve("/.well-known/oauth-protected-resource"
                 + (path == null || path.isBlank() || "/".equals(path) ? "" : path));
-        ResourceMetadata metadata = getJson(specific, ResourceMetadata.class, requireHttps);
-        if (metadata.authorizationServers() == null || metadata.authorizationServers().isEmpty()) {
-            metadata = getJson(origin.resolve("/.well-known/oauth-protected-resource"), ResourceMetadata.class,
+        ResourceDocument document = getJson(specific, ResourceDocument.class, requireHttps);
+        if (document.authorizationServers() == null || document.authorizationServers().isEmpty()) {
+            document = getJson(origin.resolve("/.well-known/oauth-protected-resource"), ResourceDocument.class,
                     requireHttps);
         }
-        if (metadata.resource() == null || metadata.authorizationServers() == null
-                || metadata.authorizationServers().isEmpty()) {
+        if (document.resource() == null || document.authorizationServers() == null
+                || document.authorizationServers().isEmpty()) {
             throw metadataFailed();
         }
-        return metadata;
+        return new ResourceMetadata(document.resource(), document.authorizationServers());
     }
 
     private AuthorizationMetadata readAuthorizationMetadata(URI resource, ResourceMetadata protectedResource,
             boolean requireHttps)
             throws IOException, InterruptedException {
         URI resourceOrigin = origin(resource);
-        AuthorizationMetadata metadata = getJson(resourceOrigin.resolve("/.well-known/oauth-authorization-server"),
-                AuthorizationMetadata.class, requireHttps);
-        if (metadata.authorizationEndpoint() == null || metadata.tokenEndpoint() == null
-                || metadata.registrationEndpoint() == null) {
+        AuthorizationDocument document = getJson(resourceOrigin.resolve("/.well-known/oauth-authorization-server"),
+                AuthorizationDocument.class, requireHttps);
+        if (document.incomplete()) {
             URI issuer = URI.create(normalizeUri(protectedResource.authorizationServers().getFirst(), requireHttps));
-            metadata = getJson(origin(issuer).resolve("/.well-known/oauth-authorization-server"),
-                    AuthorizationMetadata.class, requireHttps);
+            document = getJson(origin(issuer).resolve("/.well-known/oauth-authorization-server"),
+                    AuthorizationDocument.class, requireHttps);
         }
-        if (metadata.authorizationEndpoint() == null || metadata.tokenEndpoint() == null
-                || metadata.registrationEndpoint() == null) {
-            throw metadataFailed();
-        }
-        return metadata;
+        return document.checked(requireHttps);
     }
 
-    private Registration register(String endpoint, String redirectUri) throws IOException, InterruptedException {
+    /** Registers this program as a client and returns the client id that the server gave it. */
+    private String register(String endpoint, String redirectUri) throws IOException, InterruptedException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("client_name", "Veridger CLI");
         body.put("redirect_uris", List.of(redirectUri));
-        body.put("grant_types", List.of("authorization_code", "refresh_token"));
+        body.put("grant_types", List.of(OAuthGrantType.AUTHORIZATION_CODE.wireValue(),
+                OAuthGrantType.REFRESH_TOKEN.wireValue()));
         body.put("response_types", List.of("code"));
-        body.put("token_endpoint_auth_method", "none");
-        HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint)).timeout(HTTP_TIMEOUT)
+        body.put("token_endpoint_auth_method", OAuthClientAuthMethod.NONE.wireValue());
+        HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint)).timeout(requestTime)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
+        ResponseDeadline deadline = ResponseDeadline.after(requestTime);
         HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-        Registration registration;
-        try (InputStream answer = response.body()) {
+        RegistrationDocument registration;
+        try (InputStream answer = deadline.guard(response.body())) {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw failed();
             }
-            registration = json.readValue(readCapped(answer), Registration.class);
+            registration = json.readerFor(RegistrationDocument.class).readValue(readCapped(answer));
         }
-        if (registration.clientId() == null || registration.clientId().isBlank()) {
+        // the JSON text null is a well-formed answer without a registration
+        if (registration == null || registration.clientId() == null || registration.clientId().isBlank()) {
             throw failed();
         }
-        return registration;
+        return registration.clientId();
     }
 
     /**
@@ -513,7 +522,7 @@ public class OAuthAccessTokenProvider {
     }
 
     private void respond(HttpExchange exchange, int status, String messageKey) throws IOException {
-        byte[] body = utf8(messages.get(messageKey));
+        byte[] body = messages.get(messageKey).getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
         if ("HEAD".equals(exchange.getRequestMethod())) {
             exchange.sendResponseHeaders(status, -1);
@@ -527,11 +536,11 @@ public class OAuthAccessTokenProvider {
     }
 
     /** The UTF-8 bytes of the text; {@code null} for no text, which {@link MessageDigest#isEqual} compares as not equal. */
-    private static byte[] utf8(String text) {
+    private static byte @Nullable [] utf8(@Nullable String text) {
         return text == null ? null : text.getBytes(StandardCharsets.UTF_8);
     }
 
-    private static Callback parseQuery(String query) {
+    private static Callback parseQuery(@Nullable String query) {
         Map<String, String> values = new LinkedHashMap<>();
         if (query != null) {
             for (String pair : query.split("&")) {
@@ -547,22 +556,27 @@ public class OAuthAccessTokenProvider {
     /**
      * Reads a JSON document. Every address that is asked is held to the address rule ({@link #normalizeUri}), the first one
      * and each one that a redirect names; at most {@link #MAX_REDIRECTS} redirects are followed, and no more than
-     * {@link #MAX_RESPONSE_BYTES} of the body are read.
+     * {@link #MAX_RESPONSE_BYTES} of the body are read. The JSON text {@code null} is no document.
      */
     private <T> T getJson(URI uri, Class<T> type, boolean requireHttps) throws IOException, InterruptedException {
         URI current = uri;
         for (int followed = 0; followed <= MAX_REDIRECTS; followed++) {
             HttpRequest request = HttpRequest
                     .newBuilder(URI.create(normalizeUri(current.toASCIIString(), requireHttps)))
-                    .timeout(HTTP_TIMEOUT).header("Accept", "application/json").GET().build();
+                    .timeout(requestTime).header("Accept", "application/json").GET().build();
+            ResponseDeadline deadline = ResponseDeadline.after(requestTime);
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream body = response.body()) {
+            try (InputStream body = deadline.guard(response.body())) {
                 int status = response.statusCode();
                 if (!isRedirect(status)) {
                     if (status < 200 || status >= 300) {
                         throw metadataFailed();
                     }
-                    return json.readValue(readCapped(body), type);
+                    T document = json.readerFor(type).readValue(readCapped(body));
+                    if (document == null) {
+                        throw metadataFailed();
+                    }
+                    return document;
                 }
                 current = current.resolve(response.headers().firstValue("Location").orElseThrow(
                         OAuthAccessTokenProvider::metadataFailed));
@@ -620,7 +634,7 @@ public class OAuthAccessTokenProvider {
      * without user information or a fragment. Every address of the metadata of a server (resource, issuer and every endpoint)
      * and every address that a request goes to is checked with it.
      */
-    private static String normalizeUri(String value, boolean requireHttps) {
+    private static String normalizeUri(@Nullable String value, boolean requireHttps) {
         if (value == null) {
             throw metadataFailed();
         }
@@ -659,8 +673,8 @@ public class OAuthAccessTokenProvider {
         return URLDecoder.decode(value, StandardCharsets.UTF_8);
     }
 
-    private String randomUrl(int bytes) {
-        byte[] value = new byte[bytes];
+    private String randomUrl() {
+        byte[] value = new byte[32];
         random.nextBytes(value);
         return URL_ENCODER.encodeToString(value);
     }
@@ -671,7 +685,7 @@ public class OAuthAccessTokenProvider {
         }
     }
 
-    private static boolean blank(String value) {
+    private static boolean blank(@Nullable String value) {
         return value == null || value.isBlank();
     }
 
@@ -700,20 +714,31 @@ public class OAuthAccessTokenProvider {
         void open(URI authorizationUri) throws IOException;
     }
 
-    private record ResourceMetadata(String resource,
-            @JsonProperty("authorization_servers") List<String> authorizationServers) {
+    /** The metadata of the protected resource as the server wrote it: any field can be missing. */
+    private record ResourceDocument(@JsonProperty("resource") @Nullable String resource,
+            @JsonProperty("authorization_servers") @Nullable List<@Nullable String> authorizationServers) {
     }
 
-    private record AuthorizationMetadata(@JsonProperty("issuer") String issuer,
-            @JsonProperty("authorization_endpoint") String authorizationEndpoint,
-            @JsonProperty("token_endpoint") String tokenEndpoint,
-            @JsonProperty("registration_endpoint") String registrationEndpoint,
-            @JsonProperty("scopes_supported") List<String> scopesSupported) {
+    /** The metadata of a protected resource that names itself and at least one authorization server. */
+    private record ResourceMetadata(String resource, List<@Nullable String> authorizationServers) {
+    }
+
+    /** The metadata of the authorization server as the server wrote it: any field can be missing. */
+    private record AuthorizationDocument(@JsonProperty("issuer") @Nullable String issuer,
+            @JsonProperty("authorization_endpoint") @Nullable String authorizationEndpoint,
+            @JsonProperty("token_endpoint") @Nullable String tokenEndpoint,
+            @JsonProperty("registration_endpoint") @Nullable String registrationEndpoint,
+            @JsonProperty("scopes_supported") @Nullable List<String> scopesSupported) {
+
+        /** Whether one of the three endpoints that a sign-in needs is missing. */
+        boolean incomplete() {
+            return authorizationEndpoint == null || tokenEndpoint == null || registrationEndpoint == null;
+        }
 
         /**
          * The same metadata with the three endpoints in their normal form, each held to the address rule
-         * ({@link OAuthAccessTokenProvider#normalizeUri}): nothing is requested from an endpoint, and nothing is opened
-         * in the browser, that the rule does not allow.
+         * ({@link OAuthAccessTokenProvider#normalizeUri}), which a missing endpoint does not pass either: nothing is
+         * requested from an endpoint, and nothing is opened in the browser, that the rule does not allow.
          */
         AuthorizationMetadata checked(boolean requireHttps) {
             return new AuthorizationMetadata(issuer, normalizeUri(authorizationEndpoint, requireHttps),
@@ -722,13 +747,19 @@ public class OAuthAccessTokenProvider {
         }
     }
 
-    private record Registration(@JsonProperty("client_id") String clientId) {
+    /** The metadata of an authorization server whose endpoints are all there and allowed. */
+    private record AuthorizationMetadata(@Nullable String issuer, String authorizationEndpoint, String tokenEndpoint,
+            String registrationEndpoint, @Nullable List<String> scopesSupported) {
     }
 
-    private record Callback(String code, String state, String error) {
+    /** The answer to the registration of a client as the server wrote it. */
+    private record RegistrationDocument(@JsonProperty("client_id") @Nullable String clientId) {
     }
 
-    private record TokenValues(String accessToken, String refreshToken, Long expiresAtEpochMillis) {
+    private record Callback(@Nullable String code, @Nullable String state, @Nullable String error) {
+    }
+
+    private record TokenValues(String accessToken, @Nullable String refreshToken, @Nullable Long expiresAtEpochMillis) {
 
         @Override
         public String toString() {

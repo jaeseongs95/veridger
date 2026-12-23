@@ -17,6 +17,8 @@ import org.awaitility.Awaitility;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationContext;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpTestSettings;
@@ -29,6 +31,7 @@ import org.veridger.mcp.support.RawHttp.Header;
  * {@code notifications/tools/list_changed} as soon as it opens the stream, before any later notification, so its tool
  * list does not stay stale until the next change.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class MissedListChangeTest {
 
@@ -38,6 +41,7 @@ class MissedListChangeTest {
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(15)).build();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0542")
     @Test
     @DisplayName("MSC-03: a tools change made after initialize and before the listening stream opens reaches the session on that stream, before a notification sent after it opened")
     void aChangeBeforeTheStreamReachesItWhenItOpens(ApplicationContext context, RawHttp rawHttp) throws Exception {

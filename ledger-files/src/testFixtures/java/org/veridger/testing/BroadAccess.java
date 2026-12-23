@@ -4,7 +4,10 @@ package org.veridger.testing;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryFlag;
@@ -20,6 +23,8 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
+import org.jspecify.annotations.NullUnmarked;
 import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
@@ -41,22 +46,22 @@ public final class BroadAccess {
 
     /** True when the file system has the POSIX view or the ACL view for the path. */
     public static boolean supported(Path path) {
-        return Files.getFileAttributeView(path, PosixFileAttributeView.class) != null
-                || Files.getFileAttributeView(path, AclFileAttributeView.class) != null;
+        return findPosixView(path) != null
+                || findAclView(path) != null;
     }
 
-    /** Lets other accounts read (and for a folder enter) the file or folder, returning {@code path}. */
-    public static Path open(Path path) {
+    /** Lets other accounts read (and for a folder enter) the file or folder. */
+    public static void open(Path path) {
         try {
             boolean directory = Files.isDirectory(path);
-            PosixFileAttributeView posix = Files.getFileAttributeView(path, PosixFileAttributeView.class);
+            PosixFileAttributeView posix = findPosixView(path);
             if (posix != null) {
                 Set<PosixFilePermission> mode = new HashSet<>(posix.readAttributes().permissions());
                 mode.addAll(PosixFilePermissions.fromString(directory ? "rwxrwxrwx" : "rw-rw-rw-"));
                 posix.setPermissions(mode);
-                return path;
+                return;
             }
-            AclFileAttributeView acl = Files.getFileAttributeView(path, AclFileAttributeView.class);
+            AclFileAttributeView acl = findAclView(path);
             if (acl == null) {
                 throw new IllegalStateException("the file system of " + path + " has neither POSIX permissions nor ACLs");
             }
@@ -69,7 +74,6 @@ public final class BroadAccess {
                             AclEntryPermission.EXECUTE))
                     .setFlags(flags).build());
             acl.setAcl(entries);
-            return path;
         } catch (IOException e) {
             throw new UncheckedIOException("cannot open " + path + " to other accounts", e);
         }
@@ -78,11 +82,11 @@ public final class BroadAccess {
     /** True when another account than the owner has access beyond the owner and built-in administrative principals. */
     public static boolean reachedByOthers(Path path) {
         try {
-            PosixFileAttributeView posix = Files.getFileAttributeView(path, PosixFileAttributeView.class);
+            PosixFileAttributeView posix = findPosixView(path);
             if (posix != null) {
                 return posix.readAttributes().permissions().stream().anyMatch(BroadAccess::groupOrOther);
             }
-            AclFileAttributeView acl = Files.getFileAttributeView(path, AclFileAttributeView.class);
+            AclFileAttributeView acl = findAclView(path);
             if (acl == null) {
                 return false;
             }
@@ -102,11 +106,11 @@ public final class BroadAccess {
     /** True when the file or folder is strictly owner-only. */
     public static boolean ownerOnly(Path path) {
         try {
-            PosixFileAttributeView posix = Files.getFileAttributeView(path, PosixFileAttributeView.class);
+            PosixFileAttributeView posix = findPosixView(path);
             if (posix != null) {
                 return posix.readAttributes().permissions().stream().noneMatch(BroadAccess::groupOrOther);
             }
-            AclFileAttributeView acl = Files.getFileAttributeView(path, AclFileAttributeView.class);
+            AclFileAttributeView acl = findAclView(path);
             if (acl == null) {
                 throw new IllegalStateException("the file system of " + path + " has neither POSIX permissions nor ACLs");
             }
@@ -119,36 +123,45 @@ public final class BroadAccess {
         }
     }
 
-    /** True when the file or folder allows only the process account and read-only service account access. */
+    /** True when the file or folder allows only the process account, and the service account the read of a file or of a folder. */
     public static boolean ownerAndServiceRead(Path path) {
         try {
-            PosixFileAttributeView posix = Files.getFileAttributeView(path, PosixFileAttributeView.class);
+            PosixFileAttributeView posix = findPosixView(path);
             if (posix != null) {
                 return posix.readAttributes().permissions().stream().noneMatch(BroadAccess::groupOrOther);
             }
-            AclFileAttributeView acl = Files.getFileAttributeView(path, AclFileAttributeView.class);
+            AclFileAttributeView acl = findAclView(path);
             if (acl == null) {
                 throw new IllegalStateException("the file system of " + path + " has neither POSIX permissions nor ACLs");
             }
             UserPrincipal owner = ProcessAccount.principal(path.getFileSystem());
             UserPrincipal service = ServicePrincipalAcl.principal(path.getFileSystem());
+            boolean directory = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS);
             List<AclEntry> entries = acl.getAcl();
             return !entries.isEmpty() && entries.stream().allMatch(entry -> entry.type() == AclEntryType.ALLOW
-                    && (entry.principal().equals(owner) || ServicePrincipalAcl.isServiceRead(entry, service)));
+                    && (entry.principal().equals(owner) || ServicePrincipalAcl.isServiceRead(entry, service, directory)));
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read the protection of " + path, e);
         }
     }
 
     /**
-     * Makes a symbolic link to the target; false when this process may not make links so a test can skip with an assumption.
+     * Makes a symbolic link to the target; false when the host does not let this process make links (the file system has none, or
+     * the account lacks the right: Windows reports a missing privilege as a plain {@link FileSystemException}, POSIX as an
+     * {@link AccessDeniedException}), so a test can skip with an assumption. Any other failure (the link is already there, its
+     * folder is missing) is a mistake of the test and is thrown.
      */
     public static boolean link(Path link, Path target) {
         try {
             Files.createSymbolicLink(link, target);
             return true;
-        } catch (IOException | UnsupportedOperationException | SecurityException e) {
+        } catch (UnsupportedOperationException noLinks) {
             return false;
+        } catch (IOException failure) {
+            if (failure.getClass() == FileSystemException.class || failure instanceof AccessDeniedException) {
+                return false;
+            }
+            throw new UncheckedIOException("cannot make the link " + link, failure);
         }
     }
 
@@ -170,5 +183,15 @@ public final class BroadAccess {
             }
         }
         throw new IOException("no broad principal is known to the file system", last);
+    }
+
+    @NullUnmarked
+    private static @Nullable PosixFileAttributeView findPosixView(Path path) {
+        return Files.getFileAttributeView(path, PosixFileAttributeView.class);
+    }
+
+    @NullUnmarked
+    private static @Nullable AclFileAttributeView findAclView(Path path) {
+        return Files.getFileAttributeView(path, AclFileAttributeView.class);
     }
 }

@@ -7,10 +7,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.Snapshot;
+import org.veridger.application.read.DetailService;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.MergeFixture;
@@ -42,7 +46,8 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.CriterionId;
 
-/** SVC-BEF-01 .. SVC-BEF-11: {@code before_data}, the full row as it was replaced (SVC-BEF-12 is in the read test). */
+/** SVC-BEF-01 to SVC-BEF-11: {@code before_data}, the full row as it was replaced (SVC-BEF-12 is in the read test). */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class BeforeDataTest {
 
@@ -50,6 +55,7 @@ class BeforeDataTest {
         return s.historyRow(historyId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8115")
     @Test
     @DisplayName("SVC-BEF-01: a created row, a case, a link and a new deliverable have no before_data")
     void bef01_createsHaveNone(Scenario s) {
@@ -67,6 +73,7 @@ class BeforeDataTest {
         assertThat(all).allSatisfy(id -> assertThat(row(s, id).beforeData()).isNull());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8116")
     @Test
     @DisplayName("SVC-BEF-02: an issue edit keeps the whole previous row")
     void bef02_issueEdit(Scenario s) {
@@ -83,6 +90,7 @@ class BeforeDataTest {
         assertThat(Snapshot.IssueRow.of(s.issue(i.id()))).isNotEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8117")
     @Test
     @DisplayName("SVC-BEF-03: spec, task and criterion edits keep the previous row")
     void bef03_specTaskAndCriterionEdits(Scenario s) {
@@ -104,6 +112,7 @@ class BeforeDataTest {
         assertThat(s.before(criterionEdit.historyId(), Snapshot.CriterionRow.class)).isEqualTo(criterion);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8118")
     @Test
     @DisplayName("SVC-BEF-04: transitions keep the previous state and version, leaving MERGED keeps merged_into")
     void bef04_transitions(Scenario s) {
@@ -132,6 +141,7 @@ class BeforeDataTest {
         assertThat(s.before(met.historyId(), Snapshot.CriterionRow.class).state()).isEqualTo("UNKNOWN");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8119")
     @Test
     @DisplayName("SVC-BEF-05: a first deliverable: the deliverable row has none, the issue transition keeps the OPEN row")
     void bef05_firstDeliverable(Scenario s) {
@@ -139,19 +149,24 @@ class BeforeDataTest {
         Snapshot.IssueRow open = Snapshot.IssueRow.of(s.issue(i.id()));
         RecordDeliverableResult deliverable = s.deliver(Scenario.AUTHOR, i.id(), Scenario.ref('a'));
         assertThat(row(s, deliverable.historyId()).beforeData()).isNull();
-        assertThat(s.before(deliverable.transitionHistoryId(), Snapshot.IssueRow.class)).isEqualTo(open);
+        assertThat(s.before(Objects.requireNonNull(deliverable.transitionHistoryId()), Snapshot.IssueRow.class))
+                .isEqualTo(open);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8120")
     @Test
-    @DisplayName("SVC-BEF-05: a new deliverable by another session: the issue EDIT keeps the issue row")
+    @DisplayName("SVC-BEF-05: a new deliverable by another session on a completed issue changes neither its state nor its owner, so the issue has no row for it")
     void bef05_anotherSession(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
         Snapshot.IssueRow resolved = Snapshot.IssueRow.of(s.issue(i.id()));
         RecordDeliverableResult second = s.deliver(Scenario.REVIEWER, i.id(), Scenario.ref('b'));
-        assertThat(row(s, second.transitionHistoryId()).op()).isEqualTo(HistoryOp.EDIT);
-        assertThat(s.before(second.transitionHistoryId(), Snapshot.IssueRow.class)).isEqualTo(resolved);
+        assertThat(second.transitionHistoryId()).isNull();
+        Snapshot.IssueRow after = Snapshot.IssueRow.of(s.issue(i.id()));
+        assertThat(after.ownerActorId()).isEqualTo(resolved.ownerActorId()).isEqualTo(Scenario.AUTHOR);
+        assertThat(after.status()).isEqualTo(resolved.status());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8121")
     @Test
     @DisplayName("SVC-BEF-05: a check update keeps the old deliverable row")
     void bef05_checkUpdate(Scenario s) {
@@ -170,17 +185,20 @@ class BeforeDataTest {
         assertThat(s.before(update.historyId(), Snapshot.DeliverableRow.class)).isEqualTo(old);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8122")
     @Test
-    @DisplayName("SVC-BEF-05: mark_done=false: the issue EDIT keeps the issue row")
+    @DisplayName("SVC-BEF-05: mark_done=false changes neither the state nor the owner of the issue, so the issue has no row for it")
     void bef05_noMark(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Snapshot.IssueRow open = Snapshot.IssueRow.of(s.issue(i.id()));
         RecordDeliverableResult deliverable = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'),
                         Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null, false)));
-        assertThat(s.before(deliverable.transitionHistoryId(), Snapshot.IssueRow.class)).isEqualTo(open);
+        assertThat(deliverable.transitionHistoryId()).isNull();
+        assertThat(s.issue(i.id()).ownerActorId()).isNull();
+        assertThat(s.bean(DetailService.class).issue(i.id()).ownerActorId()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8123")
     @Test
     @DisplayName("SVC-BEF-06: an unlink keeps the removed link row")
     void bef06_unlink(Scenario s) {
@@ -195,6 +213,7 @@ class BeforeDataTest {
                 new Snapshot.IssueTaskRow(i.id(), t.id(), Scenario.AUTHOR));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8124")
     @Test
     @DisplayName("SVC-BEF-07: a case or a correction has none, and the case counter is no modification")
     void bef07_caseCounterIsNoModification(Scenario s) {
@@ -214,26 +233,28 @@ class BeforeDataTest {
         assertThat(s.history(HistoryEntity.ISSUE, i.id())).hasSize((int) issueHistory);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8125")
     @Test
     @DisplayName("SVC-BEF-08: a write that fails after the row update leaves no history, no receipt, no change")
     void bef08_rollback(Scenario s) {
         SaveResult i = s.newIssue("i");
-        long history = s.count("SELECT COUNT(*) FROM history");
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
-        long counter = s.count("SELECT issued_no FROM id_counter WHERE name = 'HISTORY'");
+        long history = s.historyCount();
+        long receipts = s.requestReceiptCount();
+        long counter = s.historyIssuedNo();
         String operationKey = Scenario.uuid();
         assertThatThrownBy(() -> s.ctx().tx(() -> {
             s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(operationKey, "issue", i.id(), 1L,
                     Fields.of("title", "rolled back"), Scenario.REASON));
             throw new IllegalStateException("after the row update");
-        })).isInstanceOf(IllegalStateException.class);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
-        assertThat(s.count("SELECT issued_no FROM id_counter WHERE name = 'HISTORY'")).isEqualTo(counter);
+        })).isInstanceOf(IllegalStateException.class).hasMessage("after the row update");
+        assertThat(s.historyCount()).isEqualTo(history);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
+        assertThat(s.historyIssuedNo()).isEqualTo(counter);
         assertThat(s.issue(i.id()).title()).isEqualTo("i");
         assertThat(s.issue(i.id()).version()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8126")
     @Test
     @DisplayName("SVC-BEF-09: two edits with the same expected version: one wins with the old row, one conflicts")
     void bef09_race(Scenario s) {
@@ -246,12 +267,14 @@ class BeforeDataTest {
         List<Outcome<SaveResult>> outcomes = Parallel.all(calls);
         Outcome<SaveResult> winner = outcomes.stream().filter(Outcome::succeeded).findFirst().orElseThrow();
         assertThat(outcomes.stream().filter(o -> !o.succeeded())).hasSize(1).allSatisfy(o -> assertThat(
-                ((LedgerException) o.failure()).code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
-        assertThat(s.before(winner.value().historyId(), Snapshot.IssueRow.class).version()).isEqualTo(1);
+                ((LedgerException) Objects.requireNonNull(o.failure())).code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
+        assertThat(s.before(Objects.requireNonNull(winner.value()).historyId(), Snapshot.IssueRow.class).version())
+                .isEqualTo(1);
         assertThat(s.history(HistoryEntity.ISSUE, i.id()).stream().filter(h -> h.op() == HistoryOp.EDIT)).hasSize(1);
         assertThat(s.issue(i.id()).version()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8127")
     @Test
     @DisplayName("SVC-BEF-10: a replay of an edit writes no second history row")
     void bef10_replay(Scenario s) {
@@ -264,6 +287,7 @@ class BeforeDataTest {
         assertThat(s.history(HistoryEntity.ISSUE, i.id())).hasSize((int) rows);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8128")
     @Test
     @DisplayName("SVC-BEF-11: 4000 Korean characters are stored in before_data exactly")
     void bef11_koreanText(Scenario s) {

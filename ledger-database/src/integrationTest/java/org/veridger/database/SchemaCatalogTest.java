@@ -15,27 +15,27 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
-import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Project;
-import org.veridger.domain.model.Task;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
-/** REPO-001 .. REPO-003, REPO-005, SCH-012, SCH-016 .. SCH-018 and the catalog half of ANSI-004 / ANSI-014. */
+/** REPO-001, REPO-002, REPO-005, SCH-012, SCH-016 to SCH-018 and the catalog half of ANSI-004 / ANSI-014. */
+@VeridgerKind("INT")
 @DatabaseTest
 class SchemaCatalogTest {
 
@@ -44,7 +44,8 @@ class SchemaCatalogTest {
 
     static final Set<String> TABLES = Set.of("project", "default_project", "task", "spec", "issue", "deliverable", "issue_case",
             "issue_task", "issue_spec", "spec_task", "issue_relation", "milestone_criterion", "criterion_link",
-            "adr", "adr_link", "ledger_session", "session_grant", "grant_preset", "grant_preset_scope", "session_key", "session_token", "host_key", "owner_audit", "history", "request_receipt", "common_code",
+            "adr", "adr_link", "ledger_session", "session_grant", "grant_preset", "grant_preset_scope", "session_key", "session_token",
+            "host_key", "owner_audit", "history", "history_milestone", "request_receipt", "common_code",
             "code_revision", "id_counter", "schema_history", "driver_audit_key", "owner_passkey_user",
             "owner_passkey", "owner_passkey_counter", "owner_passkey_revocation", "owner_passkey_code",
             "upload_staging", "upload_quota_gate", "attachment", "attachment_file", "attachment_storage", "attachment_location",
@@ -54,7 +55,7 @@ class SchemaCatalogTest {
             "oauth_setting", "oauth_key_request", "oauth_pending_consent",
             "verification", "verification_target", "verification_item", "verification_evidence", "verification_retraction",
             "verification_waiver", "criterion_version_link", "project_attr_def", "project_attr",
-            "test_case_seq", "test_case", "test_case_milestone", "test_case_alias", "test_selector", "test_scope_member", "test_run", "test_run_shard", "test_result", "test_case_state", "test_ms_summary", "test_case_waiver", "test_ingest", "test_ingest_file", "test_completion_waiver",
+            "test_case_seq", "test_case", "test_case_milestone", "test_case_alias", "test_case_test", "test_case_spec", "test_tag", "test_case_tag", "test_selector", "test_scope_member", "test_run", "test_run_shard", "test_result", "test_result_part", "test_case_state", "test_ms_summary", "test_case_waiver", "test_ingest", "test_ingest_file", "test_completion_waiver",
             "test_ci_token", "test_oidc_trust", "test_oidc_jti", "test_ci_exchange",
             "work_rule_lock", "code_namespace", "work_rule_set", "work_rule_set_project", "work_rule",
             "work_rule_ver", "work_rule_ver_phase", "work_rule_rev", "work_rule_rev_item",
@@ -70,6 +71,7 @@ class SchemaCatalogTest {
             "session_grant.last_used_at", "grant_preset.created_at", "grant_preset.updated_at", "session_key.registered_at", "session_key.revoked_at",
             "session_token.issued_at", "session_token.expires_at", "session_token.revoked_at",
             "session_token.last_used_at", "host_key.registered_at", "host_key.revoked_at", "owner_audit.occurred_at", "history.occurred_at",
+            "history_milestone.occurred_at",
             "request_receipt.created_at", "schema_history.applied_at", "owner_passkey.registered_at",
             "project_attr_def.created_at", "project_attr.created_at",
             "owner_passkey_counter.updated_at", "owner_passkey_revocation.revoked_at", "owner_passkey_code.issued_at",
@@ -90,6 +92,7 @@ class SchemaCatalogTest {
             "oauth_pending_consent.created_at", "oauth_pending_consent.expires_at", "oauth_pending_consent.consumed_at",
             "verification.performed_at", "verification.recorded_at", "verification_retraction.retracted_at",
             "verification_waiver.waived_at", "criterion_version_link.restored_at",
+            "test_case_test.synced_at", "test_case_spec.linked_at", "test_tag.created_at",
             "test_case.created_at", "test_case.updated_at", "test_case_milestone.linked_at", "test_case_alias.recorded_at", "test_selector.created_at", "test_run.created_at", "test_run.published_at", "test_run_shard.created_at", "test_case_state.result_at", "test_case_state.non_ci_result_at", "test_case_waiver.requested_at", "test_case_waiver.decided_at", "test_ingest.created_at", "test_ingest.purge_after", "test_ingest_file.created_at", "test_completion_waiver.waived_at",
             "test_ci_token.created_at", "test_ci_token.expires_at", "test_ci_token.last_used_at", "test_ci_token.revoked_at",
             "test_oidc_trust.created_at", "test_oidc_trust.updated_at",
@@ -135,6 +138,7 @@ class SchemaCatalogTest {
     }
 
     /** SCH-032 (F10): the three columns whose natural names are reserved words of SQL:2003 are named without them. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0474")
     @DisplayName("SCH-032: no column is named with a word sql2003 reserves")
     @Test
     void sch032_noColumnIsNamedWithAWordSql2003Reserves() {
@@ -143,7 +147,7 @@ class SchemaCatalogTest {
                 .doesNotContain("history.at", "owner_audit.at", "session_grant.scope");
     }
 
-    private record Column(String table, String name, int type, boolean nullable, String defaultValue) {
+    private record Column(String table, String name, int type, boolean nullable, @Nullable String defaultValue) {
         String key() {
             return table + "." + name;
         }
@@ -163,6 +167,7 @@ class SchemaCatalogTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0472")
     @DisplayName("REPO-001: the tables are exactly the designed ones")
     @Test
     void repo001_theTablesAreExactlyTheDesignedOnes() {
@@ -173,22 +178,44 @@ class SchemaCatalogTest {
                 .contains("source_ref", "owner_key", "project_id");
     }
 
-    @DisplayName("ANSI-004: the schema owns no triggers routines or sequences")
-    @ParameterizedTest
-    @CsvSource({"triggers,event_object_schema", "routines,routine_schema", "sequences,sequence_schema"})
-    void ansi004_theSchemaOwnsNoTriggersRoutinesOrSequences(String view, String schemaColumn) {
-        String schema = withConnection(Connection::getSchema);
-        assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema." + view + " WHERE " + schemaColumn
-                + " = :schema").param("schema", schema).query(Integer.class).single()).isZero();
+    private enum SchemaObjectView {
+        TRIGGERS("SELECT COUNT(*) FROM information_schema.triggers WHERE event_object_schema = :schema"),
+        ROUTINES("SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = :schema"),
+        SEQUENCES("SELECT COUNT(*) FROM information_schema.sequences WHERE sequence_schema = :schema");
+
+        private final String countSql;
+
+        SchemaObjectView(String countSql) {
+            this.countSql = countSql;
+        }
     }
 
+    @DisplayName("ANSI-004: the schema owns no triggers routines or sequences")
+    @ParameterizedTest
+    @EnumSource(SchemaObjectView.class)
+    void ansi004_theSchemaOwnsNoTriggersRoutinesOrSequences(SchemaObjectView view) {
+        String schema = withConnection(Connection::getSchema);
+        assertThat(jdbc.sql(view.countSql).param("schema", schema).query(Integer.class).single()).isZero();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0462")
     @DisplayName("REPO-002: no boolean columns")
     @Test
     void repo002_noBooleanColumns() {
         assertThat(columns()).noneMatch(c -> c.type() == Types.BOOLEAN || c.type() == Types.BIT);
     }
 
-    /** The enum-valued columns of REPO-002 are text; the CHECK that closes their value set is proved by REPO-003. */
+    /** The application checks the values that it writes: the constraints of the records and of the parameters of the repositories. */
+    @DisplayName("the schema has no CHECK")
+    @Test
+    void theSchemaHasNoCheck() {
+        assertThat(jdbc.sql("SELECT c.conname FROM pg_constraint c WHERE c.contype = 'c' "
+                + "AND c.connamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())")
+                .query(String.class).list()).isEmpty();
+    }
+
+    /** The enum-valued columns of REPO-002 are text; their closed value sets come from the Java enums. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0463")
     @DisplayName("REPO-002: an enum column is text")
     @ParameterizedTest
     @CsvSource({"common_code.state", "deliverable.origin", "request_receipt.operation"})
@@ -199,43 +226,11 @@ class SchemaCatalogTest {
                 .satisfies(c -> assertThat(c.type()).isEqualTo(Types.VARCHAR));
     }
 
-    /**
-     * SQL that breaks a rule of the schema and must be refused with SQLState class 23; {@code :x} names the rows seeded for the
-     * test. The value lists of the enumerated columns are not such rules: their one source is the Java enums (V58,
-     * {@link EnumValueListSourceTest}).
-     */
-    static Stream<String> rowsThatBreakARule() {
-        return Stream.of(
-                // V4: only a relation kind can be GIVEN
-                "INSERT INTO common_code (code_group, code, name_ko, name_en, sort_order, state, direction, created_by) "
-                        + "VALUES ('ISSUE_SEVERITY', 'zz', 'a', 'a', 1, 'ACTIVE', 'GIVEN', 'user:owner')",
-                "INSERT INTO issue_relation (a, b, kind, created_by) VALUES (:issue, :issue, 'blocks', 'user:owner')",
-                // the check of schema_history stays (the runners coordinate on that table; V58 leaves it)
-                "INSERT INTO schema_history (version, attempt, script, digest, applied_at, outcome) VALUES (99, 1, "
-                        + "'V99__x.sql', '" + "a".repeat(64) + "', TIMESTAMP '2026-11-05 10:00:00', 'MAYBE')");
-    }
-
-    @DisplayName("REPO-003 / SCH-035: a row that breaks a rule of the schema is refused with sql state class23")
-    @ParameterizedTest
-    @MethodSource("rowsThatBreakARule")
-    void repo003_aRowThatBreaksARuleIsRefusedWithSqlStateClass23(String sql) {
-        Seed seed = new Seed(ctx);
-        Project project = seed.project();
-        Issue issue = seed.issue(project, 1, "check me", LedgerTestContext.START);
-        var spec = seed.spec(project, 1, "check spec", LedgerTestContext.START);
-        Task task = seed.task(project, 1, "check task");
-        Criterion criterion = seed.criterion(project, project.code().value() + "-C-1", "1.0", "C1");
-        Throwable thrown = catchThrowable(() -> jdbc.sql(sql).param("project", project.id().value())
-                .param("issue", issue.id().value()).param("spec", spec.id().value())
-                .param("task", task.id().value()).param("criterion", criterion.id().value()).update());
-        assertThat(thrown).isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(sqlState(thrown)).startsWith("23");
-    }
-
     private static String sqlState(Throwable e) {
         return ((SQLException) NestedExceptionUtils.getMostSpecificCause(e)).getSQLState();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0478")
     @DisplayName("REPO-005: created by is not null")
     @ParameterizedTest
     @ValueSource(strings = {"project", "task", "spec", "issue", "milestone_criterion", "issue_task", "issue_spec",
@@ -246,16 +241,17 @@ class SchemaCatalogTest {
     }
 
     /** RUN-010 (SCH-012): the history table in the common form of the three products (format 2). */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0481")
     @DisplayName("SCH-012 / RUN-010: schema history has exactly the columns of the common form")
     @Test
     void sch012_run010_schemaHistoryHasExactlyTheColumnsOfTheCommonForm() {
         assertThat(columns().stream().filter(c -> "schema_history".equals(c.table())).map(Column::name))
                 .containsExactlyInAnyOrder("version", "attempt", "script", "digest", "applied_at", "outcome");
-        record Shape(String name, String type, Integer length, String nullable) {
+        record Shape(String name, String type, @Nullable Integer length, String nullable) {
         }
         assertThat(jdbc.sql("SELECT column_name, data_type, character_maximum_length, is_nullable FROM "
                 + "information_schema.columns WHERE table_schema = CURRENT_SCHEMA AND table_name = 'schema_history' "
-                + "ORDER BY column_name").query((rs, n) -> new Shape(rs.getString(1), rs.getString(2),
+                + "ORDER BY column_name").query((rs, _) -> new Shape(rs.getString(1), rs.getString(2),
                         (Integer) rs.getObject(3), rs.getString(4))).list()).containsExactly(
                 new Shape("applied_at", "timestamp without time zone", null, "NO"),
                 new Shape("attempt", "integer", null, "NO"), new Shape("digest", "character", 64, "NO"),
@@ -271,18 +267,20 @@ class SchemaCatalogTest {
      * OPK-013: the idempotency key column is operation_key VARCHAR(128) NOT NULL in history and request_receipt
      * (the table name stays); the column request_id is gone.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0469")
     @ParameterizedTest
     @ValueSource(strings = {"history", "request_receipt"})
     void opk013_operationKeyIsAVarchar128NotNullAndRequestIdIsGone(String table) {
         assertThat(jdbc.sql("SELECT data_type, character_maximum_length, is_nullable FROM information_schema.columns "
                 + "WHERE table_schema = CURRENT_SCHEMA AND table_name = :table AND column_name = 'operation_key'")
-                .param("table", table).query((rs, n) -> rs.getString(1) + "/" + rs.getInt(2) + "/"
+                .param("table", table).query((rs, _) -> rs.getString(1) + "/" + rs.getInt(2) + "/"
                         + rs.getString(3)).list()).containsExactly("character varying/128/NO");
         assertThat(columns().stream().filter(c -> table.equals(c.table())).map(Column::name))
                 .contains("operation_key").doesNotContain("request_id");
     }
 
     /** OPK-013: the primary key pk_request_receipt covers author_id and operation_key, in this order (a key per author). */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0468")
     @Test
     void opk013_theReceiptPrimaryKeyCoversAuthorAndOperationKey() {
         assertThat(jdbc.sql("SELECT kcu.column_name FROM information_schema.table_constraints tc "
@@ -294,10 +292,10 @@ class SchemaCatalogTest {
                 .containsExactly("author_id", "operation_key");
     }
 
-    /** RUN-010, RUN-016: the key is (version, attempt); the outcome is SUCCEEDED or FAILED and nothing else. */
-    @DisplayName("SCH-012 / RUN-016: the history key and the outcome check")
+    /** RUN-010, RUN-016: the key is (version, attempt). */
+    @DisplayName("SCH-012 / RUN-016: an attempt is recorded once")
     @Test
-    void run016_theHistoryKeyAndTheOutcomeCheck() {
+    void run016_anAttemptIsRecordedOnce() {
         String insert = "INSERT INTO schema_history (version, attempt, script, digest, applied_at, outcome) VALUES "
                 + "(98, :attempt, 'V98__x.sql', :digest, TIMESTAMP '2026-11-05 10:00:00', :outcome)";
         String digest = "a".repeat(64);
@@ -308,12 +306,6 @@ class SchemaCatalogTest {
             assertThat(catchThrowable(() -> jdbc.sql(insert).param("attempt", 2).param("digest", digest)
                     .param("outcome", "FAILED").update())).as("the same (version, attempt)")
                     .isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
-            for (String outcome : List.of("SUCCESS", "MAYBE", "succeeded", "")) {
-                Throwable refused = catchThrowable(() -> jdbc.sql(insert).param("attempt", 3).param("digest", digest)
-                        .param("outcome", outcome).update());
-                assertThat(refused).as("outcome '%s'", outcome).isInstanceOf(DataIntegrityViolationException.class);
-                assertThat(sqlState(refused)).startsWith("23");
-            }
             assertThat(jdbc.sql("SELECT attempt FROM schema_history WHERE version = 98 ORDER BY attempt")
                     .query(Integer.class).list()).containsExactly(1, 2);
         } finally {
@@ -322,6 +314,7 @@ class SchemaCatalogTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0475")
     @DisplayName("SCH-016: seed codes")
     @Test
     void sch016_seedCodes() {
@@ -345,6 +338,7 @@ class SchemaCatalogTest {
     }
 
     /** SCH-035: V4 adds the direction to every code; only caused_by and blocks of the seed are GIVEN. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0465")
     @DisplayName("SCH-035: the direction of the relation kinds")
     @Test
     void sch035_theDirectionOfTheRelationKinds() {
@@ -363,6 +357,7 @@ class SchemaCatalogTest {
     }
 
     /** SCH-036 (TX-04): V5 adds the version of a common code; every code that exists starts at 0. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0479")
     @DisplayName("SCH-036: the version of the common codes")
     @Test
     void sch036_theVersionOfTheCommonCodes() {
@@ -377,6 +372,7 @@ class SchemaCatalogTest {
     }
 
     /** SCH-037 (TX-03): V6 makes the key of a driver registration unique, so that a database refuses the second claim. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0461")
     @DisplayName("SCH-037: the key of a driver registration is unique")
     @Test
     void sch037_theKeyOfADriverRegistrationIsUnique() {
@@ -399,20 +395,19 @@ class SchemaCatalogTest {
      * SCH-038 (PSK-DB-01): V7 adds the passkey tables (the credential id is the key, the three flags are 0 or 1, a revocation and a
      * code hash are unique, no column is a boolean or a BLOB) and lets the owner's audit trail carry the four passkey operations.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0480")
     @Test
-    @DisplayName("PSK-DB-01 (SCH-038): the passkey tables of V7 key a credential by its id, refuse a flag of 2 and a second revocation or code hash, hold no BLOB, binary or boolean column, and the owner audit takes the four passkey operations")
+    @DisplayName("PSK-DB-01 (SCH-038): the passkey tables of V7 key a credential by its id, refuse a second revocation or code hash, hold no BLOB, binary or boolean column, and the owner audit takes the four passkey operations")
     void sch038_thePasskeyTablesAndTheirAuditOperations() {
         String credential = "cred-" + java.util.UUID.randomUUID();
         String insert = "INSERT INTO owner_passkey (credential_id, user_id, public_key, signature_count, uv_initialized, "
                 + "backup_eligible, backup_state, attestation_object, label, fingerprint, registered_by, registered_at) "
-                + "VALUES (:id, 'u', 'AAAA', 0, 1, :flag, 0, 'BBBB', 'k', '0000-0000-0000-0000', 'cli:owner', "
+                + "VALUES (:id, 'u', 'AAAA', 0, 1, 0, 0, 'BBBB', 'k', '0000-0000-0000-0000', 'cli:owner', "
                 + "TIMESTAMP '2026-11-15 10:00:00')";
-        jdbc.sql(insert).param("id", credential).param("flag", 0).update();
+        jdbc.sql(insert).param("id", credential).update();
 
         assertThat(sqlState(org.assertj.core.api.Assertions.catchThrowable(
-                () -> jdbc.sql(insert).param("id", credential).param("flag", 0).update()))).startsWith("23");
-        assertThat(sqlState(org.assertj.core.api.Assertions.catchThrowable(
-                () -> jdbc.sql(insert).param("id", credential + "-b").param("flag", 2).update()))).startsWith("23");
+                () -> jdbc.sql(insert).param("id", credential).update()))).startsWith("23");
         assertThat(columns()).filteredOn(c -> c.table().startsWith("owner_passkey"))
                 .noneMatch(c -> c.type() == Types.BLOB || c.type() == Types.BINARY || c.type() == Types.VARBINARY
                         || c.type() == Types.LONGVARBINARY || c.type() == Types.BOOLEAN || c.type() == Types.BIT);
@@ -439,10 +434,11 @@ class SchemaCatalogTest {
     }
 
     /**
-     * ATA-015 (design 5): V8 holds the metadata of the attachments and no body: no column of a BLOB, BYTEA, CLOB or long text
-     * type, no foreign key on the two tables or on history.attachment_id, the key of an operation is unique per owner, the state
-     * is checked, and the attachment column of history is a nullable VARCHAR.
+     * ATA-015 (design 5): V8 holds the metadata of the attachments and not their content: no column of a BLOB, BYTEA, CLOB or
+     * long text type, no foreign key on the two tables or on history.attachment_id, the key of an operation is unique per owner,
+     * the state is checked, and the attachment column of history is a nullable VARCHAR.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0464")
     @DisplayName("ATA-015: the attachment tables hold metadata only")
     @Test
     void ata015_theAttachmentTablesHoldMetadataOnly() {
@@ -533,6 +529,7 @@ class SchemaCatalogTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0473")
     @DisplayName("SCH-017: counters and revision row")
     @Test
     void sch017_countersAndRevisionRow() {
@@ -546,6 +543,7 @@ class SchemaCatalogTest {
                 .param("id", fresh.id().value()).query(Long.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0466")
     @DisplayName("SCH-018: timestamp columns are exactly the listed ones without defaults")
     @Test
     void sch018_timestampColumnsAreExactlyTheListedOnesWithoutDefaults() {
@@ -559,6 +557,7 @@ class SchemaCatalogTest {
                 && TIME_DEFAULT.matcher(c.defaultValue().toUpperCase(Locale.ROOT)).find());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0471")
     @Test
     void specParentCompositeFkRefusesCrossProjectParent() {
         Seed seed = new Seed(ctx);
@@ -576,17 +575,12 @@ class SchemaCatalogTest {
         assertThat(sqlState(crossProject)).startsWith("23");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0460")
     @Test
-    @DisplayName("admin session policy defaults to 1440 minutes (1 day), rejects TTL outside 15..43200, and allows the 4 session audit actions and SIGN_IN_CHANGED (FUP-11)")
+    @DisplayName("admin session policy defaults to 1440 minutes (1 day) and allows the 4 session audit actions and SIGN_IN_CHANGED (FUP-11)")
     void adminSessionSchemaConstraintsHold() {
         assertThat(jdbc.sql("SELECT ttl_minutes FROM admin_session_policy WHERE id = 1").query(Integer.class).single())
                 .isEqualTo(1440);
-        for (int badTtl : List.of(14, 43201)) {
-            Throwable refused = catchThrowable(() -> jdbc
-                    .sql("UPDATE admin_session_policy SET ttl_minutes = :ttl WHERE id = 1").param("ttl", badTtl).update());
-            assertThat(refused).isInstanceOf(DataIntegrityViolationException.class);
-            assertThat(sqlState(refused)).startsWith("23");
-        }
         long auditId = 920_000L;
         for (String op : List.of("SESSION_POLICY_SET", "SESSION_REVOKED", "SESSION_REVOKED_ALL",
                 "SESSION_COMPROMISE", "SIGN_IN_CHANGED")) {
@@ -597,19 +591,8 @@ class SchemaCatalogTest {
     }
 
     @Test
-    @DisplayName("OAuth 2.1 tables enforce the client secret invariants and allow the 6 OAuth audit actions")
-    void oauthServerSchemaConstraintsHold() {
-        String clientInsert = "INSERT INTO oauth_client (client_id, secret_hash, client_name, redirect_uris_json, "
-                + "reg_kind, auth_method, created_at, created_by) VALUES (:cid, :secret, 'Test', '[]', :kind, :method, "
-                + "TIMESTAMP '2026-12-05 10:00:00', 'passkey:owner')";
-        // Public client must not carry a secret hash; confidential client must carry one
-        assertThat(sqlState(catchThrowable(() -> jdbc.sql(clientInsert)
-                .param("cid", "cli-bad-none").param("secret", "a".repeat(64)).param("kind", "DCR")
-                .param("method", "NONE").update()))).startsWith("23");
-        assertThat(sqlState(catchThrowable(() -> jdbc.sql(clientInsert)
-                .param("cid", "cli-bad-post").param("secret", null).param("kind", "MANUAL")
-                .param("method", "CLIENT_SECRET_POST").update()))).startsWith("23");
-
+    @DisplayName("OAuth 2.1 tables allow the 6 OAuth audit actions")
+    void theOwnerAuditTakesTheOAuthActions() {
         long auditId = 930_000L;
         for (String op : List.of("OAUTH_CLIENT_ADDED", "OAUTH_CLIENT_EDITED", "OAUTH_CLIENT_REVOKED",
                 "OAUTH_GRANT_ISSUED", "OAUTH_GRANT_REVOKED", "OAUTH_KEY_RETIRED")) {

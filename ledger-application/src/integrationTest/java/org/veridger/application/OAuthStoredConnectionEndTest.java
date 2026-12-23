@@ -8,8 +8,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthPruner;
 import org.veridger.application.oauth.OAuthTokenService;
@@ -23,12 +26,13 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 
 /**
- * MSC-09: connections stored with the refresh-token lifetime as their expiry although they hold no unused refresh token
- * (as an earlier version stored a connection without {@code offline_access}, or one whose refresh narrowed it away) end
- * when the last access token issued for them expires ({@code refreshed_at + access-token-ttl}): the family check of the
- * listening streams says so at once, and the cleanup run stores that end as their expiry, so the connection lists (which
- * read the expiry) agree. A connection with an unused refresh token keeps its expiry.
+ * MSC-09: a connection may be stored with the refresh-token lifetime as its expiry and still hold no unused refresh token.
+ * An earlier version stored a connection without {@code offline_access} so, and one whose refresh narrowed it away. Such a
+ * connection ends when the last access token issued for it expires ({@code refreshed_at + access-token-ttl}): the family
+ * check of the listening streams says so at once. The cleanup run stores that end as its expiry, so the connection lists
+ * (which read the expiry) agree. A connection with an unused refresh token keeps its expiry.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthStoredConnectionEndTest {
 
@@ -61,6 +65,7 @@ class OAuthStoredConnectionEndTest {
         return stored;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8451")
     @Test
     @DisplayName("MSC-09: the family check ends a stored connection without an unused refresh token when its last access token expires; one with an unused refresh token stays live")
     void theFamilyCheckEndsAStoredConnectionWithItsLastAccessToken(Scenario s) {
@@ -79,6 +84,7 @@ class OAuthStoredConnectionEndTest {
         assertThat(service.isFamilyLive(stored.refreshable(), ACCESS)).as("an unused refresh token").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8452")
     @Test
     @DisplayName("MSC-09: the cleanup run stores the end of a stored connection without an unused refresh token as its expiry, so the live connection list drops it then; it leaves one with an unused refresh token as it is")
     void theCleanupStoresTheEndAsTheExpiry(Scenario s) {
@@ -109,15 +115,14 @@ class OAuthStoredConnectionEndTest {
                 .isEqualTo(end);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8453")
     @Test
-    @DisplayName("MSC-09: the cleanup run and the family check refuse an access-token lifetime that is missing, zero or negative")
+    @DisplayName("MSC-09: the cleanup run refuses an access-token lifetime that is missing, zero or negative")
     void anAccessTokenLifetimeMustBePositive(Scenario s) {
         OAuthPruner pruner = s.bean(OAuthPruner.class);
-        for (Duration wrong : new Duration[] {null, Duration.ZERO, Duration.ofSeconds(-1)}) {
+        for (@Nullable Duration wrong : new @Nullable Duration[] {null, Duration.ZERO, Duration.ofSeconds(-1)}) {
             assertThatThrownBy(() -> pruner.endConnectionsWithoutRefreshToken(wrong))
                     .isInstanceOf(IllegalArgumentException.class).hasMessage("accessTokenTtl must be positive");
         }
-        assertThatThrownBy(() -> s.bean(OAuthTokenService.class).isFamilyLive("fam", null))
-                .isInstanceOf(NullPointerException.class).hasMessage("accessTokenTtl");
     }
 }

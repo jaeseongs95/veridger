@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
@@ -18,12 +20,14 @@ import org.veridger.domain.value.TextRule;
  * {@code history.entity_id} for every id, kind and reference the tools accept, and a composite that fitted before is
  * not changed.
  */
+@VeridgerKind("UNIT")
 class DeliverableHistoryKeyTest {
 
     private static int characters(String text) {
         return text.codePointCount(0, text.length());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1549")
     @Test
     @DisplayName("a composite that fits (up to 300 characters) is the composite of every row written before")
     void aCompositeThatFitsIsKept() {
@@ -35,6 +39,7 @@ class DeliverableHistoryKeyTest {
                 .hasSize(HistoryEntry.MAX_ENTITY_ID_LENGTH);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1552")
     @Test
     @DisplayName("a composite of 301 characters keeps the prefix and ends in the SHA-256 of the reference, at 300 characters")
     void aCompositeThatDoesNotFitIsShortened() {
@@ -47,6 +52,7 @@ class DeliverableHistoryKeyTest {
         assertThat(new HistoryKey(HistoryEntity.DELIVERABLE, key).ownerId()).isEqualTo("T1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1551")
     @Test
     @DisplayName("references that differ only after the part that is kept have different keys")
     void referencesThatDifferLateHaveDifferentKeys() {
@@ -55,6 +61,7 @@ class DeliverableHistoryKeyTest {
                 .isNotEqualTo(HistoryKey.deliverableEntityId("issue", "I1", "code_change", common + "b"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1550")
     @Test
     @DisplayName("the longest id, kind and reference give a key of 300 characters, also for characters outside the BMP")
     void theLongestInputsFit() {

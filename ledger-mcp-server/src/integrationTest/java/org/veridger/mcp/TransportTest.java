@@ -21,7 +21,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;
@@ -38,12 +37,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.MessageSource;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * MCC cases about the transport and its guards: the handshake, the bearer, the Host and Origin headers, the health
  * endpoint, bad requests, the language of an error. The server of this class logs the security and the server code at
  * DEBUG (a context of its own), so that the check "the token is in no log line" looks at lines that exist.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @ExtendWith(OutputCaptureExtension.class)
 @TestPropertySource(properties = {"logging.level.org.springframework.security=DEBUG",
@@ -54,6 +56,7 @@ class TransportTest {
 
     // ------------------------------------------------------------------------------------------------ MCC-014
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1044")
     @Test
     @DisplayName("MCC-014: initialize over Streamable HTTP announces tools.listChanged and a session id")
     void initializeAnnouncesListChangedAndASession(RawHttp http) {
@@ -65,6 +68,7 @@ class TransportTest {
         assertThat(result.capabilities().tools().listChanged()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1047")
     @Test
     @DisplayName("MCC-014: DELETE closes the session, a later request with its id fails")
     void deleteClosesTheSession(RawHttp http) {
@@ -99,6 +103,7 @@ class TransportTest {
                 new Bearer("the right bearer", List.of(BEARER), 200));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1140")
     @ParameterizedTest(name = "{0}")
     @MethodSource("bearers")
     @DisplayName("MCC-015: no bearer and a wrong one are 401, the right one is 200; the token is in no answer and no "
@@ -125,15 +130,16 @@ class TransportTest {
 
     static Stream<HostHeader> hosts() {
         return Stream.of(
-                new HostHeader("an allowed host", port -> McpTestSettings.ALLOWED_HOST, 200),
+                new HostHeader("an allowed host", _ -> McpTestSettings.ALLOWED_HOST, 200),
                 new HostHeader("an allowed host with the port", port -> McpTestSettings.ALLOWED_HOST + ":" + port,
                         200),
                 new HostHeader("an allowed host in mixed case",
-                        port -> McpTestSettings.ALLOWED_HOST.toUpperCase(Locale.ROOT), 200),
-                new HostHeader("a host that is not listed", port -> "rebinding.example", 403),
+                        _ -> McpTestSettings.ALLOWED_HOST.toUpperCase(Locale.ROOT), 200),
+                new HostHeader("a host that is not listed", _ -> "rebinding.example", 403),
                 new HostHeader("a host that is not listed with the port", port -> "rebinding.example:" + port, 403));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1141")
     @ParameterizedTest(name = "{0}")
     @MethodSource("hosts")
     @DisplayName("MCC-016: the Host header must be on the allow list (any case, with or without a port), otherwise 403")
@@ -151,6 +157,7 @@ class TransportTest {
     private record Health(List<String> groups, String status) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1045")
     @Test
     @DisplayName("MCC-018: GET /healthz without a bearer is 200 with the status and the group names only")
     void healthzIsOpenAndTerse(RawHttp http, McpSession session) {
@@ -158,7 +165,8 @@ class TransportTest {
 
         Health health = session.mapper().readValue(reply.body(), Health.class);
         assertThat(reply.status()).isEqualTo(200);
-        assertThat(health).isEqualTo(new Health(List.of("liveness", "readiness"), "UP"));
+        assertThat(health.groups()).containsExactly("liveness", "readiness");
+        assertThat(health.status()).isEqualTo("UP");
         // a body with any other key (components, details) would not survive the round trip through the record
         assertThat(session.mapper().writeValueAsString(health)).isEqualTo(reply.body());
     }
@@ -168,6 +176,7 @@ class TransportTest {
                 "/loggers", "/mappings", "/configprops", "/heapdump", "/threaddump");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1039")
     @ParameterizedTest(name = "{0}")
     @MethodSource("otherActuatorPaths")
     @DisplayName("MCC-018: no other Actuator endpoint is exposed (404 even with the bearer)")
@@ -177,6 +186,7 @@ class TransportTest {
 
     // ------------------------------------------------------------------------------------------------ MCC-019
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1046")
     @Test
     @DisplayName("MCC-019: an unknown tool is a JSON-RPC error, writes nothing, and the session keeps serving")
     void anUnknownToolIsAProtocolError(McpSession session, Scenario scenario) {
@@ -207,9 +217,10 @@ class TransportTest {
                                 .substring(0, 12)),
                 new BadFrame("valid JSON that is no JSON-RPC message",
                         session -> session.mapper().writeValueAsString(new Calls.Nothing())),
-                new BadFrame("a text that is not JSON at all", session -> "this is not JSON"));
+                new BadFrame("a text that is not JSON at all", _ -> "this is not JSON"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1139")
     @ParameterizedTest(name = "{0}")
     @MethodSource("badFrames")
     @DisplayName("MCC-019: a malformed frame is a client error (never a 500), writes nothing, the server keeps serving")
@@ -224,6 +235,7 @@ class TransportTest {
         assertThat(after.status()).isEqualTo(200);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1037")
     @Test
     @DisplayName("MCC-019: a request for an unknown method is a JSON-RPC error answer")
     void anUnknownMethodIsAJsonRpcError(RawHttp http) {
@@ -244,6 +256,7 @@ class TransportTest {
         return Stream.of("ko", "en", "fr-CA", "ko-KR,en;q=0.5");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1042")
     @ParameterizedTest(name = "Accept-Language {0}")
     @MethodSource("languages")
     @DisplayName("MCC-021 (superseded: model-facing text is English only): an error call returns the English message "
@@ -285,6 +298,7 @@ class TransportTest {
                 new OriginHeader("the Origin null of a sandboxed page", List.of(Header.origin("null")), 403));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1142")
     @ParameterizedTest(name = "{0}")
     @MethodSource("origins")
     @DisplayName("MCC-022: a browser request from an Origin that is not allowed is refused with 403")

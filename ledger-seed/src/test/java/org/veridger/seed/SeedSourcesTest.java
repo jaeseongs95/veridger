@@ -15,11 +15,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * SET-005: the two text files of the seed. A good file reads as it is written; a bad line is refused with the name of the file, the
  * number of the line and the reason, so no seed is ever taken from a half-valid source.
  */
+@VeridgerKind("UNIT")
 class SeedSourcesTest {
 
     private static final String HEADER = "code\tname_ko\tname_en\tdescription_ko\tdescription_en";
@@ -34,7 +36,7 @@ class SeedSourcesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedSourcesBoundaryTest.codesSkipBlankLinesAndAcceptExactMaxLengths()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2649")
     @DisplayName("SET-005 the codes are read in file order as issue categories with the sort order 10, 20, ...; blank lines are "
             + "skipped and a code of 32, a name of 200 and a description of 500 characters are accepted")
     void categoriesReadInFileOrder() {
@@ -76,12 +78,40 @@ class SeedSourcesTest {
                 Arguments.of(HEADER + "\nAAA\t첫째\tFi\u0007rst\t설명\tDescription", 2, "control character"),
                 Arguments.of(HEADER + "\nAAA\t첫째\tFirst\t설\u007f명\tDescription", 2, "control character"),
                 Arguments.of(HEADER + "\nAAA\t첫째\tFirst\t설명\tDe\u001fscription", 2, "control character"),
+                Arguments.of(HEADER + "\nAAA\t\u00A0첫째\tFirst\t설명\tDescription", 2, "white space"),
+                Arguments.of(HEADER + "\nAAA\t첫째\u202F\tFirst\t설명\tDescription", 2, "white space"),
+                Arguments.of(HEADER + "\nAAA\t\u2007\tFirst\t설명\tDescription", 2, "white space"),
+                Arguments.of(HEADER + "\nAAA\t" + Character.toString(0x3164) + "\tFirst\t설명\tDescription", 2, "white space"),
+                Arguments.of(HEADER + "\nAAA\t" + Character.toString(0x2800) + "\tFirst\t설명\tDescription", 2, "white space"),
+                Arguments.of(HEADER + "\nAAA\t\u0301\tFirst\t설명\tDescription", 2, "white space"),
+                Arguments.of(HEADER + "\nAAA\t\u200B첫째\tFirst\t설명\tDescription", 2, "control character"),
+                Arguments.of(HEADER + "\nAAA\t첫\u202E째\tFirst\t설명\tDescription", 2, "control character"),
+                Arguments.of(HEADER + "\nAAA\t\uFEFF첫째\tFirst\t설명\tDescription", 2, "control character"),
+                Arguments.of(HEADER + "\nAAA\t첫\u2028째\tFirst\t설명\tDescription", 2, "control character"),
+                Arguments.of(HEADER + "\nAAA\t첫\u2029째\tFirst\t설명\tDescription", 2, "control character"),
+                Arguments.of(HEADER + "\n" + GOOD + "\n\u3000", 3, "found 1"),
+                Arguments.of(HEADER + "\n" + GOOD + "\n\u001C", 3, "found 1"),
                 Arguments.of(HEADER + "\n" + GOOD + "\n\n" + GOOD, 4, "twice"));
+    }
+
+    @Test
+    @DisplayName("the lengths of the seed count characters (code points): a name of 200 and a description of 500 characters "
+            + "outside the basic plane are accepted, one more is refused")
+    void lengthsCountCodePoints() {
+        String astral = "\uD83D\uDE80";
+        String good = String.join("\t", "AAA", astral.repeat(200), "First", astral.repeat(500), "Description");
+        assertThat(codes(HEADER + "\n" + good)).singleElement()
+                .satisfies(code -> assertThat(code.nameKo()).isEqualTo(astral.repeat(200)));
+        String tooLong = String.join("\t", "AAA", astral.repeat(201), "First", "설명", "Description");
+        assertThatThrownBy(() -> codes(HEADER + "\n" + tooLong)).isInstanceOf(SeedUnavailableException.class)
+                .hasMessageContaining("longer than 200");
+        assertThat(defaults("instance-name=" + astral.repeat(200))).containsEntry("instance-name", astral.repeat(200));
+        assertThat(defaults("instance-name=e\u0301")).containsEntry("instance-name", "e\u0301");
     }
 
     @ParameterizedTest
     @MethodSource("badCategoryFiles")
-    @VeridgerCase(testRef = "org.veridger.seed.SeedSourcesBoundaryTest.codesRejectInvalidBoundaryInputs(String, String, String)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2650")
     @DisplayName("SET-005 a bad category file (header, no code, column count, empty or padded cell, code format, length, control "
             + "character, a code twice) is refused with the file, the line and the reason")
     void badCategoryFileIsRefused(String content, int line, String reason) {
@@ -90,7 +120,7 @@ class SeedSourcesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedSourcesBoundaryTest.defaultsSkipBlankLinesAndAcceptExactMaxLengths()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2648")
     @DisplayName("SET-005 the defaults are read in file order and cannot be changed; blank and comment lines are skipped and a name of "
             + "64 and a value of 200 characters are accepted")
     void defaultsReadInFileOrder() {
@@ -100,7 +130,7 @@ class SeedSourcesTest {
                 "admin-port=a=b"));
 
         assertThat(read).containsExactly(Map.entry("mcp-port", "9000"), Map.entry(name, value), Map.entry("admin-port", "a=b"));
-        assertThatThrownBy(() -> read.put("other", "1")).isInstanceOf(UnsupportedOperationException.class);
+        assertThat(read).isUnmodifiable();
     }
 
     static Stream<Arguments> badDefaultsFiles() {
@@ -108,6 +138,8 @@ class SeedSourcesTest {
                 Arguments.of("", 1, "no default"),
                 Arguments.of("\n   \n# only a comment\n", 1, "no default"),
                 Arguments.of("instance-name", 1, "name=value"),
+                Arguments.of("instance-name=demo\n\u3000", 2, "name=value"),
+                Arguments.of("instance-name=demo\n\u001F", 2, "name=value"),
                 Arguments.of("=demo", 1, "name must be"),
                 Arguments.of("instance name=demo", 1, "name must be"),
                 Arguments.of("Instance-name=demo", 1, "name must be"),
@@ -119,12 +151,20 @@ class SeedSourcesTest {
                 Arguments.of("instance-name=" + "v".repeat(201), 1, "longer than 200"),
                 Arguments.of("instance-name=de\u0007mo", 1, "control character"),
                 Arguments.of("instance-name=de\tmo", 1, "control character"),
+                Arguments.of("instance-name=\u00A0demo", 1, "white space"),
+                Arguments.of("instance-name=demo\u202F", 1, "white space"),
+                Arguments.of("instance-name=" + Character.toString(0x3164), 1, "white space"),
+                Arguments.of("instance-name=" + Character.toString(0x2800), 1, "white space"),
+                Arguments.of("instance-name=\u0301", 1, "white space"),
+                Arguments.of("instance-name=\u200Bdemo", 1, "control character"),
+                Arguments.of("instance-name=de\u202Emo", 1, "control character"),
+                Arguments.of("instance-name=de\u2028mo", 1, "control character"),
                 Arguments.of("# first\ninstance-name=demo\ninstance-name=other", 3, "twice"));
     }
 
     @ParameterizedTest
     @MethodSource("badDefaultsFiles")
-    @VeridgerCase(testRef = "org.veridger.seed.SeedSourcesBoundaryTest.defaultsRejectInvalidBoundaryInputs(String, String, String)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2652")
     @DisplayName("SET-005 a bad defaults file (no default, no '=', name format, empty, padded, long or controlled value, a name twice) "
             + "is refused with the file, the line and the reason")
     void badDefaultsFileIsRefused(String content, int line, String reason) {
@@ -133,7 +173,7 @@ class SeedSourcesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedSourcesBoundaryTest.malformedUtf8SourcesFailWithSeedUnavailableException()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2651")
     @DisplayName("SET-005 a source that is not UTF-8 text is refused with a message that names the file, never read with "
             + "replacement characters; line feeds, carriage returns and both end a line alike")
     void unreadableSourceIsRefused() {

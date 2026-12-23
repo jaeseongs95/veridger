@@ -22,6 +22,8 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -35,9 +37,10 @@ import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * OAW-06 .. OAW-09: what the consent screen shows the owner and how it reacts to the keyboard and to a refused author,
+ * OAW-06 to OAW-09: what the consent screen shows the owner and how it reacts to the keyboard and to a refused author,
  * and the error page that a browser that is not signed in sees.
  */
+@VeridgerKind("INT")
 @AdminTest
 @TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
 class OAuthConsentUxTest {
@@ -56,6 +59,7 @@ class OAuthConsentUxTest {
     @Autowired
     private Seeds seeds;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7785")
     @Test
     @DisplayName("OAW-06: the consent form submits approve when Enter is pressed (approve is its first submit button, deny the "
             + "second); a dynamically registered client carries the self-declared warning, the callback host is shown on "
@@ -98,6 +102,7 @@ class OAuthConsentUxTest {
         assertThat(submitButtons(korean)).containsExactly("approve", "deny");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7786")
     @Test
     @DisplayName("OAW-07: a client the owner registered has no self-declared warning, and the public entry page shows the "
             + "same host and scope descriptions")
@@ -126,6 +131,7 @@ class OAuthConsentUxTest {
                 .contains("Stay connected without asking you again");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7787")
     @Test
     @DisplayName("OAW-08: a refused session author is shown next to its field (aria-invalid, aria-describedby, the sentence "
             + "of the failure) with the input kept, for a wrong prefix and for an ID that is no session author at all")
@@ -166,6 +172,7 @@ class OAuthConsentUxTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7788")
     @Test
     @DisplayName("OAW-09: the error page of a browser that is not signed in has no sidebar, no menu button and no sign-out; "
             + "the error page of the signed-in owner keeps them")

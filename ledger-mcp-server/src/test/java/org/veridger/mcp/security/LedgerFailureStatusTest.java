@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -33,6 +34,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
@@ -76,6 +78,7 @@ import tools.jackson.databind.json.JsonMapper;
  * token as the only content of the body and no caching. The controllers run behind the advice of the server, as Spring MVC
  * dispatches to them.
  */
+@VeridgerKind("UNIT")
 class LedgerFailureStatusTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
@@ -191,14 +194,14 @@ class LedgerFailureStatusTest {
                 providerOf(null), CLOCK));
         Expected refused = new Expected(ValidationException.invalid("operation_key", ValidationReason.REQUIRED), 400);
 
-        for (String key : new String[] {null, "", "   ", "k".repeat(129)}) {
+        for (String key : new @Nullable String[] {null, "", "   ", "k".repeat(129)}) {
             String field = key == null ? "" : "\"operation_key\":\"" + key + "\",";
             assertAnswer(mvc, ci("/api/ci/tests/ingest", "{" + field + "\"project_id\":\"DEMO\",\"milestone_id\":\"ms_1\","
                     + "\"kind\":\"results\",\"format\":\"TEST_NDJSON\",\"size\":10,\"sha256\":\"" + SHA + "\"}"), refused);
             assertAnswer(mvc, ci("/api/ci/tests/results", "{" + field + "\"project_id\":\"DEMO\",\"milestone_id\":\"ms_1\","
                     + "\"results\":[{\"case_id\":\"c1\",\"outcome\":\"PASS\"}]}"), refused);
             assertAnswer(mvc, ci("/api/ci/tests/sync", "{" + field + "\"project_id\":\"DEMO\",\"milestone_id\":\"ms_1\","
-                    + "\"cases\":[{\"kind\":\"UNIT\",\"test_ref\":\"k1\",\"title\":\"t\",\"purpose\":\"p\"}]}"), refused);
+                    + "\"suite\":\"s\",\"tests\":[{\"name\":\"k1\",\"case_kind\":\"UNIT\"}]}"), refused);
             assertAnswer(mvc, ci("/api/ci/tests/results", "{" + field + "\"project_id\":\"DEMO\",\"milestone_id\":\"ms_1\","
                     + "\"ingest_id\":\"" + INGEST + "\"}"), refused);
         }
@@ -252,7 +255,7 @@ class LedgerFailureStatusTest {
         return response;
     }
 
-    private static <T> ObjectProvider<T> providerOf(T value) {
+    private static <T> ObjectProvider<T> providerOf(@Nullable T value) {
         ObjectProvider<T> provider = mock();
         when(provider.getIfAvailable()).thenReturn(value);
         return provider;

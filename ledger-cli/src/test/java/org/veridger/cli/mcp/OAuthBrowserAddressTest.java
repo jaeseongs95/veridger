@@ -7,15 +7,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 
 /** The address that is given to the browser is checked once more before it is opened. */
+@VeridgerKind("UNIT")
 class OAuthBrowserAddressTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6355")
     @DisplayName("an https address, and an http address of a loopback host, are given to the browser as they are")
     @ParameterizedTest
     @ValueSource(strings = {"https://auth.example.test/authorize?response_type=code&state=abc", "http://127.0.0.1:8080/authorize",
@@ -24,6 +27,7 @@ class OAuthBrowserAddressTest {
         assertThat(OAuthAccessTokenProvider.browserAddress(address)).isEqualTo(URI.create(address));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6356")
     @DisplayName("a file, a share, a script, ftp, plain http of a remote host and an address without a host are never opened")
     @ParameterizedTest
     @ValueSource(strings = {"file:///C:/Windows/System32/calc.exe", "smb://server/share/x", "javascript:alert(1)",
@@ -34,6 +38,7 @@ class OAuthBrowserAddressTest {
                 refused -> assertThat(refused.code()).isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6357")
     @DisplayName("when the resource requires https, only https is allowed and plain http loopback addresses are refused")
     @ParameterizedTest
     @ValueSource(strings = {"http://127.0.0.1:8080/authorize", "http://localhost/authorize?x=1", "http://[::1]:9/authorize"})

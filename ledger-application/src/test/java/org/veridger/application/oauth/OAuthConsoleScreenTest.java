@@ -21,10 +21,14 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
@@ -53,6 +57,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * connection is active only while its client is; a refused registration names the lines of the redirect URIs that are not
  * allowed; a client is revoked only once its name is typed again, and every refusal registers the page it came from first.
  */
+@VeridgerKind("UNIT")
 class OAuthConsoleScreenTest {
 
     private static final Instant NOW = Instant.parse("2026-12-07T09:00:00Z");
@@ -70,7 +75,7 @@ class OAuthConsoleScreenTest {
     /** The console's side of {@link FailurePage}: keeps the page the service registered. */
     private static final class Registered implements FailurePage<PageModel> {
 
-        private Supplier<PageModel> page;
+        private @Nullable Supplier<PageModel> page;
 
         @Override
         public void show(Supplier<PageModel> page) {
@@ -78,10 +83,11 @@ class OAuthConsoleScreenTest {
         }
 
         PageModel read() {
-            return page.get();
+            return Objects.requireNonNull(page).get();
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6018")
     @Test
     @DisplayName("GRX-06: the console page reads one page of each list from the place of its cursor, answers the cursor of the next page and the totals; a connection of a revoked or unknown client is not active")
     void grx06_consolePage() {
@@ -102,7 +108,7 @@ class OAuthConsoleScreenTest {
         PageModel page = screens.consolePage(RESOURCE, new ConsoleQuery(true, CreatedCursor.encode(clientPlace), false,
                 "not a cursor", 2), CEILING);
 
-        Map<String, Object> model = page.attributes();
+        Map<String, @Nullable Object> model = page.attributes();
         assertThat(model.get("clients")).isEqualTo(List.of(live));
         assertThat(model).containsEntry("clientTotal", 7L).containsEntry("liveClientCount", 3L)
                 .containsEntry("clientNextCursor", CreatedCursor.encode(next)).containsEntry("familyNextCursor", null)
@@ -125,6 +131,7 @@ class OAuthConsoleScreenTest {
                 .isEqualTo(Map.of("f4", false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6019")
     @Test
     @DisplayName("GRX-06: a page of the connections reads one row more than it shows to know whether a next page exists; the next page starts after the last row shown, and the last page has none")
     void grx06_familyPageKnowsTheNextPage() {
@@ -148,6 +155,7 @@ class OAuthConsoleScreenTest {
         assertThat(last.next()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6020")
     @Test
     @DisplayName("GRX-06: a registration whose redirect URIs hold lines that are not allowed is refused on that field naming the lines, counted from 1 over blank lines, before anything is registered; a valid one is registered with the URIs of every line")
     void grx06_registrationNamesTheWrongLines() {
@@ -162,20 +170,23 @@ class OAuthConsoleScreenTest {
                     assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID);
                     assertThat(invalid.issues().getFirst().reasonArgs()).containsExactly("2, 4, 5");
                 });
-        Map<String, Object> refused = failure.read().attributes();
-        assertThat(((ManualClientInput) refused.get("manualClientForm")).redirectUrisText())
+        Map<String, @Nullable Object> refused = failure.read().attributes();
+        assertThat(((ManualClientInput) Objects.requireNonNull(refused.get("manualClientForm"))).redirectUrisText())
                 .startsWith("https://ok.example/cb");
         assertThat(refused).as("the refused page shows the ceiling of this server").containsEntry("yamlCeiling", CEILING);
         verify(fixture.settings).resolveEffective(CEILING);
         verify(admin, never()).registerManualClient(any(), any());
 
         when(admin.registerManualClient(any(), any())).thenReturn(new RegisteredClient(client("oc_new", null), "ocs_x"));
-        assertThat(screens.createManualClient(new ManualClientInput("Desk", "https://ok.example/cb\n"
-                + "https://oauth-redirect.googleusercontent.com/r/*\n"
-                + "http://127.0.0.1:9/cb", " client_secret_post "), CEILING, RESOURCE, ConsoleQuery.NONE, OWNER, new Registered())
+        assertThat(screens.createManualClient(new ManualClientInput("Desk", """
+                https://ok.example/cb
+                https://oauth-redirect.googleusercontent.com/r/*
+                http://127.0.0.1:9/cb""", " client_secret_post "), CEILING, RESOURCE, ConsoleQuery.NONE, OWNER,
+                new Registered())
                 .clientSecret()).isEqualTo("ocs_x");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6021")
     @Test
     @DisplayName("editing a manual client validates clientId, clientName, and redirectUrisText lines (allowing bounded path wildcards) before delegating to adminService")
     void editManualClientScreenValidationAndDelegation() {
@@ -251,6 +262,7 @@ class OAuthConsoleScreenTest {
         verify(admin).updateManualClient(expected, OWNER);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6022")
     @Test
     @DisplayName("GRX-06: a client is revoked only when the name typed is its name (spaces around it aside); another name, another case or none refuses the revocation and revokes nothing; an unknown client is left to the revocation, which refuses it")
     void grx06_revocationNeedsTheName() {
@@ -258,10 +270,10 @@ class OAuthConsoleScreenTest {
         when(admin.findClient("oc_1")).thenReturn(Optional.of(client("oc_1", null)));
         when(admin.findClient("oc_missing")).thenReturn(Optional.empty());
 
-        for (String typed : new String[] {null, "", "Client", "client oc_1", "Client oc_1x"}) {
+        for (String typed : new @Nullable String[] {null, "", "Client", "client oc_1", "Client oc_1x"}) {
             Registered failure = new Registered();
             assertThatThrownBy(() -> screens.revokeClient("oc_1", typed, CEILING, RESOURCE, ConsoleQuery.NONE, OWNER, failure))
-                    .as(String.valueOf(typed))
+                    .as("%s", typed)
                     .isInstanceOfSatisfying(ValidationException.class, invalid -> {
                         assertThat(invalid.issues().getFirst().path()).isEqualTo("confirmName");
                         assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_MATCH);
@@ -281,6 +293,7 @@ class OAuthConsoleScreenTest {
     }
 
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6023")
     @Test
     @DisplayName("updateTokenPolicy and resetTokenPolicy normalize null form fields, preserve tokenPolicyForm on FailurePage, and delegate to OAuthTokenPolicyService")
     void tokenPolicyUpdateAndResetPreserveFailurePage() {
@@ -325,7 +338,7 @@ class OAuthConsoleScreenTest {
         when(sessions.of(any())).thenReturn(List.of());
     }
 
-    private static OAuthClient client(String id, Instant revokedAt) {
+    private static OAuthClient client(String id, @Nullable Instant revokedAt) {
         return new OAuthClient(id, null, "Client " + id, List.of("https://ok.example/cb"), OAuthRegistrationKind.MANUAL,
                 OAuthClientAuthMethod.NONE, NOW.minusSeconds(3600), "passkey:owner", revokedAt,
                 revokedAt == null ? null : "passkey:owner");

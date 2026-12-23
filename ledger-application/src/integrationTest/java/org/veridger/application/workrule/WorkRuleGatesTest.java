@@ -4,10 +4,13 @@ package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -47,8 +50,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.CodeGroup;
@@ -64,6 +66,7 @@ import org.veridger.testing.TestOwners;
  * verification, {@code issue_rule} links, closed {@code RULES_ENFORCEMENT}, {@code verification_required} guard,
  * and owner console non-blocking override audit.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class WorkRuleGatesTest {
 
@@ -74,16 +77,25 @@ class WorkRuleGatesTest {
     }
 
     private static DraftItemView addAndPublishRule(Scenario s, String level, List<String> phases, String title,
-            String body, String overrides) {
+            String body) {
         DraftItemView draft = s.bean(WorkRuleDraftService.class).saveDraftAsOwner(s.code(),
                 new DraftInput(null, WorkRuleDraftAction.ADD, level, phases, "ALL", "PROCESS",
-                        null, null, overrides, 10, title, body),
+                        null, null, null, 10, title, body),
                 TestOwners.OWNER);
         s.bean(WorkRulePublishService.class).publishAsOwner(s.code(), "publish rule for gate test", null,
                 TestOwners.OWNER);
         return draft;
     }
 
+    private static void ackBoth(Scenario s, WorkRuleReadService read, WorkRuleWriteService ruleWrites) {
+        var snap = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
+        ruleWrites.ack(Scenario.AUTHOR, new RulesAckCommand(Scenario.uuid(), s.projectId(),
+                snap.rulesRev(), snap.rulesSha256()));
+        ruleWrites.ack(Scenario.REVIEWER, new RulesAckCommand(Scenario.uuid(), s.projectId(),
+                snap.rulesRev(), snap.rulesSha256()));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8881")
     @Test
     @DisplayName("ACK gate blocks unacked writes, exempts rev-0/ack, replays pre-publish writes with fresh rules_notice")
     void ackGateReplayAndDynamicRulesNotice(Scenario s) {
@@ -100,7 +112,7 @@ class WorkRuleGatesTest {
         assertThat(notices.forWrite(prePub, List.of())).isEmpty();
 
         // Publish rule 1 -> rev 1
-        addAndPublishRule(s, "MUST", List.of("GENERAL"), "Always log", "Log all decisions", null);
+        addAndPublishRule(s, "MUST", List.of("GENERAL"), "Always log", "Log all decisions");
         var snap = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
         assertThat(snap.rulesRev()).isEqualTo(1L);
 
@@ -151,6 +163,7 @@ class WorkRuleGatesTest {
         assertThat(notices.forWrite(afterAck, List.of())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8882")
     @Test
     @DisplayName("CHECK gate enforces MUST+BEFORE_COMPLETE via VER rule_id/ver_no, same-batch VER, waivers, NA actual, issue_rule link, and owner override")
     void checkGateVerificationWaiverAndConsoleOverride(Scenario s) {
@@ -165,26 +178,21 @@ class WorkRuleGatesTest {
 
         // CHECK requires verification_required=Y
         assertThatThrownBy(() -> setEnforce(s, "CHECK"))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("attributes.rules_enforce", ValidationReason.RULES_CHECK_NEEDS_VERIFICATION));
         s.requireVerification();
         setEnforce(s, "CHECK");
 
         // Disabling verification_required while rules_enforce=CHECK is refused
         assertThatThrownBy(() -> s.bean(ProjectService.class)
                 .setVerificationRequired(s.projectId(), false, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("verification_required", ValidationReason.RULES_CHECK_NEEDS_VERIFICATION));
 
         // Publish 1 MUST+BEFORE_COMPLETE rule and 1 SHOULD+BEFORE_COMPLETE rule
         DraftItemView mustRule = addAndPublishRule(s, "MUST", List.of("BEFORE_COMPLETE"),
-                "Check tests", "Verify full suite", null);
+                "Check tests", "Verify full suite");
         addAndPublishRule(s, "SHOULD", List.of("BEFORE_COMPLETE"),
-                "Advisory check", "Advisory only", null);
-        var snap = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
-        ruleWrites.ack(Scenario.AUTHOR, new RulesAckCommand(Scenario.uuid(), s.projectId(),
-                snap.rulesRev(), snap.rulesSha256()));
-        ruleWrites.ack(Scenario.REVIEWER, new RulesAckCommand(Scenario.uuid(), s.projectId(),
-                snap.rulesRev(), snap.rulesSha256()));
+                "Advisory check", "Advisory only");
+        ackBoth(s, read, ruleWrites);
 
         // Create a task and move to ACTIVE
         SaveResult task = saves.save(Scenario.AUTHOR,
@@ -211,7 +219,7 @@ class WorkRuleGatesTest {
                 s.projectId(), List.of(new TargetInput("task", task.id())), "na without actual",
                 List.of(new ItemInput("rule check", "na", "na", null, "NA", mustRule.ruleId())),
                 "PASS", Scenario.REASON, null, null, List.of())))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("items[0].actual", ValidationReason.WORK_RULE_NA_REASON_REQUIRED, mustRule.ruleId()));
 
         // Record PASS VER checking mustRule at ver_no 1
         RecordVerificationResult ver = verifications.recordVerification(Scenario.REVIEWER, new RecordVerificationCommand(Scenario.uuid(),
@@ -233,14 +241,10 @@ class WorkRuleGatesTest {
         PublishResult rev3 = s.bean(WorkRulePublishService.class).publishAsOwner(s.code(), "bump must rule", null,
                 TestOwners.OWNER);
         assertThat(rev3.setRevNo()).isEqualTo(3L);
-        var snap3 = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
-        ruleWrites.ack(Scenario.AUTHOR, new RulesAckCommand(Scenario.uuid(), s.projectId(),
-                snap3.rulesRev(), snap3.rulesSha256()));
-        ruleWrites.ack(Scenario.REVIEWER, new RulesAckCommand(Scenario.uuid(), s.projectId(),
-                snap3.rulesRev(), snap3.rulesSha256()));
+        ackBoth(s, read, ruleWrites);
 
         // Grant REVIEWER task scope too so it can run same-batch VER + transition in one batch
-        s.bean(GrantService.class).grant(new GrantCommand(Scenario.REVIEWER, s.projectId(), List.of("task"), null,
+        s.bean(GrantService.class).grant(new GrantCommand(Scenario.REVIEWER, s.projectId(), List.of("task_update"), null,
                 null), TestOwners.OWNER);
         SaveResult task2 = saves.save(Scenario.AUTHOR,
                 new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Same-batch task")), Scenario.REASON));
@@ -297,7 +301,7 @@ class WorkRuleGatesTest {
                 Scenario.REASON, true));
         assertThatThrownBy(() -> links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_rule",
                 issue.id(), s.code() + "-R-9999", Scenario.REASON, false)))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("b", ValidationReason.WORK_RULE_NOT_APPLICABLE, s.code() + "-R-9999"));
 
         // Owner console transition is non-blocking and logs RULE_GATE_OVERRIDE
         SaveResult ownerTask = saves.save(Scenario.AUTHOR,
@@ -316,14 +320,14 @@ class WorkRuleGatesTest {
         assertThatThrownBy(() -> codes.set(new CommonCodeService.CodeCommand(CodeGroup.RULES_ENFORCEMENT.name(),
                 "STRICT", "엄격", "Strict", null, null, 40, CodeState.ACTIVE.name()),
                 TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("code", ValidationReason.CLOSED_CODE_GROUP, CodeGroup.RULES_ENFORCEMENT.name()));
         assertThatThrownBy(() -> codes.set(new CommonCodeService.CodeCommand(CodeGroup.RULES_ENFORCEMENT.name(),
                 "NONE", "끄기", "None", null, null, 10, CodeState.INACTIVE.name()),
                 TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("state", ValidationReason.CLOSED_CODE_GROUP, CodeGroup.RULES_ENFORCEMENT.name()));
         assertThatThrownBy(() -> codes.set(new CommonCodeService.CodeCommand(CodeGroup.RELATION_KIND.name(),
                 "issue_rule", "규칙", "Rule", null, null, 99, CodeState.ACTIVE.name()),
                 TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("code", ValidationReason.RESERVED_LINK_TOKEN, "issue_rule"));
     }
 }

@@ -9,7 +9,6 @@ import java.util.function.Supplier;
 
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.StandaloneCommand;
-import org.veridger.files.PosixAccess;
 
 /**
  * Runs {@code host-update} the way {@code main} does ({@link StandaloneCommand}), with the standard input and the accounts of
@@ -58,10 +57,10 @@ final class HostUpdateRun {
     }
 
     static int run(Supplier<InputStream> standardInput, String... args) {
-        return run(standardInput, new SystemHostAccounts(), PosixAccess::give, args);
+        return run(standardInput, new SystemHostAccounts(), HostDatabaseUpdate::writePinned, args);
     }
 
-    static int run(Supplier<InputStream> standardInput, HostAccounts accounts, HostDatabaseUpdate.PosixModeApplier posix,
+    static int run(Supplier<InputStream> standardInput, HostAccounts accounts, HostDatabaseUpdate.PosixFileWriter posix,
             String... args) {
         return StandaloneCommand.run(new HostUpdateCommand(STANDARD, standardInput, accounts, posix), args,
                 List.of("messages"), STANDARD);

@@ -16,9 +16,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 /**
- * The relying party of the passkeys of the admin web: the host name a passkey is bound to ({@code rpId}) and the origins the
+ * The site the passkeys of the admin web are bound to: the host name of a passkey ({@code rpId}) and the origins the
  * browser may show (scheme, host and port as the address bar writes them). Both come from the settings
- * ({@code ledger.admin.passkey.*}); without them they are the one public host of the admin web (the one host of
+ * ({@code ledger.admin.passkey.*}). The defaults are the one public host of the admin web (the one host of
  * {@code ledger.admin.allowed-hosts} that is not a loopback name, with {@code https}), or {@code localhost} with
  * {@code http://localhost:<server.port>}. Several public hosts are ambiguous and are refused with the name of the setting. A
  * passkey needs HTTPS: only a loopback origin may be plain HTTP. A wrong host name or origin at the time of a ceremony is
@@ -42,7 +42,7 @@ public final class PasskeyRelyingParty {
         this.origins = origins(passkey, rpId, server.getPort() == null ? DEFAULT_PORT : server.getPort());
     }
 
-    /** The relying party id. */
+    /** The RP ID of WebAuthn. */
     public String rpId() {
         return rpId;
     }
@@ -88,7 +88,7 @@ public final class PasskeyRelyingParty {
         return Set.copyOf(origins);
     }
 
-    /** HTTPS except loopback, and a host that is the relying party id or below it. */
+    /** HTTPS except loopback, and a host that is the RP ID or below it. */
     private static void check(String origin, String rpId) {
         URI uri;
         try {

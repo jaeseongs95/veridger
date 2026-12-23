@@ -3,14 +3,15 @@
 package org.veridger.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
 
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
@@ -19,6 +20,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.workrule.RulesEnforce;
 
 /** The attributes of a project. */
+@VeridgerKind("UNIT")
 class ProjectAttributesTest {
 
     private static final ActorId AUTHOR = ActorId.ofStored("owner");
@@ -26,7 +28,7 @@ class ProjectAttributesTest {
     private static final Instant NOW = Instant.parse("2026-12-01T00:00:00Z");
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.model.ProjectAttributesDomainBoundaryTest.projectAttributesTestCiGateRequiresBothTestCasesAndTestCiGateEnabled()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2220")
     void projectAttributesTestCiGateRequiresBothTestCasesAndTestCiGateEnabled() {
         ProjectAttrDef testCases = ProjectAttrDef.of(ProjectAttrDef.TEST_CASES, "테스트", "Tests",
                 AttributeFormat.FLAG, null, false, false, false, true, 1, "N", null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW);
@@ -49,7 +51,7 @@ class ProjectAttributesTest {
         assertThat(bothEnabled.testCiGate()).isTrue();
     }
 
-    private static ProjectAttrDef flag(String name, String defaultValue) {
+    private static ProjectAttrDef flag(String name, @Nullable String defaultValue) {
         return ProjectAttrDef.of(name, "깃발", "Flag", AttributeFormat.FLAG, null, false, false, false, true, 1, defaultValue, null, 1,
                 CodeState.ACTIVE, 1, AUTHOR, NOW);
     }
@@ -61,6 +63,7 @@ class ProjectAttributesTest {
         return ProjectAttrValue.ofCode(ProjectAttrDef.KIND, CodeGroup.PROJECT_KIND, CodeValue.of(code), main);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5890")
     @Test
     @DisplayName("the test gate is on only where the test cases and the gate are both on, by value or by default")
     void theTestGate() {
@@ -77,6 +80,19 @@ class ProjectAttributesTest {
         assertThat(new ProjectAttributes("P1", List.of(), List.of()).testGate()).as("no definition is off").isFalse();
     }
 
+    @Test
+    @DisplayName("tests without a case number are refused only where the test cases and the refusal are both on")
+    void theRefusalOfTestsWithoutANumber() {
+        List<ProjectAttrDef> defs = List.of(flag(ProjectAttrDef.TEST_CASES, "N"), flag(ProjectAttrDef.TEST_CASE_ID_REQUIRED, "N"));
+        ProjectAttrValue tests = ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y");
+        ProjectAttrValue required = ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASE_ID_REQUIRED, "Y");
+
+        assertThat(new ProjectAttributes("P1", defs, List.of(tests, required)).testCaseIdRequired()).isTrue();
+        assertThat(new ProjectAttributes("P1", defs, List.of(tests)).testCaseIdRequired()).isFalse();
+        assertThat(new ProjectAttributes("P1", defs, List.of(required)).testCaseIdRequired()).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5891")
     @Test
     @DisplayName("the values of an attribute are its stored rows, the main one first; with none, its default; the value of an attribute "
             + "is the first of them")
@@ -96,10 +112,11 @@ class ProjectAttributesTest {
         assertThat(attributes.definition("missing")).isEmpty();
         assertThat(attributes.effective()).containsExactly(entry(ProjectAttrDef.KIND, List.of("CLI", "WEB", "API")),
                 entry(ProjectAttrDef.TEST_CASES, List.of("N")));
-        assertThatThrownBy(() -> attributes.effective().put("x", List.of())).isInstanceOf(UnsupportedOperationException.class);
-        assertThatThrownBy(() -> attributes.storedOf(ProjectAttrDef.KIND).clear()).isInstanceOf(UnsupportedOperationException.class);
+        assertThat(attributes.effective()).isUnmodifiable();
+        assertThat(attributes.storedOf(ProjectAttrDef.KIND)).isUnmodifiable();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5892")
     @Test
     @DisplayName("the enforcement of the work rules is the stored value of its attribute, none when it is not set")
     void theEnforcementOfTheWorkRules() {

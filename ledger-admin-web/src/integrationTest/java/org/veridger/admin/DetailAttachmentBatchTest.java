@@ -28,6 +28,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Seeds;
@@ -46,6 +48,7 @@ import org.veridger.database.repository.AttachmentFileRepository;
  * Verifies that detail pages (issue, spec, task) batch-load deliverable and observed-case attachment metadata in one
  * repository query instead of triggering N+1 template lookups during Thymeleaf rendering.
  */
+@VeridgerKind("INT")
 @AdminTest
 class DetailAttachmentBatchTest {
 
@@ -99,6 +102,7 @@ class DetailAttachmentBatchTest {
         store.prepare();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7621")
     @Test
     @DisplayName("Issue, spec, and task detail pages render multiple deliverable/case attachments with one batched attachment_file query and zero N+1 lookups")
     void detailPagesBatchLoadAttachmentMetadata() throws Exception {

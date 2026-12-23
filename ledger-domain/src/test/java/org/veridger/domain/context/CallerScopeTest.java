@@ -9,13 +9,15 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.value.AuthorId;
 
 /** The author bound to the call in progress. */
+@VeridgerKind("UNIT")
 class CallerScopeTest {
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.OAuthDomainModelTest.callerScopeBindsAndUnbindsAuthorWithoutLeaking()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2239")
     @DisplayName("OAUTH-DOM-01: CallerScope ScopedValue propagation, <=20-char OwnerAction constants, and immutable OAuth domain records")
     void callerScopeBindsAndUnbindsAuthorWithoutLeaking() throws Exception {
         AuthorId author = AuthorId.of("oauth:g-101");

@@ -5,6 +5,7 @@ package org.veridger.application.attachment;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -37,7 +38,7 @@ public class AttachmentLinks {
      * @throws ValidationException when the id is not a UUID
      * @throws LookupException NOT_FOUND when there is no such attachment of this author
      */
-    public void requireOwnedBy(String attachmentId, AuthorId author) {
+    public void requireOwnedBy(@Nullable String attachmentId, AuthorId author) {
         if (attachmentId == null) {
             return;
         }
@@ -52,7 +53,7 @@ public class AttachmentLinks {
         }
     }
 
-    public static void requireId(String attachmentId) {
+    public static void requireId(@Nullable String attachmentId) {
         if (attachmentId == null) {
             throw ValidationException.invalid("attachment_id", ValidationReason.REQUIRED);
         }

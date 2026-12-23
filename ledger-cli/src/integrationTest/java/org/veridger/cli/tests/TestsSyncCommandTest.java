@@ -3,10 +3,13 @@
 package org.veridger.cli.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -18,6 +21,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
@@ -36,11 +41,13 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code tests-sync plan} and {@code tests-sync send} on the real wiring of the command line tool: a manifest is read on this
  * machine as the server will read it, and sent with the ticket of the saved answer of {@code ledger_test_sync} alone.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class TestsSyncCommandTest {
 
     private static final String TICKET = "ticket-of-the-staged-manifest.signature";
-    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"acme-discovery\"}\n";
+    private static final String HEADER =
+            "{\"format_version\":3,\"kind\":\"header\",\"tool\":\"acme-discovery\",\"suite\":\"backend\"}\n";
 
     @TempDir
     Path tmp;
@@ -51,9 +58,10 @@ class TestsSyncCommandTest {
         return cli.run(tmp.resolve("secrets"), null, output, args);
     }
 
-    private static String testCase(String key) {
-        return "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"" + key
-                + "\",\"title\":\"" + key + "\",\"purpose\":\"" + key + "\",\"framework\":\"junit\"}\n";
+    private static String testCase(String name, String... caseIds) {
+        String numbers = caseIds.length == 0 ? "" : "\"" + String.join("\",\"", caseIds) + "\"";
+        return "{\"format_version\":3,\"kind\":\"test\",\"name\":\"" + name + "\",\"case_kind\":\"UNIT\",\"case_ids\":["
+                + numbers + "],\"framework\":\"junit5\"}\n";
     }
 
     @Test
@@ -77,10 +85,12 @@ class TestsSyncCommandTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9322")
     @Test
-    @DisplayName("TCM-CLI-07 tests-sync plan reads a manifest as the server will and prints its size, SHA-256 and cases; a file of results, a manifest with no case, a file that is not NDJSON and a plan given --staging are refused before anything is sent")
+    @DisplayName("TCM-CLI-07 tests-sync plan reads a manifest as the server will and prints its size, SHA-256, suite, tests and numbers; a file of results, a manifest with no test, one of an earlier version, a file that is not NDJSON and a plan given --staging are refused before anything is sent")
     void planChecksTheManifestFirst(Cli cli) throws Exception {
-        byte[] bytes = (HEADER + testCase("acme::one") + testCase("acme::two") + testCase("acme::three"))
+        byte[] bytes = (HEADER + testCase("acme::one", "ACME-TC-UNIT-0001", "ACME-TC-UNIT-0002")
+                + testCase("acme::two", "ACME-TC-UNIT-0003") + testCase("acme::three"))
                 .getBytes(StandardCharsets.UTF_8);
         Path file = Files.write(tmp.resolve("cases.ndjson"), bytes);
         RecordingOutput planned = new RecordingOutput();
@@ -88,28 +98,35 @@ class TestsSyncCommandTest {
         var plan = mapper.readTree(planned.info());
         assertThat(plan.path("size").asLong()).isEqualTo(bytes.length);
         assertThat(plan.path("sha256").asString()).isEqualTo(Sha256.ofBytes(bytes).hex());
+        assertThat(plan.path("suite").asString()).isEqualTo("backend");
+        assertThat(plan.path("tests").asInt()).isEqualTo(3);
         assertThat(plan.path("cases").asInt()).isEqualTo(3);
+        assertThat(plan.path("unnumbered").asInt()).isEqualTo(1);
 
         Path results = Files.writeString(tmp.resolve("results.ndjson"), HEADER + testCase("acme::one")
-                + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"acme::one\",\"outcome\":\"PASS\"}\n");
+                + "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"ACME-TC-UNIT-0001\",\"outcome\":\"PASS\"}\n");
         Outcome refused = run(cli, new RecordingOutput(), "tests-sync", "plan", results.toString());
         assertThat(refused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(refused.refusal().orElseThrow().getCause()).isInstanceOf(IngestFormatException.class);
-        assertThat(refused.refusal().orElseThrow().arguments()).endsWith("a line of a manifest is a result, not a test case",
-                "3");
+        assertThat(refused.refusal().orElseThrow().arguments()).endsWith("a line of a manifest is a result, not a test", "3");
         Outcome missing = run(cli, new RecordingOutput(), "tests-sync", "plan", tmp.resolve("missing.ndjson").toString());
         assertThat(missing.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(missing.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
+        assertThat(missing.refusal().orElseThrow().arguments()).hasSize(3).endsWith("the file cannot be read", "0")
+                .first(STRING).endsWith("missing.ndjson");
         Path empty = Files.writeString(tmp.resolve("empty.ndjson"), HEADER);
-        assertThat(run(cli, new RecordingOutput(), "tests-sync", "plan", empty.toString()).code())
-                .contains(ErrorCode.TESTS_FILE_INVALID);
-        Path v1Manifest = Files.writeString(tmp.resolve("v1.ndjson"), """
-                {"format_version":1,"kind":"header","tool":"old"}
-                {"format_version":1,"kind":"case","key":"acme::one","name":"one"}
+        Outcome emptyRefused = run(cli, new RecordingOutput(), "tests-sync", "plan", empty.toString());
+        assertThat(emptyRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(emptyRefused.refusal().orElseThrow().arguments()).hasSize(3)
+                .endsWith("there is no test", "0");
+        Path v2Manifest = Files.writeString(tmp.resolve("v2.ndjson"), """
+                {"format_version":2,"kind":"header","tool":"old"}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"acme::one","title":"one","purpose":"one"}
                 """);
-        Outcome v1Refused = run(cli, new RecordingOutput(), "tests-sync", "plan", v1Manifest.toString());
-        assertThat(v1Refused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
-        assertThat(v1Refused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
+        Outcome v2Refused = run(cli, new RecordingOutput(), "tests-sync", "plan", v2Manifest.toString());
+        assertThat(v2Refused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(v2Refused.refusal().orElseThrow().arguments().get(1)).contains("update both to 18.0.0");
+        assertThat(v2Refused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
                 ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.UNKNOWN_FORMAT_VERSION));
         Path xml = Files.writeString(tmp.resolve("TEST-acme.xml"), "<testsuite name=\"acme\"/>");
         Outcome xmlRefused = run(cli, new RecordingOutput(), "tests-sync", "plan", xml.toString());
@@ -123,6 +140,36 @@ class TestsSyncCommandTest {
                 .isEqualTo(ExitStatus.USAGE.code());
     }
 
+    @Test
+    @DisplayName("tests-sync plan and TestFileSet.readPlain size regular files from the opened channel and reject directory or link leaves")
+    void readPlainUsesChannelSizeAndRejectsNonRegularLeaves(Cli cli) throws Exception {
+        Path dir = Files.createDirectory(tmp.resolve("leaf-dir"));
+        Path outside = Files.createDirectories(tmp.resolve("outside-leaf"));
+        Files.writeString(outside.resolve("cases.ndjson"), HEADER + testCase("acme::one"), StandardCharsets.UTF_8);
+        Path link = tmp.resolve("leaf-link");
+        org.veridger.testing.DirectoryLinks.createDirectoryLink(link, outside);
+
+        assertThatThrownBy(() -> TestFileSet.readPlain(dir, _ -> { }))
+                .isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> TestFileSet.readPlain(link, _ -> { }))
+                .isInstanceOf(IOException.class);
+
+        for (Path leaf : List.of(dir, link)) {
+            Outcome plan = run(cli, new RecordingOutput(), "tests-sync", "plan", leaf.toString());
+            assertThat(plan.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+            assertThat(plan.refusal().orElseThrow().arguments())
+                    .containsExactly(leaf.toString(), "the file cannot be read", "0");
+            assertThat(plan.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
+        }
+
+        byte[] payload = (HEADER + testCase("acme::channel")).getBytes(StandardCharsets.UTF_8);
+        Path regular = Files.write(tmp.resolve("channel.ndjson"), payload);
+        long[] readBytes = {0};
+        TestFileSet.readPlain(regular, opened -> readBytes[0] = opened.content().readAllBytes().length);
+        assertThat(readBytes[0]).isEqualTo(payload.length);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9323")
     @Test
     @DisplayName("TCM-CLI-08 tests-sync send sends the manifest with the ticket of the saved answer of ledger_test_sync alone and prints the ingest id to sync from; a manifest that is not the declared one is refused before a byte is sent; no output holds the ticket")
     void sendUsesTheTicketAlone(Cli cli) throws Exception {

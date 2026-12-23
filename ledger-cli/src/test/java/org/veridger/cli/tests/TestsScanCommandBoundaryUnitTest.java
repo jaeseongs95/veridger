@@ -7,147 +7,250 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
-import org.veridger.application.tests.ingest.TestRecord;
+import org.veridger.adapter.junit5.TestEntry;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.cli.CliException;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.ErrorCode;
-import org.veridger.cli.FailureException;
-import org.veridger.cli.UsageException;
 import org.veridger.cli.attachment.CiUploadClient;
 import org.veridger.cli.support.RecordingOutput;
-import org.veridger.domain.value.TestCaseKey;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+/** The options, the files and the limits of tests-scan on plain values, without the wiring of the command line tool. */
+@VeridgerKind("UNIT")
+@Isolated("reads the log of the command")
 class TestsScanCommandBoundaryUnitTest {
+
+    private static final String ALPHA = "package demo; @VeridgerKind(\"UNIT\") class AlphaTest { @Test void a() {} }\n";
+    private static final String BETA = "package demo; @VeridgerKind(\"UNIT\") class BetaTest { @Test void b() {} }\n";
 
     @TempDir
     Path tmp;
 
-    @Test
-    @DisplayName("TestsScanCommand validates OIDC token paths, output targets, drive-relative paths, reserved names, and target collisions")
-    void validatesPathSafetyAndWriteCollisions() throws IOException {
-        Path existingFile = tmp.resolve("exists.ndjson");
-        Files.writeString(existingFile, "x", StandardCharsets.UTF_8);
-        Path dirPath = tmp.resolve("subdir");
-        Files.createDirectories(dirPath);
+    private final CiUploadClient ciClient = mock(CiUploadClient.class);
+    private final RecordingOutput output = new RecordingOutput();
+    private final JsonMapper json = JsonMapper.builder().build();
 
-        assertThatThrownBy(() -> TestsScanCommand.checkedOidcTokenFile(dirPath.toString()))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
-        assertThatThrownBy(() -> TestsScanCommand.checkedOidcTokenFile("   "))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
-        assertThatThrownBy(() -> TestsScanCommand.checkedOidcTokenFile("bad\0path"))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
-        assertThatThrownBy(() -> TestsScanCommand.checkedOidcTokenFile("\\\\server\\share\\tok"))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
-        assertThatThrownBy(() -> TestsScanCommand.checkedOidcTokenFile("//server/share/tok"))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
-        assertThatThrownBy(() -> TestsScanCommand.checkedOidcTokenFile("C:relative.tok"))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
-        assertThatThrownBy(() -> TestsScanCommand.checkedOidcTokenFile(tmp.resolve("CON.txt").toString()))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
-        assertThat(TestsScanCommand.checkedOidcTokenFile(tmp.resolve("missing-dir/tok.jwt").toString()))
-                .endsWithRaw(Path.of("missing-dir", "tok.jwt"));
+    private static CliMessages messages() {
+        CliMessages messages = mock(CliMessages.class);
+        when(messages.get(anyString())).thenAnswer(call -> call.getArgument(0));
+        return messages;
+    }
 
-        assertThatThrownBy(() -> TestsScanCommand.checkedOutTarget(existingFile.toString()))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
-        assertThatThrownBy(() -> TestsScanCommand.checkedOutTarget(tmp.resolve("no-such-dir/out.ndjson").toString()))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
-        assertThatThrownBy(() -> TestsScanCommand.checkedOutTarget(tmp.resolve("exists.ndjson/child").toString()))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
+    private TestsScanCommand command(int maxFiles, int maxTests) {
+        return new TestsScanCommand(ciClient, json, output, messages(), maxFiles, maxTests);
+    }
 
-        TestRecord.CaseLine sample = new TestRecord.CaseLine("UNIT", TestCaseKey.of("pkg.A.t1", "test_ref"),
-                "Title", "Purpose", null, null, null, null, "junit5", "A.java", List.of(), false, 2L);
-        assertThatThrownBy(() -> TestsScanCommand.writeManifest(existingFile, List.of(sample)))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
-        assertThatThrownBy(() -> TestsScanCommand.writeManifest(tmp.resolve("nonexistent/out.ndjson"), List.of(sample)))
-                .isInstanceOfSatisfying(FailureException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_FAILED));
+    private Path write(String path, String text) throws IOException {
+        Path file = tmp.resolve(path);
+        Files.createDirectories(file.getParent());
+        return Files.writeString(file, text, StandardCharsets.UTF_8);
+    }
+
+    private static void assertRefused(ErrorCode code, ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(CliException.class, refused -> assertThat(refused.code()).isEqualTo(code));
     }
 
     @Test
-    @DisplayName("TestsScanCommand enforces maxFiles/maxCases caps, merges duplicate keys, and wraps CI upload IOExceptions")
-    void enforcesCapsMergesDuplicatesAndWrapsCiIoErrors() throws IOException {
-        Path repo = tmp.resolve("repo");
-        Files.createDirectories(repo);
-        Files.writeString(repo.resolve(org.veridger.adapter.junit5.TestKindMap.FILE_NAME), "** = UNIT\n",
-                StandardCharsets.UTF_8);
-        Path f1 = repo.resolve("AlphaTest.java");
-        Path f2 = repo.resolve("BetaTest.java");
-        Files.writeString(f1, """
-                package demo;
-                import org.junit.jupiter.api.Tag;
-                import org.junit.jupiter.api.Test;
-                class DupTest {
-                    @Tag("fast")
-                    @Test void same() {}
-                }
-                """, StandardCharsets.UTF_8);
-        Files.writeString(f2, """
-                package demo;
-                import org.junit.jupiter.api.Disabled;
-                import org.junit.jupiter.api.Tag;
-                import org.junit.jupiter.api.Test;
-                class DupTest {
-                    @Disabled
-                    @Tag("slow")
-                    @Test void same() {}
-                }
-                """, StandardCharsets.UTF_8);
+    @DisplayName("a token file and an output are refused where no plain file can be: a folder, an unsafe path, an existing name")
+    void pathsOfTheTokenAndTheOutput() throws IOException {
+        Path existing = write("exists.ndjson", "x");
+        Path folder = Files.createDirectories(tmp.resolve("folder"));
+        for (String refused : List.of(folder.toString(), "   ", "bad\0path", "\\\\server\\share\\tok", "//server/share/tok",
+                "C:relative.tok", tmp.resolve("CON.txt").toString())) {
+            assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> TestsScanCommand.checkedOidcTokenFile(refused));
+        }
+        assertThat(TestsScanCommand.checkedOidcTokenFile(tmp.resolve("missing-dir/tok.jwt").toString()))
+                .endsWithRaw(Path.of("missing-dir", "tok.jwt"));
+        for (Path refused : List.of(existing, tmp.resolve("no-such-dir/out.ndjson"), existing.resolve("child"))) {
+            assertRefused(ErrorCode.TESTS_OUT_INVALID, () -> TestsScanCommand.checkedOutTarget(refused.toString()));
+        }
 
-        CiUploadClient ciClient = mock(CiUploadClient.class);
-        when(ciClient.upload(any())).thenReturn("{\"status\":\"ok\"}");
-        CliMessages msgs = mock(CliMessages.class);
-        when(msgs.get(anyString())).thenAnswer(inv -> inv.getArgument(0));
-        JsonMapper mapper = JsonMapper.builder().build();
-        RecordingOutput out = new RecordingOutput();
+        List<TestEntry> tests = List.of(new TestEntry("demo.A.t()", "UNIT", List.of(), "junit5", "A.java", false));
+        assertRefused(ErrorCode.TESTS_OUT_INVALID, () -> TestsScanCommand.writeManifest(existing, "junit5", tests));
+        assertRefused(ErrorCode.TESTS_OUT_FAILED,
+                () -> TestsScanCommand.writeManifest(tmp.resolve("nonexistent/out.ndjson"), "junit5", tests));
+    }
 
-        // Duplicate key merges tags and upgrades disabled=true, then uploads via temp file and cleans up
-        TestsScanCommand cmd = new TestsScanCommand(ciClient, mapper, out, msgs, 10, 10);
-        DefaultApplicationArguments ciArgs = new DefaultApplicationArguments(
-                "--root=" + repo, "--ci", "--project=p1", "--milestone=1.0", "--url=https://example.test",
-                "--operation-key=scan-run-1");
-        cmd.run(List.of(repo.toString()), ciArgs);
-        assertThat(out.info()).contains("\"status\":\"ok\"");
+    @Test
+    @DisplayName("more files or more tests than the limits are refused, the files of all folders and operands counted together")
+    void limits() throws IOException {
+        write("repo/AlphaTest.java", ALPHA);
+        write("repo/sub/BetaTest.java", BETA);
+        String repo = tmp.resolve("repo").toString();
+        DefaultApplicationArguments root = new DefaultApplicationArguments("--root=" + repo);
 
-        // maxFiles cap refuses when more files than allowed exist
-        TestsScanCommand fileCapCmd = new TestsScanCommand(ciClient, mapper, out, msgs, 1, 10);
-        DefaultApplicationArguments rootArgs = new DefaultApplicationArguments("--root=" + repo);
-        assertThatThrownBy(() -> fileCapCmd.run(List.of(repo.toString()), rootArgs))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_TOO_MANY_FILES));
+        assertRefused(ErrorCode.TESTS_TOO_MANY_FILES, () -> command(1, 10).run(List.of(repo), root));
+        assertRefused(ErrorCode.TESTS_TOO_MANY_FILES, () -> command(1, 10).run(
+                List.of(repo + "/sub", repo + "/AlphaTest.java"), root));
+        assertThatThrownBy(() -> command(10, 1).run(List.of(repo), root))
+                .isInstanceOfSatisfying(CliException.class, refused -> {
+                    assertThat(refused.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID);
+                    assertThat(refused.arguments()).contains("tests.problem.TOO_MANY_CASES");
+                });
+        command(2, 2).run(List.of(repo), root);
+        assertThat(json.readTree(output.info()).path("tests").asInt()).isEqualTo(2);
+    }
 
-        // maxCases cap refuses when more cases than allowed exist
-        Files.writeString(f2, """
-                package demo;
-                import org.junit.jupiter.api.Test;
-                class OtherTest {
-                    @Test void second() {}
-                }
-                """, StandardCharsets.UTF_8);
-        TestsScanCommand caseCapCmd = new TestsScanCommand(ciClient, mapper, out, msgs, 10, 1);
-        assertThatThrownBy(() -> caseCapCmd.run(List.of(repo.toString()), rootArgs))
-                .isInstanceOfSatisfying(FailureException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID));
+    @Test
+    @DisplayName("--ci sends the manifest of the scan, with the token file whether it is there already or not, and leaves no file")
+    void ciUpload() throws IOException {
+        Path source = write("repo/AlphaTest.java", ALPHA);
+        Path token = write("oidc.jwt", "header.payload.sig");
+        when(ciClient.upload(any())).thenReturn("{\"ok\":true}");
+
+        for (Path tokenFile : List.of(token, tmp.resolve("future.jwt"))) {
+            command(10, 10).run(List.of(source.toString()), new DefaultApplicationArguments("--root=" + tmp, "--ci", "--project=P",
+                    "--oidc", "--oidc-token-file=" + tokenFile, "--url=https://example.test",
+                    "--operation-key=scan-" + tokenFile.getFileName()));
+        }
+
+        ArgumentCaptor<CiUploadClient.Request> requests = ArgumentCaptor.forClass(CiUploadClient.Request.class);
+        verify(ciClient, times(2)).upload(requests.capture());
+        assertThat(requests.getAllValues()).allSatisfy(request -> {
+            assertThat(request.format()).isEqualTo("MANIFEST_NDJSON");
+            assertThat(request.sync()).isTrue();
+            assertThat(request.file()).doesNotExist();
+        }).extracting(CiUploadClient.Request::operationKey).containsExactly("scan-oidc.jwt", "scan-future.jwt");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"--exclude=   ", "--lang=,,,", "--lang=rust", "--unnumbered --out=x.ndjson", "--unnumbered=yes",
+            "--unnumbered --ci --project=P --operation-key=k", "--ci --project=P --milestone=1.0 --milestone-id=id --operation-key=k",
+            "--ci --project=P --oidc-token-file=t.jwt --operation-key=k", "--project=P"})
+    @DisplayName("options that are wrong or do not go together are refused before a file is read")
+    void optionsThatAreRefused(String options) {
+        assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> command(10, 10).run(List.of(tmp.toString()),
+                new DefaultApplicationArguments(options.split("(?<=\\S) (?=--)"))));
+    }
+
+    @Test
+    @DisplayName("--lang and --exclude filter the files of folders and named files alike; nothing left is an error")
+    void filters() throws IOException {
+        Path java = write("repo/AlphaTest.java", ALPHA);
+        write("repo/sub/BetaTest.java", BETA);
+        String repo = tmp.resolve("repo").toString();
+
+        command(10, 10).run(List.of(repo), new DefaultApplicationArguments("--root=" + repo, "--exclude=sub"));
+        assertThat(json.readTree(output.info()).path("firstTests")).extracting(JsonNode::asString)
+                .containsExactly("demo.AlphaTest.a()");
+        assertRefused(ErrorCode.TESTS_NO_FILES, () -> command(10, 10).run(List.of(java.toString()),
+                new DefaultApplicationArguments("--root=" + repo, "--lang=js,python")));
+        Path otherRoot = Files.createDirectories(tmp.resolve("other-root"));
+        assertRefused(ErrorCode.TESTS_NO_FILES, () -> command(10, 10).run(List.of(java.toString()),
+                new DefaultApplicationArguments("--root=" + otherRoot, "--exclude=AlphaTest.java")));
+        for (String unsafe : List.of("   //server/share/A.java", "   C:rel.java", "   ")) {
+            assertRefused(ErrorCode.TESTS_NO_FILES, () -> command(10, 10).run(List.of(unsafe),
+                    new DefaultApplicationArguments("--root=" + repo)));
+        }
+    }
+
+    @Test
+    @DisplayName("--lang takes the usual names of each language in any letter case")
+    void languages() {
+        assertThat(List.of("java", " JAVA ")).allMatch(name -> SourceScanLanguage.parse(name) == SourceScanLanguage.JAVA);
+        assertThat(List.of("js", "ts", "javascript", "TypeScript", "node"))
+                .allMatch(name -> SourceScanLanguage.parse(name) == SourceScanLanguage.JS);
+        assertThat(List.of("py", "python")).allMatch(name -> SourceScanLanguage.parse(name) == SourceScanLanguage.PYTHON);
+        assertThat(List.of("rust", "", "  ")).allMatch(name -> SourceScanLanguage.parse(name) == null);
+    }
+
+    @Test
+    @DisplayName("a walk holds one open folder at a time however deep the tree is: a folder's listing is closed before its subfolders are entered")
+    void theWalkHoldsOneFolderOpenAtATime() throws IOException {
+        StringBuilder folder = new StringBuilder("deep");
+        for (int depth = 0; depth < 6; depth++) {
+            folder.append("/level").append(depth);
+            write(folder + "/Level" + depth + "Test.java",
+                    "@VeridgerKind(\"UNIT\") class Level" + depth + "Test { @org.junit.jupiter.api.Test void t() {} }\n");
+        }
+        AtomicInteger open = new AtomicInteger();
+        AtomicInteger mostOpen = new AtomicInteger();
+        SourceFiles.DirectoryLister counting = dir -> {
+            mostOpen.accumulateAndGet(open.incrementAndGet(), Math::max);
+            try (Stream<Path> listing = Files.list(dir)) {
+                return listing.toList().stream().onClose(open::decrementAndGet);
+            }
+        };
+        TestsScanCommand command = new TestsScanCommand(ciClient, json, output, messages(), 100, 100,
+                new LanguageDiscovery(Duration.ofMinutes(1)), counting);
+
+        command.run(List.of(tmp.resolve("deep").toString()), new DefaultApplicationArguments("--root=" + tmp));
+
+        assertThat(output.info()).contains("\"tests\":6");
+        assertThat(mostOpen).hasValue(1);
+        assertThat(open).hasValue(0);
+    }
+
+    /** What the logger of {@code type} writes while {@code work} runs. */
+    private static List<ILoggingEvent> logOf(Class<?> type, Runnable work) {
+        Logger logger = (Logger) LoggerFactory.getLogger(type);
+        ListAppender<ILoggingEvent> events = new ListAppender<>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            work.run();
+        } finally {
+            logger.detachAppender(events);
+        }
+        return events.list;
+    }
+
+    private static void assertWarned(List<ILoggingEvent> events, Path path, Class<? extends Exception> cause) {
+        assertThat(events).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getFormattedMessage()).contains(path.toString());
+            assertThat(event.getThrowableProxy()).isNotNull();
+            assertThat(event.getThrowableProxy().getClassName()).isEqualTo(cause.getName());
+        });
+    }
+
+    @Test
+    @DisplayName("a temporary scan file that cannot be deleted is logged as a warning with the failure, not dropped")
+    void aFileThatCannotBeDeletedIsLoggedWithItsFailure() throws IOException {
+        Path held = write("not-empty/inside.txt", "x").getParent();
+
+        assertWarned(logOf(TestsScanCommand.class, () -> TestsScanCommand.deleteQuietly(held)), held,
+                DirectoryNotEmptyException.class);
+        assertThat(held).isDirectory();
+        assertThat(logOf(TestsScanCommand.class, () -> TestsScanCommand.deleteQuietly(null))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a discoverer work folder that cannot be deleted is logged as a warning with the failure, not swallowed")
+    void aDiscovererWorkFolderThatCannotBeDeletedIsLoggedWithItsFailure() {
+        Path missing = tmp.resolve("definitely-does-not-exist");
+
+        assertWarned(logOf(LanguageDiscovery.class, () -> LanguageDiscovery.deleteQuietly(missing)), missing,
+                NoSuchFileException.class);
     }
 }

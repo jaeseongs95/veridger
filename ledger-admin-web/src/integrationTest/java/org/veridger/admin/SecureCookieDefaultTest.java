@@ -17,11 +17,14 @@ import org.springframework.context.annotation.Import;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
 import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-056 (security audit): with the default settings the session cookie is {@code Secure}. This context does not carry
  * the property that the other real-server tests use to talk plain HTTP.
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
@@ -34,6 +37,7 @@ class SecureCookieDefaultTest {
     @LocalServerPort
     private int port;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7870")
     @Test
     @DisplayName("ADM-056: by default the session cookie is Secure, HttpOnly and SameSite=Strict, also on a plain HTTP request")
     void adm056_theCookieIsSecureByDefault() {

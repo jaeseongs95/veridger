@@ -5,7 +5,7 @@ package org.veridger.admin.update;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
-import java.io.Writer;
+import java.io.StringWriter;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.CodingErrorAction;
@@ -14,7 +14,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
@@ -27,12 +26,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.veridger.admin.app.LedgerAdminProperties;
+import org.veridger.files.NewFile;
+import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 
 /**
  * File-backed {@link UpdateQueue} inside the admin web's writable settings directory ({@code ledger.admin.update.directory}).
  * Refuses symbolic links and reparse points (including directory junctions) at every ancestor and child segment, verifies
- * canonical resolution via {@link Path#toRealPath}, and writes {@code request.properties} atomically via temporary rename so
- * the external host updater never observes a half-written request.
+ * canonical resolution via {@link Path#toRealPath}, and writes every file through {@link PinnedDirectory}: one handle writes a
+ * new file and gives it its name when it is complete, so the external host updater never observes a half-written request.
  */
 @Component
 public final class FileUpdateQueue implements UpdateQueue {
@@ -43,6 +45,8 @@ public final class FileUpdateQueue implements UpdateQueue {
     private static final String STAGED_DIR = "staged";
     private static final String SHA256SUMS = "SHA256SUMS";
     private static final long MAX_STATE_FILE_BYTES = 64L * 1024L;
+    /** The host updater may run as another account: a file has the mode that the umask of this process leaves. */
+    private static final NewFile READABLE = NewFile.of(NewFileMode.WORLD_READABLE_AS_MASKED);
 
     private final Path directory;
 
@@ -126,28 +130,29 @@ public final class FileUpdateQueue implements UpdateQueue {
         Files.createDirectories(staged);
         Path realStaged = requirePlainChildDirectory(realDirectory, staged, "staged");
 
-        for (Map.Entry<String, Path> entry : verifiedJars.entrySet()) {
-            Path destination = staged.resolve(entry.getKey()).normalize();
-            if (!Objects.equals(destination.getParent(), staged)) {
-                throw new IOException("staged artifact path escaped staging directory");
+        try (PinnedDirectory updateFolder = PinnedDirectory.open(realDirectory);
+                PinnedDirectory stagedFolder = updateFolder.openDirectory(STAGED_DIR)) {
+            for (Map.Entry<String, Path> entry : verifiedJars.entrySet()) {
+                Path destination = staged.resolve(entry.getKey()).normalize();
+                if (!Objects.equals(destination.getParent(), staged)) {
+                    throw new IOException("staged artifact path escaped staging directory");
+                }
+                stagedFolder.writeAtomic(entry.getKey(), READABLE, out -> Files.copy(entry.getValue(), out));
+                if (!Objects.equals(destination.toRealPath(), realStaged.resolve(destination.getFileName()))) {
+                    throw new IOException("staged artifact resolved outside staging directory");
+                }
             }
-            rejectLinkOrReparse(destination);
-            Path jarTmp = staged.resolve(entry.getKey() + ".tmp");
-            rejectLinkOrReparse(jarTmp);
-            Files.copy(entry.getValue(), jarTmp, StandardCopyOption.REPLACE_EXISTING);
-            Files.move(jarTmp, destination, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            if (!Objects.equals(destination.toRealPath(), realStaged.resolve(destination.getFileName()))) {
-                throw new IOException("staged artifact resolved outside staging directory");
-            }
+            stagedFolder.writeAtomic(SHA256SUMS, READABLE,
+                    out -> out.write(sha256SumsContent.getBytes(StandardCharsets.UTF_8)));
+            // a request that another process made meanwhile is kept, and this one fails
+            byte[] request = requestOf(release, sha256ByName, requestedBy, requestedAt);
+            updateFolder.writeAtomic(REQUEST_FILE, READABLE.over(NewFile.Existing.NOTHING), out -> out.write(request));
         }
+    }
 
-        Path sumsTarget = staged.resolve(SHA256SUMS);
-        rejectLinkOrReparse(sumsTarget);
-        Path sumsTmp = staged.resolve(SHA256SUMS + ".tmp");
-        rejectLinkOrReparse(sumsTmp);
-        writeUtf8NoFollow(sumsTmp, sha256SumsContent);
-        Files.move(sumsTmp, sumsTarget, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-
+    /** The content of {@code request.properties}. */
+    private static byte[] requestOf(ReleaseInfo release, Map<String, String> sha256ByName, String requestedBy,
+            Instant requestedAt) throws IOException {
         Properties request = new Properties();
         request.setProperty("targetVersion", release.version().text());
         request.setProperty("tagName", release.tagName());
@@ -156,15 +161,9 @@ public final class FileUpdateQueue implements UpdateQueue {
         for (Map.Entry<String, String> entry : sha256ByName.entrySet()) {
             request.setProperty("sha256." + entry.getKey(), entry.getValue());
         }
-
-        Path requestTmp = directory.resolve(REQUEST_FILE + ".tmp");
-        rejectLinkOrReparse(requestTmp);
-        try (Writer writer = Files.newBufferedWriter(requestTmp, StandardCharsets.UTF_8,
-                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE,
-                LinkOption.NOFOLLOW_LINKS)) {
-            request.store(writer, "Veridger staged update request");
-        }
-        Files.move(requestTmp, requestTarget, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        StringWriter text = new StringWriter();
+        request.store(text, "Veridger staged update request");
+        return text.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     private Path ensurePlainUpdateDirectory() throws IOException {
@@ -282,12 +281,6 @@ public final class FileUpdateQueue implements UpdateQueue {
         if (isLinkOrReparse(path)) {
             throw new IOException("refusing symbolic link or reparse point in update directory: " + path.getFileName());
         }
-    }
-
-    private static void writeUtf8NoFollow(Path file, String text) throws IOException {
-        // Files.writeString writes every byte (UTF-8); NOFOLLOW_LINKS is an open option of it as well
-        Files.writeString(file, text, StandardOpenOption.CREATE,
-                StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
     }
 
     /**

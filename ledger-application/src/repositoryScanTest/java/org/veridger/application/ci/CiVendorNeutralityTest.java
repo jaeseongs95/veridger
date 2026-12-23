@@ -14,11 +14,14 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Verifies CI credential and OIDC policy code and database schema contain zero CI vendor names or vendor-specific
  * claim names: every policy evaluates only standard OIDC claims and generic owner-defined claim rules.
  */
+@VeridgerKind("UNIT")
 class CiVendorNeutralityTest {
 
     private static final List<String> BANNED_WORDS = List.of(
@@ -38,6 +41,7 @@ class CiVendorNeutralityTest {
             String.join("", "environment", "_protected"),
             String.join("", "pipeline", "_source"));
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1078")
     @Test
     @DisplayName("CI auth package and V50 schema migration contain no CI vendor names or vendor-specific claim names")
     void ciCodeAndSchemaAreStrictlyVendorNeutral() throws IOException {

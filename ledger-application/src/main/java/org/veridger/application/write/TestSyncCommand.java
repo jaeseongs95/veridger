@@ -3,48 +3,55 @@
 package org.veridger.application.write;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
- * Syncs automated test cases into a project's catalog and optionally links them to one or more active milestones.
- * Milestones are optional: omitting them updates only the project catalog without modifying any milestone links;
- * specifying milestones links synced cases while preserving other milestones' links, and unlinks omitted cases from the
- * specified milestone(s) only when {@code unlinkMissing} is explicitly {@code true} (blocked for CI OIDC callers).
+ * Tells the ledger which tests a suite holds and which cases each of them checks: the links of the suite are replaced by this
+ * list, and those of other suites stay. The cases are those that the numbers on the tests name; a sync makes, changes and
+ * retires none. With milestones, the cases found in the code are linked to them, and none is taken out.
+ *
+ * <p>The tests come inline with their {@code suite}, or in a file whose header names the suite.
  */
-public record TestSyncCommand(String operationKey, String projectId, String milestoneId, String milestone,
-        List<String> milestoneIds, List<String> milestones, Boolean unlinkMissing, List<CaseInput> cases,
-        List<RenameInput> renames, TestResultsCommand.UploadInput upload, String ingestId, String sourceRef,
-        String reason, List<CaseInput> fileCases) implements WriteCommand {
+public record TestSyncCommand(String operationKey, String projectId, @Nullable String milestoneId,
+        @Nullable String milestone, @Nullable List<String> milestoneIds, @Nullable List<String> milestones,
+        @Nullable String suite, @Nullable List<@Nullable TestInput> tests, TestResultsCommand.@Nullable UploadInput upload,
+        @Nullable String ingestId, @Nullable String sourceRef, String reason, @Nullable FileTests file)
+        implements WriteCommand {
 
     /** Inline sync without file upload. */
-    public TestSyncCommand(String operationKey, String projectId, String milestoneId, String milestone,
-            List<String> milestoneIds, List<String> milestones, Boolean unlinkMissing, List<CaseInput> cases,
-            List<RenameInput> renames, String sourceRef, String reason) {
-        this(operationKey, projectId, milestoneId, milestone, milestoneIds, milestones, unlinkMissing, cases, renames,
-                null, null, sourceRef, reason, null);
+    public TestSyncCommand(String operationKey, String projectId, @Nullable String milestoneId,
+            @Nullable String milestone, @Nullable List<String> milestoneIds, @Nullable List<String> milestones,
+            @Nullable String suite, @Nullable List<@Nullable TestInput> tests, @Nullable String sourceRef, String reason) {
+        this(operationKey, projectId, milestoneId, milestone, milestoneIds, milestones, suite, tests, null, null, sourceRef,
+                reason, null);
     }
 
     /** Caller-supplied inline, staged upload, or ingest sync. */
-    public TestSyncCommand(String operationKey, String projectId, String milestoneId, String milestone,
-            List<String> milestoneIds, List<String> milestones, Boolean unlinkMissing, List<CaseInput> cases,
-            List<RenameInput> renames, TestResultsCommand.UploadInput upload, String ingestId, String sourceRef,
+    public TestSyncCommand(String operationKey, String projectId, @Nullable String milestoneId,
+            @Nullable String milestone, @Nullable List<String> milestoneIds, @Nullable List<String> milestones,
+            @Nullable String suite, @Nullable List<@Nullable TestInput> tests,
+            TestResultsCommand.@Nullable UploadInput upload, @Nullable String ingestId, @Nullable String sourceRef,
             String reason) {
-        this(operationKey, projectId, milestoneId, milestone, milestoneIds, milestones, unlinkMissing, cases, renames,
-                upload, ingestId, sourceRef, reason, null);
+        this(operationKey, projectId, milestoneId, milestone, milestoneIds, milestones, suite, tests, upload, ingestId,
+                sourceRef, reason, null);
     }
 
-    /** The same call with the cases read from the file of {@code ingestId}. */
-    TestSyncCommand withFileCases(List<CaseInput> read) {
-        return new TestSyncCommand(operationKey, projectId, milestoneId, milestone, milestoneIds, milestones,
-                unlinkMissing, cases, renames, upload, ingestId, sourceRef, reason, List.copyOf(read));
+    /** The same call with the tests read from the file of {@code ingestId}. */
+    TestSyncCommand withFile(FileTests read) {
+        return new TestSyncCommand(operationKey, projectId, milestoneId, milestone, milestoneIds, milestones, suite, tests,
+                upload, ingestId, sourceRef, reason, read);
     }
 
-    /** One automated case of the v2 manifest. */
-    public record CaseInput(String kind, String testRef, String title, String purpose, String preconditions,
-            String steps, String expectedResult, String priority, String framework, String path, List<String> tags,
-            Boolean disabled) {
+    /** One test method: its name, the kind its class declares, and the numbers of the cases it checks (none is allowed). */
+    public record TestInput(@Nullable String name, @Nullable String caseKind, @Nullable List<@Nullable String> caseIds,
+            @Nullable String framework, @Nullable String path, @Nullable Boolean disabled) {
     }
 
-    /** A rename: the case that had {@code from} is now the case with {@code to}. */
-    public record RenameInput(String from, String to) {
+    /** The suite and the tests of a manifest file. */
+    record FileTests(String suite, List<TestInput> tests) {
+
+        FileTests {
+            tests = List.copyOf(tests);
+        }
     }
 }

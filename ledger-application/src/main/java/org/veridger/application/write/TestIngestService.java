@@ -4,6 +4,7 @@ package org.veridger.application.write;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.tests.ingest.IngestFormatException;
@@ -33,7 +34,7 @@ import org.springframework.stereotype.Component;
  * of its own, and the run is sealed. A short transaction of {@link TestResultsOperation} then publishes it. A file that cannot be
  * read publishes nothing: the run is FAILED_IMPORT and the file FAILED with the problem and its line, never with its content.
  *
- * It opens no transaction: each database step is one of {@link TestIngestSteps}.
+ * <p>It opens no transaction: each database step is one of {@link TestIngestSteps}.
  *
  * <p>Calling it again goes on where it stopped: a shard that is written already is not written again, a sealed run is only
  * published, and a published run answers the same.
@@ -56,7 +57,7 @@ public class TestIngestService {
     }
 
     /** Reads the file of {@code command.ingestId()} into its run if it was not read yet, then publishes the run. */
-    public TestResultsResult publish(String actor, TestResultsCommand command) {
+    public TestResultsResult publish(@Nullable String actor, TestResultsCommand command) {
         if (command.ingestId() == null || command.results() != null || command.upload() != null) {
             throw ValidationException.invalid("ingest_id", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "results, upload",
                     "ingest_id");
@@ -83,7 +84,7 @@ public class TestIngestService {
     }
 
     /** Reads the file and resolves its cases; a file that is refused fails its run and is reported with its problem. */
-    private List<TestRunRepository.Result> read(Start start) {
+    private List<TestRunRepository.CaseResult> read(Start start) {
         try {
             return steps.resolve(start.run(), parse(start.file()));
         } catch (IngestFormatException refused) {
@@ -101,6 +102,7 @@ public class TestIngestService {
                     throw new IngestFormatException(IngestProblem.WRONG_FORMAT, 1);
                 }
                 XmlCaseMerger merger = new XmlCaseMerger();
+                merger.startFile();
                 JUnitXmlReader.read(opened.content(), merger::add);
                 lines.addAll(merger.results());
             } else {
@@ -110,9 +112,9 @@ public class TestIngestService {
                 TestNdjsonReader.read(opened.content(), found -> {
                     switch (found) {
                         case TestRecord.ResultLine result -> lines.add(result);
-                        case TestRecord.CaseLine c -> throw new IngestFormatException(IngestProblem.NOT_RESULTS, c.line());
-                        case TestRecord.Header h -> {
-                            // the header names the tool that wrote the file; it holds nothing to keep
+                        case TestRecord.TestLine t -> throw new IngestFormatException(IngestProblem.NOT_RESULTS, t.line());
+                        case TestRecord.Header _ -> {
+                            // the reader put the variant of the header into the parts; the rest is not kept
                         }
                     }
                 });
@@ -129,17 +131,14 @@ public class TestIngestService {
      * that an earlier call wrote another way (another size of a shard, another reader) are never deleted, so the run is given up
      * and the call refused, and a new run key starts again.
      */
-    private void write(Start start, List<TestRunRepository.Result> results) {
+    private void write(Start start, List<TestRunRepository.CaseResult> results) {
         int size = limits.shardRows();
         int count = (results.size() + size - 1) / size;
-        List<List<TestRunRepository.Result>> shards = new ArrayList<>(count);
+        List<List<TestRunRepository.CaseResult>> shards = new ArrayList<>(count);
         List<TestRunRepository.Shard> planned = new ArrayList<>(count);
         for (int no = 1; no <= count; no++) {
-            List<TestRunRepository.Result> shard = new ArrayList<>(size);
-            for (TestRunRepository.Result r : results.subList((no - 1) * size, Math.min(no * size, results.size()))) {
-                shard.add(new TestRunRepository.Result(r.caseId(), no, r.outcome(), r.flaky(), r.attempts(), r.durationMs(),
-                        r.message()));
-            }
+            List<TestRunRepository.CaseResult> shard = List.copyOf(
+                    results.subList((no - 1) * size, Math.min(no * size, results.size())));
             shards.add(shard);
             planned.add(new TestRunRepository.Shard(no, TestResultRows.shardDigest(shard), shard.size()));
         }

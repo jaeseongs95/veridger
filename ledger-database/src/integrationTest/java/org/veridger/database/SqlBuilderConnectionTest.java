@@ -13,6 +13,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -24,23 +25,26 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.driver.DatabaseProductName;
 import org.veridger.database.repository.SqlBuilder;
-import org.veridger.database.repository.SqlBuilder.Database;
 import org.veridger.testing.database.TestDatabase;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * SQB-009 .. SQB-011: {@link SqlBuilder} on the PostgreSQL of the test PC (the shared pool of the test database support, which is
+ * SQB-009 to SQB-011: {@link SqlBuilder} on the PostgreSQL of the test PC (the shared pool of the test database support, which is
  * a DataSource bean of the application in the same way): the product is detected from the real connection, once, also when
  * threads ask at the same moment and when the only connection of the pool is held by a transaction; and a query with the limit
  * of the builder returns at most the rows it was asked for.
  */
+@VeridgerKind("INT")
 class SqlBuilderConnectionTest {
 
     private static final String ROW_LIMIT = "FETCH FIRST ? ROWS ONLY";
@@ -88,7 +92,7 @@ class SqlBuilderConnectionTest {
         private Connection counted(Connection real) {
             AtomicBoolean released = new AtomicBoolean();
             return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class},
-                    (proxy, method, args) -> {
+                    (_, method, args) -> {
                         if ("getMetaData".equals(method.getName())) {
                             metadataReads.incrementAndGet();
                         }
@@ -103,23 +107,25 @@ class SqlBuilderConnectionTest {
             try {
                 return method.invoke(target, args);
             } catch (InvocationTargetException e) {
-                // rethrown unchanged: a proxy must show the caller the exception of the real call
+                // rethrown unchanged: a proxy must show the caller the exception that the real call threw
                 throw e.getCause();
             }
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0107")
     @Test
     @DisplayName("SQB-009 the product of the test database is detected as PostgreSQL, and the clause is the one of that product")
     void thePostgreSqlOfTheTestsIsDetected() throws SQLException {
         DataSource pool = TestDatabase.shared().pool();
         try (Connection connection = pool.getConnection()) {
-            assertThat(SqlBuilder.ofProductName(DatabaseProductName.of(connection))).isEqualTo(Database.POSTGRESQL);
+            SqlBuilder.requirePostgreSqlProduct(DatabaseProductName.of(connection));
             SqlBuilder.requireSame(TestDatabase.shared().settings().url(), DatabaseProductName.of(connection));
         }
         assertThat(new SqlBuilder(pool).generateLimit("?")).isEqualTo(ROW_LIMIT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0108")
     @Test
     @DisplayName("SQB-009 threads that ask at the same moment resolve the product once")
     void concurrentCallsResolveTheProductOnce() throws Exception {
@@ -146,26 +152,28 @@ class SqlBuilderConnectionTest {
         assertThat(source.asks()).isEqualTo(asked);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0106")
     @Test
     @DisplayName("SQB-010 a transaction that holds the only connection of the pool resolves the product while another thread waits")
     void aTransactionHoldingTheOnlyConnectionCanResolveWhileAnotherThreadWaits() throws Exception {
         CountingDataSource source = new CountingDataSource(TestDatabase.shared().pool(), 1);
         SqlBuilder builder = new SqlBuilder(source);
         TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(source));
-        AtomicReference<Future<String>> waiting = new AtomicReference<>();
+        AtomicReference<@Nullable Future<String>> waiting = new AtomicReference<>();
         try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
-            transaction.executeWithoutResult(status -> {
+            transaction.executeWithoutResult(_ -> {
                 // the transaction has the one connection (one ask); the other thread asks for one and waits for it
                 waiting.set(executor.submit(() -> builder.generateLimit("?")));
                 await().atMost(Duration.ofSeconds(5)).until(() -> source.asks() >= 2);
                 assertThat(builder.generateLimit("?")).isEqualTo(ROW_LIMIT);
-                assertThat(waiting.get().isDone()).isFalse();
+                assertThat(Objects.requireNonNull(waiting.get(), "waiting").isDone()).isFalse();
             });
-            assertThat(waiting.get().get(10, TimeUnit.SECONDS)).isEqualTo(ROW_LIMIT);
+            assertThat(Objects.requireNonNull(waiting.get(), "waiting").get(10, TimeUnit.SECONDS)).isEqualTo(ROW_LIMIT);
         }
         assertThat(source.metadataReads()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0109")
     @Test
     @DisplayName("SQB-011 a query with the limit of the builder returns at most the rows asked for, a placeholder carries the number")
     void aQueryWithTheLimitReturnsAtMostTheRowsAskedFor() {

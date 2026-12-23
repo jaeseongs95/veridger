@@ -19,12 +19,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.files.InMemoryFileSystem.Account;
 import org.veridger.testing.files.InMemoryFileSystem.Group;
 import org.veridger.testing.files.InMemoryFileSystem.Node;
 import org.veridger.testing.files.InMemoryFileSystem;
 
 /** The owner, the group and the mode that an installer gives a folder of a host, reads first and puts back; a link is never followed. */
+@VeridgerKind("UNIT")
 class PosixAccessTest {
 
     private static final String REF = "org.veridger.files.PosixAccessTest.";
@@ -38,7 +40,7 @@ class PosixAccessTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "giveSetsTheModeAndOnlyTheGivenOwnerAndGroup()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2320")
     @DisplayName("give sets the mode, and the owner and the group only when each is given")
     void giveSetsTheModeAndOnlyTheGivenOwnerAndGroup() throws IOException {
         Node all = folder("/etc/veridger");
@@ -64,7 +66,7 @@ class PosixAccessTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "giveRefusesASymbolicLink()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2314")
     @DisplayName("give refuses a symbolic link and changes nothing")
     void giveRefusesASymbolicLink() {
         Node node = files.add(files.path("/etc/veridger-link"), false);
@@ -76,7 +78,7 @@ class PosixAccessTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "giveRefusesAMissingPath()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2318")
     @DisplayName("give refuses a path that is not there")
     void giveRefusesAMissingPath() {
         assertThatThrownBy(() -> PosixAccess.give(files.path("/missing"), FileModes.PRIVATE, null, null))
@@ -84,7 +86,7 @@ class PosixAccessTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "readChangesNothing()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2319")
     @DisplayName("read gives the owner, the group and the mode and changes nothing")
     void readChangesNothing() throws IOException {
         Node node = folder("/etc/veridger");
@@ -98,7 +100,22 @@ class PosixAccessTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "readRefusesSymbolicLinkAndOther()")
+    @DisplayName("give and restore on a file system without POSIX permissions fail with an IOException that says so, as the ACL access does")
+    void aFileSystemWithoutPosixPermissionsIsRefused() {
+        try (InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
+            Path folder = acl.path("/folder");
+            acl.add(folder, true);
+            PosixAccess.State saved = new PosixAccess.State(SERVICE, SERVICE_GROUP, PosixFilePermissions.fromString("rwx------"));
+
+            assertThatThrownBy(() -> PosixAccess.give(folder, FileModes.PRIVATE_DIRECTORY, SERVICE, SERVICE_GROUP))
+                    .isExactlyInstanceOf(IOException.class).hasMessageContaining("no POSIX permissions");
+            assertThatThrownBy(() -> PosixAccess.restore(folder, saved))
+                    .isExactlyInstanceOf(IOException.class).hasMessageContaining("no POSIX permissions");
+        }
+    }
+
+    @Test
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2315")
     @DisplayName("read refuses a symbolic link and a reparse point")
     void readRefusesSymbolicLinkAndOther() {
         files.add(files.path("/link"), false).link = true;
@@ -111,7 +128,7 @@ class PosixAccessTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "restorePutsBackWhatChanged()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2317")
     @DisplayName("restore puts back the owner, the group and the mode that were read, and leaves alone what is as it was")
     void restorePutsBackWhatChanged() throws IOException {
         Node node = folder("/etc/veridger");
@@ -128,7 +145,7 @@ class PosixAccessTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "restoreOfAChangedModeOnly()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2321")
     @DisplayName("restore puts back the mode alone when the owner and the group are as they were")
     void restoreOfAChangedModeOnly() throws IOException {
         Node node = folder("/etc/veridger");
@@ -143,7 +160,7 @@ class PosixAccessTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "restoreRefusesASymbolicLink()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2316")
     @DisplayName("restore refuses a path that is a symbolic link now and changes nothing")
     void restoreRefusesASymbolicLink() throws IOException {
         Node node = folder("/etc/veridger");
@@ -159,7 +176,7 @@ class PosixAccessTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.HostAccessTest.posixGiveReadRestore(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2346")
     @DisplayName("on a POSIX host give sets the mode, the owner and the group, read finds them, restore puts back what a run changed")
     void onAPosixHost(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.POSIX, "modes exist on a POSIX file system only");
@@ -177,7 +194,7 @@ class PosixAccessTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.HostAccessTest.posixGiveWithoutOwnerOrGroup(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2347")
     @DisplayName("on a POSIX host give with no owner and no group changes the mode alone")
     void modeAloneOnAPosixHost(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.POSIX, "modes exist on a POSIX file system only");
@@ -191,7 +208,7 @@ class PosixAccessTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.HostAccessTest.posixRefuseALink(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2345")
     @DisplayName("on a POSIX host give and restore refuse a symbolic link and never change what it points at")
     void aLinkOfAPosixHost(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.POSIX, "modes exist on a POSIX file system only");

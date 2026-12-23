@@ -7,9 +7,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
@@ -17,8 +18,6 @@ import org.veridger.domain.error.ValidationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
-import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
-import org.springframework.web.ErrorResponseException;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
@@ -26,11 +25,9 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
-import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.InitBinder;
@@ -49,10 +46,10 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  * id and answers with a plain sentence.
  *
  * <p>A browser that navigates (the request accepts {@code text/html}) gets the {@code error} page with the same
- * status — or, when a POST form handler registered an HTML recovery target via {@link #recoverHtml} and the failure is
- * a 4xx client error, re-renders that form page with the inline error banner and preserved user input. Everything else
+ * status. When a POST form handler registered an HTML recovery target via {@link #recoverHtml} and the failure is a 4xx
+ * client error, it gets that form page again, with the inline error banner and the preserved user input. Everything else
  * gets the problem detail. The page can only be rendered inside the dispatcher: a failure that a filter hands over
- * before the dispatcher runs is always a problem detail. A standard exception of Spring that a navigation meets gets the
+ * before the dispatcher runs is always a problem detail. A standard Spring exception that a navigation meets gets the
  * page before it reaches this class ({@link NavigationErrorPages}).
  */
 @RestControllerAdvice
@@ -61,8 +58,10 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     private static final Logger LOG = LoggerFactory.getLogger(AdminHttpExceptionAdvice.class);
     private static final String RECOVERY_ATTRIBUTE = AdminHttpExceptionAdvice.class.getName() + ".htmlFormRecovery";
     static final String ERROR_VIEW = "error";
+    /** In the inputs of a form that marks them: the input whose value has to be free, marked when the value is taken. */
+    public static final String TAKEN_VALUE = ConflictCode.DUPLICATE_KEY.token();
     /**
-     * The headers that a problem of a standard exception of Spring carries: the methods of a 405 ({@code Allow}) and the
+     * The headers that the problem of a standard Spring exception carries: the methods of a 405 ({@code Allow}) and the
      * media types of a 415 or a 406 ({@code Accept}, {@code Accept-Patch}). No other header of the base handler's response
      * is copied into the problem response.
      */
@@ -70,7 +69,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
             List.of(HttpHeaders.ALLOW, HttpHeaders.ACCEPT, HttpHeaders.ACCEPT_PATCH);
 
     /** {@code inputs} maps the wire path of a failed input to the name of its input in the form; null when the form does not mark inputs. */
-    private record HtmlRecovery(String view, Supplier<Map<String, Object>> model, @Nullable Map<String, String> inputs) {
+    private record HtmlRecovery(String view, Supplier<Map<String, @Nullable Object>> model, @Nullable Map<String, String> inputs) {
     }
 
     private final AdminProblems problems;
@@ -79,16 +78,17 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
 
     public AdminHttpExceptionAdvice(AdminProblems problems, LocaleResolver localeResolver,
             SecurityErrorPages securityPages) {
-        this.problems = Objects.requireNonNull(problems, "problems");
-        this.locales = Objects.requireNonNull(localeResolver, "localeResolver");
-        this.securityPages = Objects.requireNonNull(securityPages, "securityPages");
+        this.problems = problems;
+        this.locales = localeResolver;
+        this.securityPages = securityPages;
     }
 
     /**
      * Registers a form page to re-render with an inline error banner and preserved inputs if this request fails with a
      * 4xx {@link LedgerException} for a browser accepting {@code text/html}. JSON clients are completely unaffected.
      */
-    public static void recoverHtml(HttpServletRequest request, String view, Supplier<Map<String, Object>> model) {
+    public static void recoverHtml(HttpServletRequest request, String view,
+            Supplier<Map<String, @Nullable Object>> model) {
         request.setAttribute(RECOVERY_ATTRIBUTE, new HtmlRecovery(view, model, null));
     }
 
@@ -98,9 +98,10 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
      * is not shown as the path and the pattern of the failure: the page gets {@code fieldErrors} (input name to a
      * sentence for a person, in the order of the failures), {@code firstErrorField} (the input to focus) and a banner
      * that points at the marked inputs. A failure with another path, or of another kind, keeps the banner of the failure.
+     * A value that is taken already has no path; its input is the one named for {@link #TAKEN_VALUE}.
      */
-    public static void recoverHtml(HttpServletRequest request, String view, Supplier<Map<String, Object>> model,
-            Map<String, String> inputs) {
+    public static void recoverHtml(HttpServletRequest request, String view,
+            Supplier<Map<String, @Nullable Object>> model, Map<String, String> inputs) {
         request.setAttribute(RECOVERY_ATTRIBUTE, new HtmlRecovery(view, model, Map.copyOf(inputs)));
     }
 
@@ -142,13 +143,6 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     protected @Nullable ResponseEntity<Object> handleExceptionInternal(Exception failure, @Nullable Object body,
             HttpHeaders headers,
             HttpStatusCode status, WebRequest request) {
-        if (failure instanceof ErrorResponseException err
-                && err.getCause() instanceof OAuth2AuthenticationException oauth
-                && request instanceof ServletWebRequest swr
-                && !inDispatcher(swr.getRequest()) && navigates(swr.getRequest())
-                && securityPages.wantsPage(swr.getRequest())) {
-            return securityPages.oidcForbidden(swr.getRequest(), oauth);
-        }
         ResponseEntity<Object> response = super.handleExceptionInternal(failure, body, headers, status, request);
         // the base class makes the problem of a standard exception here (the body that is passed in is null), so the
         // code is added to what it answers with, and Content-Type is forced to application/problem+json so strict
@@ -157,6 +151,13 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
         if (response != null && response.getBody() instanceof ProblemDetail problem) {
             if (problem.getProperties() == null) {
                 problem.setProperty("code", HttpErrorCode.of(status).name());
+            }
+            // a browser refused before the dispatcher (a filter) gets a page, never the raw problem
+            if (request instanceof ServletWebRequest swr && refusedBeforeDispatcher(swr.getRequest())) {
+                Map<String, Object> properties = problem.getProperties();
+                Object code = properties == null ? null : properties.get("code");
+                return securityPages.refused(swr.getRequest(), problem.getStatus(), code == null ? null : code.toString(),
+                        problem.getDetail());
             }
             HttpHeaders updated = new HttpHeaders();
             for (String name : PROBLEM_HEADERS) {
@@ -172,7 +173,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     }
 
     private Object render(ProblemDetail problem, HttpServletRequest request, LedgerException failure) {
-        if (inDispatcher(request) && navigates(request)) {
+        if (inDispatcher(request) && BrowserNavigation.navigates(request)) {
             int status = problem.getStatus();
             // the problem of a ledger failure always has its code, and its status is a client or a server error
             // (AdminProblems.problem)
@@ -184,27 +185,49 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
                 Map<String, @Nullable Object> page = new LinkedHashMap<>(model.get());
                 page.put("formErrorDetail", problem.getDetail());
                 page.put("formErrorCode", code);
-                if (failure instanceof ValidationException invalid && inputs != null) {
-                    markInputs(page, invalid, inputs, locales.resolveLocale(request));
+                if (inputs != null) {
+                    Locale locale = locales.resolveLocale(request);
+                    markInputs(page, inputSentences(failure, problem, locale), inputs, locale);
                 }
                 return new ModelAndView(view, page, HttpStatus.valueOf(status));
             }
             return new ModelAndView(ERROR_VIEW, errorModel(status, code, problem.getDetail(), traceId),
                     HttpStatus.valueOf(status));
         }
-        if (!inDispatcher(request) && navigates(request)
-                && securityPages.wantsPage(request)
-                && failure instanceof AdminException admin && admin.code() == AdminCode.CSRF_REJECTED) {
-            return securityPages.csrfForbidden(request);
+        if (refusedBeforeDispatcher(request)) {
+            if (failure instanceof AdminException admin && admin.code() == AdminCode.CSRF_REJECTED) {
+                return securityPages.csrfForbidden(request);
+            }
+            Map<String, Object> properties = problem.getProperties();
+            Object code = properties == null ? null : properties.get("code");
+            return securityPages.refused(request, problem.getStatus(), code == null ? null : code.toString(),
+                    problem.getDetail());
         }
         return ResponseEntity.status(problem.getStatus()).contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(problem);
     }
 
+    /**
+     * A browser navigation that a filter refused before the dispatcher ran, so no view can be rendered: it gets the page
+     * of {@link SecurityErrorPages}; a fetch of a page script ({@link SecurityErrorPages#wantsPage}) keeps the problem.
+     */
+    private boolean refusedBeforeDispatcher(HttpServletRequest request) {
+        return !inDispatcher(request) && BrowserNavigation.navigates(request) && securityPages.wantsPage(request);
+    }
+
+    /** What is wrong with the inputs, by the path of the failure; nothing for a failure that is not about an input. */
+    private Map<String, String> inputSentences(LedgerException failure, ProblemDetail problem, Locale locale) {
+        if (failure instanceof ValidationException invalid) {
+            return problems.fieldMessages(invalid, locale);
+        }
+        String detail = problem.getDetail();
+        return failure instanceof ConflictException && failure.code() == ConflictCode.DUPLICATE_KEY && detail != null
+                ? Map.of(TAKEN_VALUE, detail) : Map.of();
+    }
+
     /** Puts the sentences of the failed inputs on the page when every path of the failure is an input of the form. */
-    private void markInputs(Map<String, @Nullable Object> model, ValidationException failure, Map<String, String> inputs,
-            Locale locale) {
-        Map<String, String> sentences = problems.fieldMessages(failure, locale);
+    private void markInputs(Map<String, @Nullable Object> model, Map<String, String> sentences,
+            Map<String, String> inputs, Locale locale) {
         if (sentences.isEmpty()) {
             return;
         }
@@ -247,16 +270,5 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     /** A page can be rendered only inside the dispatcher, not for a failure that a filter hands over before it runs. */
     static boolean inDispatcher(HttpServletRequest request) {
         return request.getAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE) != null;
-    }
-
-    /** A browser navigation names {@code text/html} in its Accept header; an API client does not. */
-    static boolean navigates(HttpServletRequest request) {
-        try {
-            return new ServletServerHttpRequest(request).getHeaders().getAccept().stream()
-                    .anyMatch(MediaType.TEXT_HTML::equalsTypeAndSubtype);
-        } catch (InvalidMediaTypeException invalid) {
-            LOG.debug("ignoring malformed Accept header when choosing error representation", invalid);
-            return false;
-        }
     }
 }

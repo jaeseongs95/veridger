@@ -10,6 +10,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
 import org.veridger.database.repository.AdminSessionRepository.PolicyRow;
@@ -21,6 +23,7 @@ import org.veridger.domain.rule.AdminSessionRevocationReason;
 import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.Sha256;
 
+@VeridgerKind("INT")
 @DatabaseTest
 class AdminSessionRepositoryTest {
 
@@ -35,6 +38,7 @@ class AdminSessionRepositoryTest {
         repo = ctx.bean(AdminSessionRepository.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0444")
     @Test
     @DisplayName("admin session policy reads default 1440 minutes and updates atomically")
     void policyReadsAndUpdates() {
@@ -42,32 +46,24 @@ class AdminSessionRepositoryTest {
         assertThat(initial.ttlMinutes()).isEqualTo(1440);
 
         try {
-            ctx.tx(() -> {
-                repo.updatePolicy(720, "passkey:owner", START);
-                return null;
-            });
+            ctx.txVoid(() -> repo.updatePolicy(720, "passkey:owner", START));
             PolicyRow updated = repo.readPolicy();
             assertThat(updated.ttlMinutes()).isEqualTo(720);
             assertThat(updated.updatedBy()).isEqualTo("passkey:owner");
             assertThat(updated.updatedAt()).isEqualTo(START);
         } finally {
-            ctx.tx(() -> {
-                repo.updatePolicy(1440, null, null);
-                return null;
-            });
+            ctx.txVoid(() -> repo.updatePolicy(1440, null, null));
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0445")
     @Test
     @DisplayName("capExpiry lowers the stored expiry of a family to an earlier instant and never moves it later; updatePolicyIf sets the policy only while it holds the expected lifetime")
     void capExpiryOnlyLowers() {
         String family = UUID.randomUUID().toString();
-        ctx.tx(() -> {
-            repo.insertFamily(new FamilyRow(family, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
-                    "Chrome / Windows",
-                    Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), null, null, null));
-            return null;
-        });
+        ctx.txVoid(() -> repo.insertFamily(new FamilyRow(family, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
+                "Chrome / Windows",
+                Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), null, null, null)));
         PolicyRow before = repo.readPolicy();
 
         assertThat(ctx.tx(() -> repo.capExpiry(family, START.plusSeconds(900)))).isTrue();
@@ -83,13 +79,11 @@ class AdminSessionRepositoryTest {
             assertThat(ctx.tx(() -> repo.updatePolicyIf(before.ttlMinutes(), 60, "passkey:owner", START))).isTrue();
             assertThat(repo.readPolicy().ttlMinutes()).isEqualTo(60);
         } finally {
-            ctx.tx(() -> {
-                repo.updatePolicy(before.ttlMinutes(), before.updatedBy(), before.updatedAt());
-                return null;
-            });
+            ctx.txVoid(() -> repo.updatePolicy(before.ttlMinutes(), before.updatedBy(), before.updatedAt()));
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0441")
     @Test
     @DisplayName("ASB-KDF-03: the salt of the installation is empty until it is set, is set only while it is empty, and is then kept; a full token digest fits the binding of a family")
     void credentialSaltIsSetOnce() {
@@ -108,16 +102,14 @@ class AdminSessionRepositoryTest {
         }
         String family = UUID.randomUUID().toString();
         String digest = "pbkdf2-sha256$600000$" + "aa".repeat(16) + "$" + "cd".repeat(32);
-        ctx.tx(() -> {
-            repo.insertFamily(new FamilyRow(family, "token:owner", "owner", AdminSignInMethod.TOKEN, digest,
-                    "Chrome / Windows",
-                    Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), START, "self",
-                    AdminSessionRevocationReason.LOGOUT));
-            return null;
-        });
+        ctx.txVoid(() -> repo.insertFamily(new FamilyRow(family, "token:owner", "owner", AdminSignInMethod.TOKEN, digest,
+                "Chrome / Windows",
+                Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), START, "self",
+                AdminSessionRevocationReason.LOGOUT)));
         assertThat(repo.findFamily(family).orElseThrow().credentialBinding()).isEqualTo(digest);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0442")
     @Test
     @DisplayName("admin session family and token rotation enforce single winner, touch, and method/all revocation")
     void familyTokenLifecycleAndRevocations() {
@@ -127,7 +119,7 @@ class AdminSessionRepositoryTest {
         String tokHash1 = Sha256.ofText("raw-token-1-" + fam1).hex();
         String tokHash2 = Sha256.ofText("raw-token-2-" + fam2).hex();
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             repo.insertFamily(new FamilyRow(fam1, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
                     "Chrome / Windows",
                     clientHash, START, START, START.plusSeconds(86400), null, null, null));
@@ -137,7 +129,6 @@ class AdminSessionRepositoryTest {
                     Sha256.ofText("Firefox / Linux").hex(), START, START.plusSeconds(10),
                     START.plusSeconds(86400), null, null, null));
             repo.insertToken(new TokenRow(tokHash2, fam2, START, null));
-            return null;
         });
 
         assertThat(repo.findFamily(fam2).orElseThrow().credentialBinding()).isEqualTo("ab".repeat(32));
@@ -166,17 +157,17 @@ class AdminSessionRepositoryTest {
         assertThat(repo.findLiveFamilies(START.plusSeconds(210))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0446")
     @Test
     @DisplayName("LKO-08 the lock of an unrotated token answers true and leaves it unrotated; after its rotation and for an unknown token the lock answers false")
     void lockUnrotatedTokenOnlyLocksAnUnrotatedToken() {
         String family = UUID.randomUUID().toString();
         String token = Sha256.ofText("raw-token-lock-" + family).hex();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             repo.insertFamily(new FamilyRow(family, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
                     "Chrome / Windows",
                     Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), null, null, null));
             repo.insertToken(new TokenRow(token, family, START, null));
-            return null;
         });
 
         assertThat(ctx.tx(() -> repo.lockUnrotatedToken(token))).isTrue();
@@ -187,6 +178,7 @@ class AdminSessionRepositoryTest {
         assertThat(repo.findToken(token).orElseThrow().rotatedAt()).isEqualTo(START.plusSeconds(5));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0443")
     @Test
     @DisplayName("pruneExpiredAndRevoked deletes only families past cutoff and preserves active or within-retention rows")
     void pruneRespectsRetentionCutoffAndBatchLimit() {
@@ -198,7 +190,7 @@ class AdminSessionRepositoryTest {
         String exactCutoff = UUID.randomUUID().toString();
         String liveWithOldToken = UUID.randomUUID().toString();
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             // Eligible: expired 1 second before cutoff
             repo.insertFamily(new FamilyRow(oldExpired, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
                     "Chrome / Windows",
@@ -240,7 +232,6 @@ class AdminSessionRepositoryTest {
                     pruneStart.minusSeconds(1000), pruneStart.minusSeconds(500)));
             repo.insertToken(new TokenRow(Sha256.ofText("t-live-cur-" + liveWithOldToken).hex(), liveWithOldToken,
                     pruneStart.minusSeconds(500), null));
-            return null;
         });
 
         assertThat(ctx.tx(() -> repo.pruneExpiredAndRevoked(cutoff, 0))).isEqualTo(new PruneResult(0, 0));

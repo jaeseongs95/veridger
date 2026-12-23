@@ -15,13 +15,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.jspecify.annotations.Nullable;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.AttestationClaims.Field;
 
 /**
  * The claims of a host attestation: what may be claimed (ATT-007, CMP-01), the bytes that are signed (ATT-004, ATT-005) and the
  * answer which bound field of a call differs (ATT-050, ATT-051, OPK-015).
  */
+@VeridgerKind("UNIT")
 class AttestationClaimsTest {
 
     private static final String DIGEST = ArgumentsDigest.of(Map.of("a", 1));
@@ -36,26 +39,25 @@ class AttestationClaimsTest {
 
     @ParameterizedTest
     @MethodSource("badDigests")
-    @VeridgerCase(testRef = "org.veridger.attestation.AttestationTokenTest.digestFormatIsChecked(String)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1761")
     @DisplayName("ATT-007 claims with an arguments digest that is not 64 lower-case hex characters cannot be made")
     void anArgumentsDigestIs64LowerCaseHex(String digest) {
         assertThatThrownBy(() -> new AttestationClaims("a", "b", "c", digest, 1, KEY_ID)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.AttestationTokenTest.keyIdFormatIsChecked()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1750")
     @DisplayName("ATT-007 claims with a key id that is not the 64 lower-case hex characters of a fingerprint cannot be made")
     void aKeyIdIs64LowerCaseHex() {
-        for (String keyId : List.of("", "abc", KEY_ID.toUpperCase(java.util.Locale.ROOT), KEY_ID.substring(1), KEY_ID + "0",
-                "g" + KEY_ID.substring(1))) {
+        for (String keyId : new @Nullable String[] {null, "", "abc", KEY_ID.toUpperCase(java.util.Locale.ROOT), KEY_ID.substring(1),
+                KEY_ID + "0", "g" + KEY_ID.substring(1)}) {
             assertThatThrownBy(() -> new AttestationClaims("a", "b", "c", EMPTY_ARGUMENTS, 1, keyId)).as(keyId)
                     .isInstanceOf(IllegalArgumentException.class);
         }
-        assertThatThrownBy(() -> new AttestationClaims("a", "b", "c", EMPTY_ARGUMENTS, 1, null)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.AttestationTokenTest.aNegativeTimeIsRefused()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1754")
     @DisplayName("ATT-007 claims with a time before the epoch cannot be made; the epoch itself can")
     void aTimeBeforeTheEpochIsRefused() {
         assertThatThrownBy(() -> new AttestationClaims("claude:s1", "ledger_save", "r1", EMPTY_ARGUMENTS, -1, KEY_ID))
@@ -64,20 +66,19 @@ class AttestationClaimsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.ProductVersionTest.claimsCarryAVersion()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1732")
     @DisplayName("CMP-01 claims whose client version is no MAJOR.MINOR.PATCH cannot be made; the short form takes the version of the build")
     void theClientVersionIsAVersion() {
-        for (String bad : List.of("", "15.0", "v15.0.0", "15.0.0-rc.1")) {
+        for (String bad : new @Nullable String[] {null, "", "15.0", "v15.0.0", "15.0.0-rc.1"}) {
             assertThatThrownBy(() -> new AttestationClaims("a", "b", "c", DIGEST, 1, KEY_ID, bad)).as(bad)
                     .isInstanceOf(IllegalArgumentException.class);
         }
-        assertThatThrownBy(() -> new AttestationClaims("a", "b", "c", DIGEST, 1, KEY_ID, null)).isInstanceOf(IllegalArgumentException.class);
         assertThat(new AttestationClaims("a", "b", "c", DIGEST, 1, KEY_ID).clientVersion()).isEqualTo(ProductVersion.current().text());
         assertThat(new AttestationClaims("a", "b", "c", DIGEST, 1, KEY_ID, "16.0.1").clientVersion()).isEqualTo("16.0.1");
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.ClaimsAndDigestTest.claimsCarryTheOperationKey()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1779")
     @DisplayName("OPK-015 the claims carry the operation key as given, any text and the empty text, and none at all is refused by name")
     void theOperationKeyIsCarriedAsGiven() {
         String key = "op-key 한글/with.dots and spaces";
@@ -89,7 +90,7 @@ class AttestationClaimsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.AttestationTokenTest.signedBytesAreFixed()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1760")
     @DisplayName("ATT-004 the signed bytes are fixed: domain line, length-prefixed client version, author, tool, operation key, "
             + "arguments digest and key id, epoch seconds")
     void theSignedBytesAreFixed() {
@@ -104,7 +105,7 @@ class AttestationClaimsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.AttestationTokenTest.encodingIsUnambiguous()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1759")
     @DisplayName("ATT-005 moving characters between fields, or hiding a field boundary in a value, never gives the same signed bytes")
     void theSignedBytesAreUnambiguous() {
         List<AttestationClaims> all = List.of(
@@ -128,7 +129,7 @@ class AttestationClaimsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.ClaimsAndDigestTest.firstMismatch()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1776")
     @DisplayName("ATT-050 the claims name the first bound field that differs from the call, in the order tool, operation key, arguments; "
             + "an absent tool or digest never matches")
     void theFirstMismatchIsNamedInTheOrderToolOperationKeyArguments() {
@@ -144,7 +145,7 @@ class AttestationClaimsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.ClaimsAndDigestTest.callWithoutOperationKey()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1772")
     @DisplayName("ATT-050 a call without an operation key matches claims whose operation key is empty, and only those")
     void aCallWithoutAnOperationKeyMatchesAnEmptyOne() {
         AttestationClaims whoami = new AttestationClaims("claude:s1", "ledger_whoami", "", DIGEST, 1L, KEY_ID);
@@ -156,7 +157,7 @@ class AttestationClaimsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.ClaimsAndDigestTest.attachmentToolClaim()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1777")
     @DisplayName("ATT-050 ATA-021 a claim for an attachment tool carries its hyphenated name and an empty operation key, and matches "
             + "only that tool")
     void anAttachmentToolClaimMatchesOnlyThatTool() {
@@ -171,7 +172,7 @@ class AttestationClaimsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.ClaimsAndDigestTest.fieldTokens()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1775")
     @DisplayName("ATT-051 OPK-015 the fields are tool, operation key, arguments in that order, with the contract tokens tool, "
             + "operationKey and arguments")
     void theFieldsAnswerTheirContractTokens() {

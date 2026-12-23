@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.deploy;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
+
+@VeridgerKind("UNIT")
+class HostUpdateServiceControlTest {
+
+    @Test
+    @DisplayName("selects WinSW wrappers when both plain executables exist and skips stopping already-stopped service")
+    void usesWinswWrappersWhenPresent(@TempDir Path lib) throws Exception {
+        Files.writeString(lib.resolve("veridger.exe"), "stub");
+        Files.writeString(lib.resolve("veridger-admin.exe"), "stub");
+
+        List<List<String>> calls = new ArrayList<>();
+        SystemHostUpdateServiceControl control = new SystemHostUpdateServiceControl(
+                winswWithAStoppedAdmin(calls), lib, List.of());
+
+        control.stopServices("veridger", "veridger-admin");
+        control.startServices("veridger", "veridger-admin");
+        HostUpdateServiceControl.ServiceState state = control.queryState("veridger");
+
+        assertThat(state.phase()).isEqualTo(HostUpdateServiceControl.Phase.ACTIVE);
+        assertThat(calls).containsExactly(
+                List.of(lib.resolve("veridger.exe").toString(), "status"),
+                List.of(lib.resolve("veridger.exe").toString(), "stop", "/stopwait"),
+                List.of(lib.resolve("veridger-admin.exe").toString(), "status"),
+                List.of(lib.resolve("veridger.exe").toString(), "start"),
+                List.of(lib.resolve("veridger-admin.exe").toString(), "start"),
+                List.of(lib.resolve("veridger.exe").toString(), "status"));
+    }
+
+    /** Wrappers that record their calls: the admin web is stopped, the MCP server runs, and every other call succeeds. */
+    private static HostCommands winswWithAStoppedAdmin(List<List<String>> calls) {
+        return spec -> {
+            calls.add(spec.arguments());
+            if ("status".equals(spec.arguments().get(1))) {
+                String state = spec.arguments().getFirst().endsWith("veridger-admin.exe") ? "Stopped\n" : "Started\n";
+                return new HostCommands.CommandResult(0, state, "", false);
+            }
+            return new HostCommands.CommandResult(0, "", "", false);
+        };
+    }
+
+    @Test
+    @DisplayName("parses WinSW 2.x and 3.x status outputs")
+    void parsesWinswStatuses() {
+        assertThat(SystemHostUpdateServiceControl.parseWinswState("Started").phase())
+                .isEqualTo(HostUpdateServiceControl.Phase.ACTIVE);
+        assertThat(SystemHostUpdateServiceControl.parseWinswState("Active (running)").phase())
+                .isEqualTo(HostUpdateServiceControl.Phase.ACTIVE);
+        assertThat(SystemHostUpdateServiceControl.parseWinswState("Starting").phase())
+                .isEqualTo(HostUpdateServiceControl.Phase.ACTIVATING);
+        assertThat(SystemHostUpdateServiceControl.parseWinswState("Restarting").phase())
+                .isEqualTo(HostUpdateServiceControl.Phase.AUTO_RESTART);
+        assertThat(SystemHostUpdateServiceControl.parseWinswState("NonExistent").phase())
+                .isEqualTo(HostUpdateServiceControl.Phase.INACTIVE);
+        assertThat(SystemHostUpdateServiceControl.parseWinswState("Inactive (stopped)").phase())
+                .isEqualTo(HostUpdateServiceControl.Phase.INACTIVE);
+        assertThat(SystemHostUpdateServiceControl.parseWinswState("Mystery").phase())
+                .isEqualTo(HostUpdateServiceControl.Phase.UNKNOWN);
+    }
+
+    @Test
+    @DisplayName("parses systemd ActiveState, SubState, and NRestarts fields")
+    void parsesSystemdStatuses() {
+        HostUpdateServiceControl.ServiceState active = SystemHostUpdateServiceControl.parseSystemdState(
+                "ActiveState=active\nSubState=running\nNRestarts=2\n");
+        assertThat(active.phase()).isEqualTo(HostUpdateServiceControl.Phase.ACTIVE);
+        assertThat(active.restartCount()).isEqualTo(2L);
+
+        assertThat(SystemHostUpdateServiceControl.parseSystemdState(
+                "ActiveState=activating\nSubState=start\nNRestarts=0\n").phase())
+                .isEqualTo(HostUpdateServiceControl.Phase.ACTIVATING);
+        assertThat(SystemHostUpdateServiceControl.parseSystemdState(
+                "ActiveState=activating\nSubState=auto-restart\nNRestarts=1\n").phase())
+                .isEqualTo(HostUpdateServiceControl.Phase.AUTO_RESTART);
+        assertThat(SystemHostUpdateServiceControl.parseSystemdState(
+                "ActiveState=failed\nSubState=failed\nNRestarts=3\n").phase())
+                .isEqualTo(HostUpdateServiceControl.Phase.FAILED);
+        assertThat(SystemHostUpdateServiceControl.parseSystemdState(
+                "ActiveState=inactive\nSubState=dead\nNRestarts=0\n").phase())
+                .isEqualTo(HostUpdateServiceControl.Phase.INACTIVE);
+    }
+
+    @Test
+    @DisplayName("rejects invalid service names and reports unsupported host when neither manager exists")
+    void rejectsInvalidNamesAndMissingManager(@TempDir Path lib) {
+        HostCommands unused = _ -> new HostCommands.CommandResult(0, "", "", false);
+        SystemHostUpdateServiceControl control = new SystemHostUpdateServiceControl(unused, lib, List.of());
+
+        assertThatThrownBy(() -> control.queryState("-evil")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> control.queryState("veridger")).isInstanceOf(UnsupportedOperationException.class);
+    }
+}

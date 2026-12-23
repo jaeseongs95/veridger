@@ -15,19 +15,22 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The procfs stat reader that tells a zombie or dead child from a living one where ProcessHandle#isAlive still says true. */
+@VeridgerKind("UNIT")
 class ProcStatTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"42 (java) Z 1 2 3", "42 (java) X 1 2 3", "42 (java) x 1 2 3", "42 (worker (sub) #1) Z 1 2",
         "42 (worker (sub) #1)\t\nZ 1 2", ") Z", "(a)Z"})
-    @VeridgerCase(testRef = "org.veridger.files.ProcStatTest.parsesProcessStatesSafely()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2274")
     @DisplayName("the state after the last closing parenthesis is zombie or dead: Z, X or x, also after spaces and nested parentheses")
     void zombieOrDeadStates(String stat) {
         assertThat(ProcStat.isZombieOrDeadStat(stat)).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5938")
     @ParameterizedTest
     @ValueSource(strings = {"42 (java) S 1 2 3", "42 (java) R 1 2 3", "42 (java) T 1 2 3", "42 (Z) S 1 2 3", "", "42 no-parens Z",
         "42 (java)   ", "42 (java)"})
@@ -38,7 +41,7 @@ class ProcStatTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.ProcStatTest.decodesNonAsciiCommAndHonorsMissingPolicy(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2275")
     @DisplayName("a procfs root is read only when it has self/stat; a vanished process follows missingMeansDead; non-ASCII bytes in the "
             + "command name are read; an unreadable stat and a pid of 0 or below are not dead")
     void readsAProcRoot(@TempDir Path procRoot) throws IOException {
@@ -60,6 +63,7 @@ class ProcStatTest {
         assertThat(ProcStat.isZombieOrDead(procRoot, -5, true)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5939")
     @Test
     @DisplayName("on the host a process that is not there is dead when missingMeansDead and the host has procfs, and this process is not")
     void readsTheProcfsOfTheHost() {

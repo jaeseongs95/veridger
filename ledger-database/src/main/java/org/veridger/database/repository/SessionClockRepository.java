@@ -18,8 +18,8 @@ public class SessionClockRepository {
     }
 
     /**
-     * The session clock, read through an aggregate over our own table so that no vendor-specific "select without
-     * table" is needed. Empty when the table has no row yet.
+     * The session clock, read through an aggregate over our own table: only a database that holds the history of the schema
+     * answers. Empty when the table has no row yet.
      *
      * <p>This is the one place that asks the database for the time, and on purpose (principle 4.5 forbids DB clock
      * functions for the data): the ANSI {@code LOCALTIMESTAMP} shows the wall clock of the database session, and that is what
@@ -28,7 +28,7 @@ public class SessionClockRepository {
      */
     public Optional<LocalDateTime> sessionTimestamp() {
         return jdbc.sql("SELECT MAX(LOCALTIMESTAMP) FROM schema_history")
-                .query((rs, n) -> rs.getObject(1, LocalDateTime.class))
+                .query((rs, _) -> rs.getObject(1, LocalDateTime.class))
                 .optional();
     }
 }

@@ -25,7 +25,6 @@ import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -33,6 +32,8 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ServicePrincipalAcl;
@@ -41,6 +42,7 @@ import org.veridger.files.WellKnownAccounts;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.support.RequiresPosixPermissions;
 
+@VeridgerKind("UNIT")
 class SecretStoreTest {
 
     private static final SecretName NAME = new SecretName("cloudflare-api-token");
@@ -69,6 +71,7 @@ class SecretStoreTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6409")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SEC-001 creates the directory 0700 and the file 0600 with the exact UTF-8 bytes and no trailing newline")
@@ -86,6 +89,7 @@ class SecretStoreTest {
         assertThat(names(directory)).containsExactly("cloudflare-api-token");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6410")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SEC-002 the same name again is replaced through a new 0600 file and a move, leaving no temporary file")
@@ -105,6 +109,7 @@ class SecretStoreTest {
         assertThat(names(directory)).containsExactly("cloudflare-api-token");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6411")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SEC-002 a value that cannot be encoded leaves the old content and no temporary file")
@@ -119,6 +124,7 @@ class SecretStoreTest {
         assertThat(names(directory)).containsExactly("cloudflare-api-token");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6412")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SEC-006 (changed by SFR-010) an existing directory with mode 0755 is used as it is: the secret is stored in it, the directory keeps its mode and the new file is 0600")
@@ -135,6 +141,7 @@ class SecretStoreTest {
         assertThat(names(directory)).containsExactly("cloudflare-api-token");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6413")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SEC-006 (changed by SFR-010) an existing file with mode 0644 is read and replaced: the old value is loaded, the replacement is a new 0600 file")
@@ -152,6 +159,7 @@ class SecretStoreTest {
         assertThat(names(directory)).containsExactly("cloudflare-api-token");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6414")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SEC-006 (changed by SFR-011) a symbolic link in place of the secret file is followed when it is read; a store replaces the link, not the file it points at")
@@ -174,7 +182,7 @@ class SecretStoreTest {
     private static ProcessUser users(UserPrincipal... principals) {
         Iterator<UserPrincipal> remaining = List.of(principals).iterator();
         UserPrincipal[] last = new UserPrincipal[1];
-        return fileSystem -> {
+        return _ -> {
             if (remaining.hasNext()) {
                 last[0] = remaining.next();
             }
@@ -182,10 +190,11 @@ class SecretStoreTest {
         };
     }
 
-    private static UserPrincipal named(String name) throws IOException {
-        return FileSystems.getDefault().getUserPrincipalLookupService().lookupPrincipalByName(name);
+    private static UserPrincipal rootPrincipal() throws IOException {
+        return FileSystems.getDefault().getUserPrincipalLookupService().lookupPrincipalByName("root");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6415")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SEC-013 the real process user owns what the store creates, so the owner check passes")
@@ -197,13 +206,14 @@ class SecretStoreTest {
         assertThatCode(() -> store(directory).check(NAME)).doesNotThrowAnyException();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6416")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SEC-013 (changed by SFR-010) a directory and a file whose owner is not the account the command runs as (here: the process account is taken to be root) are used as they are: the check passes, the secret is read and replaced. The owner of a real file cannot be changed without a privilege, so the process account is the stub")
     void sec013_usesDirectoryAndFileOfAnotherOwner() throws IOException {
         Path directory = tmp.resolve("secrets");
         Path file = store(directory).store(NAME, "old".toCharArray());
-        UserPrincipal root = named("root");
+        UserPrincipal root = rootPrincipal();
         assumeThat(root).isNotEqualTo(Files.getOwner(directory));
 
         assertThatCode(() -> store(directory, users(root)).check(NAME)).doesNotThrowAnyException();
@@ -213,9 +223,10 @@ class SecretStoreTest {
         assertThat(Files.readString(file)).isEqualTo("new");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6417")
     @Test
     @DisplayName("SEC-014 a missing parent directory is refused naming the parent and is not created")
-    void sec014_refusesMissingParent() throws IOException {
+    void sec014_refusesMissingParent() {
         Path parent = tmp.resolve("etc").resolve("veridger");
         Path directory = parent.resolve("secrets");
         assumeThat(directory.getFileSystem().supportedFileAttributeViews()).containsAnyOf("posix", "acl");
@@ -226,6 +237,7 @@ class SecretStoreTest {
         assertThat(Files.exists(tmp.resolve("etc"))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6418")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SEC-014 only the secrets directory itself is created, with mode 0700, inside an existing parent")
@@ -239,6 +251,7 @@ class SecretStoreTest {
         assertThat(Files.getPosixFilePermissions(directory)).isEqualTo(PosixFilePermissions.fromString("rwx------"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6419")
     @Test
     @DisplayName("SEC-012 a file system without POSIX permissions fails with an explicit code and stores nothing")
     void sec012_refusesNonPosixFileSystem() throws IOException {
@@ -252,7 +265,7 @@ class SecretStoreTest {
         }
     }
 
-    // ---- SEC-016 .. SEC-020: a file system with ACLs and without POSIX permissions (the Windows file systems) ----
+    // ---- SEC-016 to SEC-020: a file system with ACLs and without POSIX permissions (the Windows file systems) ----
 
     /** The test needs the default file system to have ACLs and no POSIX permissions: the capability, never the name of the system. */
     private static void assumeAclFileSystem() {
@@ -294,6 +307,7 @@ class SecretStoreTest {
         assertThat(ServicePrincipalAcl.READ_FOLDER).containsAll(serviceEntry.permissions());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6420")
     @Test
     @DisplayName("SEC-016 (changed by PCS-030) on a file system with ACLs the directory and the file are created with the ACL of the owner (everything) and of the service account LocalService (read) and the exact UTF-8 bytes")
     void sec016_createsOwnerOnlyAcl() throws IOException {
@@ -313,6 +327,7 @@ class SecretStoreTest {
         assertThatCode(() -> store(directory).check(NAME)).doesNotThrowAnyException();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6421")
     @Test
     @DisplayName("SEC-017 (changed by PCS-030) on a file system with ACLs the same name again is replaced through a new file with the same two entries and a move, leaving no temporary file")
     void sec017_replacesWithOwnerOnlyAcl() throws IOException {
@@ -339,6 +354,7 @@ class SecretStoreTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6422")
     @Test
     @DisplayName("SEC-018 (changed by SFR-010) on a file system with ACLs an existing directory whose ACL allows another account is used as it is: check and store pass, its ACL is not narrowed")
     void sec018_usesDirectoryThatAllowsAnotherAccount() throws IOException {
@@ -357,6 +373,7 @@ class SecretStoreTest {
         assertOwnerAndServiceAcl(directory.resolve("cloudflare-api-token"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6423")
     @Test
     @DisplayName("SEC-019 (changed by SFR-010) on a file system with ACLs an existing secret file whose ACL allows another account is read and replaced: the replacement is a new file with the owner and service entries")
     void sec019_replacesFileThatAllowsAnotherAccount() throws IOException {
@@ -373,6 +390,7 @@ class SecretStoreTest {
         assertOwnerAndServiceAcl(file);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6424")
     @Test
     @DisplayName("PCS-031 the service account LocalService has the ACL right to list the secrets folder and read the secret, with no write/delete/ACL/owner change rights; Everyone and Users have no ALLOW entries")
     void pcs031_theServiceAccountReadsTheSecretByTheNewAcl() throws IOException {
@@ -406,6 +424,7 @@ class SecretStoreTest {
                 .contains(AclEntryPermission.EXECUTE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6425")
     @Test
     @DisplayName("PCS-030 a secret made in a folder that the service account may modify (the settings folder: an inherited entry) gets the same two entries and no write right for the service account")
     void pcs030_theInheritedEntryOfTheParentIsReplaced() throws IOException {
@@ -429,6 +448,7 @@ class SecretStoreTest {
                 .doesNotContain(AclEntryPermission.WRITE_DATA);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6426")
     @Test
     @DisplayName("PCS-032 a new secret in an existing folder whose ACL has an entry for another account is made with the two entries, and the folder itself is not narrowed (an existing path is never judged)")
     void pcs032_aNewSecretInAnExistingLooseFolder() throws IOException {
@@ -448,8 +468,9 @@ class SecretStoreTest {
 
     // SEC-020 (an owner that is not the current user is refused, FOREIGN_OWNER) was removed with the rule: the owner of an existing
     // file is no longer looked at (SFR-010). A stub account cannot test the new rule on a file system with ACLs, because the store
-    // takes ownership of what it creates for the account it is given (SEC-016), so the rule is shown by the absence of the check.
+    // takes ownership of what it creates for the account it is given (SEC-016). So the absence of the check shows the rule.
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6427")
     @Test
     @DisplayName("SEC-022 exists reports whether a secret is stored, and refuses like check when the store or the file cannot be used")
     void sec022_existsReportsPresenceAndRefusesLikeCheck() throws IOException {
@@ -466,6 +487,7 @@ class SecretStoreTest {
         assertThat(Files.readString(directory.resolve(NAME.value()))).isEqualTo("v");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6428")
     @Test
     @DisplayName("SEC-021 (changed by CLI-PRN-11) a protection is chosen by the attribute views of the file system: POSIX first, then ACL; a file system with neither is refused as NON_POSIX_FILESYSTEM naming the directory")
     void sec021_protectionFollowsTheAttributeViews() throws IOException {

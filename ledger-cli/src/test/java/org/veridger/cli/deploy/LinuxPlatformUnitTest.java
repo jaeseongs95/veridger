@@ -13,6 +13,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.deploy.DeployLayout.Platform;
@@ -22,6 +24,7 @@ import org.veridger.files.WellKnownAccount;
  * Unit tests for {@link LinuxPlatform} covering layout rules, path resolution, option validation, and systemd unit
  * generation.
  */
+@VeridgerKind("UNIT")
 class LinuxPlatformUnitTest {
 
     private static final HostAccounts UNUSED_ACCOUNTS = new HostAccounts() {
@@ -41,9 +44,10 @@ class LinuxPlatformUnitTest {
         }
     };
 
-    private final LinuxPlatform linux = new LinuxPlatform(UNUSED_ACCOUNTS, new HostFiles(new DeployFiles()),
+    private final ServicePlatform linux = new LinuxPlatform(UNUSED_ACCOUNTS, new HostFiles(new DeployFiles()),
             new DeployFiles());
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6316")
     @Test
     @DisplayName("DEP-LP-01 LinuxPlatform validates layout, hostPath, java option, and renders both systemd unit files")
     void layoutHostPathValidationAndServiceDefinitions(@TempDir Path root) {
@@ -69,7 +73,7 @@ class LinuxPlatformUnitTest {
         assertThat(units.get(1).path()).endsWith("veridger-admin.service");
 
         DeployParameters badJava = new DeployParameters(layout, "relative/java",
-                "jdbc:postgresql://127.0.0.1:5432/ledger", "ledger_app", null, 8864, 8865, null, null);
+                "jdbc:postgresql://127.0.0.1:5432/ledger", "ledger_app", "ledger", 8864, 8865, null, null);
         assertThat(linux.refusedOptions(badJava)).containsExactly(DeployOptions.JAVA);
     }
 }

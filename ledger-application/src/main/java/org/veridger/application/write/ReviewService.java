@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.domain.rule.Channel;
@@ -26,14 +27,14 @@ public class ReviewService {
     }
 
     /** A verdict on a record, or a decision on a held revision of a plan of test cases or on a waiver of a case. */
-    public TransitionResult review(String actor, TransitionCommand command) {
+    public TransitionResult review(@Nullable String actor, TransitionCommand command) {
         if (TestReviewOperation.handles(command.entity())) {
             return tests.run(actor, Channel.REVIEWER, command);
         }
         return transition.run(actor, Channel.REVIEWER, command);
     }
 
-    public CorrectResult reviewCorrect(String actor, CorrectCommand command) {
+    public CorrectResult reviewCorrect(@Nullable String actor, CorrectCommand command) {
         return correct.run(actor, Channel.REVIEWER, command);
     }
 }

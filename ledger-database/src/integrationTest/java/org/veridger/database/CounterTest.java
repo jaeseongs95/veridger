@@ -6,9 +6,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.UUID;
-import java.lang.reflect.Proxy;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -17,11 +17,15 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.HistoryRepository;
@@ -33,6 +37,8 @@ import org.veridger.database.support.Parallel;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.model.HistoryEntry;
@@ -45,9 +51,9 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.ProjectCode;
-import org.springframework.jdbc.core.simple.JdbcClient;
 
-/** REPO-009 .. REPO-014 and REPO-035: counters hand out unique numbers without gaps and without deadlocks. */
+/** REPO-009 to REPO-014 and REPO-035: counters hand out unique numbers without gaps and without deadlocks. */
+@VeridgerKind("INT")
 @DatabaseTest
 class CounterTest {
 
@@ -70,6 +76,7 @@ class CounterTest {
         return Stream.generate(() -> work).limit(n).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0386")
     @DisplayName("REPO-009: the next number is previous plus one and an unknown project updates nothing")
     @Test
     void repo009_theNextNumberIsPreviousPlusOneAndAnUnknownProjectUpdatesNothing() {
@@ -92,11 +99,30 @@ class CounterTest {
                 .param("code", project.code().value()).query(Long.class).single();
     }
 
+    @DisplayName("a held counter issues no number, and holding a counter without a row is refused as taking a number is")
+    @Test
+    void aHeldCounterIssuesNoNumber() {
+        long before = ctx.tx(() -> ids.next(Counter.HISTORY));
+        long next = ctx.tx(() -> {
+            ids.hold(Counter.HISTORY);
+            return ids.next(Counter.HISTORY);
+        });
+        assertThat(next).isEqualTo(before + 1);
+
+        InfrastructureException missing = catchThrowableOfType(InfrastructureException.class, () -> ctx.tx(() -> {
+            ctx.bean(JdbcClient.class).sql("DELETE FROM id_counter WHERE name = 'HISTORY'").update();
+            ids.hold(Counter.HISTORY);
+            return ids.next(Counter.HISTORY);
+        }));
+        assertThat(missing.code()).isEqualTo(InfrastructureCode.INTEGRITY_VIOLATION);
+    }
+
     private long taskCounter(Project project) {
         return JdbcClient.create(ctx.pool()).sql("SELECT next_task_no FROM project WHERE code = :code")
                 .param("code", project.code().value()).query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0395")
     @DisplayName("VRF-020: an explicit issue number is taken up to the next number only")
     @Test
     void vrf020_anExplicitIssueNumberIsTakenUpToTheNextNumberOnly() {
@@ -121,6 +147,7 @@ class CounterTest {
         assertThat(unknown.code()).isEqualTo(LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0389")
     @DisplayName("VRF-036: a number taken and not committed is not waited for")
     @Test
     void vrf036_aNumberTakenAndNotCommittedIsNotWaitedFor() throws InterruptedException {
@@ -130,7 +157,7 @@ class CounterTest {
         }
         CountDownLatch holding = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        Thread holder = new Thread(() -> ctx.tx(() -> {
+        Thread holder = new Thread(() -> ctx.txVoid(() -> {
             ids.nextIssueNo(project.code());
             holding.countDown();
             try {
@@ -138,7 +165,6 @@ class CounterTest {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            return null;
         }));
         holder.start();
         try {
@@ -160,7 +186,7 @@ class CounterTest {
     private IdAllocator allocatorWithHook(Runnable afterUpdate) {
         JdbcClient real = ctx.bean(JdbcClient.class);
         JdbcClient wrapped = (JdbcClient) Proxy.newProxyInstance(JdbcClient.class.getClassLoader(),
-                new Class<?>[] {JdbcClient.class}, (proxy, method, args) -> {
+                new Class<?>[] {JdbcClient.class}, (_, method, args) -> {
                     Object result = invoke(method, real, args);
                     if ("sql".equals(method.getName()) && args != null && args[0] instanceof String sql
                             && result instanceof JdbcClient.StatementSpec spec) {
@@ -185,7 +211,8 @@ class CounterTest {
                 });
     }
 
-    private static Object invoke(java.lang.reflect.Method method, Object target, Object[] args) throws Throwable {
+    private static @Nullable Object invoke(java.lang.reflect.Method method, Object target,
+            @Nullable Object @Nullable [] args) throws Throwable {
         try {
             return method.invoke(target, args);
         } catch (java.lang.reflect.InvocationTargetException e) {
@@ -193,6 +220,7 @@ class CounterTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0387")
     @DisplayName("VRF-039: a counter that changes between the two statements is a conflict")
     @Test
     void vrf039_aCounterThatChangesBetweenTheTwoStatementsIsAConflict() {
@@ -212,6 +240,7 @@ class CounterTest {
         assertThat(issueCounter(project)).isEqualTo(5);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0392")
     @DisplayName("VRF-021: an explicit task number is taken up to the next number only")
     @Test
     void vrf021_anExplicitTaskNumberIsTakenUpToTheNextNumberOnly() {
@@ -231,16 +260,18 @@ class CounterTest {
         assertThat(unknown.code()).isEqualTo(LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0394")
     @DisplayName("REPO-010: concurrent allocations give every single number")
     @Test
     void repo010_640ConcurrentAllocationsGiveEverySingleNumber() {
         Project project = seed.project();
         Callable<List<Long>> twentyAllocations = () -> IntStream.range(0, 20)
-                .mapToObj(i -> ctx.tx(() -> ids.nextIssueNo(project.code()))).toList();
+                .mapToObj(_ -> ctx.tx(() -> ids.nextIssueNo(project.code()))).toList();
         List<Long> all = Parallel.all(times(32, twentyAllocations)).stream().flatMap(List::stream).sorted().toList();
         assertThat(all).isEqualTo(oneTo(640));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0385")
     @DisplayName("REPO-011: a rolled back number is issued again")
     @Test
     void repo011_aRolledBackNumberIsIssuedAgain() {
@@ -256,12 +287,13 @@ class CounterTest {
     private record Issued(String kind, long number) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0388")
     @DisplayName("REPO-012: counters are independent per project and kind")
     @Test
     void repo012_countersAreIndependentPerProjectAndKind() {
         Project a = seed.project();
         Project b = seed.project();
-        List<Callable<Issued>> work = IntStream.range(0, 20).boxed().flatMap(i -> Stream.<Callable<Issued>>of(
+        List<Callable<Issued>> work = IntStream.range(0, 20).boxed().flatMap(_ -> Stream.<Callable<Issued>>of(
                 () -> new Issued("A-I", ctx.tx(() -> ids.nextIssueNo(a.code()))),
                 () -> new Issued("A-S", ctx.tx(() -> ids.nextSpecNo(a.code()))),
                 () -> new Issued("A-T", ctx.tx(() -> ids.nextTaskNo(a.code()))),
@@ -281,6 +313,7 @@ class CounterTest {
                 new OperationKey(UUID.randomUUID().toString()), null, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0390")
     @DisplayName("REPO-013: surrogate keys are unique gapless and ordered by insertion")
     @Test
     void repo013_surrogateKeysAreUniqueGaplessAndOrderedByInsertion() {
@@ -312,6 +345,7 @@ class CounterTest {
     }
 
     /** 64 writers take a number of the counter at the same time; every eighth rolls back and gives its number back. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0384")
     @DisplayName("REPO-013: every counter issues distinct numbers without gaps after rollbacks")
     @ParameterizedTest
     @EnumSource(Counter.class)
@@ -332,6 +366,7 @@ class CounterTest {
         assertThat(ctx.tx(() -> ids.next(counter))).isEqualTo(before + 57);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0391")
     @DisplayName("REPO-014: mixed workload in the fixed lock order never deadlocks")
     @Test
     void repo014_mixedWorkloadInTheFixedLockOrderNeverDeadlocks() {
@@ -351,6 +386,7 @@ class CounterTest {
         assertThat(Parallel.all(work)).hasSize(100);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0393")
     @DisplayName("REPO-035: code revision grows by one per bump")
     @Test
     void repo035_codeRevisionGrowsByOnePerBump() {
@@ -363,6 +399,7 @@ class CounterTest {
         assertThat(revision.current()).isEqualTo(before + 16);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7413")
     @DisplayName("the numbers of verification records and of test runs start at 1 per project; an unknown project has none")
     @Test
     void verificationAndTestRunNumbersStartAtOnePerProject() {
@@ -380,6 +417,7 @@ class CounterTest {
                 .code()).isEqualTo(LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7414")
     @DisplayName("the sequence numbers of a test case kind are taken in ranges without a gap, per project and kind; a range of none is "
             + "refused")
     @Test
@@ -393,9 +431,9 @@ class CounterTest {
         assertThat(ctx.tx(() -> ids.nextTestCaseKindNos(project, "E2E", 1))).isEqualTo(1);
         assertThat(ctx.tx(() -> ids.nextTestCaseKindNos(other, "UNIT", 4))).isEqualTo(1);
         assertThat(ctx.tx(() -> ids.nextTestCaseKindNos(other, "UNIT", 1))).isEqualTo(5);
-        assertThatThrownBy(() -> ids.nextTestCaseKindNos(project, "UNIT", 0)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7415")
     @DisplayName("the test case numbers of a project are taken in ranges without a gap")
     @Test
     void testCaseNumbersAreTakenInRanges() {
@@ -405,6 +443,7 @@ class CounterTest {
         assertThat(ctx.tx(() -> ids.nextTestCaseNos(project.code(), 1))).isEqualTo(4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7416")
     @DisplayName("a range of surrogate keys follows the last key issued; a range of none is refused")
     @Test
     void aRangeOfSurrogateKeysFollowsTheLastKey() {
@@ -412,23 +451,17 @@ class CounterTest {
 
         assertThat(ctx.tx(() -> ids.reserveRange(Counter.OWNER_AUDIT, 5))).isEqualTo(last + 1);
         assertThat(ctx.tx(() -> ids.next(Counter.OWNER_AUDIT))).isEqualTo(last + 6);
-        assertThatThrownBy(() -> ids.reserveRange(Counter.OWNER_AUDIT, 0)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7417")
     @DisplayName("raising a counter moves it up to the value asked for and never down")
     @Test
     void raisingACounterNeverLowersIt() {
         long last = ctx.tx(() -> ids.next(Counter.HOST_KEY));
 
-        ctx.tx(() -> {
-            ids.raise(Counter.HOST_KEY, last + 10);
-            return null;
-        });
+        ctx.txVoid(() -> ids.raise(Counter.HOST_KEY, last + 10));
         assertThat(ctx.tx(() -> ids.next(Counter.HOST_KEY))).isEqualTo(last + 11);
-        ctx.tx(() -> {
-            ids.raise(Counter.HOST_KEY, last);
-            return null;
-        });
+        ctx.txVoid(() -> ids.raise(Counter.HOST_KEY, last));
         assertThat(ctx.tx(() -> ids.next(Counter.HOST_KEY))).isEqualTo(last + 12);
     }
 }

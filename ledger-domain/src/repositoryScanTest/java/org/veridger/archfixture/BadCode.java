@@ -2,6 +2,8 @@
 
 package org.veridger.archfixture;
 
+import java.io.IOException;
+import java.io.PrintWriter;
 import java.lang.reflect.Field;
 import java.time.Clock;
 import java.time.Instant;
@@ -10,80 +12,161 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.TimeZone;
+import java.util.concurrent.Callable;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.IntSupplier;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
-/** Deliberately bad code: the architecture rules must flag every method (negative control). */
+/**
+ * Deliberately bad code (negative control): each nested class does one thing that an architecture rule must refuse, so a test
+ * can show for every sample that its rule finds it. {@link ClockNow} is the one that is as it should be.
+ */
 public final class BadCode {
-
-    public static int counter;
 
     private BadCode() {
     }
 
-    Instant ambientNow() {
-        return Instant.now();
+    public static final class MutableCounter implements IntSupplier {
+
+        private static int counter;
+
+        @Override
+        public int getAsInt() {
+            counter++;
+            return counter;
+        }
     }
 
-    LocalDateTime ambientLocal() {
-        return LocalDateTime.now();
+    public static final class AmbientNow implements Supplier<Instant> {
+        @Override
+        public Instant get() {
+            return Instant.now();
+        }
     }
 
-    LocalDateTime ambientOffset() {
-        return LocalDateTime.now(ZoneOffset.UTC);
+    public static final class AmbientLocal implements Supplier<LocalDateTime> {
+        @Override
+        public LocalDateTime get() {
+            return LocalDateTime.now();
+        }
     }
 
-    Instant goodNow(Clock clock) {
-        return Instant.now(clock);
+    public static final class AmbientOffset implements Supplier<LocalDateTime> {
+        @Override
+        public LocalDateTime get() {
+            return LocalDateTime.now(ZoneOffset.UTC);
+        }
     }
 
-    ZoneId defaultZone() {
-        return ZoneId.systemDefault();
+    /** The time of the clock it is given: no rule refuses it. */
+    public static final class ClockNow implements Function<Clock, Instant> {
+        @Override
+        public Instant apply(Clock clock) {
+            return Instant.now(clock);
+        }
     }
 
-    TimeZone defaultTimeZone() {
-        return TimeZone.getDefault();
+    public static final class DefaultZone implements Supplier<ZoneId> {
+        @Override
+        public ZoneId get() {
+            return ZoneId.systemDefault();
+        }
     }
 
-    Date oldDate() {
-        return new Date();
+    public static final class DefaultTimeZone implements Supplier<TimeZone> {
+        @Override
+        public TimeZone get() {
+            return TimeZone.getDefault();
+        }
     }
 
-    long millis() {
-        return System.currentTimeMillis();
+    public static final class OldDate implements Supplier<Date> {
+        @Override
+        public Date get() {
+            return new Date();
+        }
     }
 
-    void shout() {
-        System.out.println("x");
+    public static final class Millis implements LongSupplier {
+        @Override
+        public long getAsLong() {
+            return System.currentTimeMillis();
+        }
     }
 
-    void trace(Exception e) {
-        e.printStackTrace();
+    public static final class Shout implements Runnable {
+        @Override
+        public void run() {
+            System.out.println("x");
+        }
     }
 
-    Class<?> load() throws ClassNotFoundException {
-        return Class.forName("java.lang.String");
+    /** Prints a stack trace past the logger, without a standard stream of its own. */
+    public static final class Trace implements BiConsumer<Exception, PrintWriter> {
+        @Override
+        public void accept(Exception failure, PrintWriter target) {
+            failure.printStackTrace(target);
+        }
     }
 
-    void open(Field f) {
-        f.setAccessible(true);
+    /** Hands the printing of a stack trace on as a method reference. */
+    public static final class TraceReference implements Supplier<Consumer<Exception>> {
+        @Override
+        public Consumer<Exception> get() {
+            return Exception::printStackTrace;
+        }
     }
 
-    String env() {
-        return System.getenv("HOME");
+    public static final class Load implements Callable<Class<?>> {
+        @Override
+        public Class<?> call() throws ClassNotFoundException {
+            return Class.forName("java.lang.String");
+        }
     }
 
-    ThreadLocal<String> local() {
-        return new ThreadLocal<>();
+    public static final class Open implements Consumer<Field> {
+        @Override
+        public void accept(Field field) {
+            field.setAccessible(true);
+        }
     }
 
-    void run() throws java.io.IOException {
-        new ProcessBuilder("ls").start();
+    public static final class Env implements Supplier<@Nullable String> {
+        @Override
+        public @Nullable String get() {
+            return System.getenv("HOME");
+        }
     }
 
-    void execTwoArg() throws java.io.IOException {
-        Runtime.getRuntime().exec(new String[] {"ls"}, new String[0]);
+    public static final class Local implements Supplier<ThreadLocal<@Nullable String>> {
+        @Override
+        public ThreadLocal<@Nullable String> get() {
+            return new ThreadLocal<>();
+        }
     }
 
-    void execThreeArg() throws java.io.IOException {
-        Runtime.getRuntime().exec(new String[] {"ls"}, new String[0], null);
+    public static final class Run implements Callable<Process> {
+        @Override
+        public Process call() throws IOException {
+            return new ProcessBuilder("ls").start();
+        }
+    }
+
+    public static final class ExecTwoArg implements Callable<Process> {
+        @Override
+        public Process call() throws IOException {
+            return Runtime.getRuntime().exec(new String[] {"ls"}, new String[0]);
+        }
+    }
+
+    public static final class ExecThreeArg implements Callable<Process> {
+        @Override
+        public Process call() throws IOException {
+            return Runtime.getRuntime().exec(new String[] {"ls"}, new String[0], null);
+        }
     }
 }

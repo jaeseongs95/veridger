@@ -14,11 +14,14 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerSourceProperties;
 import org.veridger.admin.app.Ui;
 import org.veridger.admin.console.OAuthUiProperties;
 
+@VeridgerKind("UNIT")
 class ViewModeServiceTest {
 
     private static ViewModeService service(@Nullable Boolean secureCookie) {
@@ -27,6 +30,7 @@ class ViewModeServiceTest {
         return new ViewModeService(props);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5819")
     @Test
     @DisplayName("ViewModeService prioritizes cookie override over Sec-CH-UA-Mobile and User-Agent mobile tokens")
     void resolvesPriorityOrder() {
@@ -68,6 +72,7 @@ class ViewModeServiceTest {
         assertThat(svc.resolve(unknownCookieFallsBack)).isEqualTo(new ViewModeService.Resolution(ViewMode.MOBILE, false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5820")
     @Test
     @DisplayName("applyPreference writes hardened cookies, clears on auto, and blocks open-redirect returnTo values")
     void writesCookiesAndSanitizesReturnTo() {
@@ -95,6 +100,7 @@ class ViewModeServiceTest {
         assertThat(ViewModeService.sanitizeReturnTo("/" + "a".repeat(2049))).isEqualTo("/");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5821")
     @Test
     @DisplayName("ViewModeInterceptor sets request attributes and Vary header; Ui reads resolved view mode and return path")
     void interceptorAndUiIntegration() {

@@ -21,9 +21,15 @@ public final class CodeListing {
     private CodeListing() {
     }
 
+    /** The codes of the group that the tool lists for the reader, an author with a grant to read some project. */
+    public static List<CodeRow> listed(McpSession session, String reader, String group) {
+        return session.readItems(session.call("ledger_codes", Args.from(session.mapper(), Calls.Codes.of(group))
+                .with("_hostAttestation", reader)), CodeRow.class).items();
+    }
+
     /** The active codes of the group in the order of the schema: by sort order, then by code. */
-    public static List<CodeRow> active(McpSession session, String group) {
-        return session.readItems(session.call("ledger_codes", Calls.Codes.of(group)), CodeRow.class).items().stream()
+    public static List<CodeRow> active(McpSession session, String reader, String group) {
+        return listed(session, reader, group).stream()
                 .filter(row -> "ACTIVE".equals(row.state()))
                 .sorted(Comparator.comparingInt(CodeRow::sortOrder).thenComparing(CodeRow::code)).toList();
     }

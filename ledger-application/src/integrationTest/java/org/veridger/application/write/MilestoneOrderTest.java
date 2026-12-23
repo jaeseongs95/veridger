@@ -6,12 +6,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.support.Expect;
@@ -33,10 +38,11 @@ import org.veridger.testing.database.LockWaits;
 
 /**
  * The order of the milestones of a project through {@code ledger_batch(op=milestone)}: a new milestone is placed last, a move
- * places one milestone before or after another (by id) or first or last and numbers the project 1..n again, and every
+ * places one milestone before or after another (by id) or first or last and numbers the project from 1 again, and every
  * creation, edit and move is one history row of the milestone. Concurrent creations and moves of one project are serialized by
  * the project row (Tier 1); the races are made deterministic by the lock of the database.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class MilestoneOrderTest {
 
@@ -45,7 +51,8 @@ class MilestoneOrderTest {
                 null);
     }
 
-    private static BatchOpInput.Milestone move(Scenario s, String id, String before, String after, String to) {
+    private static BatchOpInput.Milestone move(Scenario s, @Nullable String id, @Nullable String before,
+            @Nullable String after, @Nullable String to) {
         return new BatchOpInput.Milestone(s.projectId(), null, Scenario.REASON, null, id, null, null, null, before, after,
                 to);
     }
@@ -59,7 +66,7 @@ class MilestoneOrderTest {
                 .getFirst();
     }
 
-    /** The ids of the milestones of the project from the first (sort order 1) to the last; the values must be 1..n. */
+    /** The ids of the milestones of the project from the first (sort order 1) to the last; the values must have no gap. */
     private static List<String> order(Scenario s, String project) {
         List<MilestoneRepository.Placement> placed = s.bean(MilestoneRepository.class).placements(project);
         for (int i = 0; i < placed.size(); i++) {
@@ -81,6 +88,7 @@ class MilestoneOrderTest {
         s.grant(Scenario.AUTHOR, s.projectId(), "milestone_update");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8904")
     @Test
     @DisplayName("MSO-09: a new milestone is placed last with its sort order in the answer and a MILESTONE CREATE row; moves before, after, first and last renumber the project 1..n, answer the new place and write one MILESTONE EDIT row of the moved milestone only; a MILESTONE row cannot be corrected (CANNOT_BE_SAVED on history_id)")
     void createsArePlacedLastAndMovesRenumberThePlaces(Scenario s) {
@@ -96,7 +104,7 @@ class MilestoneOrderTest {
             assertThat(row.op()).isEqualTo(HistoryOp.CREATE);
             assertThat(row.projectId()).isEqualTo(s.projectId());
         });
-        ChangeSet creation = s.changes(created.getFirst().id());
+        ChangeSet creation = s.changes(Objects.requireNonNull(created.getFirst().id()));
         assertThat(creation.entries().get("name").after()).isEqualTo("d");
         assertThat(creation.entries().get("sort_order").after()).isEqualTo("4");
         // a row of a milestone is not corrected: a new operation on the milestone changes it
@@ -122,7 +130,7 @@ class MilestoneOrderTest {
         assertThat(s.history(HistoryEntity.MILESTONE, a)).hasSize(rows);
 
         List<HistoryEntry> moves = s.history(HistoryEntity.MILESTONE, a);
-        ChangeSet last = s.changes(moves.getLast().id());
+        ChangeSet last = s.changes(Objects.requireNonNull(moves.getLast().id()));
         assertThat(moves.getLast().op()).isEqualTo(HistoryOp.EDIT);
         assertThat(last.entries().get("sort_order").before()).isEqualTo("1");
         assertThat(last.entries().get("sort_order").after()).isEqualTo("4");
@@ -132,6 +140,7 @@ class MilestoneOrderTest {
         assertThat(s.history(HistoryEntity.MILESTONE, c)).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8905")
     @Test
     @DisplayName("MSO-10: a move takes exactly one of move_before_id, move_after_id and move_to (first or last), by the id of a milestone of the same project other than itself; with create it, an anchor or a milestone_id is EXISTS_ONLY_FOR edit; an edit without an id or a name is REQUIRED; a CLOSED milestone can be moved")
     void aMoveNamesExactlyOneOtherMilestoneOfTheProject(Scenario s) {
@@ -183,6 +192,7 @@ class MilestoneOrderTest {
         return Expect.firstIssue(Expect.failure(() -> run(s, op), ValidationCode.VALIDATION_FAILED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8906")
     @Test
     @DisplayName("MSO-11: the same operationKey with the same move is replayed, and with another move is OPERATION_CONFLICT: the digest of the receipt holds milestone_id and the move")
     void theReceiptOfAMoveHoldsTheMove(Scenario s) {
@@ -200,6 +210,7 @@ class MilestoneOrderTest {
         assertThat(order(s, s.projectId())).containsExactly(ids.get(2), ids.get(0), ids.get(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8907")
     @Test
     @DisplayName("MSO-12: a creation that comes while a move holds the project waits for it and is placed after the renumbered milestones: the places stay 1..n+1 without a gap or a duplicate")
     void aCreationDuringAMoveIsPlacedAfterIt(Scenario s) throws Exception {
@@ -210,13 +221,15 @@ class MilestoneOrderTest {
         CountDownLatch proceed = new CountDownLatch(1);
         AtomicInteger holder = new AtomicInteger();
         // the move runs in a transaction that stays open after it renumbered the project
-        Future<Object> move = Parallel.start(() -> s.ctx().tx(() -> {
-            run(s, move(s, ids.get(2), null, null, "first"));
-            holder.set(LockWaits.backendPid(s.ctx().jdbc()));
-            moved.countDown();
-            await(proceed);
-            return null;
-        }));
+        Future<Boolean> move = Parallel.start(() -> {
+            s.bean(TransactionTemplate.class).executeWithoutResult(_ -> {
+                run(s, move(s, ids.get(2), null, null, "first"));
+                holder.set(LockWaits.backendPid(s.ctx().jdbc()));
+                moved.countDown();
+                await(proceed);
+            });
+            return Boolean.TRUE;
+        });
         assertThat(moved.await(60, TimeUnit.SECONDS)).isTrue();
         Future<MilestoneResult> creation = Parallel.start(() -> run(s, create(s, "c4")));
         // the creation waits for the project row the move holds
@@ -229,6 +242,7 @@ class MilestoneOrderTest {
         assertThat(order(s, project)).containsExactly(ids.get(2), ids.get(0), ids.get(1), created.milestoneId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8908")
     @Test
     @DisplayName("MSO-13: a move and a creation of the milestone of the project both pin the project row before any milestone row: a move waits for an open transaction that pinned the project and then completes without a deadlock")
     void aMoveWaitsForThePinOfTheProject(Scenario s) throws Exception {
@@ -237,16 +251,18 @@ class MilestoneOrderTest {
         CountDownLatch pinned = new CountDownLatch(1);
         CountDownLatch proceed = new CountDownLatch(1);
         AtomicInteger holder = new AtomicInteger();
-        Future<Object> owner = Parallel.start(() -> s.ctx().tx(() -> {
-            s.bean(ProjectPinner.class).pin(ProjectId.of(s.projectId()));
-            holder.set(LockWaits.backendPid(s.ctx().jdbc()));
-            pinned.countDown();
-            await(proceed);
-            // the holder then changes a milestone row itself: a move that held that row would deadlock here
-            s.ctx().jdbc().sql("UPDATE milestone SET description = 'held' WHERE project_id = :p AND id = :id")
-                    .param("p", s.projectId()).param("id", ids.get(1)).update();
-            return null;
-        }));
+        Future<Boolean> owner = Parallel.start(() -> {
+            s.bean(TransactionTemplate.class).executeWithoutResult(_ -> {
+                s.bean(ProjectPinner.class).pin(ProjectId.of(s.projectId()));
+                holder.set(LockWaits.backendPid(s.ctx().jdbc()));
+                pinned.countDown();
+                await(proceed);
+                // the holder then changes a milestone row itself: a move that held that row would deadlock here
+                s.ctx().jdbc().sql("UPDATE milestone SET description = 'held' WHERE project_id = :p AND id = :id")
+                        .param("p", s.projectId()).param("id", ids.get(1)).update();
+            });
+            return Boolean.TRUE;
+        });
         assertThat(pinned.await(60, TimeUnit.SECONDS)).isTrue();
         Future<MilestoneResult> move = Parallel.start(() -> run(s, move(s, ids.get(1), null, null, "first")));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder.get());
@@ -256,6 +272,7 @@ class MilestoneOrderTest {
         assertThat(order(s, s.projectId())).containsExactly(ids.get(1), ids.get(0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8909")
     @Test
     @DisplayName("MSO-16: the owner adds a milestone at the console (placed last, one MILESTONE CREATE row of the owner) and renames it by its id (one MILESTONE EDIT row); an edit that changes nothing writes no row; an unknown id is NOT_FOUND")
     void theOwnerConsoleWritesTheRowsOfTheMilestone(Scenario s) {
@@ -272,12 +289,13 @@ class MilestoneOrderTest {
             assertThat(row.authorId().value()).isEqualTo(org.veridger.domain.value.AuthorId.OWNER.value());
             assertThat(row.reason()).isEqualTo(ConsoleMilestoneHistory.MILESTONE_REASON);
         });
-        assertThat(s.changes(rows.getFirst().id()).entries().get("description").after()).isEqualTo("by the owner");
+        assertThat(s.changes(Objects.requireNonNull(rows.getFirst().id())).entries().get("description").after())
+                .isEqualTo("by the owner");
 
         service.update(s.projectId(), added.id(), "o2-renamed", "by the owner");
         rows = s.history(HistoryEntity.MILESTONE, added.id());
         assertThat(rows).hasSize(2);
-        ChangeSet renamed = s.changes(rows.getLast().id());
+        ChangeSet renamed = s.changes(Objects.requireNonNull(rows.getLast().id()));
         assertThat(renamed.entries()).containsOnlyKeys("name");
         assertThat(renamed.entries().get("name").before()).isEqualTo("o2");
         service.update(s.projectId(), added.id(), "o2-renamed", "by the owner");

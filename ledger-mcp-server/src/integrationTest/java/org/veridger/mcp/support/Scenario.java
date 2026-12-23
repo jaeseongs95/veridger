@@ -3,11 +3,11 @@
 package org.veridger.mcp.support;
 
 import org.veridger.database.repository.VerificationRepository;
-import java.util.List;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
+import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import org.springframework.context.ApplicationContext;
 
@@ -53,7 +53,7 @@ public final class Scenario {
     }
 
     public void grant(String author, String... scopes) {
-        context.getBean(GrantService.class).grant(new GrantCommand(author, projectId, List.of(scopes), null, null),
+        context.getBean(GrantService.class).grant(new GrantCommand(author, projectId, GrantSets.tokens(scopes), null, null),
                 TestOwners.OWNER);
     }
 

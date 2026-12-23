@@ -19,7 +19,7 @@
   <div class="page-header">
     <div class="page-header-text">
       <h1 th:text="#{codes.title}">Common codes</h1>
-      <p class="hint" th:text="#{codes.intro}">Codes are never deleted; a code that is not used any more is set to INACTIVE.</p>
+      <p class="hint" th:text="#{codes.intro}">Codes are never deleted; a code that is no longer used is set to INACTIVE.</p>
     </div>
     <div class="page-header-actions">
       <button type="button" data-modal-open="modal-code-editor" data-code-action="add"
@@ -55,7 +55,8 @@
     </div>
   </div>
 
-  <div th:if="${!#lists.isEmpty(codes)}" class="table-wrap" id="codes-table-wrap">
+  <div th:if="${!#lists.isEmpty(codes)}" class="table-wrap" id="codes-table-wrap" role="region" tabindex="0"
+       th:attr="aria-label=#{codes.title}">
     <table class="adaptive-table" role="table">
       <caption class="sr-only" th:text="#{codes.title}">Common codes</caption>
       <thead role="rowgroup">
@@ -78,12 +79,12 @@
             th:attr="data-code-group=${c.group()},data-code-state=${c.state()},data-search-text=${c.group() + ' ' + groupLabel + ' ' + c.code() + ' ' + c.nameKo() + ' ' + (c.nameEn() != null ? c.nameEn() : '')}">
           <td class="col-p1" role="cell"><span class="cell-label" th:text="#{codes.nameKo}">Name (ko)</span><span th:text="${c.nameKo()}">name</span></td>
           <td class="cell-nowrap col-p2" role="cell" th:attr="title=${c.group()}"><span class="cell-label" th:text="#{codes.group}">Group</span><span th:text="${groupLabel}">Issue category</span></td>
-          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span th:class="'badge badge-' + ${c.state()}" th:text="${@labels.codeState(c.state())}">Active</span></td>
+          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span class="badge" th:data-state="${c.state()}" th:text="${@labels.codeState(c.state())}">Active</span></td>
           <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{codes.code}">Code</span><span th:text="${c.code()}">ARC</span></td>
           <td class="col-p2" role="cell"><span class="cell-label" th:text="#{codes.nameEn}">Name (en)</span><span th:text="${c.nameEn() != null} ? ${c.nameEn()} : #{common.noneValue}">name</span></td>
           <td class="col-p3" role="cell">
             <span class="cell-label" th:text="#{codes.direction}">Direction</span>
-            <span th:if="${c.group() == 'RELATION_KIND'}" th:text="#{'codes.direction.' + ${c.direction().token()}}">no direction</span>
+            <span th:if="${c.group() == 'RELATION_KIND'}" th:text="${@labels.codeDirection(c.direction().token())}">no direction</span>
             <span th:unless="${c.group() == 'RELATION_KIND'}" class="muted" th:text="#{common.noneValue}">—</span>
           </td>
           <td class="cell-attributes col-p3" role="cell">
@@ -107,16 +108,19 @@
                       data-modal-open="modal-code-editor"
                       data-code-action="edit"
                       th:attr="data-group=${c.group()},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-state=${c.state()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''},data-attrs=${codeAttrJson.get(c.group() + '/' + c.code())},data-affected-projects=${codeAffectedProjects.get(c.group() + '/' + c.code()) ?: 0}"
+                      th:aria-label="|#{codes.edit}: ${c.group()}/${c.code()}|"
                       th:text="#{codes.edit}">Edit</button>
               <button th:if="${#strings.toString(c.state()) == 'ACTIVE'}" type="button" class="ghost danger-text btn-sm"
                       data-modal-open="modal-code-state"
                       data-code-state-action="deactivate"
                       th:attr="data-group=${c.group()},data-group-label=${groupLabel},data-display-name=${displayName},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''}"
+                      th:aria-label="|#{codes.deactivate}: ${c.group()}/${c.code()}|"
                       th:text="#{codes.deactivate}">Deactivate</button>
               <button th:if="${#strings.toString(c.state()) == 'INACTIVE'}" type="button" class="secondary btn-sm"
                       data-modal-open="modal-code-state"
                       data-code-state-action="reactivate"
                       th:attr="data-group=${c.group()},data-group-label=${groupLabel},data-display-name=${displayName},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''}"
+                      th:aria-label="|#{codes.reactivate}: ${c.group()}/${c.code()}|"
                       th:text="#{codes.reactivate}">Reactivate</button>
             </div>
           </td>
@@ -139,7 +143,7 @@
         <h2 id="modal-code-editor-title"
             th:attr="data-title-add=#{codes.modal.addTitle},data-title-edit=#{codes.modal.editTitle}"
             th:text="#{codes.set}">Add or change a code</h2>
-        <p class="hint" th:text="#{codes.intro}">Codes are never deleted; a code that is not used any more is set to INACTIVE.</p>
+        <p class="hint" th:text="#{codes.intro}">Codes are never deleted; a code that is no longer used is set to INACTIVE.</p>
       </div>
       <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -159,6 +163,10 @@
                      editingRecovery=${codeForm != null and codeAttrJson.containsKey(formKey)},
                      recoveryAffected=${editingRecovery ? (codeAffectedProjects.get(formKey) ?: 0) : 0}"
             th:attr="data-operational-slots=${operationalSlotsJson},data-code-action=${editingRecovery ? 'edit' : 'add'},data-original-attrs=${editingRecovery ? codeAttrJson.get(formKey) : '{}'},data-affected-projects=${recoveryAffected}">
+        <th:block th:if="${editingRecovery}">
+          <span th:each="c : ${codes}" th:if="${c.group() + '/' + c.code() == formKey}" data-stored-state hidden
+                th:text="${c.state()}">ACTIVE</span>
+        </th:block>
         <div class="form-grid">
           <div class="form-field">
             <label for="group" th:text="#{codes.group}">Group</label>
@@ -169,11 +177,17 @@
           </div>
           <div class="form-field">
             <label for="code" th:text="#{codes.code}">Code</label>
-            <input id="code" name="code" type="text" required autocomplete="off" th:value="${codeForm != null} ? ${codeForm.code()}">
+            <input id="code" name="code" type="text" required autocomplete="off" th:value="${codeForm != null} ? ${codeForm.code()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('code')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('code')} ? 'code-error'">
+            <p th:replace="~{fragments :: inputError('code', 'code-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="nameKo" th:text="#{codes.nameKo}">Name (ko)</label>
-            <input id="nameKo" name="nameKo" type="text" required maxlength="200" autocomplete="off" th:value="${codeForm != null} ? ${codeForm.nameKo()}">
+            <input id="nameKo" name="nameKo" type="text" required maxlength="200" autocomplete="off" th:value="${codeForm != null} ? ${codeForm.nameKo()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('nameKo')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('nameKo')} ? 'nameKo-error'">
+            <p th:replace="~{fragments :: inputError('nameKo', 'nameKo-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="nameEn" th:text="#{codes.nameEn}">Name (en)</label>
@@ -189,7 +203,10 @@
           </div>
           <div class="form-field">
             <label for="sortOrder" th:text="#{codes.sort}">Order</label>
-            <input id="sortOrder" name="sortOrder" type="number" inputmode="numeric" min="0" max="100000" th:value="${codeForm != null} ? ${codeForm.sortOrder()}">
+            <input id="sortOrder" name="sortOrder" type="number" inputmode="numeric" min="0" max="100000" th:value="${codeForm != null} ? ${codeForm.sortOrder()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('sortOrder')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('sortOrder')} ? 'sortOrder-error'">
+            <p th:replace="~{fragments :: inputError('sortOrder', 'sortOrder-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="state" th:text="#{common.state}">State</label>
@@ -202,7 +219,7 @@
             <label for="direction" th:text="#{codes.direction}">Direction</label>
             <select id="direction" name="direction" aria-describedby="direction-help">
               <option value="" th:text="#{codes.direction.keep}">keep (CANONICAL for a new code)</option>
-              <option th:each="d : ${directions}" th:value="${d.token()}" th:text="#{'codes.direction.' + ${d.token()}}"
+              <option th:each="d : ${directions}" th:value="${d.token()}" th:text="${@labels.codeDirection(d.token())}"
                       th:selected="${codeForm != null and codeForm.direction() == d}">CANONICAL</option>
             </select>
             <p id="direction-help" class="hint" th:text="#{codes.direction.help}">Only for the group RELATION_KIND.</p>
@@ -311,7 +328,7 @@
         <div class="modal-footer">
           <span class="muted"></span>
           <div class="modal-footer-actions">
-            <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+            <button type="button" class="secondary" data-modal-close data-initial-focus th:text="#{common.cancel}">Cancel</button>
             <button type="submit" id="code-state-submit" class="danger"
                     th:attr="data-label-deactivate=#{codes.modal.deactivateSubmit},data-label-reactivate=#{codes.modal.reactivateSubmit}"
                     th:text="#{codes.modal.deactivateSubmit}">Set INACTIVE</button>

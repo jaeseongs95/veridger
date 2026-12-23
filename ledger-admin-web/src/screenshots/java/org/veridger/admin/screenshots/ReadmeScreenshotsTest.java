@@ -28,6 +28,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.LedgerAdminApplication;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
@@ -45,11 +46,12 @@ import org.veridger.testplatform.database.ClonedDatabaseInitializer;
  * docs/development.md). The real admin web runs on a loopback port against a fresh schema of the test database, built by the
  * real schema files, with the owner's token sign-in; {@link DemoLedger} writes the fictional demo project through the services;
  * the headless browser of the script tests signs in on the login page like the owner and takes each picture with a fixed
- * window, the light colour scheme, the {@code en-US} language and the UTC time zone. The clock of the application stands still,
+ * window, the light color scheme, the {@code en-US} language and the UTC time zone. The clock of the application stands still,
  * so a second run writes the same pictures.
  *
  * <p>The admin token is made for the run and is never shown or written; the attachments live in a temporary folder of the run.
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.INSECURE_COOKIE,

@@ -9,16 +9,21 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.admin.ProjectGrantTerms;
 import org.veridger.domain.model.SessionGrant;
+import org.veridger.domain.rule.ProvidedPreset;
 import org.veridger.domain.rule.Scope;
 
 /**
  * Session-centric view model of the {@code /grants} console: the live grants of a session grouped by project, each project
- * summed up by permission group (the issue, spec, task, criterion, deliverable, milestone, decision record and verification
- * record groups, and the verify permission) for the matrix of the detail panel and the groups of the scope editor, and the counts the list row shows.
+ * summed up by permission group (the issue, spec, task, criterion, deliverable, milestone, decision record, verification
+ * record, test and work rule groups, and the verify permission) for the matrix of the detail panel and the groups of the
+ * scope editor, and the counts the list row shows.
  */
 public final class SessionAccessView {
 
@@ -27,7 +32,7 @@ public final class SessionAccessView {
      * (the group and an underscore). The verify permission is its own column after them.
      */
     public static final List<String> GROUPS = List.of("issue", "spec", "task", "criterion", "deliverable", "milestone",
-            "adr", "verification");
+            "adr", "verification", "test", "rule");
 
     /** The token of the project read permission. */
     public static final String READ = "read";
@@ -67,6 +72,12 @@ public final class SessionAccessView {
 
         public int scopeCount() {
             return scopes.size();
+        }
+
+        /** The provided preset that has exactly these scopes, or none when the owner chose another set. */
+        public Optional<ProvidedPreset> preset() {
+            return ProvidedPreset.matching(
+                    Scope.assignable().stream().filter(scope -> scopes.contains(scope.token())).toList());
         }
 
         /** The cells of the groups of the matrix, in the order of {@link #GROUPS}. */
@@ -110,10 +121,6 @@ public final class SessionAccessView {
             return SessionAuthorInput.hostPart(author);
         }
 
-        public String sessionId() {
-            return SessionAuthorInput.sessionPart(author);
-        }
-
         public String availableProjectsCsv() {
             return String.join(",", availableProjects);
         }
@@ -122,9 +129,14 @@ public final class SessionAccessView {
             return projects.size();
         }
 
-        /** Whether the session may verify on any project. */
-        public boolean verify() {
-            return projects.stream().anyMatch(ProjectGrantRow::verify);
+        /** What the session holds on {@code project}, or null when it holds nothing there. */
+        public @Nullable ProjectGrantRow on(String project) {
+            for (ProjectGrantRow row : projects) {
+                if (Objects.equals(row.project(), project)) {
+                    return row;
+                }
+            }
+            return null;
         }
     }
 
@@ -169,25 +181,9 @@ public final class SessionAccessView {
 
     private static ProjectGrantRow toProjectRow(String project, List<SessionGrant> projectGrants) {
         Set<String> scopes = new LinkedHashSet<>();
-        Instant earliest = null;
-        boolean hasNullExpiry = false;
-        Set<Instant> distinctExpiries = new LinkedHashSet<>();
-        String note = null;
-        for (SessionGrant grant : projectGrants) {
-            grant.scope().effectiveScopes().stream().map(Scope::token).forEach(scopes::add);
-            if (grant.expiresAt() == null) {
-                hasNullExpiry = true;
-            } else {
-                distinctExpiries.add(grant.expiresAt());
-                if (earliest == null || grant.expiresAt().isBefore(earliest)) {
-                    earliest = grant.expiresAt();
-                }
-            }
-            if (note == null && grant.note() != null && !grant.note().isBlank()) {
-                note = grant.note();
-            }
-        }
-        boolean mixedExpiry = distinctExpiries.size() > 1 || (hasNullExpiry && !distinctExpiries.isEmpty());
-        return new ProjectGrantRow(project, Collections.unmodifiableSet(scopes), earliest, mixedExpiry, note);
+        projectGrants.forEach(grant -> scopes.add(grant.scope().token()));
+        ProjectGrantTerms shown = ProjectGrantTerms.of(projectGrants);
+        return new ProjectGrantRow(project, Collections.unmodifiableSet(scopes), shown.expiresAt(), shown.mixedExpiry(),
+                shown.note());
     }
 }

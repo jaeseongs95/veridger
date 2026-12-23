@@ -20,6 +20,8 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.workrule.WorkRuleModels.LinkedSetView;
 import org.veridger.application.workrule.WorkRuleModels.ProposalView;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
@@ -50,11 +52,13 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  * ({@code findRules}, {@code findLatestRuleVers}, {@code latestSetRevs}, {@code linkedProjectCountsOfSets},
  * {@code findSets}, {@code liveAuthorsOfProject}, {@code ackedAuthorsAtRev}, {@code hasLiveScopeOnProject}).
  */
+@VeridgerKind("UNIT")
 class WorkRuleReadBatchQueryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-14T10:00:00Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1416")
     @Test
     @DisplayName("listSharedSets, linkedSetsOfProject, unackedAuthorCount, hasLiveRulePublishGrant, and enrichProposals use constant batch queries")
     void usesBatchQueriesWithoutPerRowLookups() {
@@ -175,9 +179,9 @@ class WorkRuleReadBatchQueryTest {
 
         List<ProposalView> enriched = service.enrichProposals(List.of(p1, p2, p3, p4, p5, p6, p7));
         assertThat(enriched).hasSize(7);
-        assertThat(enriched.get(0).stale()).isTrue();
-        assertThat(enriched.get(0).currentVerNo()).isEqualTo(2L);
-        assertThat(enriched.get(0).ownerOnlyOverride()).isTrue();
+        assertThat(enriched.getFirst().stale()).isTrue();
+        assertThat(enriched.getFirst().currentVerNo()).isEqualTo(2L);
+        assertThat(enriched.getFirst().ownerOnlyOverride()).isTrue();
         assertThat(enriched.get(1).ownerOnlyOverride()).isTrue();
         assertThat(enriched.get(2).stale()).isFalse();
         assertThat(enriched.get(2).ownerOnlyOverride()).isFalse();

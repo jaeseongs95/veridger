@@ -7,16 +7,16 @@ import org.veridger.cli.secret.SecretFolder;
 
 /**
  * One of the two services of an instance, as every platform runs it: a name, a jar, the settings file of its own and the folders
- * of the secrets it reads. The arguments of the Java command line are the same on every platform; only the wrapper around them (a
+ * of the secrets it reads. The arguments of the Java command line are the same on every platform; only the surrounding wrapper (a
  * systemd unit, a WinSW configuration) differs.
  *
  * @param name          the name of the service (unit name, service id)
  * @param description   what it is
  * @param jar           the jar below {@code lib}
  * @param settingsFile  the settings file of this service below {@code etc} (it holds the port and the allowed hosts)
- * @param secretFolders the folders of the secrets below the secret directory that the service imports, and no others (least
- *                      privilege: the two services run as one operating system user, so the files could be read by either, but
- *                      what a process does not import is not in its {@code Environment}); see {@link SecretFolder}
+ * @param secretFolders the folders of the secrets below the secret directory that the service imports, and no others: the two
+ *                      services run as one operating system user, so the files could be read by either, but what a process
+ *                      does not import is not in its {@code Environment}; see {@link SecretFolder}
  */
 record Service(String name, String description, String jar, String settingsFile, List<SecretFolder> secretFolders) {
 

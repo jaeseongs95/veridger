@@ -4,6 +4,7 @@
 <!--/*@thymesVar id="ciTokens" type="java.util.List<org.veridger.domain.model.CiToken>"*/-->
 <!--/*@thymesVar id="createdCiToken" type="org.veridger.application.ci.ProjectCiScreens.CreatedCiToken"*/-->
 <!--/*@thymesVar id="defaultAudience" type="java.lang.String"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="milestoneNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="now" type="java.time.Instant"*/-->
 <!--/*@thymesVar id="oidcPolicies" type="java.util.List<org.veridger.domain.model.OidcTrustPolicy>"*/-->
@@ -108,7 +109,10 @@
         <div class="form-field">
           <label for="ci-token-label" th:text="#{ci.tokens.label}">Label</label>
           <input id="ci-token-label" name="label" type="text" maxlength="200" required
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('tokenLabel')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('tokenLabel')} ? 'ci-token-label-error'"
                  th:value="${tokenForm.label()}" autocomplete="off">
+          <p th:replace="~{fragments :: inputError('tokenLabel', 'ci-token-label-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="ci-token-milestone" th:text="#{ci.tokens.milestone}">Milestone (recommended)</label>
@@ -121,7 +125,10 @@
         <div class="form-field">
           <label for="ci-token-ttl" th:text="#{ci.tokens.ttlDays}">Lifetime (days, 1–90)</label>
           <input id="ci-token-ttl" name="ttlDays" type="number" min="1" max="90" required
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('ttlDays')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('ttlDays')} ? 'ci-token-ttl-error'"
                  th:value="${tokenForm.ttlDays()}">
+          <p th:replace="~{fragments :: inputError('ttlDays', 'ci-token-ttl-error')}">Not valid.</p>
         </div>
       </div>
       <div class="action-btn-group">
@@ -174,7 +181,7 @@
                 <input type="hidden" name="tokenId" th:value="${t.id()}">
                 <button type="submit" class="secondary danger-outline btn-sm"
                         th:attr="aria-label=#{confirm.ciToken.actionNamed(${t.label()})}"
-                        th:text="#{oauth.clients.revokeAction}">Revoke…</button>
+                        th:text="#{ci.tokens.revokeAction}">Revoke…</button>
               </form>
             </td>
           </tr>
@@ -199,46 +206,70 @@
         <div class="form-field">
           <label for="ci-oidc-label" th:text="#{ci.oidc.label}">Label</label>
           <input id="ci-oidc-label" name="label" type="text" maxlength="200" required
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('policyLabel')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('policyLabel')} ? 'ci-oidc-label-error'"
                  th:value="${policyForm.label()}" autocomplete="off">
+          <p th:replace="~{fragments :: inputError('policyLabel', 'ci-oidc-label-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="ci-oidc-issuer" th:text="#{ci.oidc.issuer}">Issuer URL (https://)</label>
           <input id="ci-oidc-issuer" name="issuer" type="url" maxlength="500" required
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('issuer')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('issuer')} ? 'ci-oidc-issuer-error'"
                  th:value="${policyForm.issuer()}" autocomplete="off">
+          <p th:replace="~{fragments :: inputError('issuer', 'ci-oidc-issuer-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="ci-oidc-audience" th:text="#{ci.oidc.audience}">Expected audience</label>
           <input id="ci-oidc-audience" name="audience" type="text" maxlength="300" required
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('audience')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('audience')} ? 'ci-oidc-audience-error'"
                  th:value="${policyForm.audience()}" autocomplete="off">
           <p class="hint" th:text="#{ci.oidc.audienceHint(${defaultAudience})}">Default: veridger:server</p>
+          <p th:replace="~{fragments :: inputError('audience', 'ci-oidc-audience-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="ci-oidc-subject" th:text="#{ci.oidc.subject}">Subject pattern (sub)</label>
           <input id="ci-oidc-subject" name="subjectPattern" type="text" maxlength="500" required
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('subjectPattern')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('subjectPattern')} ? 'ci-oidc-subject-error'"
                  th:value="${policyForm.subjectPattern()}" autocomplete="off">
           <p class="hint" th:text="#{ci.oidc.subjectHint}">Exact string or glob (* / ?); wildcard-only patterns such as * are refused.</p>
+          <p th:replace="~{fragments :: inputError('subjectPattern', 'ci-oidc-subject-error')}">Not valid.</p>
         </div>
         <div class="form-field form-field-full">
           <label for="ci-oidc-rules" th:text="#{ci.oidc.claimRules}">Generic claim rules (one per line)</label>
           <textarea id="ci-oidc-rules" name="claimRulesText" rows="4"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('claimRulesText')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('claimRulesText')} ? 'ci-oidc-rules-error'"
                     th:text="${policyForm.claimRulesText()}"></textarea>
           <p class="hint" th:text="#{ci.oidc.claimRulesHint}">Format: claim=value (exact), claim~=glob (wildcard), or protected:claim=value (exact protected condition required to allow test_sync).</p>
+          <p th:replace="~{fragments :: inputError('claimRulesText', 'ci-oidc-rules-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="ci-oidc-ref-claim" th:text="#{ci.oidc.refClaim}">Ref metadata claim name (optional)</label>
           <input id="ci-oidc-ref-claim" name="refClaim" type="text" maxlength="128"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('refClaim')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('refClaim')} ? 'ci-oidc-ref-claim-error'"
                  th:value="${policyForm.refClaim()}" autocomplete="off">
+          <p th:replace="~{fragments :: inputError('refClaim', 'ci-oidc-ref-claim-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="ci-oidc-commit-claim" th:text="#{ci.oidc.commitClaim}">Commit metadata claim name (optional)</label>
           <input id="ci-oidc-commit-claim" name="commitClaim" type="text" maxlength="128"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('commitClaim')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('commitClaim')} ? 'ci-oidc-commit-claim-error'"
                  th:value="${policyForm.commitClaim()}" autocomplete="off">
+          <p th:replace="~{fragments :: inputError('commitClaim', 'ci-oidc-commit-claim-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label class="checkbox-label">
-            <input type="checkbox" name="allowSync" value="true" th:checked="${policyForm.allowSync()}">
+            <input type="checkbox" name="allowSync" value="true" th:checked="${policyForm.allowSync()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('allowSync')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('allowSync')} ? 'ci-oidc-allow-sync-error'">
             <span th:text="#{ci.oidc.allowSync}">Allow test_sync (requires a protected:claim=value rule)</span>
           </label>
+          <p th:replace="~{fragments :: inputError('allowSync', 'ci-oidc-allow-sync-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label class="checkbox-label">
@@ -276,7 +307,7 @@
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{oauth.clients.status}">Status</span>
               <span class="badge" th:classappend="${p.state().name() == 'ACTIVE'} ? ' badge-ACTIVE' : ''"
-                    th:text="#{${'ci.oidc.state.' + p.state().name()}}">ACTIVE</span>
+                    th:text="${@labels.ciOidcState(p.state().name())}">ACTIVE</span>
             </td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{ci.oidc.permissions}">Permissions</span>
@@ -300,13 +331,15 @@
                   <input type="hidden" name="policyId" th:value="${p.id()}">
                   <input type="hidden" name="version" th:value="${p.version()}">
                   <input type="hidden" name="state" value="PAUSED">
-                  <button type="submit" class="secondary btn-sm" th:text="#{ci.oidc.pause}">Pause</button>
+                  <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{ci.oidc.pause}: ${p.label()}|"
+                          th:text="#{ci.oidc.pause}">Pause</button>
                 </form>
                 <form th:if="${p.state().name() == 'PAUSED'}" method="post" th:action="@{/projects/{id}/ci/trust/state(id=${projectId})}">
                   <input type="hidden" name="policyId" th:value="${p.id()}">
                   <input type="hidden" name="version" th:value="${p.version()}">
                   <input type="hidden" name="state" value="ACTIVE">
-                  <button type="submit" class="secondary btn-sm" th:text="#{ci.oidc.activate}">Activate</button>
+                  <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{ci.oidc.activate}: ${p.label()}|"
+                          th:text="#{ci.oidc.activate}">Activate</button>
                 </form>
                 <form th:if="${p.state().name() != 'REVOKED'}" method="post" th:action="@{/projects/{id}/ci/trust/state(id=${projectId})}"
                       th:attr="data-confirm-title=#{confirm.oidcTrust.title},data-confirm-body=#{confirm.oidcTrust.body(${p.label()})},data-confirm-submit=#{confirm.oidcTrust.submit}">

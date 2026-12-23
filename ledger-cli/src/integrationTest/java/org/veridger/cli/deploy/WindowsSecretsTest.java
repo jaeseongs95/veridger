@@ -25,6 +25,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
@@ -45,11 +47,14 @@ import org.veridger.files.WellKnownAccounts;
  * in a prompt that is not elevated and run on the Windows test server. The order of the steps is {@link WindowsPlatformTest}, which
  * runs everywhere. There is nothing to take back: the secrets are never handed to the service account.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class WindowsSecretsTest {
 
     private static final String HOME_OPTION = "--home=C:/ProgramData/veridger";
     private static final String JAVA = "--java=C:/Program Files/Java/jdk-25/bin/java.exe";
+    private static final String ADMIN_TOKEN_NAME = "ledger.admin.token";
+    private static final String ADMIN_TOKEN_VALUE = "never-printed-0123456789";
 
     @TempDir
     Path tmp;
@@ -86,10 +91,10 @@ class WindowsSecretsTest {
     }
 
     /** Stores a secret through the command, the real {@code SecretStore} path (the ACL it creates, the temporary file and the move). */
-    private void storeSecret(Cli cli, String name, String value) {
-        Outcome stored = cli.run(home().resolve("etc/secrets"), new ScriptedSecretInput(value.toCharArray()), new RecordingOutput(),
-                "secret-set", name);
-        assertThat(stored.code()).as("secret-set of %s", name).isEmpty();
+    private void storeAdminToken(Cli cli) {
+        Outcome stored = cli.run(home().resolve("etc/secrets"), new ScriptedSecretInput(ADMIN_TOKEN_VALUE.toCharArray()),
+                new RecordingOutput(), "secret-set", ADMIN_TOKEN_NAME);
+        assertThat(stored.code()).as("secret-set of %s", ADMIN_TOKEN_NAME).isEmpty();
     }
 
     private static List<AclEntry> acl(Path path) throws IOException {
@@ -111,6 +116,7 @@ class WindowsSecretsTest {
         return all;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9216")
     @Test
     @RequiresNonPosixFileSystem
     @DisplayName("PCS-036 prepare-host, a secret of the installing user, prepare-host again: both runs succeed, the secret and its folders are unchanged, and the service account LocalService has the effective right to read the secret, the secrets folder, the settings folder and the jars, to write only driver-state and update (not etc), and nothing on the secrets but read; Everyone has no right on the secrets")
@@ -121,14 +127,14 @@ class WindowsSecretsTest {
         Path keys = home().resolve("etc/attachment-keys");
         Path folder = secrets.resolve("admin");
         Path secret = folder.resolve("ledger.admin.token");
-        storeSecret(cli, "ledger.admin.token", "never-printed-0123456789");
+        storeAdminToken(cli);
         List<Path> paths = List.of(home(), home().resolve("lib"), home().resolve("etc"), secrets, keys, secret, folder);
         List<List<AclEntry>> before = acls(paths);
 
         Outcome rerun = prepareHost(cli);
 
         assertThat(rerun.code()).as("the re-run").isEmpty();
-        assertThat(Files.readString(secret)).isEqualTo("never-printed-0123456789");
+        assertThat(Files.readString(secret)).isEqualTo(ADMIN_TOKEN_VALUE);
         assertThat(acl(secrets)).as("the secrets folder is not changed by a re-run").isEqualTo(before.get(3));
         assertThat(acl(keys)).isEqualTo(before.get(4));
         assertThat(acl(secret)).isEqualTo(before.get(5));
@@ -157,6 +163,7 @@ class WindowsSecretsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9217")
     @Test
     @RequiresNonPosixFileSystem
     @DisplayName("WSEC-12 (changed by PCS-035) a re-run that fails after the folders were changed (a jar cannot be replaced: its path is a folder) leaves the ACL of the home and of its folders as it was, so the stopped services can start again, and does not touch the secrets")
@@ -165,7 +172,7 @@ class WindowsSecretsTest {
         assertThat(prepareHost(cli).code()).isEmpty();
         Path secrets = home().resolve("etc/secrets");
         Path secret = secrets.resolve("admin").resolve("ledger.admin.token");
-        storeSecret(cli, "ledger.admin.token", "never-printed-0123456789");
+        storeAdminToken(cli);
         Path lib = home().resolve("lib");
         Path jar = lib.resolve(DeployLayout.CLI_JAR);
         Files.delete(jar);

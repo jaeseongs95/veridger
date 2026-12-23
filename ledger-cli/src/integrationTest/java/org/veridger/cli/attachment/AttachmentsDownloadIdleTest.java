@@ -18,6 +18,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.seed.InstallDefaults;
@@ -33,6 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
  * until the test ends, so the only way the download can end is its own idle time: a download that waited for the server would
  * never return (the bound of 60 s only keeps such a defect from hanging the build).
  */
+@VeridgerKind("INT")
 class AttachmentsDownloadIdleTest {
 
     private static final byte[] ORIGINAL = "private bytes for the agent's file".getBytes(StandardCharsets.UTF_8);
@@ -41,6 +44,7 @@ class AttachmentsDownloadIdleTest {
     @TempDir
     Path directory;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9109")
     @Test
     @DisplayName("WCL-20 a body that stops flowing is given up after the idle time: a failed transfer, the part file is removed")
     void aStalledBodyIsGivenUpAndLeavesNoFile() throws Exception {
@@ -53,7 +57,7 @@ class AttachmentsDownloadIdleTest {
                 new TransferEndpoint(new InstallDefaults(new PackagedSeed())), new TransferHttp(mapper), mapper,
                 new RecordingOutput(), Duration.ofMillis(200));
 
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.stalled(ORIGINAL))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.stalled(ORIGINAL))) {
             DefaultApplicationArguments arguments = new DefaultApplicationArguments("--plan=" + plan, "--out=" + target,
                     "--url=" + server.url());
             assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertThatThrownBy(() -> command.run(List.of(), arguments))

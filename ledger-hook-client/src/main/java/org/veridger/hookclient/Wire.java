@@ -60,13 +60,26 @@ public final class Wire {
         }
     }
 
-    /** The request body of this call. */
+    /**
+     * The request body of this call. A call beyond a limit of the request is refused here, before a byte is sent, as the
+     * receiver would refuse it.
+     *
+     * @throws LimitExceededException when a word or the standard input is larger than its limit
+     * @throws IOException            when the call has more words than the receiver accepts
+     */
     public byte[] encode(HookCall call) throws IOException {
+        if (call.arguments().size() > MAX_ARGUMENTS) {
+            throw new IOException("the call has " + call.arguments().size() + " words, more than the limit of "
+                    + MAX_ARGUMENTS);
+        }
+        checkLimit("the standard input of the call", call.stdin().length, MAX_STDIN_BYTES);
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(call.stdin().length + 128);
         DataOutputStream out = new DataOutputStream(bytes);
         out.writeInt(call.arguments().size());
         for (String argument : call.arguments()) {
-            writeBytes(out, argument.getBytes(StandardCharsets.UTF_8));
+            byte[] word = argument.getBytes(StandardCharsets.UTF_8);
+            checkLimit("a word of the call", word.length, MAX_ARGUMENT_BYTES);
+            writeBytes(out, word);
         }
         writeBytes(out, call.stdin());
         out.flush();
@@ -92,8 +105,15 @@ public final class Wire {
         return new HookCall(List.copyOf(arguments), stdin);
     }
 
-    /** The answer body of this answer. */
+    /**
+     * The answer body of this answer. An answer beyond a limit is refused here, before a byte is sent, as the receiver would
+     * refuse it.
+     *
+     * @throws LimitExceededException when the standard output or the standard error is larger than its limit
+     */
     public byte[] encode(HookAnswer answer) throws IOException {
+        checkLimit("the standard output of the answer", answer.stdout().length, MAX_ANSWER_STREAM_BYTES);
+        checkLimit("the standard error of the answer", answer.stderr().length, MAX_ANSWER_STREAM_BYTES);
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(answer.stdout().length + answer.stderr().length + 16);
         DataOutputStream out = new DataOutputStream(bytes);
         out.writeInt(answer.exit());
@@ -133,6 +153,12 @@ public final class Wire {
     private static void writeBytes(DataOutputStream out, byte[] bytes) throws IOException {
         out.writeInt(bytes.length);
         out.write(bytes);
+    }
+
+    private static void checkLimit(String what, int size, int limit) throws LimitExceededException {
+        if (size > limit) {
+            throw new LimitExceededException(what, size, limit);
+        }
     }
 
     private static byte[] readBytes(DataInputStream in, String what, int limit) throws IOException {

@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * as the browser sends it (base64url). The attestation object of a registration is made with a small CBOR writer (the format
  * "none", the authenticator data with the credential and its COSE key), so a test needs no browser, no authenticator and no
  * library of WebAuthn. The assertion of a sign-in or of an approval is signed over the authenticator data and the SHA-256 of the
- * client data, as the specification says; the parts a test bends (client data, flags, relying party) are arguments.
+ * client data, as the specification says; the parts a test bends (client data, flags, RP ID) are arguments.
  */
 public final class SoftwarePasskey {
 
@@ -128,12 +128,7 @@ public final class SoftwarePasskey {
         out.writeBytes(utf8);
     }
 
-    /** The authenticator data: the hash of the relying party id, the flags and a counter. */
-    public static byte[] authenticatorData(String rpId, int flags) {
-        return authenticatorData(rpId, flags, 1);
-    }
-
-    /** The authenticator data with an explicit 32-bit signature counter (for clone/rollback regression tests). */
+    /** The authenticator data: the hash of the RP ID, the flags and a 32-bit signature counter. */
     public static byte[] authenticatorData(String rpId, int flags, int counter) {
         return ByteBuffer.allocate(37).put(sha256(rpId.getBytes(StandardCharsets.UTF_8))).put((byte) flags)
                 .putInt(counter).array();
@@ -145,7 +140,7 @@ public final class SoftwarePasskey {
                 + "\",\"crossOrigin\":false}";
     }
 
-    /** The attestation object (format none) of this credential for a relying party, base64url. */
+    /** The attestation object (format none) of this credential for an RP ID, base64url. */
     public String attestationObject(String rpId) {
         ByteBuffer authenticator = ByteBuffer.allocate(37 + 16 + 2 + credentialId.length + coseKey().length);
         authenticator.put(sha256(rpId.getBytes(StandardCharsets.UTF_8))).put((byte) ATTESTED).putInt(0)
@@ -167,7 +162,7 @@ public final class SoftwarePasskey {
                 base64url(clientData("webauthn.create", challenge, origin).getBytes(StandardCharsets.UTF_8)));
     }
 
-    /** A good assertion over the challenge for the relying party and the origin, advancing the monotonic signCount. */
+    /** A good assertion over the challenge for the RP ID and the origin, advancing the monotonic signCount. */
     public Assertion assertion(String challenge, String rpId, String origin) {
         return assertionWithSignCount(challenge, rpId, origin, signCount.incrementAndGet());
     }

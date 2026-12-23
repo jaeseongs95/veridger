@@ -5,9 +5,12 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
@@ -23,12 +26,14 @@ import org.veridger.domain.rule.OAuthRevocationReason;
  * ({@code CODE_REPLAY}) only when the client the code was issued to replays it with the PKCE verifier bound to it. A
  * replay by another client, or without that verifier, leaves the session of the client untouched.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthCodeReplayTest {
 
     private static final String REDIRECT = "https://client.example.test/cb";
     private static final String OTHER_VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-other-verifier";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8403")
     @Test
     @DisplayName("OAP-06: a replay of a used code by another client or without the verifier is refused and revokes nothing; the client's own replay with the verifier revokes the family")
     void replayRevokesOnlyForTheAuthenticatedOwnerOfTheCode(Scenario s, @TempDir Path keys) {
@@ -54,7 +59,8 @@ class OAuthCodeReplayTest {
         assertThat(untouched.revokedAt()).isNull();
         assertThat(tokenService.authenticateAccessToken(issued.accessToken(), OAuthFlows.ISSUER,
                 OAuthFlows.RESOURCE_URI)).isPresent();
-        assertThat(OAuthFlows.refresh(s, owner, issued.refreshToken(), null)).isInstanceOf(TokenOutcome.Issued.class);
+        assertThat(OAuthFlows.refresh(s, owner, Objects.requireNonNull(issued.refreshToken()), null))
+                .isInstanceOf(TokenOutcome.Issued.class);
 
         assertThat(OAuthFlows.exchange(s, owner, code, REDIRECT, OAuthFlows.VERIFIER, null))
                 .as("the client's own replay with its verifier").isEqualTo(refused);
@@ -65,6 +71,7 @@ class OAuthCodeReplayTest {
                 OAuthFlows.RESOURCE_URI)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8404")
     @Test
     @DisplayName("OAP-06: a first exchange by another client, or with a wrong verifier, is refused and leaves the code usable by its client")
     void refusedFirstExchangeLeavesTheCode(Scenario s, @TempDir Path keys) {

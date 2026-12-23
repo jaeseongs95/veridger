@@ -13,8 +13,11 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A process is the program that wrote the address file only if its pid and its start time are the ones in the file. */
+@VeridgerKind("CLI")
 class ResidentProcessTest {
 
     private final ResidentProcess processes = new ResidentProcess();
@@ -24,6 +27,7 @@ class ResidentProcessTest {
         return new ResidentAddress(1, pid, start, "b", secret);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1437")
     @Test
     @DisplayName("this process is live with its own start time, and not live with the start time of another moment (a reused pid)")
     void aReusedPidIsNotTheProgram() {
@@ -37,6 +41,7 @@ class ResidentProcessTest {
         assertThat(processes.isLive(address(pid, 0))).as("no start time in the file: the pid is all there is").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1438")
     @Test
     @DisplayName("a process that has ended is not live, and destroy leaves a process with another start time alone")
     void aDeadPidIsNotLiveAndAStrangerIsNotDestroyed() throws IOException, InterruptedException {
@@ -51,6 +56,7 @@ class ResidentProcessTest {
         assertThat(ProcessHandle.current().isAlive()).as("this process was not destroyed").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1439")
     @Test
     @DisplayName("Process stat parser treats Z and X states as not alive even when comm contains spaces or parentheses")
     void zombieAndDeadStatLinesAreDetectedSafely() {
@@ -65,6 +71,7 @@ class ResidentProcessTest {
         assertThat(ResidentProcess.isZombieOrDeadStat("1234 (trailing-only)   ")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1440")
     @Test
     @DisplayName("the process status table decides: no procfs (self/stat absent) or no pid tells nothing, a missing entry is ended, an unreadable one is not, and non-ASCII comm zombies are detected")
     void theProcessStatusTableDecidesWhetherAProcessEnded(@TempDir Path temp) throws IOException {

@@ -4,47 +4,22 @@
 // of the attribute slots of the group, the confirmation of a change to an operational attribute and of a reactivation), the
 // deactivate/reactivate confirmation, the attribute definition editor, and the search with group and state filters.
 
-import { formatCount, onSettledInput, setField, setText } from "./dom.js";
-import { onModalOpen, setDialogTitle } from "./modal.js";
+import { formatCount, onSettledInput, parseJsonObject, setField, setText } from "./dom.js";
+import { onModalOpen, setDialogTitle, setUnreadable } from "./modal.js";
 import { applyWrapFilter, hasWrap, redrawWrap } from "./grid.js";
 
 const byId = (id) => document.getElementById(id);
 
-// The object of a JSON data attribute (an absent one is empty); a text that is no JSON object is an error, never empty.
-function parseJsonObjectStrict(raw) {
-  if (!raw) { return { ok: true, value: {} }; }
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return { ok: true, value: parsed };
-    }
-    return { ok: false, error: new SyntaxError("Expected JSON object") };
-  } catch (err) {
-    if (err instanceof SyntaxError) {
-      console.error("Failed to parse JSON object attribute", err);
-      return { ok: false, error: err };
-    }
-    throw err;
-  }
-}
-
-// Metadata that cannot be read blocks the save: saving would replace the stored attributes.
+// Metadata that cannot be read blocks the save: saving would replace the stored attributes. What it would affect is unknown
+// too, so nothing is said about it.
 function setCodeEditorCorrupt(corrupt) {
-  const codeEditorForm = byId("code-editor-form");
-  if (!codeEditorForm) { return; }
-  const dialog = codeEditorForm.closest("dialog");
-  const status = dialog ? dialog.querySelector("[data-modal-status]") : null;
-  const submitBtn = codeEditorForm.querySelector('button[type="submit"]');
-  if (submitBtn) { submitBtn.disabled = corrupt; }
-  if (status) {
-    if (corrupt) {
-      status.textContent = codeEditorForm.dataset.corruptError || "Corrupted attribute metadata; reload the page before saving.";
-      status.hidden = false;
-    } else {
-      status.hidden = true;
-      status.textContent = "";
-    }
-  }
+  const dialog = byId("code-editor-form")?.closest("dialog");
+  if (dialog) { setUnreadable(dialog, corrupt); }
+  if (!corrupt) { return; }
+  const notice = byId("code-affected-notice");
+  if (notice) { notice.hidden = true; }
+  const impact = byId("impact-confirm-field");
+  if (impact) { impact.hidden = true; }
 }
 
 function syncCodeSlotLabels(codeGroupSelect) {
@@ -60,14 +35,12 @@ function syncCodeSlotLabels(codeGroupSelect) {
   });
 }
 
+// The attribute inputs take the stored values; attributes that cannot be read leave them empty instead of showing the
+// values of the code opened before.
 function fillCodeAttributes(json) {
-  const parsed = parseJsonObjectStrict(json);
-  if (!parsed.ok) {
-    setCodeEditorCorrupt(true);
-    return;
-  }
-  setCodeEditorCorrupt(false);
-  const values = parsed.value;
+  const parsed = parseJsonObject(json, "the attributes of a code");
+  setCodeEditorCorrupt(!parsed.ok);
+  const values = parsed.ok ? parsed.value : {};
   document.querySelectorAll("[data-code-slot] input[data-slot-column]").forEach((input) => {
     const value = values[input.dataset.slotColumn];
     input.value = typeof value === "string" ? value : "";
@@ -112,8 +85,8 @@ function syncCodeFormState() {
     codeReactivationWrap.hidden = !wasInactive;
   }
   if (!codeEditorForm) { return; }
-  const opSlotsParsed = parseJsonObjectStrict(codeEditorForm.dataset.operationalSlots);
-  const origAttrsParsed = parseJsonObjectStrict(codeEditorForm.dataset.originalAttrs);
+  const opSlotsParsed = parseJsonObject(codeEditorForm.dataset.operationalSlots, "the operational slots");
+  const origAttrsParsed = parseJsonObject(codeEditorForm.dataset.originalAttrs, "the stored attributes of a code");
   if (!opSlotsParsed.ok || !origAttrsParsed.ok) {
     setCodeEditorCorrupt(true);
     return;
@@ -158,6 +131,13 @@ onModalOpen("modal-code-editor", (trigger) => {
     setField("direction", "");
     fillCodeAttributes("");
   } else {
+    // what is stored comes first: each field that is filled compares itself with it
+    if (codeEditorForm) {
+      codeEditorForm.dataset.originalState = trigger.dataset.state || "ACTIVE";
+      codeEditorForm.dataset.codeAction = "edit";
+      codeEditorForm.dataset.originalAttrs = trigger.dataset.attrs || "{}";
+      codeEditorForm.dataset.affectedProjects = trigger.dataset.affectedProjects || "0";
+    }
     setField("group", trigger.dataset.group || "");
     setField("code", trigger.dataset.code || "");
     setField("nameKo", trigger.dataset.nameKo || "");
@@ -168,12 +148,6 @@ onModalOpen("modal-code-editor", (trigger) => {
     setField("state", trigger.dataset.state || "ACTIVE");
     setField("direction", trigger.dataset.direction || "");
     fillCodeAttributes(trigger.dataset.attrs || "");
-    if (codeEditorForm) {
-      codeEditorForm.dataset.originalState = trigger.dataset.state || "ACTIVE";
-      codeEditorForm.dataset.codeAction = "edit";
-      codeEditorForm.dataset.originalAttrs = trigger.dataset.attrs || "{}";
-      codeEditorForm.dataset.affectedProjects = trigger.dataset.affectedProjects || "0";
-    }
   }
   const confirmBox = byId("confirmReactivation");
   if (confirmBox) { confirmBox.checked = false; }
@@ -182,7 +156,6 @@ onModalOpen("modal-code-editor", (trigger) => {
   syncCodeFormState();
 });
 
-// A system attribute keeps its name, format and code group.
 onModalOpen("modal-attr-def", (trigger) => {
   const editing = (trigger.dataset.attrDefAction || "add") === "edit";
   const form = byId("attr-def-form");
@@ -204,14 +177,35 @@ onModalOpen("modal-attr-def", (trigger) => {
   setField("attr-def-showWhen", value(d.showWhen, ""));
   setField("attr-def-sortOrder", value(d.sortOrder, ""));
   setField("attr-def-state", value(d.state, "ACTIVE"));
-  const fixed = editing && d.system === "true";
-  ["attr-def-type", "attr-def-codeGroup"].forEach((id) => {
-    const el = byId(id);
-    if (el) { el.toggleAttribute("data-locked", fixed); el.setAttribute("aria-disabled", fixed ? "true" : "false"); }
-  });
-  const nameInput = byId("attr-def-name");
-  if (nameInput) { nameInput.readOnly = editing; }
+  lockDefinition(editing, d.system === "true");
 });
+
+// A stored attribute keeps its name; a system attribute keeps its format and code group too.
+function lockDefinition(stored, system) {
+  const nameInput = byId("attr-def-name");
+  if (nameInput) { nameInput.readOnly = stored; }
+  ["attr-def-type", "attr-def-codeGroup"].forEach((id) => lockChoice(byId(id), stored && system));
+}
+
+// A choice that cannot change is disabled, so it cannot be changed at all; a disabled field is not sent, so a hidden field
+// of the same name sends its value instead.
+function lockChoice(el, fixed) {
+  if (!el || !el.form) { return; }
+  el.disabled = fixed;
+  let mirror = el.form.querySelector(`input[type="hidden"][data-locked-mirror="${el.id}"]`);
+  if (!fixed) {
+    mirror?.remove();
+    return;
+  }
+  if (!mirror) {
+    mirror = document.createElement("input");
+    mirror.type = "hidden";
+    mirror.dataset.lockedMirror = el.id;
+    el.after(mirror);
+  }
+  mirror.name = el.name;
+  mirror.value = el.value;
+}
 
 // The quick confirmation of a deactivation or a reactivation.
 onModalOpen("modal-code-state", (trigger, dialog) => {
@@ -264,6 +258,24 @@ export function connectCodeEditor() {
     input.addEventListener("change", syncCodeFormState);
   });
   syncCodeFormState();
+}
+
+/**
+ * A refused change of a stored code or attribute opens its dialog again as the edit it was, without a trigger: the page says
+ * what was edited (data-code-action, data-attr-def-action), and the dialog has the title and the locks of an edit.
+ */
+export function connectRefusedEdits() {
+  const attrForm = byId("attr-def-form");
+  if (attrForm?.dataset.attrDefAction === "edit") {
+    setDialogTitle("modal-attr-def-title", true);
+    lockDefinition(true, Boolean(attrForm.querySelector("[data-attr-def-system]")));
+  }
+  const codeForm = byId("code-editor-form");
+  if (codeForm?.dataset.codeAction === "edit") {
+    setDialogTitle("modal-code-editor-title", true);
+    codeForm.dataset.originalState = codeForm.querySelector("[data-stored-state]")?.textContent ?? "";
+    syncCodeFormState();
+  }
 }
 
 /** Connects the search and the group and state filters of the codes list (Korean IME-safe). */

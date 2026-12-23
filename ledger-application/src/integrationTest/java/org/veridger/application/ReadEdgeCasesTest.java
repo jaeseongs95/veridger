@@ -10,10 +10,13 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.history.HistoryKey;
@@ -50,15 +53,17 @@ import org.veridger.testing.TestOwners;
  * history row whose entity has a {@code |} or an {@code @} in its id, a null in the list of history ids, and the one
  * constructor of {@link DetailService}.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ReadEdgeCasesTest {
 
     private static final String GROUP = "ISSUE_CATEGORY";
 
-    private static CodeCommand code(String code, int order, String state) {
+    private static CodeCommand code(String code, int order, @Nullable String state) {
         return new CodeCommand(GROUP, code, "이름 " + code, "Name " + code, null, null, order, state);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8565")
     @Test
     @DisplayName("a cursor whose code was retired after the page was read goes on with the codes after it; a cursor that names no code is refused")
     void theCursorOfARetiredCodeStillHasItsPlace(Scenario s) {
@@ -100,7 +105,7 @@ class ReadEdgeCasesTest {
         return other;
     }
 
-    private static String save(Scenario s, String entity, String id, Map<String, String> fields, String project) {
+    private static String save(Scenario s, String entity, @Nullable String id, Map<String, String> fields, String project) {
         fields.put("project_id", project);
         if ("criterion".equals(entity)) {
             String ms = fields.get("milestone");
@@ -117,6 +122,7 @@ class ReadEdgeCasesTest {
                 .link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), kind, a, b, Scenario.REASON, null)).id();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8566")
     @Test
     @DisplayName("the link of a criterion whose id continues the id of a criterion of another project with | is not a row of that project")
     void aCriterionLinkBelongsToTheProjectOfItsCriterion(Scenario s) {
@@ -132,6 +138,7 @@ class ReadEdgeCasesTest {
         assertThat(entityIds(s, s.projectId())).doesNotContain(linkId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8567")
     @Test
     @DisplayName("the link of a spec whose id continues the id of a spec of another project with | is not a row of that project")
     void aSpecTaskLinkBelongsToTheProjectOfItsSpec(Scenario s) {
@@ -147,6 +154,7 @@ class ReadEdgeCasesTest {
         assertThat(entityIds(s, s.projectId())).doesNotContain(linkId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8568")
     @Test
     @DisplayName("the deliverable of a spec whose id continues the id of a spec of another project with @ is not a row of that project")
     void aDeliverableBelongsToTheProjectOfItsSpec(Scenario s) {
@@ -164,6 +172,21 @@ class ReadEdgeCasesTest {
         assertThat(entityIds(s, s.projectId())).doesNotContain(key);
     }
 
+    /** The keys of the history rows of two deliverables with one reference: of a spec, and of the spec named "spec:" and its id. */
+    private record DeliverableKeys(String plain, String prefixed) {
+
+        static DeliverableKeys recorded(Scenario s, String plainId, String prefixedId, String ref) {
+            var service = s.bean(RecordDeliverableService.class);
+            for (String id : List.of(plainId, prefixedId)) {
+                service.recordDeliverable(Scenario.AUTHOR,
+                        s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", id, ref)));
+            }
+            return new DeliverableKeys(HistoryKey.deliverableEntityId("spec", plainId, "code_change", ref),
+                    HistoryKey.deliverableEntityId("spec", prefixedId, "code_change", ref));
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8569")
     @ParameterizedTest
     @ValueSource(strings = {"dddddddddddddddddddddddddddddddddddddddd", "LONG"})
     @DisplayName("the deliverable of a spec belongs to the project of that spec, not to the project of a spec whose id is the spec: key prefix and the id")
@@ -174,16 +197,13 @@ class ReadEdgeCasesTest {
         String ref = "LONG".equals(refKind) ? "x".repeat(300) : refKind;
         save(s, "spec", plainId, s.specFields("plain"), s.projectId());
         save(s, "spec", prefixedId, s.specFields("prefixed"), other);
-        var service = s.bean(RecordDeliverableService.class);
-        service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", plainId, ref)));
-        service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", prefixedId, ref)));
-        String plainKey = HistoryKey.deliverableEntityId("spec", plainId, "code_change", ref);
-        String prefixedKey = HistoryKey.deliverableEntityId("spec", prefixedId, "code_change", ref);
+        DeliverableKeys keys = DeliverableKeys.recorded(s, plainId, prefixedId, ref);
 
-        assertThat(entityIds(s, s.projectId())).contains(plainKey).doesNotContain(prefixedKey);
-        assertThat(entityIds(s, other)).contains(prefixedKey).doesNotContain(plainKey);
+        assertThat(entityIds(s, s.projectId())).contains(keys.plain()).doesNotContain(keys.prefixed());
+        assertThat(entityIds(s, other)).contains(keys.prefixed()).doesNotContain(keys.plain());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8570")
     @ParameterizedTest
     @ValueSource(strings = {"dddddddddddddddddddddddddddddddddddddddd", "LONG"})
     @DisplayName("the deliverable of a spec is a row of the version of that spec, not of the version of a spec whose id is the spec: key prefix and the id")
@@ -203,14 +223,10 @@ class ReadEdgeCasesTest {
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other, "1.0.0", Scenario.REASON,
                 true, null, new BatchOpInput.MilestoneItems(null, List.of(prefixedId), null),
                 null)));
-        var service = s.bean(RecordDeliverableService.class);
-        service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", plainId, ref)));
-        service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", prefixedId, ref)));
-        String plainKey = HistoryKey.deliverableEntityId("spec", plainId, "code_change", ref);
-        String prefixedKey = HistoryKey.deliverableEntityId("spec", prefixedId, "code_change", ref);
+        DeliverableKeys keys = DeliverableKeys.recorded(s, plainId, prefixedId, ref);
 
-        assertThat(versionEntityIds(s, s.projectId())).contains(plainKey).doesNotContain(prefixedKey);
-        assertThat(versionEntityIds(s, other)).contains(prefixedKey).doesNotContain(plainKey);
+        assertThat(versionEntityIds(s, s.projectId())).contains(keys.plain()).doesNotContain(keys.prefixed());
+        assertThat(versionEntityIds(s, other)).contains(keys.prefixed()).doesNotContain(keys.plain());
     }
 
     private static Map<String, String> fieldsOf(Scenario s, String target, String title) {
@@ -226,6 +242,7 @@ class ReadEdgeCasesTest {
                         command.checkedAt(), command.markDone(), command.attachmentId())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8571")
     @ParameterizedTest
     @ValueSource(strings = {"spec", "task"})
     @DisplayName("a deliverable whose reference holds @ is a row of its own spec or task, not of one whose id continues the id with @<kind>:<text> in another project")
@@ -242,6 +259,7 @@ class ReadEdgeCasesTest {
         assertThat(entityIds(s, other)).doesNotContain(key);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8572")
     @ParameterizedTest
     @ValueSource(strings = {"spec", "task"})
     @DisplayName("a deliverable whose reference reads as the kind and the reference of a deliverable of a longer id in another project stays a row of its own project")
@@ -260,6 +278,7 @@ class ReadEdgeCasesTest {
         assertThat(entityIds(s, other)).contains(longKey).doesNotContain(plainKey);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8573")
     @ParameterizedTest
     @ValueSource(strings = {"spec", "task"})
     @DisplayName("the same deliverable is a row of the version of its own spec or task, not of the version of one whose id continues the id with @<kind>:<text>")
@@ -288,7 +307,7 @@ class ReadEdgeCasesTest {
                 : new BatchOpInput.MilestoneItems(null, null, List.of(id));
     }
 
-    private static List<Long> historyIds(Scenario s, String project, String version) {
+    private static List<Long> historyIds(Scenario s, String project, @Nullable String version) {
         return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null, null,
                 null, null, null, 1000, null), DateRange.NONE, false, version).items().stream().map(HistoryView::id)
                 .toList();
@@ -303,6 +322,7 @@ class ReadEdgeCasesTest {
                 null)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8574")
     @Test
     @DisplayName("the rows about an issue, a spec, a task and a criterion (cases, links, deliverables) are the rows of the project and of the milestone of the entity they are about, and of no other")
     void theRowsAboutAnEntityBelongToItsProjectAndVersion(Scenario s) {
@@ -317,6 +337,8 @@ class ReadEdgeCasesTest {
         String specB = save(s, "spec", s.code() + "-sb", s.specFields("b"), other);
         String taskB = save(s, "task", null, s.taskFields("b"), other);
         String criterionB = save(s, "criterion", s.code() + "-cb", s.criterionFields("3.0.0", "b"), other);
+        inMilestone(s, actor, s.projectId(), "2.0.0", issueA, specA, taskA);
+        inMilestone(s, actor, other, "3.0.0", issueB, specB, taskB);
         LinkService links = s.bean(LinkService.class);
         List<Long> rowsA = List.of(
                 s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
@@ -337,8 +359,6 @@ class ReadEdgeCasesTest {
                 links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_task", criterionB, taskB,
                         Scenario.REASON, null)).historyId(),
                 s.deliver(Scenario.AUTHOR, issueB, Scenario.ref('b')).historyId());
-        inMilestone(s, actor, s.projectId(), "2.0.0", issueA, specA, taskA);
-        inMilestone(s, actor, other, "3.0.0", issueB, specB, taskB);
 
         assertThat(historyIds(s, s.projectId(), null)).containsAll(rowsA).doesNotContainAnyElementsOf(rowsB);
         assertThat(historyIds(s, other, null)).containsAll(rowsB).doesNotContainAnyElementsOf(rowsA);
@@ -346,6 +366,7 @@ class ReadEdgeCasesTest {
         assertThat(historyIds(s, other, "3.0.0")).containsAll(rowsB).doesNotContainAnyElementsOf(rowsA);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8575")
     @Test
     @DisplayName("the rows of the filter by milestone are the rows whose list of milestones names it (the filter and the list of a page read the same ownership)")
     void theFilterByVersionAndTheVersionsOfARowAgree(Scenario s) {
@@ -372,7 +393,7 @@ class ReadEdgeCasesTest {
                 new BatchOpInput.MilestoneItems(null, null, List.of(lonely)), null)));
         List<HistoryView> all = s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null,
                 s.projectId(), null, null, null, null, null, 1000, null)).items();
-        Map<Long, List<String>> milestonesOfRows = s.bean(HistoryService.class).milestones(all);
+        Map<Long, List<String>> milestonesOfRows = s.bean(HistoryService.class).pageMeta(all).milestones();
 
         for (String milestone : List.of("4.0.0", "5.0.0")) {
             List<Long> named = all.stream().map(HistoryView::id)
@@ -388,10 +409,11 @@ class ReadEdgeCasesTest {
                 .map(HistoryView::entityId).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8576")
     @Test
     @DisplayName("a null in the list of history ids is VALIDATION_FAILED on ids, not an internal error")
     void aNullIdIsAValidationFailure(Scenario s) {
-        List<Long> ids = Arrays.asList(1L, null);
+        List<@Nullable Long> ids = Arrays.asList(1L, null);
 
         Throwable failure = catchThrowable(() -> s.bean(HistoryService.class).history(new HistoryQuery(ids, null, null,
                 null, null, null, null, null, null, null, null, 1000, null)));
@@ -402,6 +424,7 @@ class ReadEdgeCasesTest {
         assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8577")
     @Test
     @DisplayName("DetailService has the one constructor that the container calls, none that leaves the criteria out")
     void detailServiceHasOneConstructor() {

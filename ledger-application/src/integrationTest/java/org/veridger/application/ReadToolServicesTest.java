@@ -3,13 +3,17 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.read.AttentionService.HydratedItem;
@@ -33,9 +37,11 @@ import org.veridger.domain.error.ValidationReason;
  * the read services that a tool calls once (ARC-021): the choice and the checks that the
  * {@code ledger_get}, {@code ledger_attention} and {@code ledger_projects} tools made themselves are made here.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ReadToolServicesTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8622")
     @Test
     @DisplayName("get with details answers the lookup and the details of what was found; asked without them (false, null) it answers the lookup and no details")
     void getWithAndWithoutDetails(Scenario s) {
@@ -50,13 +56,15 @@ class ReadToolServicesTest {
         assertThat(detailed.result()).isEqualTo(lookup);
         assertThat(detailed.result().notFound()).containsExactly(s.issueId(99));
         assertThat(detailed.details()).isEqualTo(s.bean(DetailService.class).details(lookup.items()));
-        assertThat(detailed.details().issues()).extracting(DetailService.IssueDetail::id)
+        var details = Objects.requireNonNull(detailed.details());
+        assertThat(details.issues()).extracting(DetailService.IssueDetail::id)
                 .containsExactly(issue.id());
-        assertThat(detailed.details().specs()).extracting(DetailService.SpecDetail::id).containsExactly(spec.id());
+        assertThat(details.specs()).extracting(DetailService.SpecDetail::id).containsExactly(spec.id());
         assertThat(service.get(ids, false)).isEqualTo(new GetWithDetailsService.Detailed(lookup, null, null));
         assertThat(service.get(ids, null)).isEqualTo(new GetWithDetailsService.Detailed(lookup, null, null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8623")
     @Test
     @DisplayName("details for more than 10 ids are refused at ids before anything is read; 10 ids with details and any number without are accepted; an empty or missing list is refused as before")
     void theLimitOfIdsWithDetails(Scenario s) {
@@ -70,16 +78,18 @@ class ReadToolServicesTest {
         assertThat(Expect.firstIssue(tooMany).path()).isEqualTo("ids");
         assertThat(Expect.firstIssue(tooMany).reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
         assertThat(Expect.firstIssue(tooMany).reasonArgs()).containsExactly("1", "10");
-        assertThat(service.get(ten, true).details().issues()).extracting(DetailService.IssueDetail::id)
+        assertThat(Objects.requireNonNull(service.get(ten, true).details()).issues())
+                .extracting(DetailService.IssueDetail::id)
                 .containsExactly(issue.id());
         assertThat(service.get(eleven, false).result().notFound()).hasSize(11);
         assertThat(service.get(eleven, null).result().notFound()).hasSize(11);
         LedgerException missing = Expect.failure(() -> service.get(null, true), ValidationCode.VALIDATION_FAILED);
         LedgerException empty = Expect.failure(() -> service.get(List.of(), true), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(missing).path()).isEqualTo("ids");
-        assertThat(Expect.firstIssue(empty).path()).isEqualTo("ids");
+        assertThat(missing).satisfies(refusal("ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200"));
+        assertThat(empty).satisfies(refusal("ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8624")
     @Test
     @DisplayName("an attention page with context has the title, owner and update time of its items; asked without it (false, null) it has the items of the plain page and nothing is looked up")
     void attentionPageWithAndWithoutContext(Scenario s) {
@@ -120,6 +130,7 @@ class ReadToolServicesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8625")
     @Test
     @DisplayName("a project listing has the active milestones of each project when asked (a project without one has an empty list) and null milestones when not (false, null); the paging is that of the project list")
     void projectListingWithAndWithoutMilestones(Scenario s) {

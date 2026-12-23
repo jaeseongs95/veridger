@@ -69,7 +69,7 @@ public class McpSecurityConfiguration {
     @Order(4)
     SecurityFilterChain mcpSecurity(HttpSecurity http, McpBearerAuthenticationProvider bearerTokens,
             OAuthBearerEntryPoint bearerEntryPoint, TransportOriginAuthorization origin,
-            LedgerMcpProperties properties, McpServerStreamableHttpProperties streamableProperties) throws Exception {
+            LedgerMcpProperties properties, McpServerStreamableHttpProperties streamableProperties) {
         AuthenticationManager agents = new ProviderManager(bearerTokens);
         if (!properties.allowedOrigins().isEmpty()) {
             http.cors(cors -> cors.configurationSource(
@@ -88,7 +88,7 @@ public class McpSecurityConfiguration {
                         .anyRequest().access(AuthorizationManagers.allOf(origin,
                                 AuthenticatedAuthorizationManager.authenticated())))
                 .oauth2ResourceServer(resource -> resource
-                        .authenticationManagerResolver(request -> agents)
+                        .authenticationManagerResolver(ignored -> agents)
                         .authenticationEntryPoint(bearerEntryPoint))
                 .build();
     }

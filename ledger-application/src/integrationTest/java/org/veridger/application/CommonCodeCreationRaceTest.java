@@ -6,10 +6,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -21,6 +24,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
+import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.VersionedCode;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
@@ -34,6 +38,7 @@ import org.veridger.testing.TestOwners;
  * (read first, then the insert): the primary key decides, the loser ends with the translated {@code DUPLICATE_KEY} and never
  * with a raw exception, and the winner leaves one row and one {@code added} audit row.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CommonCodeCreationRaceTest {
 
@@ -44,15 +49,15 @@ class CommonCodeCreationRaceTest {
     }
 
     private static long codeRows(Scenario s, String name) {
-        return s.count("SELECT COUNT(*) FROM common_code WHERE code = ?", name);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code = ?").param(name).query(Long.class).single();
     }
 
     private static long auditRows(Scenario s, String subject) {
-        return s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ?", subject);
+        return s.ownerAuditCountForSubject(subject);
     }
 
     private static long addedAuditRows(Scenario s, String subject) {
-        return s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail LIKE 'added%'", subject);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail LIKE 'added%'").param(subject).query(Long.class).single();
     }
 
     /** Every outcome is a value or a business failure of one of the allowed codes, never a raw exception. */
@@ -66,6 +71,7 @@ class CommonCodeCreationRaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8139")
     @Test
     @DisplayName("TXF-002: 8 concurrent addIfAbsent of one new code add one row and one added audit row; exactly one call adds the code, every other call answers empty or ends with DUPLICATE_KEY, never a raw exception")
     void txf002_concurrentAddIfAbsent(Scenario s) {
@@ -81,9 +87,11 @@ class CommonCodeCreationRaceTest {
         List<Outcome<Optional<CommonCodeService.CodeResult>>> outcomes = Parallel.all(tasks);
 
         requireOnlyBusinessFailures(outcomes, ConflictCode.DUPLICATE_KEY);
-        long added = outcomes.stream().filter(Outcome::succeeded).filter(o -> o.value().isPresent()).count();
+        long added = outcomes.stream().filter(Outcome::succeeded)
+                .filter(o -> Objects.requireNonNull(o.value()).isPresent()).count();
         assertThat(added).as("exactly one call adds the code").isEqualTo(1);
-        assertThat(outcomes.stream().filter(Outcome::succeeded).filter(o -> o.value().isEmpty()).count()
+        assertThat(outcomes.stream().filter(Outcome::succeeded)
+                .filter(o -> Objects.requireNonNull(o.value()).isEmpty()).count()
                 + outcomes.stream().filter(o -> !o.succeeded()).count()).isEqualTo(THREADS - 1);
         assertThat(codeRows(s, name)).isEqualTo(1);
         assertThat(addedAuditRows(s, subject)).isEqualTo(1);
@@ -92,6 +100,7 @@ class CommonCodeCreationRaceTest {
                 .isEqualTo(revision + 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8140")
     @Test
     @DisplayName("TXF-002: 8 concurrent set of one new code leave one row and one added audit row; every call answers or ends with DUPLICATE_KEY or VERSION_CONFLICT, never a raw exception")
     void txf002_concurrentSet(Scenario s) {
@@ -122,9 +131,10 @@ class CommonCodeCreationRaceTest {
             }
         };
         return new CommonCodeService(blind, s.bean(CodeRevisionRepository.class), s.bean(OwnerAuditWriter.class),
-                s.bean(LinkRepository.class));
+                s.bean(LinkRepository.class), s.bean(ProjectAttrRepository.class));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8141")
     @Test
     @DisplayName("TXF-002: a creation at the very same moment as another call (the read saw no row, the row exists at the insert) breaks the primary key and ends with the translated DUPLICATE_KEY for set and addIfAbsent, with nothing written and no revision bump")
     void txf002_creationBreaksThePrimaryKey(Scenario s) {

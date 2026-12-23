@@ -7,7 +7,6 @@ import java.security.GeneralSecurityException;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Locale;
-import java.util.Objects;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import org.jspecify.annotations.Nullable;
@@ -64,13 +63,12 @@ public final class SessionSignIn {
      *                 asked for the salt of the installation only by a token sign-in and only once
      */
     public SessionSignIn(LedgerAdminProperties properties, ObjectProvider<AdminSessionService> sessions) {
-        Objects.requireNonNull(properties, "properties");
         LedgerAdminProperties.Oidc oidc = properties.oidc();
         this.method = properties.effectiveSignIn();
         this.adminToken = properties.token();
         this.issuer = oidc.issuer();
         this.ownerEmail = oidc.ownerEmail();
-        this.sessions = Objects.requireNonNull(sessions, "sessions");
+        this.sessions = sessions;
     }
 
     /** The sign-in that is configured now, which a restored family must match. */
@@ -97,7 +95,6 @@ public final class SessionSignIn {
      * configured sign-in, none otherwise (such a family restores never).
      */
     public SignInBinding forSignIn(AdminSignInMethod signInMethod) {
-        Objects.requireNonNull(signInMethod, "signInMethod");
         return method.toAdminSignInMethod() == signInMethod ? configured() : new SignInBinding(signInMethod, null);
     }
 

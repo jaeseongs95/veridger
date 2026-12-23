@@ -17,7 +17,10 @@ public final class IngestLimits {
     /** The most bytes that one file may expand to, whatever its size. */
     public static final long MAX_EXPANDED_BYTES = 512L * 1024 * 1024;
 
-    /** The most test cases of one file (the elements {@code testcase}, or the lines of a manifest). */
+    /**
+     * The most test cases of one file: the elements {@code testcase}, or the lines of a manifest and the case numbers that its
+     * tests carry.
+     */
     public static final int MAX_CASES = 100_000;
 
     /** The most levels of elements of a JUnit XML file. */
@@ -41,7 +44,7 @@ public final class IngestLimits {
      * The version of the reading of uploaded files, kept with each file read on the server: it changes whenever a file could be
      * read differently.
      */
-    public static final String PARSER_VERSION = "2";
+    public static final String PARSER_VERSION = "3";
 
     private IngestLimits() {
     }

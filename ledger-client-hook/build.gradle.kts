@@ -45,7 +45,8 @@ dependencies {
     implementation(project(":ledger-attestation"))
     // Owner-only POSIX/ACL key-folder and key-file protection, shared with the server and the CLI.
     implementation(project(":ledger-files"))
-    // The wire format, the state folder and the address file that the light client and this program both use (java.base only).
+    // The wire format, the state folder and the address file that the light client and this program both use (of the JDK
+    // java.base only; the module also depends on ledger-files and on JNA for its Windows process boundary).
     implementation(project(":ledger-hook-client"))
 
     // The tests by size, each suite with what it needs:
@@ -66,6 +67,8 @@ dependencies {
         // same vectors: the hook and the server are two programs that each define those, so one set of files keeps them equal.
         suite(testFixtures(project(":ledger-attestation")))
         suite(testFixtures(project(":ledger-files")))
+        // The values of the release options that every entry point accepts and refuses.
+        suite(testFixtures(project(":ledger-release")))
     }
     // ArchUnit 1.5.1: not in the Boot BOM, see gradle/libs.versions.toml; checks the hook's no-network/no-file rules.
     repositoryScanTestImplementation(libs.archunit)
@@ -123,7 +126,13 @@ tasks.bootJar {
     archiveFileName = residentJarName
     includeTools = false
     classpath(springAotJar)
-    // The licence and notice texts of each dependency stay in the jar under META-INF/third-party/<jar>/, as they did in the
+    // On Windows install-hook holds the folders it writes into through JNA (WindowsPinnedDirectory of ledger-files). Java 25
+    // restricts native access unless enabled, so the executable jar declares Enable-Native-Access in its manifest (JEP 472)
+    // to avoid stderr warnings when launched with `java -jar`.
+    manifest {
+        attributes("Enable-Native-Access" to "ALL-UNNAMED")
+    }
+    // The license and notice texts of each dependency stay in the jar under META-INF/third-party/<jar>/, as they did in the
     // hand-merged jar of the earlier versions (the dependency jars themselves are nested unchanged in BOOT-INF/lib, each with
     // its own META-INF; this copy keeps them in one place that a reader of the jar finds without opening the nested jars).
     // The dependency jars (Jackson, the Spring libraries and the project jar of ledger-attestation) are built before they are read.
@@ -206,7 +215,10 @@ tasks.withType<Test>().matching { it.name == "integrationTest" || it.name == "pr
     // ledger.hook.jar is the light client that a host runs, in a staged plugin folder with the resident program next to it
     // (the client finds the program beside itself); ledger.hook.resident.jar is the resident program (Spring Boot jar).
     systemProperty("ledger.hook.jar", layout.buildDirectory.file("client-plugins/codex/lib/$clientJarName").get().asFile.absolutePath)
-    systemProperty("ledger.hook.resident.jar", tasks.bootJar.flatMap { it.archiveFile }.get().asFile.absolutePath)
+    val residentJarFile = tasks.bootJar.flatMap { it.archiveFile }
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Dledger.hook.resident.jar=${residentJarFile.get().asFile.absolutePath}")
+    })
     systemProperty("ledger.hook.staging", layout.buildDirectory.dir("client-plugins").get().asFile.absolutePath)
     systemProperty("ledger.hook.clients", rootProject.layout.projectDirectory.dir("clients").asFile.absolutePath)
     // The installers of deploy/ run for real in a test home folder.

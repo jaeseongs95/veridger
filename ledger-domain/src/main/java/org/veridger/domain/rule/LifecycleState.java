@@ -4,6 +4,7 @@ package org.veridger.domain.rule;
 
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
 
@@ -17,7 +18,7 @@ public sealed interface LifecycleState extends Token
     boolean verification();
 
     /** An independent reviewer may return a reported outcome to the working state. */
-    static boolean isReviewReturn(String from, String to) {
+    static boolean isReviewReturn(@Nullable String from, @Nullable String to) {
         return (Objects.equals(IssueStatus.RESOLVED.name(), from) && Objects.equals(IssueStatus.OPEN.name(), to))
                 || (Objects.equals(TaskState.COMPLETED.name(), from) && Objects.equals(TaskState.ACTIVE.name(), to));
     }
@@ -28,7 +29,7 @@ public sealed interface LifecycleState extends Token
      * {@code COMPLETED}) or straight to {@code VERIFIED}. Whether the return stands is a fact of the history, not of
      * the two names, so this only says which moves are candidates.
      */
-    static boolean isReviewReversal(String from, String to) {
+    static boolean isReviewReversal(@Nullable String from, @Nullable String to) {
         return (Objects.equals(IssueStatus.OPEN.name(), from)
                 && (Objects.equals(IssueStatus.RESOLVED.name(), to) || Objects.equals(IssueStatus.VERIFIED.name(), to)))
                 || (Objects.equals(TaskState.ACTIVE.name(), from)
@@ -41,7 +42,7 @@ public sealed interface LifecycleState extends Token
      *
      * @throws IllegalArgumentException when {@code returned} is not a review-returned working state
      */
-    static String reportedStateOf(String returned) {
+    static String reportedStateOf(@Nullable String returned) {
         if (Objects.equals(IssueStatus.OPEN.name(), returned)) {
             return IssueStatus.RESOLVED.name();
         }
@@ -56,20 +57,20 @@ public sealed interface LifecycleState extends Token
         return name();
     }
 
-    static Optional<LifecycleState> of(HistoryEntity entity, String stored) {
+    static Optional<LifecycleState> of(HistoryEntity entity, @Nullable String stored) {
         return switch (entity) {
             case ISSUE -> Tokens.find(stored, IssueStatus.values()).map(state -> state);
             case SPEC -> Tokens.find(stored, SpecStatus.values()).map(state -> state);
             case TASK -> Tokens.find(stored, TaskState.values()).map(state -> state);
             case CRITERION -> Tokens.find(stored, CriterionState.values()).map(state -> state);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 Optional.empty();
         };
     }
 
-    static boolean isVerification(HistoryEntity entity, String stored) {
+    static boolean isVerification(HistoryEntity entity, @Nullable String stored) {
         return of(entity, stored).map(LifecycleState::verification).orElse(false);
     }
 }

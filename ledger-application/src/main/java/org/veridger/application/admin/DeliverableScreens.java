@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists.MilestoneFilter;
 import org.veridger.application.admin.ListScreens.ListScreen;
 import org.veridger.application.attachment.AttachmentPanels;
@@ -34,8 +35,9 @@ import org.springframework.stereotype.Component;
 public class DeliverableScreens {
 
     /** The narrowing and the page of the deliverable list; blank values are absent, an absent project means every project. */
-    public record DeliverableRequest(String project, String milestone, String target, String kind, String check,
-            String attachment, String targetId, int limit, String cursor) {
+    public record DeliverableRequest(@Nullable String project, @Nullable String milestone, @Nullable String target,
+            @Nullable String kind, @Nullable String check, @Nullable String attachment, @Nullable String targetId,
+            int limit, @Nullable String cursor) {
     }
 
     private final ChoiceLists choices;
@@ -60,7 +62,7 @@ public class DeliverableScreens {
         Page<DeliverableItem> page = deliverables.deliverables(new DeliverablesQuery(request.project(), request.milestone(),
                 request.target(), request.kind(), request.check(), request.attachment(), request.targetId(),
                 request.limit(), request.cursor()), dates);
-        Map<String, Object> data = new LinkedHashMap<>();
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
         MilestoneFilter milestones = choices.milestoneFilter(request.project(), request.milestone());
         data.put("milestoneOptions", milestones.options());
         data.put("milestoneListed", milestones.listed());
@@ -74,7 +76,7 @@ public class DeliverableScreens {
         projects.forEach(project -> projectNames.put(project.id(), project.displayName()));
         data.put("projectNames", projectNames);
         return new ListScreen<>(ChoiceLists.activeOf(projects, request.project()), data, page,
-                pageSessions.of(page.items().stream().map(DeliverableItem::by).filter(Objects::nonNull)));
+                pageSessions.of(page.items().stream().map(DeliverableItem::by)));
     }
 
     /**
@@ -84,10 +86,10 @@ public class DeliverableScreens {
      * @throws org.veridger.domain.error.ValidationException when the id is not a number
      * @throws org.veridger.domain.error.LookupException NOT_FOUND when no deliverable has the id
      */
-    public PageModel deliverable(String id) {
+    public PageModel deliverable(@Nullable String id) {
         DeliverableDetail detail = deliverables.deliverable(id);
         String attachmentId = detail.deliverable().attachmentId();
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("deliverableDetail", detail);
         model.put("deliverables", List.of(detail.deliverable()));
         model.put("projectName", detail.projectId() == null ? null : choices.projectName(detail.projectId()));
@@ -100,6 +102,6 @@ public class DeliverableScreens {
             model.put("preview", true);
             authors = Stream.concat(authors, Stream.of(panel.uploadedBy()));
         }
-        return new PageModel(model, pageSessions.of(authors.filter(Objects::nonNull)));
+        return new PageModel(model, pageSessions.of(authors));
     }
 }

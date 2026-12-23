@@ -11,7 +11,8 @@ onModalOpen("modal-waiver-decide", (trigger) => {
   const versionInput = document.getElementById("waiver-decide-version");
   const opKeyInput = document.getElementById("waiver-decide-opkey");
   const reasonInput = document.getElementById("waiver-decide-reason");
-  if (form && trigger.dataset.waiverAction) { form.action = trigger.dataset.waiverAction; }
+  // the attribute, not the property: a field named "action" would hide the property of the form
+  if (form && trigger.dataset.waiverAction) { form.setAttribute("action", trigger.dataset.waiverAction); }
   if (subtitle) {
     subtitle.textContent = [trigger.dataset.waiverCase, trigger.dataset.waiverTitle].filter(Boolean).join(" — ");
   }

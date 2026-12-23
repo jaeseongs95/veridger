@@ -5,14 +5,16 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.mcp.error.ToolError;
@@ -37,6 +39,7 @@ import org.veridger.mcp.tool.WriteOutputs.Transitioned;
  * deliverable, and independently verified; a task moves through ACTIVE, REPORTED_DONE, and VERIFIED; a milestone
  * criterion is created and evaluated MET; links, batch writes, observed cases, and history corrections are exercised.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -45,23 +48,23 @@ class WriteScenarioTest {
     private static final String AUTHOR_LOGIN = "ledger_author";
     private static final String REVIEWER_LOGIN = "ledger_reviewer";
 
-    private McpSession session;
-    private Scenario scenario;
-    private String operationKey;
-    private String authorAttachment;
-    private String reviewerAttachment;
+    private final McpSession session;
+    private final Scenario scenario;
+    private final String operationKey;
+    private final String authorAttachment;
+    private final String reviewerAttachment;
+    private final String issue;
+    private final String spec;
+    private final String task;
+    private final String criterion;
+    private final String secondIssue;
     private long lastHistoryId;
-    private String issue;
-    private String spec;
-    private String task;
-    private String criterion;
-    private String secondIssue;
     private long firstIssueHistoryId;
 
-    @BeforeAll
-    void open(McpSession openedSession, Scenario openedScenario) {
-        this.session = openedSession;
-        this.scenario = openedScenario;
+    /** All steps share one instance, and with it one session and one project. */
+    WriteScenarioTest(McpSession session, Scenario scenario) {
+        this.session = session;
+        this.scenario = scenario;
         this.issue = scenario.issueId(1);
         this.spec = scenario.specId(1);
         this.task = scenario.taskId(1);
@@ -79,10 +82,11 @@ class WriteScenarioTest {
         this.lastHistoryId = historyId;
     }
 
-    private static Saved saved(String entity, String id, long version, String author) {
-        return new Saved(WriteStatus.COMMITTED, entity, id, version, 0, author, AUTHOR_LOGIN, null);
+    private static Saved savedByTheAuthor(String entity, String id, long version) {
+        return new Saved(WriteStatus.COMMITTED, entity, id, version, 0, Scenario.AUTHOR, AUTHOR_LOGIN, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0832")
     @Test
     @Order(1)
     @DisplayName("MCW-025 step 01: the author creates an issue and gets the next <CODE>-I-NNNN id")
@@ -93,11 +97,12 @@ class WriteScenarioTest {
                 Saved.class);
 
         assertThat(result).usingRecursiveComparison().ignoringFields("historyId")
-                .isEqualTo(saved("issue", issue, 1, Scenario.AUTHOR));
+                .isEqualTo(savedByTheAuthor("issue", issue, 1));
         advance(result.historyId());
         this.firstIssueHistoryId = result.historyId();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0833")
     @Test
     @Order(2)
     @DisplayName("MCW-025 step 02: the same operation key again is a replay of the same result")
@@ -109,9 +114,10 @@ class WriteScenarioTest {
 
         assertThat(replay.historyId()).isEqualTo(firstIssueHistoryId);
         assertThat(replay).usingRecursiveComparison().ignoringFields("historyId")
-                .isEqualTo(saved("issue", issue, 1, Scenario.AUTHOR));
+                .isEqualTo(savedByTheAuthor("issue", issue, 1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0834")
     @Test
     @Order(3)
     @DisplayName("MCW-025 step 03: a stale version is refused, the current version edits")
@@ -123,10 +129,11 @@ class WriteScenarioTest {
 
         assertThat(stale.code()).isEqualTo("VERSION_CONFLICT");
         assertThat(edited).usingRecursiveComparison().ignoringFields("historyId")
-                .isEqualTo(saved("issue", issue, 2, Scenario.AUTHOR));
+                .isEqualTo(savedByTheAuthor("issue", issue, 2));
         advance(edited.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0835")
     @Test
     @Order(4)
     @DisplayName("MCW-025 step 04: RESOLVED needs a deliverable; recording the deliverable moves the issue to RESOLVED")
@@ -144,9 +151,10 @@ class WriteScenarioTest {
         advance(deliverable.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0836")
     @Test
     @Order(5)
-    @DisplayName("MCW-025 step 05: the author session cannot self-verify, and a session without the grant cannot verify")
+    @DisplayName("MCW-025 step 05: the author session cannot self-verify, and a session without any grant is not told that the issue exists")
     void theAuthorAndTheUngrantedCannotVerify() {
         ToolError author = session.failed("ledger_review",
                 Calls.Review.of("issue", issue, 3, "VERIFIED", Scenario.AUTHOR));
@@ -154,9 +162,10 @@ class WriteScenarioTest {
                 Calls.Review.of("issue", issue, 3, "VERIFIED", Scenario.NOGRANT));
 
         assertThat(author.code()).isEqualTo("SAME_SESSION");
-        assertThat(ungranted.code()).isEqualTo("SESSION_NOT_GRANTED");
+        assertThat(ungranted.code()).isEqualTo("NOT_FOUND");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0837")
     @Test
     @Order(6)
     @DisplayName("MCW-025 step 06: the reviewer verifies the issue through ledger_review")
@@ -170,6 +179,7 @@ class WriteScenarioTest {
         advance(verified.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0838")
     @Test
     @Order(7)
     @DisplayName("MCW-025 step 07: a specification is created, completed with a deliverable, refused self-review, and verified by an independent reviewer")
@@ -188,7 +198,7 @@ class WriteScenarioTest {
                 Ledger.withAttachment(session, Calls.Review.of("spec", spec, 2, "VERIFIED", Scenario.REVIEWER), reviewerAttachment), Transitioned.class);
 
         assertThat(created).usingRecursiveComparison().ignoringFields("historyId")
-                .isEqualTo(saved("spec", spec, 1, Scenario.AUTHOR));
+                .isEqualTo(savedByTheAuthor("spec", spec, 1));
         assertThat(withoutEvidence.code()).isEqualTo("EVIDENCE_REQUIRED");
         assertThat(completed.targetState()).isEqualTo("COMPLETED");
         assertThat(selfReview.code()).isEqualTo("SAME_SESSION");
@@ -198,6 +208,7 @@ class WriteScenarioTest {
         advance(verified.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0839")
     @Test
     @Order(8)
     @DisplayName("MCW-025 step 08: a task is created, moved to ACTIVE and COMPLETED, and verified by the reviewer")
@@ -214,7 +225,7 @@ class WriteScenarioTest {
                 Ledger.withAttachment(session, Calls.Review.of("task", task, 3, "VERIFIED", Scenario.REVIEWER), reviewerAttachment), Transitioned.class);
 
         assertThat(created).usingRecursiveComparison().ignoringFields("historyId")
-                .isEqualTo(saved("task", task, 1, Scenario.AUTHOR));
+                .isEqualTo(savedByTheAuthor("task", task, 1));
         assertThat(List.of(active, done, verified)).usingRecursiveFieldByFieldElementComparatorIgnoringFields(
                 "historyId").containsExactly(
                         new Transitioned(WriteStatus.COMMITTED, "task", task, "PLANNED", "ACTIVE", 2, 0,
@@ -226,6 +237,7 @@ class WriteScenarioTest {
         advance(verified.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0840")
     @Test
     @Order(9)
     @DisplayName("MCW-025 step 09: a milestone criterion is created and evaluated MET")
@@ -237,13 +249,14 @@ class WriteScenarioTest {
                 Ledger.withAttachment(session, Calls.Review.of("criterion", criterion, 1, "MET", Scenario.REVIEWER), reviewerAttachment), Transitioned.class);
 
         assertThat(created).usingRecursiveComparison().ignoringFields("historyId")
-                .isEqualTo(saved("criterion", criterion, 1, Scenario.AUTHOR));
+                .isEqualTo(savedByTheAuthor("criterion", criterion, 1));
         assertThat(met).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(new Transitioned(WriteStatus.COMMITTED, "criterion", criterion, "UNKNOWN", "MET", 2, 0,
                         Scenario.REVIEWER, REVIEWER_LOGIN, null));
         advance(met.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0841")
     @Test
     @Order(10)
     @DisplayName("MCW-025 step 10: the issue, spec, and task are linked, and a duplicate link is refused")
@@ -262,6 +275,7 @@ class WriteScenarioTest {
         advance(specTask.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0842")
     @Test
     @Order(11)
     @DisplayName("MCW-025 step 11: a batch saves an issue and links it to the task in one transaction")
@@ -282,9 +296,10 @@ class WriteScenarioTest {
                         new BatchResults.Entry(null, "issue_task", secondIssue + "|" + task, null, 0L,
                                 null, null, null, null, null, null, null, null, null, null, null,
                                 null, false, null));
-        advance(batch.results().getLast().historyId());
+        advance(Objects.requireNonNull(batch.results().getLast().historyId()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0843")
     @Test
     @Order(12)
     @DisplayName("MCW-025 step 12: an observed case is recorded under the issue")
@@ -298,6 +313,7 @@ class WriteScenarioTest {
         advance(recorded.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0844")
     @Test
     @Order(13)
     @DisplayName("MCW-025 step 13: a history row is marked wrong with a CORRECT row")
@@ -311,6 +327,7 @@ class WriteScenarioTest {
         advance(corrected.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0845")
     @Test
     @Order(14)
     @DisplayName("MCW-025 step 14: the reader sees the verified issue, verified spec, verified task, met criterion, and history")
@@ -334,6 +351,7 @@ class WriteScenarioTest {
         assertThat(Ledger.history(session, scenario.projectId())).extracting(ReadOutputs.History::authorId)
                 .doesNotContain(Scenario.NOGRANT);
     }
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0846")
     @Test
     @Order(15)
     void mcpSeparatelyEnforcesIssueAndSpecificationCreationAndEditing() {

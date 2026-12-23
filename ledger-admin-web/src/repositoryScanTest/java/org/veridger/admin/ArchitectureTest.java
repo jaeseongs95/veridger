@@ -45,12 +45,15 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The ARC rules that apply to the admin web (the shared rules come from the attestation test fixtures) and the rules of the
  * admin itself: no ledger workflow service, no repository in a controller, one error advice, filters registered (not
  * components) and never writing a body, no custom Sec-Fetch-Site or Origin check, secrets compared in constant time.
  */
+@VeridgerKind("UNIT")
 class ArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.admin");
@@ -68,12 +71,16 @@ class ArchitectureTest {
                     "SetupConfiguration.driverRegistrar",
                     "the registrar is a class of the database module that serves two programs (the admin web and the command line "
                             + "tool) and takes what differs between them as arguments: the JDBC URL and the one directory a jar may "
-                            + "be in, a setting of this application; the module cannot make it a component"));
+                            + "be in, a setting of this application; the module cannot make it a component",
+                    "UpdateConfiguration.checksumVerifier",
+                    "the checksum verifier is a Spring-free class of ledger-release shared by the admin web and the command line "
+                            + "tool; ledger-release carries no Spring dependency so the console exposes it with a @Bean method"));
 
     static Stream<PrincipleRules.Rule> principleRules() {
         return PrincipleRules.all(MAIN, MAIN_JAVA, PRINCIPLE_ALLOWED).stream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2868")
     @ParameterizedTest
     @MethodSource("principleRules")
     void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
@@ -180,6 +187,7 @@ class ArchitectureTest {
                                 .orShould().haveSimpleNameContaining("Csrf")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2869")
     @ParameterizedTest
     @MethodSource("rules")
     @DisplayName("ARC: the rule holds for the admin web")
@@ -220,6 +228,7 @@ class ArchitectureTest {
 
     private static final String NO_CALL = " calls 0 application-service methods";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0023")
     @Test
     @DisplayName("ARC-021 each handler of a controller calls exactly one application-service method and has no branch (no if, no "
             + "conditional expression, no loop, no switch, also in its lambdas, method references and private helpers), reaches no "
@@ -244,6 +253,7 @@ class ArchitectureTest {
                 .check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0027")
     @Test
     @DisplayName("ARC-021: the rule fails on a handler that calls two service methods (also by a method reference, a private "
             + "helper or a class of the module), none, that branches (an if, a conditional expression, a branch in a lambda or "
@@ -274,6 +284,7 @@ class ArchitectureTest {
                 .noneMatch(problem -> problem.startsWith("FatController.cleanPresenter "));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0022")
     @Test
     @DisplayName("ARC-008/025/032 and the text part of ARC-002: sources of the admin and of its tests")
     void sourceRules() {
@@ -286,6 +297,7 @@ class ArchitectureTest {
         assertThat(SourceRules.forbiddenBuildSwitches(List.of(Path.of("build.gradle.kts")))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0028")
     @Test
     @DisplayName("ADM-068: LoginAttempts cites the Spring Security events documentation as the reason it is self-built, and "
             + "no longer says it is as remembered or unverified")
@@ -297,6 +309,7 @@ class ArchitectureTest {
                 .doesNotContain("as remembered").doesNotContain("unverified");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0025")
     @Test
     @DisplayName("LGN-012: there is no per-client lock: no Admission, Counter, client key or table of clients; no caller takes a client "
             + "address for the limit; TOO_MANY_AUTH_FAILURES is thrown only for an interrupted wait; LoginAttempts says why there is no client")
@@ -331,12 +344,14 @@ class ArchitectureTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0030")
     @Test
     @DisplayName("ARC-036 catch rules: no empty catch, no broad catch")
     void arc036_catchRules() {
         assertThat(CodingScan.catchProblems(Set.of(), null, TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0026")
     @Test
     @DisplayName("ARC-037 string rules: literal first in equals, no == on strings, no string switch, no intern(), no new String(")
     void arc037_stringRules() {
@@ -348,12 +363,14 @@ class ArchitectureTest {
         assertThat(CodingScan.stringProblems(Set.of(), TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0031")
     @Test
     @DisplayName("ARC-033: neither the sources nor the tests detect the operating system")
     void noOperatingSystemDetectionInSources() {
         assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5989")
     @Test
     @DisplayName("ADM-014: no source or resource of the admin names Sec-Fetch-Site or an Origin check of its own")
     void noSecFetchSiteInTheSources() throws IOException {
@@ -367,6 +384,7 @@ class ArchitectureTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0018")
     @Test
     @DisplayName("3.8: the pages load no script or style that is not a file of the application (no inline script in a template)")
     void noInlineScriptInTemplates() throws IOException {
@@ -379,24 +397,21 @@ class ArchitectureTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0021")
     @Test
     @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
     void arc1x01_noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
     }
 
-    @Test
-    @DisplayName("ARC-1X-02 / M1X-005 no class of the module depends on the migration tool")
-    void arc1x02_noDependencyOnTheMigrationTool() {
-        NoOneXRules.noDependencyOnTheMigrationTool().check(MAIN);
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0020")
     @Test
     @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
     void arc1x03_noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0019")
     @Test
     @DisplayName("OPK-017 no main source or resource of the module uses a name of the retired request key (request_id, batch_request_id, RequestId): the key of a write is the operationKey")
     void opk017_noRetiredRequestKeyName() {

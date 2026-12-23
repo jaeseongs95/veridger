@@ -19,8 +19,8 @@ import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.ModelAndView;
 
 /**
- * The {@code error} page for a standard exception of Spring MVC (a path that does not exist, a method a page does not take,
- * a parameter that is missing or of the wrong type) that a browser navigation meets inside the dispatcher. The handler of
+ * The {@code error} page for a standard Spring MVC exception that a browser navigation meets inside the dispatcher: a path
+ * that does not exist, a method a page does not take, a parameter that is missing or of the wrong type. The handler of
  * Spring that {@link AdminHttpExceptionAdvice} extends answers these with a problem detail only, so this resolver runs
  * before it: a navigation gets the page of the console with the status, the headers (such as {@code Allow}) and the code
  * of the problem, and a sentence of the console in the language of the request. Everything else (an API client, a failure
@@ -28,6 +28,18 @@ import org.springframework.web.servlet.ModelAndView;
  */
 @Component
 public class NavigationErrorPages implements HandlerExceptionResolver {
+
+    private static final Map<String, String> HTTP_ERROR_KEYS = Map.of(
+            "NOT_FOUND", "error.page.http.NOT_FOUND",
+            "VALIDATION_FAILED", "error.page.http.VALIDATION_FAILED",
+            "HTTP_403", "error.page.http.HTTP_403",
+            "HTTP_405", "error.page.http.HTTP_405",
+            "HTTP_406", "error.page.http.HTTP_406",
+            "HTTP_413", "error.page.http.HTTP_413",
+            "HTTP_415", "error.page.http.HTTP_415",
+            "HTTP_500", "error.page.http.HTTP_500",
+            "HTTP_503", "error.page.http.HTTP_503",
+            "HTTP_OTHER", "error.page.http.HTTP_OTHER");
 
     private final MessageSource messages;
     private final LocaleResolver locales;
@@ -40,7 +52,7 @@ public class NavigationErrorPages implements HandlerExceptionResolver {
     @Override
     public @Nullable ModelAndView resolveException(HttpServletRequest request, HttpServletResponse response,
             @Nullable Object handler, Exception failure) {
-        if (!AdminHttpExceptionAdvice.inDispatcher(request) || !AdminHttpExceptionAdvice.navigates(request)) {
+        if (!AdminHttpExceptionAdvice.inDispatcher(request) || !BrowserNavigation.navigates(request)) {
             return null;
         }
         return switch (failure) {
@@ -59,7 +71,8 @@ public class NavigationErrorPages implements HandlerExceptionResolver {
         Map<String, Object> properties = problem.getProperties();
         Object code = properties == null ? HttpErrorCode.of(status).name() : properties.get("code");
         Locale locale = locales.resolveLocale(request);
-        String detail = messages.getMessage("error.page.http." + code, null, problem.getDetail(), locale);
+        String key = code == null ? null : HTTP_ERROR_KEYS.get(String.valueOf(code));
+        String detail = key == null ? problem.getDetail() : messages.getMessage(key, null, problem.getDetail(), locale);
         return new ModelAndView(AdminHttpExceptionAdvice.ERROR_VIEW,
                 AdminHttpExceptionAdvice.errorModel(status.value(), code, detail, null), status);
     }

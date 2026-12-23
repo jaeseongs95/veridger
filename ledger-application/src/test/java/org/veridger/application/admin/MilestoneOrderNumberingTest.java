@@ -19,6 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.MilestoneEvidenceRepository;
@@ -35,6 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
  * create a milestone, history rows that name no milestone, and a project numbered meanwhile; a record that cannot be read
  * stops the numbering with INTEGRITY_VIOLATION naming the row.
  */
+@VeridgerKind("UNIT")
 class MilestoneOrderNumberingTest {
 
     private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
@@ -44,6 +47,7 @@ class MilestoneOrderNumberingTest {
     private final MilestoneOrderNumbering numbering = new MilestoneOrderNumbering(milestones, evidence,
             mock(ProjectPinner.class), new LedgerJson(JsonMapper.builder().build()));
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0871")
     @Test
     @DisplayName("MSO-21: the earliest answer that created a milestone counts, in a whole batch too; an answer that did not create it or names no id as text gives no time; a project numbered meanwhile is left alone; rows without a milestone change, with an unknown name, or of a criterion that was not created or is unknown give no time")
     void theRecordsThatGiveATimeAndTheOnesThatDoNot() {
@@ -121,6 +125,7 @@ class MilestoneOrderNumberingTest {
         return new Receipt("claude:a", operationKey, response, at);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0870")
     @Test
     @DisplayName("MSO-22: a run with nothing to number reads no answer; a project that another run numbered meanwhile is not reported")
     void aProjectNumberedMeanwhileIsNotReported() {
@@ -136,5 +141,27 @@ class MilestoneOrderNumberingTest {
         when(service.number("a", Map.of())).thenReturn(null);
         when(service.number("b", Map.of())).thenReturn(second);
         assertThat(backfill.backfill()).containsExactly(second);
+    }
+
+    @Test
+    @DisplayName("streaming backfill delivers each non-null numbered project in order and skips empty receipt reads")
+    void streamingBackfillDeliversInOrder() {
+        MilestoneOrderNumbering service = mock(MilestoneOrderNumbering.class);
+        MilestoneOrderBackfill backfill = new MilestoneOrderBackfill(service);
+        List<MilestoneOrderBackfill.Numbered> streamed = new java.util.ArrayList<>();
+        when(service.projectsToNumber()).thenReturn(List.of());
+        backfill.backfill(streamed::add);
+        assertThat(streamed).isEmpty();
+        verify(service, never()).createdByReceipts();
+
+        MilestoneOrderBackfill.Numbered first = new MilestoneOrderBackfill.Numbered("a", 1, 1, 0);
+        MilestoneOrderBackfill.Numbered third = new MilestoneOrderBackfill.Numbered("c", 3, 2, 1);
+        when(service.projectsToNumber()).thenReturn(List.of("a", "b", "c"));
+        when(service.createdByReceipts()).thenReturn(Map.of());
+        when(service.number("a", Map.of())).thenReturn(first);
+        when(service.number("b", Map.of())).thenReturn(null);
+        when(service.number("c", Map.of())).thenReturn(third);
+        backfill.backfill(streamed::add);
+        assertThat(streamed).containsExactly(first, third);
     }
 }

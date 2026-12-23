@@ -7,8 +7,8 @@ plugins {
 
 // The built client hook (ledger-client-hook.jar, the light client, with the resident program ledger-hook-resident.jar next to it),
 // only for the tests: the round trip test signs with the real hook, started as a process, and calls this server with
-// what it printed. It is not part of the server. The stageHookRuntime task of the hook module puts the two jars into one
-// folder; its path is known without resolving a configuration (the hook module is configured first).
+// what it printed. It is not part of the server, and only the systemTest suite needs it. The stageHookRuntime task of the hook
+// module puts the two jars into one folder; its path is known without resolving a configuration (the hook module is configured first).
 evaluationDependsOn(":ledger-client-hook")
 val hookRuntime = project(":ledger-client-hook").tasks.named<Copy>("stageHookRuntime")
 
@@ -36,7 +36,8 @@ dependencies {
     //  - src/test (small): the tool catalog, the descriptions, the inputs and outputs of the tools, the transport, the OAuth and
     //    security boundaries on plain values, without the database, a server or a child process;
     //  - src/integrationTest: the real server in a Spring Boot context on a random port, each context on a database copied from the
-    //    migrated template of the test platform (its feature "database"), and the round trip through the built client hook;
+    //    migrated template of the test platform (its feature "database");
+    //  - src/systemTest: the same server with the built client hook, started as a process (the round trip of a signed call);
     //  - src/repositoryScanTest: the architecture rules, the rules of the sources and the fingerprints of the tool descriptions.
     for (suite in listOf("testImplementation", "integrationTestImplementation", "repositoryScanTestImplementation")) {
         suite(project(":ledger-test-platform"))
@@ -66,6 +67,7 @@ dependencies {
 
 val veridgerVersion = project.version.toString()
 val generateVersionProperties = tasks.register<WriteProperties>("generateVersionProperties") {
+    description = "Generate application.properties carrying the project version for Spring AI MCP server."
     destinationFile.set(layout.buildDirectory.file("generated/version/application.properties"))
     property("spring.ai.mcp.server.version", veridgerVersion)
 }
@@ -75,12 +77,21 @@ tasks.processResources {
 }
 
 // The DB-free helpers of the small tests (the tool names, the settings, the failures, the description fingerprints) are used by the
-// integration and the scan tests too.
-for (suite in listOf("integrationTest", "repositoryScanTest")) {
+// integration, the scan and the system tests too.
+for (suite in listOf("integrationTest", "repositoryScanTest", "systemTest")) {
     sourceSets.named(suite) {
         compileClasspath += sourceSets.test.get().output
         runtimeClasspath += sourceSets.test.get().output
     }
+}
+
+// The system tests drive the server with the support classes of the integration tests, so they need the same libraries.
+configurations.named("systemTestImplementation") {
+    extendsFrom(configurations["integrationTestImplementation"])
+}
+sourceSets.named("systemTest") {
+    compileClasspath += sourceSets["integrationTest"].output
+    runtimeClasspath += sourceSets["integrationTest"].output
 }
 
 tasks.withType<Test>().configureEach {
@@ -91,12 +102,19 @@ tasks.withType<Test>().configureEach {
 }
 
 tasks.named<Test>("integrationTest") {
-    dependsOn(hookRuntime)
-    // the path of the hook jar is passed in, never guessed (it is the light client of the hook, the resident program is beside it)
-    systemProperty("ledger.hook.jar", hookRuntime.get().destinationDir.resolve("ledger-client-hook.jar").absolutePath)
     // The JDK HttpClient refuses to send a Host header unless the property allows it. The Host allow list test
     // must send a Host that differs from the address it connects to.
     jvmArgs("-Djdk.httpclient.allowRestrictedHeaders=host")
+}
+
+tasks.named<Test>("systemTest") {
+    dependsOn(hookRuntime)
+    // the path of the hook jar is passed in, never guessed (resolved lazily so parallel IDE sync does not realize
+    // :ledger-client-hook tasks without holding its project lock)
+    val hookJarFile = project(":ledger-client-hook").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Dledger.hook.jar=${hookJarFile.get().asFile.absolutePath}")
+    })
 }
 
 tasks.register<JavaExec>("inspectToolDescription") {

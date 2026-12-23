@@ -20,8 +20,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
-/** ADM-007 .. ADM-011: who gets in, how, and what the session does. */
+/** ADM-007 to ADM-011: who gets in, how, and what the session does. */
+@VeridgerKind("INT")
 @AdminTest
 class LoginTest {
 
@@ -31,6 +34,7 @@ class LoginTest {
     @Autowired
     private EnrolmentCodes enrolmentCodes;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7730")
     @Test
     @DisplayName("ADM-007: a page of an anonymous browser redirects to the login; a JSON endpoint answers 401 UNAUTHORIZED")
     void adm007_anonymous() throws Exception {
@@ -43,6 +47,7 @@ class LoginTest {
                 .andExpect(header().string(HttpHeaders.CONTENT_TYPE, containsString("problem+json")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7731")
     @Test
     @DisplayName("ADM-008: the agent token is refused with AGENT_TOKEN_FORBIDDEN as bearer; no session; the login page has no token form any more")
     void adm008_agentTokenIsRefused() throws Exception {
@@ -55,6 +60,7 @@ class LoginTest {
                 .doesNotContain("type=\"password\"").doesNotContain("name=\"username\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7732")
     @Test
     @DisplayName("ADM-009/PSK-ENR-01/PSK-TOK-05: with sign-in=passkey (the default) the admin token does not sign a browser in: a post of the token to /login finds no sign-in (no session), and the page has no token form (sign-in=token is TokenSignInTest)")
     void adm009_tokenFormIsGone() throws Exception {
@@ -69,6 +75,7 @@ class LoginTest {
         browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7733")
     @Test
     @DisplayName("ADM-009/PSK-ENR-01: the one-time code of the owner's shell opens the enrolment session (a new session id), once")
     void adm009_codeOpensAnEnrollmentSession() throws Exception {
@@ -87,6 +94,7 @@ class LoginTest {
         again.perform(again.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7734")
     @Test
     @DisplayName("PSK-ENR-02: the enrolment session may register a passkey and nothing else: the console is refused, the passkey page is open")
     void psk_enrollmentSessionIsNarrow() throws Exception {
@@ -102,13 +110,29 @@ class LoginTest {
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/passkeys")));
         String html = browser.perform(browser.get("/passkeys?success").accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(html).doesNotContain("href=\"/projects\"").doesNotContain("/passkeys/revoke")
-                .contains("alert-success", "The passkey is registered.", "Go to sign in", "step-done");
+        assertThat(html).doesNotContain("href=\"/projects\"").doesNotContain("/passkeys/revoke");
+        // the notice of success says it and offers the sign-in; the second step of the stepper is done, the third is next
+        assertThat(element(html, "<div class=\"alert alert-success notice\" role=\"status\">", "</div>"))
+                .contains("The passkey is registered.", "Go to sign in");
+        assertThat(html).contains("<li class=\"step-done\"><span class=\"step-num\">2</span>")
+                .contains("<li class=\"step-active\"><span class=\"step-num\">3</span>");
         String loggedOutHtml = browser.perform(browser.get("/login?logout").accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(loggedOutHtml).contains("alert-success", "You are signed out.");
+        assertThat(element(loggedOutHtml, "<p class=\"alert alert-success notice\" role=\"status\">", "</p>"))
+                .isEqualTo("You are signed out.");
     }
 
+    /** The content of the one element of the page that starts with {@code open}, up to the first {@code close}. */
+    private static String element(String html, String open, String close) {
+        int start = html.indexOf(open);
+        assertThat(start).as("the page has " + open).isNotNegative();
+        assertThat(html.indexOf(open, start + 1)).as("the page has one " + open).isNegative();
+        int end = html.indexOf(close, start + open.length());
+        assertThat(end).as("the end of " + open).isNotNegative();
+        return html.substring(start + open.length(), end).strip();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7735")
     @Test
     @DisplayName("ADM-009/PSK-ENR-01: a wrong, empty or made-up code sends a browser back to the login with the code PASSKEY_CODE_INVALID; no session")
     void adm009_wrongCodeFromABrowser() throws Exception {
@@ -119,6 +143,7 @@ class LoginTest {
         browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7736")
     @Test
     @DisplayName("PSK-ENR-01: the web makes no code: asking /ott/generate for one stores none, so no code of it signs in")
     void psk_webMakesNoCode() throws Exception {
@@ -132,6 +157,7 @@ class LoginTest {
                 .andExpect(header().string(HttpHeaders.LOCATION, containsString("/login?error=PASSKEY_CODE_INVALID")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7737")
     @Test
     @DisplayName("ADM-010: the admin token as bearer reads an endpoint; a wrong or an empty bearer is 401")
     void adm010_bearer() throws Exception {
@@ -152,6 +178,7 @@ class LoginTest {
         assertThat(browser.session().getAttribute("SPRING_SECURITY_CONTEXT")).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7738")
     @Test
     @DisplayName("ADM-038: the token in the query string (/?token=...) opens no session and is not honoured")
     void adm038_urlTokenIsNotHonoured() throws Exception {
@@ -164,6 +191,7 @@ class LoginTest {
         assertThat(browser.session().getAttribute("SPRING_SECURITY_CONTEXT")).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7739")
     @Test
     @DisplayName("ADM-029: without a configured OIDC provider the login page offers none and the authorization URL is 404")
     void adm029_noOidcWithoutConfiguration() throws Exception {
@@ -177,6 +205,7 @@ class LoginTest {
                 .andExpect(status().isNotFound());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7740")
     @Test
     @DisplayName("ADM-011: logout (POST with the CSRF token) ends the session on the server and clears the cookie")
     void adm011_logout() throws Exception {

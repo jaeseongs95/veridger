@@ -47,10 +47,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A file system that lives in memory and says which attribute views it has, so that the POSIX and the DOS branches of this module
- * run on every host (a Windows host has no POSIX owner, group or mode, a Linux host has no ACL). Its paths are made by
+ * run on every host. (A Windows host has no POSIX owner, group or mode; a Linux host has no ACL.) Its paths are made by
  * {@link #path(String)}; what a path stands for is a {@link Node} the test puts in with {@link #add} and reads back to see what the
  * code under test changed. Only what the module calls is implemented; everything else is refused.
  */
@@ -93,6 +94,8 @@ public final class InMemoryFileSystem extends FileSystem {
         public int groupChanges;
         public int permissionChanges;
         public int aclChanges;
+        /** The identity of the file; none, as on a file system that gives no file keys. */
+        public @Nullable Object fileKey;
     }
 
     private final Set<String> views;
@@ -103,10 +106,10 @@ public final class InMemoryFileSystem extends FileSystem {
     private boolean offersPosixView = true;
     private boolean offersDosView = true;
     private boolean offersAclView = true;
-    private UserPrincipal persistentExposure;
+    private @Nullable UserPrincipal persistentExposure;
     private boolean unreadableStore;
     private boolean relativePathsStayRelative;
-    private UserPrincipalLookupService lookup;
+    private @Nullable UserPrincipalLookupService lookup;
 
     public InMemoryFileSystem(Set<String> views) {
         this.views = views;
@@ -225,7 +228,7 @@ public final class InMemoryFileSystem extends FileSystem {
         return node;
     }
 
-    public Node node(Path path) {
+    public @Nullable Node node(Path path) {
         return nodes.get(path.toString());
     }
 
@@ -314,13 +317,7 @@ public final class InMemoryFileSystem extends FileSystem {
         return node;
     }
 
-    private static final class Attributes implements PosixFileAttributes, DosFileAttributes {
-
-        private final Node node;
-
-        Attributes(Node node) {
-            this.node = node;
-        }
+    private record Attributes(Node node) implements PosixFileAttributes, DosFileAttributes {
 
         @Override
         public UserPrincipal owner() {
@@ -378,8 +375,8 @@ public final class InMemoryFileSystem extends FileSystem {
         }
 
         @Override
-        public Object fileKey() {
-            return null;
+        public @Nullable Object fileKey() {
+            return node.fileKey;
         }
 
         @Override
@@ -730,13 +727,13 @@ public final class InMemoryFileSystem extends FileSystem {
                 }
 
                 @Override
-                public <V extends java.nio.file.attribute.FileStoreAttributeView> V getFileStoreAttributeView(
+                public <V extends java.nio.file.attribute.FileStoreAttributeView> @Nullable V getFileStoreAttributeView(
                         Class<V> type) {
                     return null;
                 }
 
                 @Override
-                public Object getAttribute(String attribute) {
+                public @Nullable Object getAttribute(String attribute) {
                     return null;
                 }
             };
@@ -748,8 +745,9 @@ public final class InMemoryFileSystem extends FileSystem {
         }
 
         @Override
-        public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type, LinkOption... options) {
-            if (type == PosixFileAttributeView.class && offersPosixView) {
+        public <V extends FileAttributeView> @Nullable V getFileAttributeView(Path path, Class<V> type, LinkOption... options) {
+            // as a real provider: no view of a kind the file system does not list
+            if (type == PosixFileAttributeView.class && offersPosixView && views.contains("posix")) {
                 return type.cast(new PosixView(path));
             }
             if (type == DosFileAttributeView.class && offersDosView) {

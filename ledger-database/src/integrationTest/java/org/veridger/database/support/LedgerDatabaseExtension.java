@@ -33,11 +33,11 @@ public final class LedgerDatabaseExtension implements ParameterResolver, BeforeE
     @Override
     public Object resolveParameter(ParameterContext parameter, ExtensionContext context) {
         if (parameter.getParameter().getType() == Databases.class) {
-            return context.getStore(NAMESPACE).computeIfAbsent(Databases.class, type -> new Databases(),
+            return context.getStore(NAMESPACE).computeIfAbsent(Databases.class, _ -> new Databases(),
                     Databases.class);
         }
         return context.getRoot().getStore(NAMESPACE).computeIfAbsent(LedgerTestContext.class,
-                type -> LedgerTestContext.create(), LedgerTestContext.class);
+                _ -> LedgerTestContext.create(), LedgerTestContext.class);
     }
 
     @Override

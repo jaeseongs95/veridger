@@ -2,6 +2,7 @@
 
 package org.veridger.domain.workrule;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Token;
 
 /** Target role to which a work rule applies. */
@@ -21,7 +22,7 @@ public enum WorkRuleRole implements Token {
     }
 
     /** Whether this rule matches a role filter. */
-    public boolean matchesFilter(WorkRuleRole filter) {
+    public boolean matchesFilter(@Nullable WorkRuleRole filter) {
         return filter == null || this == ALL || this == filter;
     }
 }

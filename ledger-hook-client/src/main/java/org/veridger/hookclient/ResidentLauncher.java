@@ -249,13 +249,22 @@ public final class ResidentLauncher {
         if (starter != null) {
             return starter.start(command);
         }
-        if (Files.isExecutable(POSIX_SH)) {
+        if (hasPosixShell(POSIX_SH)) {
             return spawnDirect(detached(command));
         }
         if (WindowsIsolatedProcess.isSupported()) {
             return WindowsIsolatedProcess.spawn(command, environment.temporary(), state.logFile());
         }
         return spawnDirect(command);
+    }
+
+    /**
+     * Whether {@code shell} is the POSIX shell of this host: an absolute path of this file system that names an executable file.
+     * Where the file system has drives, {@code /bin/sh} names no file of its own: it would be read against the drive of the
+     * current folder, where any user may have put a file of that name, so it is no shell of the host.
+     */
+    static boolean hasPosixShell(Path shell) {
+        return shell.isAbsolute() && Files.isExecutable(shell);
     }
 
     private StartedResident spawnDirect(List<String> command) throws IOException {

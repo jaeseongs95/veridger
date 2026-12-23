@@ -5,7 +5,10 @@ package org.veridger.database.support;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.CriterionRepository;
+import org.veridger.database.repository.DeliverableRepository;
+import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
@@ -13,6 +16,7 @@ import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.CriterionFields;
+import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueFields;
 import org.veridger.domain.model.Project;
@@ -20,7 +24,10 @@ import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.SpecFields;
 import org.veridger.domain.model.Task;
 import org.veridger.domain.model.TaskFields;
+import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.Patch;
@@ -37,6 +44,10 @@ public final class Seed {
     public static final AuthorId BOB = AuthorId.of("codex:bob");
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
+
+    /** Three issues of a project, one for each issue kind of the attention list; both open ones have no owner. */
+    public record AttentionIssues(Issue openWithDeliverable, Issue openWithoutDeliverable, Issue resolvedWithoutDeliverable) {
+    }
 
     private interface Beans {
         <T> T get(Class<T> type);
@@ -84,6 +95,20 @@ public final class Seed {
                 Patch.absent(), Patch.absent(), Patch.absent());
         Spec spec = Spec.create(id, fields, createdAt);
         return LedgerTestContext.as(ALICE, () -> transactions.run(() -> beans.get(SpecRepository.class).save(spec)));
+    }
+
+    /** The issues 1 to 3 of {@code project}: an open one with a deliverable, an open one and a resolved one without any. */
+    public AttentionIssues attentionIssues(Project project) {
+        Issue withDeliverable = issue(project, 1, "open with deliverable", LedgerTestContext.START);
+        Issue withoutDeliverable = issue(project, 2, "open no owner", LedgerTestContext.START);
+        Issue toResolve = issue(project, 3, "resolved", LedgerTestContext.START);
+        Issue resolved = LedgerTestContext.as(ALICE, () -> transactions.run(() -> beans.get(IssueRepository.class)
+                .save(toResolve.transitioned(IssueStatus.RESOLVED, null, LedgerTestContext.START))));
+        transactions.run(() -> beans.get(DeliverableRepository.class).insert(Deliverable.record(
+                beans.get(IdAllocator.class).next(Counter.DELIVERABLE), DeliverableTarget.ISSUE,
+                withDeliverable.id().value(), CodeValue.of("CODE_PATCH"), "d".repeat(40), null, "a deliverable",
+                null, null, null, null, ALICE, LedgerTestContext.START)));
+        return new AttentionIssues(withDeliverable, withoutDeliverable, resolved);
     }
 
     public Task task(Project project, long number, String title) {

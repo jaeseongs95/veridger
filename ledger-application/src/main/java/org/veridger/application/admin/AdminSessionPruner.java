@@ -5,6 +5,7 @@ package org.veridger.application.admin;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 /**
@@ -42,7 +43,7 @@ public class AdminSessionPruner {
     }
 
     /** A run with the batch size and the batch limit of the product. */
-    public Run prune(Duration retention) {
+    public Run prune(@Nullable Duration retention) {
         return prune(retention, AdminSessionService.PRUNE_BATCH_SIZE, AdminSessionService.PRUNE_MAX_BATCHES);
     }
 
@@ -52,7 +53,7 @@ public class AdminSessionPruner {
      * @throws IllegalArgumentException when the retention is missing or shorter than {@link AdminSessionService#MIN_RETENTION},
      *     or a bound is below 1
      */
-    public Run prune(Duration retention, int batchSize, int maxBatches) {
+    public Run prune(@Nullable Duration retention, int batchSize, int maxBatches) {
         if (retention == null || retention.compareTo(AdminSessionService.MIN_RETENTION) < 0) {
             throw new IllegalArgumentException("retention must be at least " + AdminSessionService.MIN_RETENTION);
         }

@@ -2,18 +2,19 @@
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <body>
 <!--/* The verification card of an issue, specification or task, above its status panel. Model: verification (ForTarget). */-->
-<section th:fragment="card(state, entity, id)" id="verification-card" class="card verification-card"
+<section th:fragment="card" id="verification-card" class="card verification-card"
          aria-labelledby="verification-card-heading">
   <!--/*@thymesVar id="state" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
+  <!--/*@thymesVar id="id" type="java.lang.String"*/-->
   <h2 id="verification-card-heading" th:text="#{verificationCard.title}">Verification</h2>
   <p>
-    <span id="verification-status" th:class="'badge badge-' + (${state.status() == 'PASSED'} ? 'PASS' : (${state.status() == 'NONE'} ? 'PENDING' : 'FAIL'))"
-          th:text="#{${'verificationCard.status.' + state.status()}}">Verified: passed</span>
+    <span id="verification-status" class="badge" th:data-state="${state.status() == 'PASSED'} ? 'PASS' : (${state.status() == 'NONE'} ? 'PENDING' : 'FAIL')"
+          th:text="${@labels.verificationCardStatus(state.status())}">Verified: passed</span>
   </p>
   <th:block th:if="${state.latest() != null}">
     <p class="verification-latest">
       <strong th:text="|#{verificationCard.latest}: |">Latest:</strong>
-      <span th:class="'badge badge-' + ${state.latest().result()}" th:text="#{${'verification.result.' + state.latest().result()}}">Passed</span>
+      <span class="badge" th:data-state="${state.latest().result()}" th:text="${@labels.verificationResult(state.latest().result())}">Passed</span>
       <time th:replace="~{fragments :: time(${state.latest().recordedAt()})}">t</time>
       <span class="hint" th:text="|(#{verifications.checks.summary(${state.latest().passed()}, ${state.latest().items()})})|">(2 of 2 passed)</span>
     </p>
@@ -35,7 +36,7 @@
         <li th:each="s, it : ${earlier}" th:if="${it.index < 3}">
           <!--/*@thymesVar id="s" type="org.veridger.application.read.VerificationReadService.Summary"*/-->
           <a th:href="@{/verifications/{v}(v=${s.id()})}"><time th:replace="~{fragments :: time(${s.recordedAt()})}">t</time></a>
-          <span th:class="'badge badge-' + ${s.result()}" th:text="#{${'verification.result.' + s.result()}}">Failed</span>
+          <span class="badge" th:data-state="${s.result()}" th:text="${@labels.verificationResult(s.result())}">Failed</span>
           <span th:if="${s.retracted()}" class="badge badge-CANCELLED" th:text="#{verification.retracted}">Retracted</span>
         </li>
       </ul>

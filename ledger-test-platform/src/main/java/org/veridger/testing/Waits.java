@@ -10,7 +10,7 @@ import java.time.Duration;
  * that what it waits for has happened by then. A rule of the repository ({@code ledger-arch-checks}) keeps {@code Thread.sleep}
  * out of every test source but this class.
  *
- * <p>The condition is looked at at once, then after pauses that start at {@value #FIRST_PAUSE_MILLIS} ms and double up to
+ * <p>The first look comes at once, the next ones after pauses that start at {@value #FIRST_PAUSE_MILLIS} ms and double up to
  * {@value #LONGEST_PAUSE_MILLIS} ms, so a condition that holds early is seen early and one that takes long costs few looks.
  */
 public final class Waits {
@@ -31,23 +31,41 @@ public final class Waits {
     private Waits() {
     }
 
-    /**
-     * Looks at the condition until it holds or {@code timeout} has passed.
-     *
-     * @return whether the condition held before the time was up (it is looked at once more at the end)
-     */
-    public static <E extends Exception> boolean until(Duration timeout, Condition<E> condition) throws E, InterruptedException {
-        long end = System.nanoTime() + timeout.toNanos();
-        long pause = FIRST_PAUSE_MILLIS;
-        while (!condition.holds()) {
+    /** The looks of one wait: the pauses between them, until its time is up. */
+    private static final class Looks {
+
+        private final long end;
+        private long pause = FIRST_PAUSE_MILLIS;
+
+        Looks(Duration time) {
+            end = System.nanoTime() + time.toNanos();
+        }
+
+        /** Pauses until the next look is due; false, without a pause, once the time is up. */
+        boolean another() throws InterruptedException {
             long left = end - System.nanoTime();
             if (left <= 0) {
                 return false;
             }
             Thread.sleep(Math.clamp(left / 1_000_000, 1, pause));
             pause = Math.min(pause * 2, LONGEST_PAUSE_MILLIS);
+            return true;
         }
-        return true;
+    }
+
+    /**
+     * Looks at the condition until it holds or {@code timeout} has passed.
+     *
+     * @return whether the condition held before the time was up (it is looked at once more at the end)
+     */
+    public static <E extends Exception> boolean until(Duration timeout, Condition<E> condition) throws E, InterruptedException {
+        Looks looks = new Looks(timeout);
+        do {
+            if (condition.holds()) {
+                return true;
+            }
+        } while (looks.another());
+        return false;
     }
 
     /**
@@ -67,19 +85,13 @@ public final class Waits {
      * @return whether it held at every look; false at the first look at which it did not
      */
     public static <E extends Exception> boolean holdsFor(Duration duration, Condition<E> condition) throws E, InterruptedException {
-        long end = System.nanoTime() + duration.toNanos();
-        long pause = FIRST_PAUSE_MILLIS;
-        while (true) {
+        Looks looks = new Looks(duration);
+        do {
             if (!condition.holds()) {
                 return false;
             }
-            long left = end - System.nanoTime();
-            if (left <= 0) {
-                return true;
-            }
-            Thread.sleep(Math.clamp(left / 1_000_000, 1, pause));
-            pause = Math.min(pause * 2, LONGEST_PAUSE_MILLIS);
-        }
+        } while (looks.another());
+        return true;
     }
 
     /**

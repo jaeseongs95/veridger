@@ -12,14 +12,17 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.ServicePrincipalAcl;
 
 /**
  * INS-045 (changed by PCS-034): the access of a Windows installation, in Java and not with {@code icacls} ({@link WindowsAccess}): the
  * entries it builds, with principals of the test, on any file system. There is no hand-over of the secrets and no
- * {@code seal-host} any more, so the entries of a hand-over, of taking back, of a grant to a whole tree and the privileges are gone;
- * the real ACLs are {@link WindowsSecretsTest}.
+ * {@code seal-host} anymore, so the entries of a hand-over, of taking back, of a grant to a whole tree and the privileges are gone;
+ * the real ACLs are {@code WindowsSecretsTest}.
  */
+@VeridgerKind("UNIT")
 class WindowsAccessTest {
 
     private record Principal(String name) implements UserPrincipal {
@@ -35,6 +38,7 @@ class WindowsAccessTest {
     private static final UserPrincipal SYSTEM = new Principal("system");
     private static final UserPrincipal INSTALLER = new Principal("installer");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6334")
     @Test
     @DisplayName("INS-045 the home is closed to every account but SYSTEM and Administrators: two ALLOW entries with everything, inherited by files and folders")
     void ins045_closedHome() {
@@ -49,6 +53,7 @@ class WindowsAccessTest {
         assertThat(acl.stream().map(AclEntry::principal)).containsExactly(SYSTEM, ADMINISTRATORS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6335")
     @Test
     @DisplayName("PCS-034 a folder of the installation is the closed home plus the service account with the given rights, all inherited: the service account is the third entry and the others are those of the home")
     void pcs034_aFolderWithTheServiceAccount() {
@@ -62,6 +67,7 @@ class WindowsAccessTest {
         assertThat(acl.get(2).flags()).containsExactlyInAnyOrder(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6336")
     @Test
     @DisplayName("PCS-034 the secret folders: the installing user with everything and the service account with read and traverse, both inherited, and no entry for anyone else (Administrators and SYSTEM included)")
     void pcs034_theSecretFolders() {
@@ -81,6 +87,7 @@ class WindowsAccessTest {
         assertThat(acl.stream().map(AclEntry::principal)).doesNotContain(SYSTEM, ADMINISTRATORS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6337")
     @Test
     @DisplayName("PCS-030 a secret file: the installing user with everything and the service account with read (no traverse), inherited by nothing; when the owner is the service account itself there is one entry")
     void pcs030_aSecretFile() {
@@ -91,6 +98,7 @@ class WindowsAccessTest {
         assertThat(ServicePrincipalAcl.ownerAndService(SERVICE, SERVICE, false)).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6338")
     @Test
     @DisplayName("INS-045 the rights of the service account on the jars and on the settings: read and run, and modify without changing the ACL or the owner")
     void ins045_rights() {

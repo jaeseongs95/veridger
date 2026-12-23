@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.Sha256;
@@ -71,18 +72,21 @@ final class BatchDigest {
                     .text("selector_no", text(t.selectorNo())).text("reason", t.reason());
             case BatchOpInput.TestWaiver w -> CanonicalPayload.Fields.empty().text("op", "test_waiver")
                     .text("project_id", w.projectId()).text("action", w.action()).text("milestone_id", w.milestoneId())
-                    .text("milestone", w.milestone()).text("case_id", w.caseId()).text("test_ref", w.testRef())
+                    .text("milestone", w.milestone()).text("case_id", w.caseId())
                     .text("kind", w.kind()).text("waiver_id", w.waiverId())
                     .text("expected_version", text(w.expectedVersion())).text("reason", w.reason());
+            case BatchOpInput.TestTag t -> CanonicalPayload.Fields.empty().text("op", "test_tag")
+                    .text("project_id", t.projectId()).text("action", t.action()).text("code", t.code())
+                    .text("name", t.name()).text("expected_version", text(t.expectedVersion())).text("reason", t.reason());
             case BatchOpInput.TestCaseSave tc -> CanonicalPayload.Fields.empty().text("op", "test_case_save")
                     .text("project_id", tc.projectId()).text("id", tc.id())
                     .text("expected_version", text(tc.expectedVersion())).text("kind", tc.kind())
                     .text("title", tc.title()).text("purpose", tc.purpose()).text("preconditions", tc.preconditions())
-                    .text("steps", tc.steps()).text("expected_result", tc.expectedResult())
-                    .text("priority", tc.priority()).text("test_ref", tc.testRef()).text("framework", tc.framework())
-                    .text("source_path", tc.sourcePath()).with("tags", ids(tc.tags())).text("state", tc.state())
+                    .text("inputs", tc.inputs()).text("steps", tc.steps()).text("expected_result", tc.expectedResult())
+                    .text("postconditions", tc.postconditions()).text("environment", tc.environment())
+                    .text("priority", tc.priority()).with("tags", ids(tc.tags())).text("state", tc.state())
                     .with("milestone_ids", ids(tc.milestoneIds())).with("milestones", ids(tc.milestones()))
-                    .text("reason", tc.reason());
+                    .with("spec_ids", ids(tc.specIds())).text("reason", tc.reason());
         };
     }
 
@@ -112,7 +116,7 @@ final class BatchDigest {
                 .with("link_items", milestoneItems(input.linkItems())).with("unlink_items", milestoneItems(input.unlinkItems()));
     }
 
-    private static CanonicalPayload.Fields milestoneItems(BatchOpInput.MilestoneItems items) {
+    private static CanonicalPayload.@Nullable Fields milestoneItems(BatchOpInput.@Nullable MilestoneItems items) {
         if (items == null) {
             return null;
         }
@@ -123,13 +127,13 @@ final class BatchDigest {
         return fields;
     }
 
-    private static CanonicalPayload.Items ids(List<String> ids) {
+    private static CanonicalPayload.@Nullable Items ids(@Nullable List<@Nullable String> ids) {
         return ids == null ? null : new CanonicalPayload.Items(ids.stream()
                 .<CanonicalPayload>map(id -> id == null ? new CanonicalPayload.Items(List.of())
                         : new CanonicalPayload.Text(id)).toList());
     }
 
-    private static CanonicalPayload fields(FieldsInput input) {
+    private static @Nullable CanonicalPayload fields(@Nullable FieldsInput input) {
         if (input == null) {
             return null;
         }
@@ -142,7 +146,7 @@ final class BatchDigest {
         return fields;
     }
 
-    private static String text(Object value) {
+    private static @Nullable String text(@Nullable Object value) {
         return value == null ? null : value.toString();
     }
 }

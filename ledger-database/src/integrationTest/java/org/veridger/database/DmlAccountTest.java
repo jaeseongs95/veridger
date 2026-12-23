@@ -17,17 +17,18 @@ import java.sql.Statement;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
-import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.Counter;
@@ -40,11 +41,8 @@ import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.ReceiptCompletionRepository;
 import org.veridger.database.repository.ReceiptRepository;
 import org.veridger.database.repository.SessionGrantRepository;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
-import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
@@ -71,12 +69,12 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 /**
  * REPO-023, REPO-024, REPO-038 and SCH-014: the application runs on a least-privilege account (the owner applies
- * the schema and the grants of {@code db-templates/dml-grants.sql} through {@code GrantApplier}, INS-001 .. INS-003); the history cannot be changed through it.
+ * the schema and the grants of {@code db-templates/dml-grants.sql} through {@code GrantApplier}, INS-001 to INS-003); the history cannot be changed through it.
  */
+@VeridgerKind("INT")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @ExtendWith(LedgerDatabaseExtension.class)
 class DmlAccountTest {
@@ -84,7 +82,7 @@ class DmlAccountTest {
     /** PostgreSQL SQLState 42501: insufficient privilege. */
     private static final String PERMISSION_DENIED = "42501";
 
-    private Env shared;
+    private @Nullable Env shared;
 
     /**
      * A schema of its own in the test database, owned by the owner account, with the application account of the tests
@@ -118,7 +116,7 @@ class DmlAccountTest {
         }
         if (grant) {
             // the real path of the installer: the grant template applied by GrantApplier through the owner (DDL) account
-            new GrantApplier(owner).apply(account);
+            TestSchemaServices.grants(owner).apply(account);
         }
         return new Env(schema, TestDatabase.scoped(database.appPool(), schema.name()));
     }
@@ -182,7 +180,7 @@ class DmlAccountTest {
                         + "', '44444444-4444-4444-4444-444444444444', TIMESTAMP '2026-12-05 10:00:00')",
                 "DELETE FROM oauth_refresh_token WHERE family_id = '44444444-4444-4444-4444-444444444444'",
                 "DELETE FROM oauth_token_family WHERE family_id = '44444444-4444-4444-4444-444444444444'",
-                // the retention cleanup deletes dynamically registered clients that nothing refers to any more
+                // the retention cleanup deletes dynamically registered clients that nothing refers to
                 "DELETE FROM oauth_client WHERE client_id = 'cid-1' AND reg_kind = 'DCR'",
                 // VER-26: the verification records are read and appended (an INSERT that selects no row needs the right to insert)
                 "SELECT COUNT(*) FROM verification", "SELECT COUNT(*) FROM verification_target",
@@ -215,15 +213,35 @@ class DmlAccountTest {
                 "INSERT INTO project_rules_rev_set SELECT * FROM project_rules_rev_set WHERE 1 = 0",
                 "INSERT INTO work_rule_ack SELECT * FROM work_rule_ack WHERE 1 = 0",
                 "INSERT INTO work_rule_waiver SELECT * FROM work_rule_waiver WHERE 1 = 0",
-                // Written-once test tables (V44..V56): read and append only
+                // Written-once test tables (V44 to V56): read and append only
                 "SELECT COUNT(*) FROM test_case_alias",
                 "SELECT COUNT(*) FROM test_run_shard",
-                "SELECT COUNT(*) FROM test_result",
                 "SELECT COUNT(*) FROM test_completion_waiver",
                 "INSERT INTO test_case_alias SELECT * FROM test_case_alias WHERE 1 = 0",
                 "INSERT INTO test_run_shard SELECT * FROM test_run_shard WHERE 1 = 0",
+                "INSERT INTO test_completion_waiver SELECT * FROM test_completion_waiver WHERE 1 = 0",
+                // the results of an open run are merged: written, rewritten, and never deleted, while their parts are replaced
+                "SELECT COUNT(*) FROM test_result",
                 "INSERT INTO test_result SELECT * FROM test_result WHERE 1 = 0",
-                "INSERT INTO test_completion_waiver SELECT * FROM test_completion_waiver WHERE 1 = 0");
+                "UPDATE test_result SET part_count = 1 WHERE 1 = 0",
+                "SELECT COUNT(*) FROM test_result_part",
+                "INSERT INTO test_result_part SELECT * FROM test_result_part WHERE 1 = 0",
+                "DELETE FROM test_result_part WHERE 1 = 0",
+                // the links of a case to its test and to its specifications
+                "SELECT COUNT(*) FROM test_case_test",
+                "INSERT INTO test_case_test SELECT * FROM test_case_test WHERE 1 = 0",
+                "UPDATE test_case_test SET suite = 's' WHERE 1 = 0",
+                "DELETE FROM test_case_test WHERE 1 = 0",
+                "SELECT COUNT(*) FROM test_case_spec",
+                "INSERT INTO test_case_spec SELECT * FROM test_case_spec WHERE 1 = 0",
+                "DELETE FROM test_case_spec WHERE 1 = 0",
+                // the tags of a project are changed and never deleted; those of a case are given and taken away
+                "SELECT COUNT(*) FROM test_tag",
+                "INSERT INTO test_tag SELECT * FROM test_tag WHERE 1 = 0",
+                "UPDATE test_tag SET name = name WHERE 1 = 0",
+                "SELECT COUNT(*) FROM test_case_tag",
+                "INSERT INTO test_case_tag SELECT * FROM test_case_tag WHERE 1 = 0",
+                "DELETE FROM test_case_tag WHERE 1 = 0");
     }
 
     static Stream<String> statementsTheApplicationAccountMustNotRun() {
@@ -300,7 +318,7 @@ class DmlAccountTest {
                 "UPDATE work_rule_waiver SET reason = reason",
                 "DELETE FROM work_rule_waiver",
                 "TRUNCATE TABLE work_rule_waiver",
-                // Written-once test tables (V44..V56) and append-only audit/passkey tables: never updated or deleted
+                // Written-once test tables (V44 to V56) and append-only audit/passkey tables: never updated or deleted
                 "UPDATE test_case_alias SET new_case_id = new_case_id",
                 "DELETE FROM test_case_alias",
                 "TRUNCATE TABLE test_case_alias",
@@ -309,9 +327,17 @@ class DmlAccountTest {
                 "UPDATE test_run_shard SET shard_no = shard_no",
                 "DELETE FROM test_run_shard",
                 "TRUNCATE TABLE test_run_shard",
-                "UPDATE test_result SET outcome = outcome",
                 "DELETE FROM test_result",
                 "TRUNCATE TABLE test_result",
+                "UPDATE test_result_part SET message = 'changed by the application'",
+                "TRUNCATE TABLE test_result_part",
+                "TRUNCATE TABLE test_case_test",
+                "UPDATE test_case_spec SET linked_by = 'changed by the application'",
+                "TRUNCATE TABLE test_case_spec",
+                "DELETE FROM test_tag",
+                "TRUNCATE TABLE test_tag",
+                "UPDATE test_case_tag SET tag_code = 'CHANGED'",
+                "TRUNCATE TABLE test_case_tag",
                 "UPDATE test_completion_waiver SET reason = reason",
                 "DELETE FROM test_completion_waiver",
                 "TRUNCATE TABLE test_completion_waiver",
@@ -324,6 +350,7 @@ class DmlAccountTest {
                 "ALTER TABLE project ADD COLUMN extra INTEGER");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0438")
     @DisplayName("REPO-023 / VER-26: the application account may append to the history and the verification records and read the schema history")
     @ParameterizedTest
     @MethodSource("statementsTheApplicationAccountMayRun")
@@ -331,6 +358,7 @@ class DmlAccountTest {
         assertThatCode(() -> allowed(sharedApp(), sql)).doesNotThrowAnyException();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0440")
     @DisplayName("REPO-023 / REPO-024 / REPO-038 / VER-26: the application account cannot change history, the verification records or the schema")
     @ParameterizedTest
     @MethodSource("statementsTheApplicationAccountMustNotRun")
@@ -346,13 +374,13 @@ class DmlAccountTest {
      */
     private synchronized DataSource sharedApp() {
         openShared();
-        return shared.app();
+        return Objects.requireNonNull(shared, "shared").app();
     }
 
     /** The schema name of the one environment of the statement tests (owned by the field, see {@link #sharedApp()}). */
     private synchronized String sharedSchemaName() {
         openShared();
-        return shared.name();
+        return Objects.requireNonNull(shared, "shared").name();
     }
 
     private void openShared() {
@@ -368,8 +396,9 @@ class DmlAccountTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0439")
     @Test
-    void theWholeWorkflowRunsOnTheRestrictedAccount() throws Exception {
+    void theWholeWorkflowRunsOnTheRestrictedAccount() {
         try (Env env = environment(true, true); LedgerTestContext ctx = LedgerTestContext.onMigrated(env.app(), env.name())) {
             Seed seed = new Seed(ctx);
             Project project = seed.project();
@@ -393,10 +422,10 @@ class DmlAccountTest {
                 return ctx.bean(ReceiptCompletionRepository.class).finish(Seed.ALICE, request, JsonDocument.EMPTY_OBJECT);
             });
             SessionGrant grant = ctx.tx(() -> ctx.bean(SessionGrantRepository.class).insert(SessionGrant.issue(
-                    ids.next(Counter.SESSION_GRANT), Seed.ALICE, project.id(), Scope.ISSUE, AuthorId.OWNER, now, null,
+                    ids.next(Counter.SESSION_GRANT), Seed.ALICE, project.id(), Scope.ISSUE_CREATE, AuthorId.OWNER, now, null,
                     null)));
             assertThat(ctx.tx(() -> ctx.bean(GrantStateRepository.class).markUsed(Seed.ALICE, project.id(),
-                    Scope.ISSUE, now))).isTrue();
+                    Scope.ISSUE_CREATE, now))).isTrue();
             assertThat(ctx.tx(() -> ctx.bean(GrantStateRepository.class).revoke(grant.id(), now))).isTrue();
             var task = seed.task(project, 1, "linked task");
             IssueTaskLink link = new IssueTaskLink(issue.id(), task.id(), Seed.ALICE);
@@ -404,12 +433,11 @@ class DmlAccountTest {
             assertThat(ctx.tx(() -> ctx.bean(LinkRepository.class).remove(issue.id(), task.id()))).isTrue();
             CommonCode code = new CommonCode(CodeGroup.ISSUE_CATEGORY, CodeValue.of("UI_" + project.code().value()),
                     "화면", null, null, null, 25, CodeState.ACTIVE, null, AuthorId.OWNER);
-            ctx.tx(() -> {
+            ctx.txVoid(() -> {
                 ctx.bean(CommonCodeRepository.class).insert(code);
                 ctx.bean(CommonCodeRepository.class).update(new CommonCode(code.group(), code.code(), "화면2", null,
                         null, null, 26, CodeState.INACTIVE, null, AuthorId.OWNER), 0L);
                 ctx.bean(CodeRevisionRepository.class).bump();
-                return null;
             });
             assertThat(ctx.bean(CommonCodeRepository.class).find(CodeGroup.ISSUE_CATEGORY, code.code()))
                     .hasValueSatisfying(c -> assertThat(c.state()).isEqualTo(CodeState.INACTIVE));
@@ -417,12 +445,13 @@ class DmlAccountTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9471")
     @DisplayName("SCH-014: the migration is refused for the application account but it can read the history")
     @Test
     void sch014_theMigrationIsRefusedForTheApplicationAccountButItCanReadTheHistory() throws Exception {
         try (Env fresh = environment(false, false)) {
             assertThatThrownBy(() -> TestSchemaServices.migrator(fresh.app(),
-                    new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null),
+                    new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, fresh.schema().name()),
                     Clock.systemUTC())
                     .migrate())
                     .isInstanceOf(InfrastructureException.class);

@@ -4,6 +4,7 @@ package org.veridger.application.history;
 
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CriterionLink;
@@ -23,6 +24,7 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
+import org.veridger.domain.value.Tokens;
 import org.veridger.domain.workrule.WorkRuleId;
 
 /**
@@ -67,11 +69,11 @@ public record HistoryKey(HistoryEntity entity, String id) {
     public String ownerId() {
         return switch (entity) {
             case ISSUE, SPEC, TASK, CRITERION, MILESTONE, ADR, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
-                    TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK -> id;
+                    TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK -> id;
             case DELIVERABLE -> deliverableTargetId(id);
             case ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, ISSUE_CASE, CRITERION_LINK, ADR_LINK,
                     ISSUE_RULE_LINK ->
-                before(LINK_SEPARATOR);
+                beforeLinkSeparator();
         };
     }
 
@@ -109,9 +111,56 @@ public record HistoryKey(HistoryEntity entity, String id) {
         };
     }
 
+    /** The {@code entity_id} of the history rows of a link with {@code hidden} in the place of its far end. */
+    public static String withoutFarEnd(Link link, String hidden) {
+        String key = pair(owner(link), hidden);
+        return link instanceof IssueRelation relation ? pair(key, relation.relation().value()) : key;
+    }
+
     /** The {@code entity_id} of the history rows of an issue case; its {@code owner_key} is the issue. */
     public static String caseEntityId(String issueId, long caseId) {
         return pair(issueId, Long.toString(caseId));
+    }
+
+    /** The {@code entity_id} of the history rows of a tag of a project, which is also their {@code owner_key}. */
+    public static String tagEntityId(String projectId, String code) {
+        return pair(projectId, code);
+    }
+
+    /** The records that the history rows of a link are about: both ends, or the issue alone of a link to a work rule. */
+    public static EntryMilestones.Item[] ends(Link link) {
+        return switch (link) {
+            case IssueTaskLink l -> items(HistoryEntity.ISSUE, l.issueId().value(), HistoryEntity.TASK, l.taskId().value());
+            case IssueSpecLink l -> items(HistoryEntity.ISSUE, l.issueId().value(), HistoryEntity.SPEC, l.specId().value());
+            case SpecTaskLink l -> items(HistoryEntity.SPEC, l.specId().value(), HistoryEntity.TASK, l.taskId().value());
+            case IssueRelation l -> items(HistoryEntity.ISSUE, l.a().value(), HistoryEntity.ISSUE, l.b().value());
+            case CriterionLink l -> items(HistoryEntity.CRITERION, l.criterionId().value(), criterionTargetKind(l),
+                    criterionTarget(l));
+            case IssueRuleLink l -> new EntryMilestones.Item[] {
+                new EntryMilestones.Item(HistoryEntity.ISSUE, l.issueId().value())};
+        };
+    }
+
+    /**
+     * The two ends of an {@code ADR_LINK} row, whose key {@code <adr id>|<kind>:<target id>} has one reading: the id of a
+     * decision record and the kind have a fixed syntax, and the rest is the target.
+     */
+    public static EntryMilestones.Item[] adrLinkEnds(String entityId) {
+        int bar = entityId.indexOf(LINK_SEPARATOR);
+        int colon = entityId.indexOf(ENTITY_PREFIX_SEPARATOR, bar);
+        return items(HistoryEntity.ADR, entityId.substring(0, bar),
+                Tokens.parse("kind", entityId.substring(bar + 1, colon), HistoryEntity.values()), entityId.substring(colon + 1));
+    }
+
+    private static EntryMilestones.Item[] items(HistoryEntity a, String aId, HistoryEntity b, String bId) {
+        return new EntryMilestones.Item[] {new EntryMilestones.Item(a, aId), new EntryMilestones.Item(b, bId)};
+    }
+
+    private static HistoryEntity criterionTargetKind(CriterionLink link) {
+        if (link.taskId() != null) {
+            return HistoryEntity.TASK;
+        }
+        return link.issueId() != null ? HistoryEntity.ISSUE : HistoryEntity.SPEC;
     }
 
     /**
@@ -142,7 +191,7 @@ public record HistoryKey(HistoryEntity entity, String id) {
     // when the key is not in the form above, does not start with its owner, or can be read more than one way.
 
     /** The link of an {@code ISSUE_TASK} row. */
-    public static Optional<IssueTaskLink> issueTask(String entityId, String ownerKey) {
+    public static Optional<IssueTaskLink> issueTask(String entityId, @Nullable String ownerKey) {
         Optional<Ends> ends = split(entityId, ownerKey, FixedSide.LEFT);
         if (ends.isEmpty()) {
             return Optional.empty();
@@ -154,7 +203,7 @@ public record HistoryKey(HistoryEntity entity, String id) {
     }
 
     /** The link of an {@code ISSUE_SPEC} row. */
-    public static Optional<IssueSpecLink> issueSpec(String entityId, String ownerKey) {
+    public static Optional<IssueSpecLink> issueSpec(String entityId, @Nullable String ownerKey) {
         Optional<Ends> ends = split(entityId, ownerKey, FixedSide.LEFT);
         if (ends.isEmpty()) {
             return Optional.empty();
@@ -166,7 +215,7 @@ public record HistoryKey(HistoryEntity entity, String id) {
     }
 
     /** The link of a {@code SPEC_TASK} row: both ids are free text, so a key without its owner needs a single {@code |}. */
-    public static Optional<SpecTaskLink> specTask(String entityId, String ownerKey) {
+    public static Optional<SpecTaskLink> specTask(String entityId, @Nullable String ownerKey) {
         Optional<Ends> ends = split(entityId, ownerKey, FixedSide.NONE);
         if (ends.isEmpty()) {
             return Optional.empty();
@@ -178,7 +227,7 @@ public record HistoryKey(HistoryEntity entity, String id) {
     }
 
     /** The link of an {@code ISSUE_RULE_LINK} row. */
-    public static Optional<IssueRuleLink> issueRule(String entityId, String ownerKey) {
+    public static Optional<IssueRuleLink> issueRule(String entityId, @Nullable String ownerKey) {
         Optional<Ends> ends = split(entityId, ownerKey, FixedSide.LEFT);
         if (ends.isEmpty()) {
             return Optional.empty();
@@ -190,7 +239,7 @@ public record HistoryKey(HistoryEntity entity, String id) {
     }
 
     /** The relation of an {@code ISSUE_RELATION} row, {@code <a>|<b>|<kind>}: both ends are issues. */
-    public static Optional<IssueRelation> issueRelation(String entityId, String ownerKey) {
+    public static Optional<IssueRelation> issueRelation(String entityId, @Nullable String ownerKey) {
         Optional<Ends> first = split(entityId, ownerKey, FixedSide.LEFT);
         if (first.isEmpty()) {
             return Optional.empty();
@@ -213,7 +262,7 @@ public record HistoryKey(HistoryEntity entity, String id) {
      * a task, an issue or a spec; the {@code kind} of the row's changes does). A kind that is not a criterion kind reads
      * nothing.
      */
-    public static Optional<CriterionLink> criterionLink(String entityId, String ownerKey, LinkKind kind) {
+    public static Optional<CriterionLink> criterionLink(String entityId, @Nullable String ownerKey, LinkKind kind) {
         FixedSide fixed = kind == LinkKind.CRITERION_ISSUE ? FixedSide.RIGHT : FixedSide.NONE;
         Optional<Ends> ends = split(entityId, ownerKey, fixed);
         if (ends.isEmpty()) {
@@ -234,7 +283,7 @@ public record HistoryKey(HistoryEntity entity, String id) {
     }
 
     /** The ends of an {@code ISSUE_CASE} row. */
-    public static Optional<CaseKey> issueCase(String entityId, String ownerKey) {
+    public static Optional<CaseKey> issueCase(String entityId, @Nullable String ownerKey) {
         Optional<Ends> ends = split(entityId, ownerKey, FixedSide.LEFT);
         if (ends.isEmpty()) {
             return Optional.empty();
@@ -249,7 +298,7 @@ public record HistoryKey(HistoryEntity entity, String id) {
      * one {@code @} is followed by a kind and {@code :}. A key of an older ledger, {@code <issueId>@...}, has no target
      * prefix (an issue id starts with an upper-case letter, a target token with a lower-case one).
      */
-    public static Optional<DeliverableKey> deliverable(String entityId, String ownerKey) {
+    public static Optional<DeliverableKey> deliverable(String entityId, @Nullable String ownerKey) {
         int colon = entityId.indexOf(ENTITY_PREFIX_SEPARATOR);
         Optional<DeliverableTarget> target = colon < 0 ? Optional.empty() : targetOfToken(entityId.substring(0, colon));
         if (target.isEmpty()) {
@@ -276,17 +325,19 @@ public record HistoryKey(HistoryEntity entity, String id) {
     }
 
     private static String criterionTarget(CriterionLink link) {
-        if (link.taskId() != null) {
-            return link.taskId().value();
+        TaskId task = link.taskId();
+        if (task != null) {
+            return task.value();
         }
-        return link.issueId() != null ? link.issueId().value() : link.specId().value();
+        IssueId issue = link.issueId();
+        return issue != null ? issue.value() : Objects.requireNonNull(link.specId()).value();
     }
 
     /**
      * The two sides of {@code <left>|<right>}: after the owner when there is one, else at the only {@code |} that the
      * fixed syntax of one side allows, else at the single {@code |} of the key.
      */
-    private static Optional<Ends> split(String key, String ownerKey, FixedSide fixed) {
+    private static Optional<Ends> split(String key, @Nullable String ownerKey, FixedSide fixed) {
         int at;
         if (ownerKey != null) {
             at = key.startsWith(ownerKey + LINK_SEPARATOR) ? ownerKey.length() : -1;
@@ -314,7 +365,7 @@ public record HistoryKey(HistoryEntity entity, String id) {
     }
 
     /** {@code <issueId>@...}, the deliverable key of an older ledger, whose only target was an issue. */
-    private static Optional<DeliverableKey> issueOnlyDeliverable(String entityId, String ownerKey) {
+    private static Optional<DeliverableKey> issueOnlyDeliverable(String entityId, @Nullable String ownerKey) {
         int at = entityId.indexOf(DELIVERABLE_SEPARATOR);
         if (at <= 0) {
             return Optional.empty();
@@ -360,8 +411,8 @@ public record HistoryKey(HistoryEntity entity, String id) {
         return colon < 0 ? left : left.substring(colon + 1);
     }
 
-    private String before(char separator) {
-        int at = id.indexOf(separator);
+    private String beforeLinkSeparator() {
+        int at = id.indexOf(LINK_SEPARATOR);
         return at < 0 ? id : id.substring(0, at);
     }
 }

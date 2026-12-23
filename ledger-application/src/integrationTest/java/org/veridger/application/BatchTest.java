@@ -3,16 +3,21 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -31,7 +36,6 @@ import org.veridger.application.write.WriteResult.RecordCaseResult;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
@@ -39,7 +43,8 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.OperationKey;
 
-/** SVC-BAT-01, -02, -04 .. -12: batch execution, derived keys, receipts, and per-operation gate checks. */
+/** SVC-BAT-01, SVC-BAT-02 and SVC-BAT-04 to SVC-BAT-12: batch execution, derived keys, receipts, and per-operation gate checks. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class BatchTest {
 
@@ -51,6 +56,7 @@ class BatchTest {
         return s.bean(BatchService.class).batch(actor, operationKey, ops);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8107")
     @Test
     void milestoneCreationMetadataEditsAndItemLinksUseTheirOwnPermissions(Scenario s) {
         String creator = s.actorWith("milestone_create");
@@ -74,6 +80,7 @@ class BatchTest {
                 .isInstanceOfSatisfying(MilestoneResult.class, result -> assertThat(result.linked()).isEqualTo(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8108")
     @Test
     @DisplayName("SVC-BAT-01/04 & OPK-026: sequence visibility, missing grant, and null op validation")
     void bat01_04_opk026_sequenceGrantAndNullOp(Scenario s) {
@@ -90,18 +97,19 @@ class BatchTest {
         Expect.fails(() -> batch(s, Scenario.NOGRANT, Scenario.uuid(), List.of(saveIssue(s, "x"))),
                 TrustCode.SESSION_NOT_GRANTED);
 
-        for (List<BatchOpInput> ops : List.of(Arrays.asList((BatchOpInput) null),
+        for (List<BatchOpInput> ops : List.of(Collections.singletonList((BatchOpInput) null),
                 Arrays.<BatchOpInput>asList(saveIssue(s, "first"), null))) {
             String key = Scenario.uuid();
-            long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
+            long receipts = s.requestReceiptCount();
             ValidationException refused = (ValidationException) Expect.failure(
                     () -> batch(s, Scenario.AUTHOR, key, ops), ValidationCode.VALIDATION_FAILED);
             assertThat(refused.issues().getFirst().path()).isEqualTo("ops[" + ops.indexOf(null) + "]");
             assertThat(refused.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
-            assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
+            assertThat(s.requestReceiptCount()).isEqualTo(receipts);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8109")
     @Test
     @DisplayName("SVC-BAT-06: missing required key in later operation rolls earlier operations back")
     void bat06_missingKeyRollback(Scenario s) {
@@ -113,16 +121,16 @@ class BatchTest {
     }
 
     private void assertRefused(Scenario s, List<BatchOpInput> ops, String path) {
-        long count = s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        long count = s.issueCountInProject();
         String batchKey = Scenario.uuid();
         ValidationException e = (ValidationException) Expect.failure(() -> s.bean(BatchService.class)
                 .batch(Scenario.AUTHOR, batchKey, ops), ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().getFirst().path()).startsWith(path);
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(count);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", batchKey)).isZero();
+        assertThat(e).satisfies(refusal(path, ValidationReason.REQUIRED));
+        assertThat(s.issueCountInProject()).isEqualTo(count);
+        assertThat(s.requestReceiptCountForKey(batchKey)).isZero();
     }
 
-    record Size(int count, ErrorCode expected) {
+    record Size(int count, @Nullable Consumer<Throwable> expected) {
         @Override
         public String toString() {
             return count + " operations";
@@ -130,20 +138,21 @@ class BatchTest {
     }
 
     static Stream<Size> sizes() {
-        return Stream.of(new Size(0, ValidationCode.VALIDATION_FAILED), new Size(1, null), new Size(200, null),
-                new Size(201, ValidationCode.VALIDATION_FAILED));
+        Consumer<Throwable> refused = refusal("ops", ValidationReason.MUST_HOLD_ITEMS, "1", "200");
+        return Stream.of(new Size(0, refused), new Size(1, null), new Size(200, null), new Size(201, refused));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8110")
     @ParameterizedTest
     @MethodSource("sizes")
     @DisplayName("SVC-BAT-07: 1 to 200 operations")
     void bat07_sizes(Size size, Scenario s) {
-        List<BatchOpInput> ops = IntStream.range(0, size.count()).<BatchOpInput>mapToObj(i -> saveIssue(s, "x"))
+        List<BatchOpInput> ops = IntStream.range(0, size.count()).<BatchOpInput>mapToObj(_ -> saveIssue(s, "x"))
                 .toList();
-        assertThat(Expect.outcome(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops)))
-                .isEqualTo(Optional.ofNullable(size.expected()));
+        Expect.ends(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops), size.expected());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8111")
     @Test
     @DisplayName("SVC-BAT-08 / SVC-BAT-02 / SVC-BAT-11 & OPK-005/019: derived operation keys, batch replay, and operation conflicts")
     void bat08_opk005_019_derivedKeysReplayAndConflicts(Scenario s) {
@@ -153,10 +162,8 @@ class BatchTest {
         BatchResult first = batch(s, Scenario.AUTHOR, batchId, ops);
 
         assertThat(batch(s, Scenario.AUTHOR, batchId, ops)).isEqualTo(first);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND operation = 'BATCH'",
-                batchId)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key IN (?, ?)",
-                batchKey.derive(0).toString(), batchKey.derive(1).toString())).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND operation = 'BATCH'").param(batchId).query(Long.class).single()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key IN (?, ?)").param(batchKey.derive(0).toString()).param(batchKey.derive(1).toString()).query(Long.class).single()).isEqualTo(2);
 
         for (int i = 0; i < 2; i++) {
             String title = i == 0 ? "zero" : "one";
@@ -179,6 +186,7 @@ class BatchTest {
                 ConflictCode.OPERATION_CONFLICT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8112")
     @Test
     void aBatchRollsBackCreationIfASeparateEditScopeIsMissing(Scenario s) {
         String creator = s.actorWith("spec_create");
@@ -191,10 +199,11 @@ class BatchTest {
                 TrustCode.SESSION_NOT_GRANTED);
         assertThat(error.details()).containsEntry("op_index", List.of("2"))
                 .containsEntry("scope", List.of("spec_update"));
-        assertThat(s.count("SELECT COUNT(*) FROM spec WHERE id = ?", specId)).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM spec WHERE id = ?").param(specId).query(Long.class).single()).isZero();
         assertThat(batch(s, creator, Scenario.uuid(), List.of(create)).count()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8113")
     @Test
     @DisplayName("SVC-BAT-09/10/12: multi-kind batch, per-operation gate checks, and chained edits of one row")
     void bat09_10_12_multiKindGatesAndChainedEdits(Scenario s) {
@@ -224,7 +233,7 @@ class BatchTest {
         LedgerException gateErr = Expect.failure(() -> batch(s, delivOnly, Scenario.uuid(), gatedOps.apply(delivOnly)),
                 TrustCode.SESSION_NOT_GRANTED);
         assertThat(gateErr.details()).containsEntry("op_index", List.of("2")).containsEntry("scope", List.of("issue_update"));
-        assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ?", i.id()))
+        assertThat(s.issueDeliverableCount(i.id()))
                 .isZero();
         String enough = s.actorWith("deliverable", "issue");
         assertThat(batch(s, enough, Scenario.uuid(), gatedOps.apply(enough)).count()).isEqualTo(3);
@@ -240,6 +249,7 @@ class BatchTest {
         assertThat(before.version()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8114")
     @Test
     @DisplayName("deferred batch case/history flush resolves positive surrogate IDs, preserves unlink before_data, and replays identically")
     void deferredFlushResolvesIdsAndReplaysIdentically(Scenario s) {

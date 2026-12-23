@@ -7,27 +7,28 @@ import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import org.springframework.ui.Model;
 import org.springframework.util.StringUtils;
-import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.admin.console.TestsController.CasesFilter;
 import org.veridger.admin.console.TestsController.RunResultsFilter;
 import org.veridger.admin.console.TestsController.RunsFilter;
+import org.veridger.admin.console.TestsController.TagsFilter;
 import org.veridger.admin.console.TestsController.WaiversFilter;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.TestScreens.CaseDetailResult;
 import org.veridger.application.admin.TestScreens.CaseItemView;
 import org.veridger.application.admin.TestScreens.ListView;
 import org.veridger.application.admin.TestScreens.RunItemView;
+import org.veridger.application.admin.TestScreens.TagView;
 import org.veridger.application.admin.TestScreens.WaiverItemView;
 import org.veridger.application.read.Page;
-import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.rule.TestWaiverState;
 
 /**
@@ -38,6 +39,7 @@ import org.veridger.domain.rule.TestWaiverState;
 public class TestPages {
 
     private static final String CASES = "/tests";
+    static final String TAGS_PATH = "/tests/tags";
     private static final String WAIVERS = "/tests/waivers";
     private static final String RUNS = "/tests/runs";
     private static final int PURPOSE_PREVIEW_MAX = 80;
@@ -85,11 +87,10 @@ public class TestPages {
                 case RETIRED -> "badge-CANCELLED";
             });
         }
-        for (TestCasePriority v : TestCasePriority.values()) {
+        for (TestTagState v : TestTagState.values()) {
             put(out, v, switch (v) {
-                case P1 -> "badge-P1";
-                case P2 -> "badge-P2";
-                case P3 -> "badge-P3";
+                case ACTIVE -> "badge-PASS";
+                case RETIRED -> "badge-CANCELLED";
             });
         }
         for (TestWaiverState v : TestWaiverState.values()) {
@@ -129,7 +130,7 @@ public class TestPages {
         if (!StringUtils.hasText(raw)) {
             return "";
         }
-        String collapsed = withoutMarkdown(raw);
+        String collapsed = SafeMarkdown.plainText(raw);
         if (collapsed.codePointCount(0, collapsed.length()) <= PURPOSE_PREVIEW_MAX) {
             return collapsed;
         }
@@ -137,24 +138,9 @@ public class TestPages {
         return collapsed.substring(0, end) + "…";
     }
 
-    /** {@code raw} on one line without its Markdown syntax; {@code raw} on one line when nothing is left without it. */
-    private static String withoutMarkdown(String raw) {
-        String plain = raw
-                .replaceAll("(?m)^\\s{0,3}#{1,6}\\s+", "")
-                .replaceAll("(?m)^\\s{0,3}>\\s?", "")
-                .replaceAll("(?m)^\\s{0,3}(?:[-*+]|\\d+\\.)\\s+", "")
-                .replaceAll("!\\[([^]]*)]\\([^)]*\\)", "$1")
-                .replaceAll("\\[([^]]+)]\\([^)]*\\)", "$1")
-                .replaceAll("`{1,3}([^`]+)`{1,3}", "$1")
-                .replaceAll("(\\*\\*|__|~~)([^*_~]+)\\1", "$2")
-                .replaceAll("(?<!\\w)[*_]([^*_]+)[*_](?!\\w)", "$1");
-        String collapsed = plain.replaceAll("\\s+", " ").strip();
-        return collapsed.isEmpty() ? raw.replaceAll("\\s+", " ").strip() : collapsed;
-    }
-
     /** The model that every test list starts from: the data of the screen, its filter, project choice and page sizes. */
-    private static Map<String, Object> listModel(Object filter, ListView<?> view) {
-        Map<String, Object> model = new LinkedHashMap<>(view.data());
+    private static Map<String, @Nullable Object> listModel(Object filter, ListView<?> view) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(view.data());
         model.put("filter", filter);
         model.put("choice", view.choice());
         model.put("testsEnabled", view.testsEnabled());
@@ -163,11 +149,12 @@ public class TestPages {
     }
 
     PageModel cases(CasesFilter filter, ListView<CaseItemView> view) {
-        Map<String, Object> model = listModel(filter, view);
+        Map<String, @Nullable Object> model = listModel(filter, view);
         model.put("page", view.page());
         String selected = view.choice().selected();
-        model.put("hasFilters", ListPages.hasAny(filter.milestoneId(), filter.kind(), filter.state(), filter.priority(),
-                filter.framework(), filter.q()));
+        boolean withoutTest = Boolean.TRUE.equals(filter.withoutTest());
+        model.put("hasFilters", withoutTest || ListPages.hasAny(filter.milestoneId(), filter.kind(), filter.state(),
+                filter.priority(), filter.q()));
         model.put("resetHref", links.projectHref(CASES, selected));
         Map<String, @Nullable String> filters = new LinkedHashMap<>();
         filters.put("project", selected);
@@ -175,7 +162,7 @@ public class TestPages {
         filters.put("kind", filter.kind());
         filters.put("state", filter.state());
         filters.put("priority", filter.priority());
-        filters.put("framework", filter.framework());
+        filters.put("withoutTest", withoutTest ? "true" : null);
         filters.put("q", filter.q());
         Paging.putLinks(model, CASES, filters, filter.limit(), filter.cursor(), filter.back(), view.page().nextCursor());
         return new PageModel(model, view.sessions());
@@ -183,7 +170,7 @@ public class TestPages {
 
     PageModel caseDetail(String id, PageModel page, @Nullable Integer limit, @Nullable String cursor, @Nullable String back,
             @Nullable String from) {
-        Map<String, Object> model = new LinkedHashMap<>(page.attributes());
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         String project = page.attributes().get("testsNavProject") instanceof String p ? p : null;
         model.put("backHref", ListPages.isListOf(CASES, from) ? from : links.projectHref(CASES, project));
         model.put("sizes", Paging.SIZES);
@@ -195,8 +182,42 @@ public class TestPages {
         return new PageModel(model, page.sessions());
     }
 
+    /** The page of a case whose specification could not be linked or unlinked: a typed id stays in the input of the link form. */
+    PageModel refusedCaseSpec(String id, PageModel page, @Nullable String specId, boolean remove) {
+        PageModel detail = caseDetail(id, page, null, null, null, null);
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(detail.attributes());
+        model.put("typedSpecId", remove ? null : specId);
+        return new PageModel(model, detail.sessions());
+    }
+
+    PageModel tags(TagsFilter filter, ListView<TagView> view) {
+        Map<String, @Nullable Object> model = listModel(filter, view);
+        model.put("page", view.page());
+        Paging.putLinks(model, TAGS_PATH, tagsParameters(view.choice().selected()), filter.limit(), filter.cursor(), filter.back(),
+                view.page().nextCursor());
+        return new PageModel(model, view.sessions());
+    }
+
+    /** The address of a page of the tags. */
+    String tagsHref(TagsFilter filter) {
+        return Paging.currentHref(TAGS_PATH, tagsParameters(filter.project()), filter.limit(), filter.cursor(), filter.back());
+    }
+
+    private static Map<String, @Nullable String> tagsParameters(@Nullable String project) {
+        Map<String, @Nullable String> parameters = new LinkedHashMap<>();
+        parameters.put("project", project);
+        return parameters;
+    }
+
+    String tagStateFlashKey(TestTagState state) {
+        return switch (state) {
+            case ACTIVE -> "tests.tags.restored";
+            case RETIRED -> "tests.tags.retired";
+        };
+    }
+
     PageModel waivers(WaiversFilter filter, ListView<WaiverItemView> view) {
-        Map<String, Object> model = listModel(filter, view);
+        Map<String, @Nullable Object> model = listModel(filter, view);
         model.put("waiversPage", view.page());
         String selected = view.choice().selected();
         model.put("hasFilters", ListPages.hasAny(filter.milestoneId(), filter.waiverState()));
@@ -213,7 +234,7 @@ public class TestPages {
     }
 
     PageModel runs(RunsFilter filter, ListView<RunItemView> view) {
-        Map<String, Object> model = listModel(filter, view);
+        Map<String, @Nullable Object> model = listModel(filter, view);
         model.put("page", view.page());
         String selected = view.choice().selected();
         model.put("hasFilters", ListPages.hasAny(filter.milestoneId(), filter.state(), filter.source()));
@@ -228,7 +249,7 @@ public class TestPages {
     }
 
     PageModel runDetail(String id, RunResultsFilter filter, PageModel page) {
-        Map<String, Object> model = new LinkedHashMap<>(page.attributes());
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         String project = page.attributes().get("projectId") instanceof String p ? p : null;
         String from = filter.from();
         model.put("backHref", ListPages.isListOf(RUNS, from) ? from : links.projectHref(RUNS, project));
@@ -247,19 +268,21 @@ public class TestPages {
         return new PageModel(model, page.sessions());
     }
 
-    String caseDetailView(String id, CaseDetailResult resolved, @Nullable Integer limit, @Nullable String cursor,
-            @Nullable String back, @Nullable String from,
-            Model model, RedirectAttributes redirect, Pages pages) {
+    ModelAndView caseDetailView(String id, CaseDetailResult resolved, @Nullable Integer limit, @Nullable String cursor,
+            @Nullable String back, @Nullable String from, Pages pages) {
         if (resolved.redirectToId() != null) {
-            redirect.addAttribute("id", resolved.redirectToId());
-            return "redirect:/tests/{id}";
+            return new ModelAndView("redirect:/tests/{id}", "id", resolved.redirectToId());
         }
-        pages.fill(model, caseDetail(id, resolved.page(), limit, cursor, back, from));
-        return "tests-case";
+        PageModel detail = Objects.requireNonNull(resolved.page(), "page");
+        return pages.page("tests-case", caseDetail(id, detail, limit, cursor, back, from));
     }
 
     String caseMilestoneFlashKey(boolean remove) {
         return remove ? "tests.cases.milestoneUnlinked" : "tests.cases.milestoneLinked";
+    }
+
+    String caseSpecFlashKey(boolean remove) {
+        return remove ? "tests.cases.specUnlinked" : "tests.cases.specLinked";
     }
 
     String waiverDecisionFlashKey(String decision) {

@@ -13,6 +13,8 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -24,11 +26,12 @@ import tools.jackson.databind.JsonNode;
  *
  * <p>The light client runs the way a host runs it: in a project directory with hostile settings files, and without
  * {@code LEDGER_HOOK_KEY_DIR} (an environment variable would win over a settings file and hide a key folder that a file names).
- * Its temporary folder ({@code java.io.tmpdir}) is a directory with the same files. The resident program is started by the word
- * {@code start}, the product path ({@code ResidentLauncher}, which starts it in that temporary folder), and is ready before the
- * calls, so the outcome does not depend on how long a start takes on a loaded machine (HK-017, REM-008). The log of the program
+ * Its temporary folder ({@code java.io.tmpdir}) is a directory with the same files. The word {@code start} starts the resident
+ * program in that temporary folder, the way the product does ({@code ResidentLauncher}). The program is ready before the calls,
+ * so the outcome does not depend on how long a start takes on a loaded machine (HK-017, REM-008). The log of the program
  * is read as well: a settings file that was read would show there (a DEBUG line), not on the output of a call.
  */
+@VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
 class ConfigurationIsolationTest {
 
@@ -85,6 +88,7 @@ class ConfigurationIsolationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1345")
     @Test
     @DisplayName("HK-055 / HEI-10 real jar in a project directory (no key folder variable, a temporary folder with the same files): empty input gives not one byte on stdout and none on stderr, exit 0, and starts no resident program")
     void emptyInputInAProjectDirectory(HookJar workspaceJar) throws IOException {
@@ -97,6 +101,7 @@ class ConfigurationIsolationTest {
         assertThat(isolated.jar().home().resolve(".veridger")).as("no state and no copy of the program").doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1346")
     @Test
     @DisplayName("HK-055 real jar in a project directory, resident program started by start in a temporary folder with the same files, no key folder variable: stamping outputs clean JSON on stdout, signed with the key of the default key folder of the home; host-key prints its three lines and its key file is in that default key folder; no hostile key folder exists and the log of the program holds no DEBUG line")
     void settingsOfTheProjectAreNotUsed(HookJar workspaceJar) throws IOException {
@@ -106,7 +111,7 @@ class ConfigurationIsolationTest {
         Run run = isolated.run(claude.event(claude.toolName("issue_save"), input), "claude");
         assertThat(run.stderr()).as("stderr bytes").isEmpty();
         assertThat(run.exit()).isZero();
-        Attestations.Stamp stamp = isolated.jar().stamp(claude, "issue_save", input, run);
+        Attestations.Stamp stamp = isolated.jar().stamp(claude, input, run);
         assertThat(run.document()).isEqualTo(claude.allowed(input, stamp.token()));
 
         Run hostKey = isolated.run(new byte[0], "host-key", "ledger");

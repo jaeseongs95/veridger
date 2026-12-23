@@ -21,12 +21,15 @@ import org.veridger.cli.secret.ProcessUser;
 import org.veridger.cli.seed.InstallDefaults;
 import org.veridger.cli.seed.PackagedSeed;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * SET-008: the install defaults moved into the seed bundle, the rendered files did not change. The digests are those of the
+ * SET-008: the defaults of an installation moved into the seed bundle, the rendered files did not change. The digests are those of the
  * files the renderer produced for these inputs before the unit SETUP (taken from the code of that commit, with the defaults as
  * constants of the code): every file of the three targets, byte for byte, path and content.
  */
+@VeridgerKind("INT")
 class DeployGoldenTest {
 
     /** A Linux server. */
@@ -72,20 +75,20 @@ class DeployGoldenTest {
      * everything else is as it was; what they hold is the test AttachmentDeployTest.
      */
     private static String withoutAttachments(String content) {
-        return content.replaceAll("(?m)^  attachments:\\n(?:    .*\\n)*", "")
+        return content.replaceAll("(?m)^ {2}attachments:\\n(?: {4}.*\\n)*", "")
                 .replaceAll("(?m)^ReadWritePaths=/var/lib/[^\\n]*/attachments\\n", "");
     }
 
     /**
      * RUN-006: the setting of the long text type (and the option of the installer that wrote it) is gone, the long text type is declared
-     * by the dialect of SqlBuilder. The one target that gave the option, "linux with site" (it passed {@code TEXT}), rendered one line of the
+     * by the dialect of SqlBuilder. The one target that gave the option, Linux with a site (it passed {@code TEXT}), rendered one line of the
      * setting below the schema name; the digests below are those with that line. So the line is put back here, at the place it had,
      * before the content is hashed: the digests keep their values exactly when the files differ from the old ones by that one line and
      * by nothing else (the way PSK-INS-01 proved its block by cutting it, in the other direction).
      */
     private static String withRemovedLongTextLine(String content) {
         String removedKey = "long-text" + "-type";
-        return content.replaceAll("(?m)^(  schema:\\n    name: .*\\n)", "$1    " + removedKey + ": 'TEXT'\n");
+        return content.replaceAll("(?m)^( {2}schema:\\n {4}name: .*\\n)", "$1    " + removedKey + ": 'TEXT'\n");
     }
 
     /**
@@ -122,8 +125,8 @@ class DeployGoldenTest {
      * else in the rendered files changed while the dedicated assertion below checks that the setting is present.
      */
     private static String withoutUpdateDirectory(String content) {
-        return content.replaceAll("(?m)^    update:\\n      directory: '[^\\n]*/update'\\n"
-                + "      schema-migration-marker: '[^\\n]*/\\.schema-updates'\\n", "");
+        return content.replaceAll("(?m)^ {4}update:\\n {6}directory: '[^\\n]*/update'\\n"
+                + " {6}schema-migration-marker: '[^\\n]*/\\.schema-updates'\\n", "");
     }
 
     /**
@@ -150,6 +153,10 @@ class DeployGoldenTest {
                 .replaceAll("(?m)^ReadWritePaths=([^\\n]*)/driver-state \\1/update$", "ReadWritePaths=$1");
     }
 
+    private static String withoutDefaultSchema(String content) {
+        return content.replaceAll("(?m)^ {2}schema:\\n {4}name: 'ledger'\\n", "");
+    }
+
     /** The SHA-256 of path and content of every rendered file, in the order the renderer gives them. */
     private static String digest(List<RenderedFile> files) {
         try {
@@ -158,8 +165,8 @@ class DeployGoldenTest {
                 digest.update((withOldInstanceName(file.path()) + "\u0000"
                         + withOldInstanceName(withSingleSecretsTree(
                                 withOldOwnersExample(withRemovedLongTextLine(
-                                        withoutDriverStateIsolation(
-                                                withoutExitOnOom(withoutUpdateDirectory(withoutAttachments(file.content()))))))))
+                                        withoutDefaultSchema(withoutDriverStateIsolation(
+                                                withoutExitOnOom(withoutUpdateDirectory(withoutAttachments(file.content())))))))))
                         + "\u0000")
                         .getBytes(StandardCharsets.UTF_8));
             }
@@ -169,18 +176,19 @@ class DeployGoldenTest {
         }
     }
 
-    // FUP-NGX-03 changed the digest of "linux with site" on purpose (it renders the operator's certificate site, whose 443 blocks now
-    // have `server_tokens off;`); the other three targets are unchanged. PSK-INS-01 then changed "linux with site" and "windows server"
-    // on purpose (the two targets with --admin-host: admin.yaml now carries ledger.admin.passkey.rp-id and origins, the passkey: block of
+    // FUP-NGX-03 changed the digest of the Linux target with a site on purpose (it renders the operator's certificate site, whose 443
+    // blocks now have `server_tokens off;`); the other three targets are unchanged. PSK-INS-01 then changed that target and the Windows
+    // server on purpose (the two targets with --admin-host: admin.yaml now carries ledger.admin.passkey.rp-id and origins, the passkey: block of
     // four lines); checked by rendering both again without that block, which gave the digests above (f18fa93f..., 4e1ec84d...). The two
     // targets without a public admin name are unchanged.
-    // PCS removed the target "linux with site": the nginx site and the certificate options do not exist any more. The other three
-    // targets keep their digests (the one host name of "windows server" renders as the list of one name did).
+    // PCS removed the Linux target with a site: the nginx site and the certificate options no longer exist. The other three
+    // targets keep their digests (the one host name of the Windows server renders as the list of one name did).
     private static final Map<String, String> BEFORE_SETUP = Map.of(
             "linux plain", "a7cc4e0a5d1ff750a4044e9f07bd99bad4bd6b897f8c9fa4779d1bd5ddfbb8e9",
             "personal pc", "09d2be30498adb057b386356b338b0c6be703833cabd16f4f80e0bf5bb595ef1",
             "windows server", "819c9e62752b66bc2029cb0d6a910426ebffdba725d12133ef59ac3dcdf9b5b9");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9133")
     @Test
     @DisplayName("SET-008 / the files rendered for the three targets are byte for byte those of the renderer before the unit SETUP (the defaults moved, the files did not)")
     void set008_theRenderedFilesAreUnchanged() {
@@ -190,25 +198,33 @@ class DeployGoldenTest {
         assertThat(actual).isEqualTo(BEFORE_SETUP);
         targets().forEach((name, values) -> {
             List<RenderedFile> rendered = DeployTestBeans.render(values);
-            RenderedFile adminYaml = rendered.stream()
-                    .filter(f -> f.path().endsWith("/admin.yaml")).findFirst().orElseThrow();
-            assertThat(adminYaml.content()).as("update.directory and driver-state in %s", name)
-                    .contains("    driver-file: '").contains("/driver-state/jdbc-driver.yaml'\n")
-                    .contains("    update:\n      directory: '").contains("/update'\n");
-            List<RenderedFile> serviceUnits = rendered.stream()
-                    .filter(f -> f.path().endsWith(".service") || f.path().endsWith(".xml")).toList();
-            assertThat(serviceUnits).as("service definitions in %s", name).isNotEmpty()
-                    .allSatisfy(unit -> assertThat(unit.content()).as("ExitOnOutOfMemoryError and driver-state import in %s", unit.path())
-                            .contains("-XX:+ExitOnOutOfMemoryError", "-XX:TieredStopAtLevel=1")
-                            .contains("/driver-state/jdbc-driver.yaml"));
+            RenderedFile appYaml = rendered.stream()
+                    .filter(f -> f.path().endsWith("/application.yaml")).findFirst().orElseThrow();
+            assertThat(appYaml.content()).as("default schema in %s", name).contains("  schema:\n    name: 'ledger'\n");
+            assertAdminAndUnits(name, rendered);
         });
     }
 
+    private static void assertAdminAndUnits(String name, List<RenderedFile> rendered) {
+        RenderedFile adminYaml = rendered.stream()
+                .filter(f -> f.path().endsWith("/admin.yaml")).findFirst().orElseThrow();
+        assertThat(adminYaml.content()).as("update.directory and driver-state in %s", name)
+                .contains("    driver-file: '").contains("/driver-state/jdbc-driver.yaml'\n")
+                .contains("    update:\n      directory: '").contains("/update'\n");
+        List<RenderedFile> serviceUnits = rendered.stream()
+                .filter(f -> f.path().endsWith(".service") || f.path().endsWith(".xml")).toList();
+        assertThat(serviceUnits).as("service definitions in %s", name).isNotEmpty()
+                .allSatisfy(unit -> assertThat(unit.content()).as("ExitOnOutOfMemoryError and driver-state import in %s", unit.path())
+                        .contains("-XX:+ExitOnOutOfMemoryError", "-XX:TieredStopAtLevel=1")
+                        .contains("/driver-state/jdbc-driver.yaml"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9134")
     @Test
     @DisplayName("the production wiring (the components found by an ApplicationContextRunner: ServicePlatforms, both platforms, the reader and the renderer, no hand assembly) renders the files of SET-008 byte for byte")
     void w7sp01_theProductionWiringRendersTheSameFiles() {
         try (ValidatorFactory validation = Validation.buildDefaultValidatorFactory()) {
-            new ApplicationContextRunner().withBean(ProcessUser.class, () -> fileSystem -> () -> "tester")
+            new ApplicationContextRunner().withBean(ProcessUser.class, () -> _ -> () -> "tester")
                     .withBean(Validator.class, validation::getValidator)
                     .withUserConfiguration(ServicePlatforms.class, LinuxPlatform.class, WindowsPlatform.class, DeployRenderer.class,
                             DeployInputReader.class, DeployFiles.class, HostFiles.class, WindowsAccess.class,
@@ -220,24 +236,15 @@ class DeployGoldenTest {
                                 .render(context.getBean(DeployInputReader.class).parameters(values)))));
 
                         assertThat(actual).isEqualTo(BEFORE_SETUP);
-            targets().forEach((name, values) -> {
-                List<RenderedFile> rendered = DeployTestBeans.render(values);
-                RenderedFile adminYaml = rendered.stream()
-                        .filter(f -> f.path().endsWith("/admin.yaml")).findFirst().orElseThrow();
-                assertThat(adminYaml.content()).as("update.directory and driver-state in %s", name)
-                        .contains("    driver-file: '").contains("/driver-state/jdbc-driver.yaml'\n")
-                        .contains("    update:\n      directory: '").contains("/update'\n");
-                List<RenderedFile> serviceUnits = rendered.stream()
-                        .filter(f -> f.path().endsWith(".service") || f.path().endsWith(".xml")).toList();
-                assertThat(serviceUnits).as("service definitions in %s", name).isNotEmpty()
-                        .allSatisfy(unit -> assertThat(unit.content()).as("ExitOnOutOfMemoryError and driver-state import in %s", unit.path())
-                                .contains("-XX:+ExitOnOutOfMemoryError", "-XX:TieredStopAtLevel=1")
-                                .contains("/driver-state/jdbc-driver.yaml"));
-            });
+                        targets().forEach((name, values) -> {
+                            List<RenderedFile> rendered = DeployTestBeans.render(values);
+                            assertAdminAndUnits(name, rendered);
+                        });
                     });
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9135")
     @Test
     @DisplayName("SET-008 / giving the name and the two ports of the defaults explicitly renders the same files as leaving them out")
     void set008_explicitDefaultsRenderTheSame() {
@@ -249,7 +256,7 @@ class DeployGoldenTest {
         }
     }
 
-    /** The options of the defaults, written out from the install defaults. */
+    /** The options of the defaults, written out from {@link InstallDefaults}. */
     private static final class InstallDefaultsHolder {
 
         private static void fill(Map<String, String> values) {

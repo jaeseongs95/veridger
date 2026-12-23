@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Shared procfs {@code stat} reader for detecting terminated zombie ({@code Z}) or dead ({@code X}/{@code x}) processes on
@@ -52,7 +53,7 @@ public final class ProcStat {
      * is zombie ({@code Z}) or dead ({@code X}/{@code x}). Locating the last {@code ')'} handles command names containing
      * spaces or nested parentheses safely.
      */
-    public static boolean isZombieOrDeadStat(String statContent) {
+    public static boolean isZombieOrDeadStat(@Nullable String statContent) {
         if (statContent == null) {
             return false;
         }

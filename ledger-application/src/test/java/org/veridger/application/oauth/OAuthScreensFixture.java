@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.veridger.application.admin.ChoiceLists;
@@ -57,7 +58,7 @@ final class OAuthScreensFixture {
         when(admin.liveFamilyCounts(any())).thenReturn(Map.of());
         when(admin.auditPage(any(), anyInt())).thenReturn(new AuditPage(List.of(), null));
         when(sessions.of(any())).thenReturn(List.of());
-        when(tokenPolicy.currentStoredPolicy()).thenReturn(new StoredTokenPolicy(null, null, null, null));
+        when(tokenPolicy.currentStoredPolicy()).thenReturn(new StoredTokenPolicy(null, null, null, Instant.EPOCH));
         when(choices.projects()).thenReturn(List.of());
         when(settings.readStored()).thenReturn(OAuthSetting.defaults());
         when(settings.resolveEffective(any())).thenReturn(new EffectiveSetting(OAuthOperationalState.ON, true, 100,

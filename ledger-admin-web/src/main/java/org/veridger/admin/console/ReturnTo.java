@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.util.StringUtils;
 import org.springframework.web.util.UriUtils;
@@ -18,21 +19,23 @@ import org.springframework.web.util.UriUtils;
  * the selection the owner had. The form carries it as text; only the path of the list itself, with parameters the list knows,
  * is read from it, and the address the answer goes to is made again from the values read (never the text as it came), so a
  * form can only lead back to its own list.
+ *
+ * @param parameters the decoded values of each parameter the address had, blank ones left out
  */
-final class ReturnTo {
+record ReturnTo(Map<String, List<String>> parameters) {
 
     /** The longest return address that is read; a longer one is not a page of the list. */
     static final int MAX_LENGTH = 8192;
 
-    private ReturnTo() {
-    }
+    /** A page size as the links of a list write it. */
+    private static final Pattern PAGE_SIZE = Pattern.compile("[0-9]{1,9}");
 
     /**
-     * The parameters of {@code text} when it is the address of the page {@code path} (exactly that path, then nothing or a
+     * The page {@code text} names when it is the address of the page {@code path} (exactly that path, then nothing or a
      * query), every parameter is one of {@code names}, and the text holds no fragment, no backslash and no control
      * character; empty otherwise. Values are decoded; a blank one is left out.
      */
-    static Optional<Map<String, List<String>>> parameters(@Nullable String text, String path, Set<String> names) {
+    static Optional<ReturnTo> parse(@Nullable String text, String path, Set<String> names) {
         if (text == null || text.length() > MAX_LENGTH || !text.startsWith(path)) {
             return Optional.empty();
         }
@@ -48,7 +51,7 @@ final class ReturnTo {
         }
         Map<String, List<String>> parameters = new LinkedHashMap<>();
         if (rest.length() <= 1) {
-            return Optional.of(parameters);
+            return Optional.of(new ReturnTo(parameters));
         }
         for (String pair : rest.substring(1).split("&")) {
             if (pair.isEmpty()) {
@@ -70,26 +73,19 @@ final class ReturnTo {
                 parameters.computeIfAbsent(name, ignored -> new ArrayList<>()).add(value);
             }
         }
-        return Optional.of(parameters);
+        return Optional.of(new ReturnTo(parameters));
     }
 
     /** The first value of a parameter, or null. */
-    static @Nullable String first(Map<String, List<String>> parameters, String name) {
+    @Nullable String first(String name) {
         List<String> values = parameters.get(name);
         return values == null ? null : values.getFirst();
     }
 
-    /** The page size of the parameters ({@code limit}), or null when it is absent or not a number. */
-    static @Nullable Integer limit(Map<String, List<String>> parameters) {
-        String value = first(parameters, "limit");
-        if (value == null) {
-            return null;
-        }
-        try {
-            return Integer.valueOf(value);
-        } catch (NumberFormatException notANumber) {
-            return null;
-        }
+    /** The page size of the address ({@code limit}), or null (the page size of the list) when it is absent or no page size. */
+    @Nullable Integer limit() {
+        String value = first("limit");
+        return value != null && PAGE_SIZE.matcher(value).matches() ? Integer.valueOf(value) : null;
     }
 
     private static String decode(String text) {

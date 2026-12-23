@@ -3,6 +3,7 @@
 package org.veridger.application.read;
 
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.DateQuery;
 
 /**
@@ -17,7 +18,8 @@ import org.veridger.database.repository.DateQuery;
  * @param sort      the date the list is ordered by, or {@code null} for the default order of the list
  * @param ascending whether the order by {@code sort} is oldest first
  */
-public record DateRange(Column field, Instant from, Instant until, Column sort, boolean ascending) {
+public record DateRange(@Nullable Column field, @Nullable Instant from, @Nullable Instant until, @Nullable Column sort,
+        boolean ascending) {
 
     /** The dates a list can be ranged or ordered by. */
     public enum Column {
@@ -40,7 +42,7 @@ public record DateRange(Column field, Instant from, Instant until, Column sort, 
         return new DateQuery(column(field), from, until, column(sort), ascending);
     }
 
-    private static DateQuery.Column column(Column column) {
+    private static DateQuery.@Nullable Column column(@Nullable Column column) {
         return column == null ? null : DateQuery.Column.valueOf(column.name());
     }
 }

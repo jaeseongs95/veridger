@@ -2,11 +2,9 @@
 
 package org.veridger.cli.deploy;
 
-import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.jspecify.annotations.NonNull;
 import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.boot.SpringApplication;
 import org.springframework.core.Ordered;
@@ -23,7 +21,7 @@ import org.veridger.seed.SeedBundle;
  * settings directory of the host in it ({@code ledger.secrets.home} defaults to it) and is resolved while that post-processor runs.
  * Spring Boot's contract for changing the environment before the configuration data is read is {@link EnvironmentPostProcessor}
  * ordered before {@code ConfigDataEnvironmentPostProcessor}
- * (https://docs.spring.io/spring-boot/how-to/application.html#howto.application.customize-the-environment-or-application-context).
+ * (<a href="https://docs.spring.io/spring-boot/how-to/application.html#howto.application.customize-the-environment-or-application-context">Spring Boot documentation</a>).
  *
  * <p>Another program that is built on this module (the migration tool) is served the same way: the source is added for every
  * program that has this class on its class path, and it only defines three properties that a program may or may not use; a value
@@ -34,18 +32,6 @@ public class HostDefaultsEnvironmentPostProcessor implements EnvironmentPostProc
     /** The name of the property source: it is the one source of the defaults of the host. */
     static final String SOURCE_NAME = "ledgerHostDefaults";
 
-    private final FileSystem fileSystem;
-
-    /** The file system of this host (the one Boot instantiates this class with). */
-    public HostDefaultsEnvironmentPostProcessor() {
-        this(FileSystems.getDefault());
-    }
-
-    /** A test gives the file system of the kind of host it plays. */
-    HostDefaultsEnvironmentPostProcessor(FileSystem fileSystem) {
-        this.fileSystem = fileSystem;
-    }
-
     /** Before {@code ConfigDataEnvironmentPostProcessor} ({@code HIGHEST_PRECEDENCE + 10}). */
     @Override
     public int getOrder() {
@@ -53,9 +39,9 @@ public class HostDefaultsEnvironmentPostProcessor implements EnvironmentPostProc
     }
 
     @Override
-    public void postProcessEnvironment(@NonNull ConfigurableEnvironment environment, @NonNull SpringApplication application) {
+    public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
         String programData = environment.getProperty("ProgramData");
-        Map<String, Object> defaults = new LinkedHashMap<>(HostDefaults.settingsPlaceholders(fileSystem, programData));
+        Map<String, Object> defaults = new LinkedHashMap<>(HostDefaults.settingsPlaceholders(FileSystems.getDefault(), programData));
         defaults.put(HostDefaults.INSTANCE, SeedBundle.packaged().installDefault(InstallDefaults.INSTANCE_NAME));
         environment.getPropertySources().addLast(new MapPropertySource(SOURCE_NAME, defaults));
     }

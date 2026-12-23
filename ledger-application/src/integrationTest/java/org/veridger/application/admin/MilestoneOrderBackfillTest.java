@@ -4,6 +4,11 @@ package org.veridger.application.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -12,6 +17,8 @@ import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneOrderBackfill.Numbered;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
@@ -22,6 +29,7 @@ import org.veridger.application.support.Scenario;
  * rows that linked an item or created a criterion under their current name (an upper bound), with rows under an earlier name
  * only, and with no record at all.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class MilestoneOrderBackfillTest {
 
@@ -43,7 +51,7 @@ class MilestoneOrderBackfillTest {
         s.ctx().jdbc().sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, "
                 + "changes, reason, operation_key, project_id) VALUES (?, ?, 'claude:old', 'ledger_author', 'DECLARED', ?, "
                 + "?, ?, ?, 'seeded backfill test row', ?, ?)")
-                .param(s.count("SELECT issued_no FROM id_counter WHERE name = 'HISTORY'") + 1).param(java.sql.Timestamp.from(at)).param(entity)
+                .param(s.historyIssuedNo() + 1).param(java.sql.Timestamp.from(at)).param(entity)
                 .param(entityId).param(op).param(changes).param(Scenario.uuid()).param(project).update();
         s.ctx().jdbc().sql("UPDATE id_counter SET issued_no = issued_no + 1 WHERE name = 'HISTORY'").update();
     }
@@ -70,6 +78,7 @@ class MilestoneOrderBackfillTest {
         return out;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8859")
     @Test
     @DisplayName("MSO-04: the milestones without a record come first by their name as a person reads it, then the others by the earliest record: the answer of the batch write that created one wins over an earlier link under the same name, a link or a criterion creation under an earlier name is not matched, and a 15.0.0 creation row is exact")
     void theMilestonesAreNumberedByTheRecordsOfTheirCreation(Scenario s) {
@@ -111,6 +120,7 @@ class MilestoneOrderBackfillTest {
                 Map.entry(madeIn15, 7L));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8860")
     @Test
     @DisplayName("MSO-05: a run that stops part way leaves the projects it numbered numbered and the others as they were; the next run numbers only those, and a run after it changes nothing")
     void aRunThatStoppedIsCompletedByTheNextAndASecondRunChangesNothing(Scenario s) {
@@ -150,26 +160,9 @@ class MilestoneOrderBackfillTest {
      * database failure would.
      */
     private static MilestoneOrderBackfill stoppingAt(Scenario s, String stopAt) {
-        MilestoneOrderNumbering real = s.bean(MilestoneOrderNumbering.class);
-        MilestoneOrderNumbering failing = new MilestoneOrderNumbering(null, null, null, null) {
-            @Override
-            public List<String> projectsToNumber() {
-                return real.projectsToNumber();
-            }
-
-            @Override
-            public Map<String, Instant> createdByReceipts() {
-                return real.createdByReceipts();
-            }
-
-            @Override
-            public Numbered number(String project, Map<String, Instant> createdByReceipts) {
-                if (project.equals(stopAt)) {
-                    throw new IllegalStateException("stopped at the second project");
-                }
-                return real.number(project, createdByReceipts);
-            }
-        };
+        MilestoneOrderNumbering failing = mock(MilestoneOrderNumbering.class,
+                delegatesTo(s.bean(MilestoneOrderNumbering.class)));
+        doThrow(new IllegalStateException("stopped at the second project")).when(failing).number(eq(stopAt), any());
         return new MilestoneOrderBackfill(failing);
     }
 }

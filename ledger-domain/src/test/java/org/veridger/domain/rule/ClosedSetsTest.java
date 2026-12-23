@@ -13,16 +13,15 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CodeAttributes;
-import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.workrule.RuleProposalDecision;
@@ -30,19 +29,16 @@ import org.veridger.domain.workrule.WorkRuleCheckStatus;
 import org.veridger.domain.workrule.WorkRuleFormat;
 
 /** DOM-020: the closed sets of the ledger and their tokens. */
+@VeridgerKind("UNIT")
 class ClosedSetsTest {
 
     private static <E extends Enum<E>> Set<String> names(Class<E> type) {
         return Set.copyOf(Arrays.stream(type.getEnumConstants()).map(Enum::name).toList());
     }
 
-    private static CommonCode code(CodeGroup group, String code, int order, CodeState state) {
-        return new CommonCode(group, CodeValue.of(code), code, code, null, null, order, state, null, AuthorId.OWNER);
-    }
-
     @DisplayName("DOM-020: enums cover all universal ledger states")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.EnumsAndCodesTest.dom020_enumsCoverAllUniversalLedgerStates()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2246")
     void dom020_enumsCoverAllUniversalLedgerStates() {
         assertThat(names(IssueStatus.class)).containsExactlyInAnyOrder("OPEN", "RESOLVED", "VERIFIED",
                 "NOT_AN_ISSUE", "DISPUTED", "MERGED");
@@ -76,25 +72,26 @@ class ClosedSetsTest {
 
     @DisplayName("DOM-020: unknown tokens fail with the allowed list")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.EnumsAndCodesTest.dom020_unknownTokensFailWithTheAllowedList()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2248")
     void dom020_unknownTokensFailWithTheAllowedList() {
         ValidationException e = org.assertj.core.api.Assertions.catchThrowableOfType(ValidationException.class,
                 () -> Tokens.parse("scope", "FIXED", Scope.values()));
         assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
         assertThat(e.issues().getFirst().allowed()).containsExactlyElementsOf(Tokens.allowed(Scope.values()));
-        Expect.invalid(() -> Tokens.parse("check_result", "unknown", CheckResult.values()));
-        Expect.invalid(() -> Tokens.parse("scope", null, Scope.values()));
+        Expect.assertInvalid(() -> Tokens.parse("check_result", "unknown", CheckResult.values()));
+        Expect.assertInvalid(() -> Tokens.parse("scope", null, Scope.values()));
         // structural link kinds vs common-code relation kinds
         assertThat(LinkKind.ofToken("issue_task")).isEqualTo(LinkKind.ISSUE_TASK);
         assertThat(LinkKind.ofToken("issue_spec")).isEqualTo(LinkKind.ISSUE_SPEC);
         assertThat(LinkKind.ofToken("spec_task")).isEqualTo(LinkKind.SPEC_TASK);
         assertThat(LinkKind.ofToken("criterion_issue")).isEqualTo(LinkKind.CRITERION_ISSUE);
         assertThat(LinkKind.ofToken("criterion_spec")).isEqualTo(LinkKind.CRITERION_SPEC);
+        assertThat(LinkKind.ofToken("test_case_spec")).isEqualTo(LinkKind.TEST_CASE_SPEC);
         assertThat(LinkKind.ofToken("related")).isEqualTo(LinkKind.RELATION);
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.rule.DomainEnumAndCauseTest.closedSetEnumsParseAndReject()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2243")
     @DisplayName("Closed-set enums parse valid wire tokens and reject unknown inputs")
     void closedSetEnumsParseAndReject() {
         assertThat(TestCaseState.parse("state", " active ")).isEqualTo(TestCaseState.ACTIVE);
@@ -135,8 +132,28 @@ class ClosedSetsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.rule.DomainEnumAndCauseTest.attributeParsersPreserveUnderlyingCause()")
-    @DisplayName("AttributeFormat, CodeAttributes, and ProjectAttrInput preserve underlying exception causes")
+    @DisplayName("a token of a closed set is read without its invisible edges, invisible characters alone are blank, and a control or format "
+            + "character makes an unknown value")
+    void closedSetsFollowTheVisibleTextPolicy() {
+        String filler = Character.toString(0x3164);
+        assertThat(TestCaseState.parse("state", "\u00A0active" + filler)).isEqualTo(TestCaseState.ACTIVE);
+        assertThat(RuleProposalDecision.parse("decision", filler + "accept")).isEqualTo(RuleProposalDecision.ACCEPT);
+        assertThat(TestIngestKind.parseOrDefault("kind", filler)).isEqualTo(TestIngestKind.RESULTS);
+        assertThat(TestIngestKind.parseOrDefault("kind", "\u00A0manifest")).isEqualTo(TestIngestKind.MANIFEST);
+        assertThat(WorkRuleFormat.parseOrDefault("format", "\u00A0")).isEqualTo(WorkRuleFormat.JSON);
+        assertThat(AdminSignInMethod.parse("\u00A0oidc")).contains(AdminSignInMethod.OIDC);
+        assertThat(AdminSignInMethod.parse("\toidc")).isEmpty();
+        assertThat(AdminSessionTtlUnit.fromWireValue(filler + "days")).contains(AdminSessionTtlUnit.DAYS);
+        assertThat(AdminSessionTtlUnit.fromWireValue("days\n")).isEmpty();
+        assertThatThrownBy(() -> TestCaseState.parse("state", "\tactive")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> RuleProposalDecision.parse("decision", "accept\n")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> TestIngestKind.parseOrDefault("kind", "\u202Emanifest")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> WorkRuleFormat.parseOrDefault("format", "json\t")).isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2244")
+    @DisplayName("AttributeFormat and CodeAttributes preserve underlying exception causes, and ProjectAttrInput names the attribute")
     void attributeParsersPreserveUnderlyingCause() {
         assertThatThrownBy(() -> AttributeFormat.INTEGER.normalize("atrb01", "not-a-number"))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -163,14 +180,17 @@ class ClosedSetsTest {
         assertThatThrownBy(() -> ProjectAttrInput.single("notes", tooLongProjAttr).rows(textDef, null, List.of()))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
-                    assertThat(e.getCause()).isInstanceOf(ValidationException.class);
+                    assertThat(e.issues().getFirst().path()).isEqualTo("attributes.notes");
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5901")
     @Test
-    @DisplayName("the views of the tests, the states of runs and waivers, the kinds of waivers and the ends of a relation have their tokens")
+    @DisplayName("the views of the tests, the states of runs, waivers and tags, the kinds of waivers and the ends of a relation have their tokens")
     void theTokensOfTheTestSets() {
-        assertThat(TestView.values()).extracting(TestView::token).containsExactly("catalog", "case", "runs", "run", "gaps", "scope", "waivers");
+        assertThat(TestView.values()).extracting(TestView::token).containsExactly("catalog", "case", "runs", "run", "gaps", "scope",
+                "waivers", "tags");
+        assertThat(TestTagState.values()).extracting(TestTagState::token).containsExactly("ACTIVE", "RETIRED");
         assertThat(TestRunState.values()).extracting(TestRunState::token).containsExactly("OPEN", "SEALED", "PUBLISHED", "FAILED_IMPORT",
                 "ABANDONED");
         assertThat(TestWaiverState.values()).extracting(TestWaiverState::token).containsExactly("REQUESTED", "APPROVED", "REJECTED",

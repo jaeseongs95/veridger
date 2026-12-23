@@ -2,6 +2,8 @@
 
 package org.veridger.cli.secret;
 
+import org.jspecify.annotations.Nullable;
+
 /** Boundary to the hidden terminal input; the product implementation is {@link ConsoleSecretInput} only. */
 public interface SecretInput {
 
@@ -10,5 +12,5 @@ public interface SecretInput {
      *
      * @return the typed characters, or null at end of input
      */
-    char[] read(String prompt);
+    char @Nullable [] read(String prompt);
 }

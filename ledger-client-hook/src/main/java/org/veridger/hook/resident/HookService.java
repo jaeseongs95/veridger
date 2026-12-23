@@ -2,7 +2,6 @@
 
 package org.veridger.hook.resident;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import org.veridger.hook.HookCli;
 import org.veridger.hookclient.HookAnswer;
@@ -29,7 +28,7 @@ public final class HookService {
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         // the memory of the call was admitted before its body was read (CallMemory); an OutOfMemoryError is not caught here, it
         // ends the program (-XX:+ExitOnOutOfMemoryError), which the next client starts again
-        int exit = cli.run(call.arguments().toArray(String[]::new), new ByteArrayInputStream(call.stdin()), out, err);
+        int exit = cli.run(call.arguments().toArray(String[]::new), call.stdin(), out, err);
         return new HookAnswer(exit, out.toByteArray(), err.toByteArray());
     }
 }

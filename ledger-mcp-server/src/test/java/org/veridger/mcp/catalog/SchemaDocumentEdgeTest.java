@@ -9,14 +9,18 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Edge-case unit tests for {@link SchemaDocument} and {@link LiveSchema} covering empty/open/typed-map
  * {@code supportsField} paths, missing {@code $defs} resolution, non-string metadata, recursive optionality, and
  * atomic live schema switching.
  */
+@VeridgerKind("UNIT")
 class SchemaDocumentEdgeTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6652")
     @Test
     @DisplayName("supportsField handles empty schemas, open objects, boolean additionalProperties, typed additionalProperties, and scalars")
     void supportsFieldAllSchemaShapes() {
@@ -44,6 +48,7 @@ class SchemaDocumentEdgeTest {
         assertThat(doc.supportsField("label.sub")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6653")
     @Test
     @DisplayName("resolve, description, rewriteDescriptions, allowNullProperties, and addResponseOptions handle absent $defs and non-string values")
     void resolveMetadataNullabilityAndResponseOptionsEdges() {
@@ -78,6 +83,7 @@ class SchemaDocumentEdgeTest {
         assertThat(bare.description("structured_only")).contains("structured only");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6654")
     @Test
     @DisplayName("allowFieldSelection removes required recursively across properties, $defs, patternProperties, items, additionalProperties, anyOf, oneOf, and allOf")
     void allowFieldSelectionRemovesRequiredRecursively() {
@@ -106,6 +112,7 @@ class SchemaDocumentEdgeTest {
         assertThat(asMap(asList(sdk.get("allOf")).getFirst()).containsKey("required")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6655")
     @Test
     @DisplayName("LiveSchema delegates map lookups and atomically switches to a replacement schema")
     void liveSchemaAtomicallySwitchesUnderlyingMap() {

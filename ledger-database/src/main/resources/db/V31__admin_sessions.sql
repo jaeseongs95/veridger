@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
--- Singleton policy controlling absolute expiration for persistent admin-web sessions (default 1440 minutes = 1 day,
--- bounded to 15 minutes .. 30 days) and server-side session families with hashed single-use rotating tokens.
+-- Singleton policy controlling absolute expiration for persistent admin-web sessions (default 1440 minutes, or 1 day,
+-- bounded from 15 minutes to 30 days). Also defines server-side session families with hashed, single-use rotating tokens.
 CREATE TABLE admin_session_policy (
   id INTEGER NOT NULL,
   ttl_minutes INTEGER NOT NULL,

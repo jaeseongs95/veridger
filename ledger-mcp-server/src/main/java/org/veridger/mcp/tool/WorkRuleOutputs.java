@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.workrule.WorkRuleModels;
 import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteStatus;
@@ -26,7 +27,7 @@ public final class WorkRuleOutputs {
     public record RuleNotice(
             @JsonProperty("project_id") String projectId,
             @JsonProperty("rev") long rev,
-            @JsonProperty("acked_rev") @JsonInclude(JsonInclude.Include.ALWAYS) Long ackedRev) {
+            @JsonProperty("acked_rev") @JsonInclude(JsonInclude.Include.ALWAYS) @Nullable Long ackedRev) {
     }
 
     /** Implemented by every write response DTO that carries optional dynamic {@code rules_notice}. */
@@ -52,13 +53,13 @@ public final class WorkRuleOutputs {
             @JsonProperty("kind_code") String kindCode,
             @JsonProperty("sort_order") int sortOrder,
             @JsonProperty("title") String title,
-            @JsonProperty("body") String body,
-            @JsonProperty("adr_ref") String adrRef,
-            @JsonProperty("source_quote") String sourceQuote,
-            @JsonProperty("overrides") String overrides) {
+            @JsonProperty("body") @Nullable String body,
+            @JsonProperty("adr_ref") @Nullable String adrRef,
+            @JsonProperty("source_quote") @Nullable String sourceQuote,
+            @JsonProperty("overrides") @Nullable String overrides) {
 
         public RuleItem {
-            phases = phases == null ? List.of() : List.copyOf(phases);
+            phases = OmittedLists.orEmpty(phases);
         }
     }
 
@@ -77,9 +78,9 @@ public final class WorkRuleOutputs {
             @JsonProperty("retired") List<RuleItem> retired) {
 
         public RuleChanges {
-            added = added == null ? List.of() : List.copyOf(added);
-            changed = changed == null ? List.of() : List.copyOf(changed);
-            retired = retired == null ? List.of() : List.copyOf(retired);
+            added = OmittedLists.orEmpty(added);
+            changed = OmittedLists.orEmpty(changed);
+            retired = OmittedLists.orEmpty(retired);
         }
     }
 
@@ -88,15 +89,15 @@ public final class WorkRuleOutputs {
     public record Rules(
             @JsonProperty("project_id") String projectId,
             @JsonProperty("rules_rev") long rulesRev,
-            @JsonProperty("rules_sha256") @JsonInclude(JsonInclude.Include.ALWAYS) String rulesSha256,
+            @JsonProperty("rules_sha256") @JsonInclude(JsonInclude.Include.ALWAYS) @Nullable String rulesSha256,
             @JsonProperty("rules_enforce") String rulesEnforce,
             @JsonProperty("composition") List<CompositionEntry> composition,
-            @JsonProperty("rules") List<RuleItem> rules,
-            @JsonProperty("changes") RuleChanges changes,
-            @JsonProperty("markdown") String markdown) {
+            @JsonProperty("rules") @Nullable List<RuleItem> rules,
+            @JsonProperty("changes") @Nullable RuleChanges changes,
+            @JsonProperty("markdown") @Nullable String markdown) {
 
         public Rules {
-            composition = composition == null ? List.of() : List.copyOf(composition);
+            composition = OmittedLists.orEmpty(composition);
             rules = rules == null ? null : List.copyOf(rules);
         }
     }
@@ -110,9 +111,10 @@ public final class WorkRuleOutputs {
             @JsonProperty("set_code") String setCode,
             @JsonProperty("action") String action,
             @JsonProperty("history_id") long historyId,
-            @JsonProperty("author") String author,
-            @JsonProperty("login") String login,
-            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<RuleNotice> rulesNotice)
+            @JsonProperty("author") @Nullable String author,
+            @JsonProperty("login") @Nullable String login,
+            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            @Nullable List<RuleNotice> rulesNotice)
             implements Noticeable<RuleProposed> {
 
         @Override
@@ -127,9 +129,9 @@ public final class WorkRuleOutputs {
             @JsonProperty("status") WriteStatus status,
             @JsonProperty("project_id") String projectId,
             @JsonProperty("acked_rev") long ackedRev,
-            @JsonProperty("rules_sha256") @JsonInclude(JsonInclude.Include.ALWAYS) String rulesSha256,
+            @JsonProperty("rules_sha256") @JsonInclude(JsonInclude.Include.ALWAYS) @Nullable String rulesSha256,
             @JsonProperty("newly_recorded") boolean newlyRecorded,
-            @JsonProperty("history_id") Long historyId,
+            @JsonProperty("history_id") @Nullable Long historyId,
             @JsonProperty("author") String author,
             @JsonProperty("login") String login) {
     }
@@ -139,22 +141,22 @@ public final class WorkRuleOutputs {
             @JsonProperty("rule_id") String ruleId,
             @JsonProperty("set_code") String setCode,
             @JsonProperty("action") String action,
-            @JsonProperty("level") String level,
+            @JsonProperty("level") @Nullable String level,
             @JsonProperty("phases") List<String> phases,
-            @JsonProperty("role") String role,
-            @JsonProperty("kind_code") String kindCode,
-            @JsonProperty("adr_ref") String adrRef,
-            @JsonProperty("source_quote") String sourceQuote,
-            @JsonProperty("overrides") String overrides,
+            @JsonProperty("role") @Nullable String role,
+            @JsonProperty("kind_code") @Nullable String kindCode,
+            @JsonProperty("adr_ref") @Nullable String adrRef,
+            @JsonProperty("source_quote") @Nullable String sourceQuote,
+            @JsonProperty("overrides") @Nullable String overrides,
             @JsonProperty("sort_order") int sortOrder,
-            @JsonProperty("title") String title,
-            @JsonProperty("body") String body,
-            @JsonProperty("origin_author") String originAuthor,
-            @JsonProperty("origin_proposal_id") String originProposalId,
+            @JsonProperty("title") @Nullable String title,
+            @JsonProperty("body") @Nullable String body,
+            @JsonProperty("origin_author") @Nullable String originAuthor,
+            @JsonProperty("origin_proposal_id") @Nullable String originProposalId,
             @JsonProperty("version") long version) {
 
         public DraftItem {
-            phases = phases == null ? List.of() : List.copyOf(phases);
+            phases = OmittedLists.orEmpty(phases);
         }
     }
 
@@ -165,9 +167,9 @@ public final class WorkRuleOutputs {
             @JsonProperty("retired") List<String> retired) {
 
         public DraftDiff {
-            added = added == null ? List.of() : List.copyOf(added);
-            changed = changed == null ? List.of() : List.copyOf(changed);
-            retired = retired == null ? List.of() : List.copyOf(retired);
+            added = OmittedLists.orEmpty(added);
+            changed = OmittedLists.orEmpty(changed);
+            retired = OmittedLists.orEmpty(retired);
         }
     }
 
@@ -177,20 +179,20 @@ public final class WorkRuleOutputs {
             @JsonProperty("project_id") String projectId,
             @JsonProperty("set_code") String setCode,
             @JsonProperty("action") String action,
-            @JsonProperty("target_rule_id") String targetRuleId,
-            @JsonProperty("base_ver_no") Long baseVerNo,
-            @JsonProperty("current_ver_no") Long currentVerNo,
+            @JsonProperty("target_rule_id") @Nullable String targetRuleId,
+            @JsonProperty("base_ver_no") @Nullable Long baseVerNo,
+            @JsonProperty("current_ver_no") @Nullable Long currentVerNo,
             @JsonProperty("stale") boolean stale,
             @JsonProperty("owner_only_override") boolean ownerOnlyOverride,
-            @JsonProperty("level") String level,
+            @JsonProperty("level") @Nullable String level,
             @JsonProperty("phases") List<String> phases,
-            @JsonProperty("role") String role,
-            @JsonProperty("kind_code") String kindCode,
-            @JsonProperty("adr_ref") String adrRef,
-            @JsonProperty("source_quote") String sourceQuote,
-            @JsonProperty("overrides") String overrides,
-            @JsonProperty("title") String title,
-            @JsonProperty("body") String body,
+            @JsonProperty("role") @Nullable String role,
+            @JsonProperty("kind_code") @Nullable String kindCode,
+            @JsonProperty("adr_ref") @Nullable String adrRef,
+            @JsonProperty("source_quote") @Nullable String sourceQuote,
+            @JsonProperty("overrides") @Nullable String overrides,
+            @JsonProperty("title") @Nullable String title,
+            @JsonProperty("body") @Nullable String body,
             @JsonProperty("reason") String reason,
             @JsonProperty("state") String state,
             @JsonProperty("proposed_by") String proposedBy,
@@ -198,7 +200,7 @@ public final class WorkRuleOutputs {
             @JsonProperty("version") long version) {
 
         public Proposal {
-            phases = phases == null ? List.of() : List.copyOf(phases);
+            phases = OmittedLists.orEmpty(phases);
         }
     }
 
@@ -218,8 +220,8 @@ public final class WorkRuleOutputs {
             @JsonProperty("untrusted_content") boolean untrustedContent) {
 
         public RuleDrafts {
-            items = items == null ? List.of() : List.copyOf(items);
-            pendingProposals = pendingProposals == null ? List.of() : List.copyOf(pendingProposals);
+            items = OmittedLists.orEmpty(items);
+            pendingProposals = OmittedLists.orEmpty(pendingProposals);
         }
     }
 
@@ -233,9 +235,10 @@ public final class WorkRuleOutputs {
             @JsonProperty("state") String state,
             @JsonProperty("draft_rev") long draftRev,
             @JsonProperty("history_id") long historyId,
-            @JsonProperty("author") String author,
-            @JsonProperty("login") String login,
-            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<RuleNotice> rulesNotice)
+            @JsonProperty("author") @Nullable String author,
+            @JsonProperty("login") @Nullable String login,
+            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            @Nullable List<RuleNotice> rulesNotice)
             implements Noticeable<RuleDecided> {
 
         @Override
@@ -262,13 +265,14 @@ public final class WorkRuleOutputs {
             @JsonProperty("rules_rev") long rulesRev,
             @JsonProperty("rules_sha256") String rulesSha256,
             @JsonProperty("new_versions") List<PublishedRuleVer> newVersions,
-            @JsonProperty("author") String author,
-            @JsonProperty("login") String login,
-            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<RuleNotice> rulesNotice)
+            @JsonProperty("author") @Nullable String author,
+            @JsonProperty("login") @Nullable String login,
+            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            @Nullable List<RuleNotice> rulesNotice)
             implements Noticeable<RulesPublished> {
 
         public RulesPublished {
-            newVersions = newVersions == null ? List.of() : List.copyOf(newVersions);
+            newVersions = OmittedLists.orEmpty(newVersions);
         }
 
         @Override
@@ -286,11 +290,11 @@ public final class WorkRuleOutputs {
             @JsonProperty("title") String title,
             @JsonProperty("level") String level,
             @JsonProperty("status") String status,
-            @JsonProperty("checked_ver_no") Long checkedVerNo,
-            @JsonProperty("actual") String actual) {
+            @JsonProperty("checked_ver_no") @Nullable Long checkedVerNo,
+            @JsonProperty("actual") @Nullable String actual) {
     }
 
-    public static List<RuleNotice> notices(List<WorkRuleModels.RuleNotice> list) {
+    public static List<RuleNotice> notices(@Nullable List<WorkRuleModels.RuleNotice> list) {
         if (list == null || list.isEmpty()) {
             return List.of();
         }
@@ -343,9 +347,9 @@ public final class WorkRuleOutputs {
 
     private static DraftItem draftItem(WorkRuleModels.DraftItemView d) {
         return new DraftItem(d.ruleId(), d.setCode(), d.action().name(),
-                d.level() == null ? null : d.level().name(),
+                d.level().name(),
                 d.phases().stream().map(WorkRulePhase::name).toList(),
-                d.role() == null ? null : d.role().name(),
+                d.role().name(),
                 d.kindCode(), d.adrRef(), d.sourceQuote(), d.overridesRuleId(), d.sortOrder(), d.title(), d.body(),
                 d.originAuthor(), d.originProposalId(), d.version());
     }
@@ -372,7 +376,7 @@ public final class WorkRuleOutputs {
                 r.author(), r.login(), null);
     }
 
-    public static List<RuleCheck> ruleChecks(List<WorkRuleModels.RuleCheckRow> rows) {
+    public static List<RuleCheck> ruleChecks(@Nullable List<WorkRuleModels.RuleCheckRow> rows) {
         if (rows == null || rows.isEmpty()) {
             return List.of();
         }

@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import java.util.Collections;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
@@ -27,6 +28,7 @@ import org.veridger.application.admin.AdminSessionService.RestoreResult;
 import org.veridger.application.admin.AdminSessionService.RestoreStatus;
 import org.veridger.application.admin.AdminSessionService.VerifyResult;
 import org.veridger.application.admin.AdminSessionService.VerifyStatus;
+import org.veridger.domain.value.OwnerIdentity;
 
 /**
  * Enforces real-time server-side revocation and client-fingerprint binding for active owner {@link HttpSession}s,
@@ -111,7 +113,8 @@ public final class AdminSessionFilter extends OncePerRequestFilter {
             cookies.clearAuthCookie(response);
             return false;
         }
-        RestoredOwnerAuthentication auth = new RestoredOwnerAuthentication(restored.ownerIdentity(),
+        OwnerIdentity ownerIdentity = Objects.requireNonNull(restored.ownerIdentity(), "ownerIdentity");
+        RestoredOwnerAuthentication auth = new RestoredOwnerAuthentication(ownerIdentity,
                 restored.principalName(), restored.signInMethod());
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(auth);

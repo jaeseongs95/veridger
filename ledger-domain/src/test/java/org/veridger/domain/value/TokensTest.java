@@ -7,12 +7,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.AttentionKind;
 
 /** DOM-043: the closed sets parsed by token or by constant name. */
+@VeridgerKind("UNIT")
 class TokensTest {
 
     private enum Plain {
@@ -20,7 +22,7 @@ class TokensTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValueKnowledgeTest.tokensParseByNameToo()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2142")
     @DisplayName("DOM-043 closed sets are parsed by token or constant name")
     void tokensParseByNameToo() {
         assertThat(Tokens.parseName("kind", "SECOND", Plain.values())).isEqualTo(Plain.SECOND);

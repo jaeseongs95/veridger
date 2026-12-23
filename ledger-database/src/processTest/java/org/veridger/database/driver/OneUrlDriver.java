@@ -8,6 +8,7 @@ import java.sql.DriverPropertyInfo;
 import java.sql.SQLFeatureNotSupportedException;
 import java.util.Properties;
 import java.util.logging.Logger;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A driver that a process test puts into a jar of its own and registers: it accepts one URL and connects to nothing. It uses
@@ -19,7 +20,7 @@ public final class OneUrlDriver implements Driver {
     public static final String URL = "jdbc:one-url:test";
 
     @Override
-    public Connection connect(String url, Properties info) {
+    public @Nullable Connection connect(String url, Properties info) {
         return null;
     }
 

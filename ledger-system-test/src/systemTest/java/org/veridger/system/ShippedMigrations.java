@@ -6,7 +6,7 @@ import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
-/** The schema files the product ships (V1 .. Vn of {@code classpath:db/}), read as the migrator reads them. */
+/** The schema files the product ships (V1 to Vn of {@code classpath:db/}), read as the migrator reads them. */
 final class ShippedMigrations {
 
     private ShippedMigrations() {

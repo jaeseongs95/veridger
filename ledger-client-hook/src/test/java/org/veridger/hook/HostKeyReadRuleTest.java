@@ -14,6 +14,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.keys.HostKey;
 import org.veridger.hook.keys.HostKeyException;
 import org.veridger.hook.keys.HostKeyException.Reason;
@@ -26,8 +28,9 @@ import org.veridger.testing.BroadAccess;
  * a directory at the place of the key file and an empty key file are refused; what the hook creates is owner-only even below a
  * folder that is open to everybody. The cases choose by the attribute views of the file system (POSIX bits or an ACL), never by the
  * name of the operating system. The owner of an existing file that is not the current user cannot be set without a privilege, so the
- * case "another owner" has no test: the owner is not read any more, which the source rule HK-044 pins.
+ * case "another owner" has no test: the owner is no longer read, which the source rule HK-044 pins.
  */
+@VeridgerKind("UNIT")
 class HostKeyReadRuleTest {
 
     private static final String SERVER = "ledger";
@@ -45,6 +48,7 @@ class HostKeyReadRuleTest {
         assumeTrue(BroadAccess.supported(path), "the file system has neither POSIX permissions nor ACLs");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2073")
     @Test
     @DisplayName("SFR-020: a key folder and a key file that other accounts may reach (an ALLOW entry of Authenticated Users, or group and other bits) are read as they are: the same key, the file and the folder not repaired")
     void sfr020_broadAccessIsNotRefused() throws IOException {
@@ -66,6 +70,7 @@ class HostKeyReadRuleTest {
         assertThat(BroadAccess.reachedByOthers(file)).as("the file is not narrowed").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2072")
     @Test
     @DisplayName("SFR-021: a key file that is a link to a valid key file, and a key folder that is a link, are read (a link is not refused); skipped where this process may not make links")
     void sfr021_linksAreFollowed() throws IOException {
@@ -86,6 +91,7 @@ class HostKeyReadRuleTest {
                 .as("the key folder is a link").isEqualTo(first.publicKey().getEncoded());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2071")
     @Test
     @DisplayName("SFR-022: a directory at the place of the key file is refused as NOT_A_REGULAR_FILE, an empty key file as CORRUPT (nothing is repaired or replaced), a file at the place of the key folder as FOLDER_UNAVAILABLE")
     void sfr022_notRegularOrEmptyIsRefused() throws IOException {
@@ -115,6 +121,7 @@ class HostKeyReadRuleTest {
                 .isInstanceOfSatisfying(HostKeyException.class, failure -> assertThat(failure.reason()).isEqualTo(reason));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2074")
     @Test
     @DisplayName("SFR-023: below a folder that is open to every account the hook creates the key folder and the key file owner-only (no group or other bit, or an ACL whose every entry is the owner's): the creation is unchanged")
     void sfr023_creationIsOwnerOnly() throws IOException {

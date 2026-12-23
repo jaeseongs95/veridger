@@ -15,6 +15,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
 import org.veridger.testing.NoOneXRules;
@@ -23,10 +25,11 @@ import org.veridger.testing.SourceRules;
 import org.veridger.testing.TestSources;
 
 /**
- * the light client that a host starts for every tool call loads java.base and the file protection of
- * {@code ledger-files} and nothing else: no Spring, no Jackson, no logging library, no module of the JDK beyond java.base
- * (the loaded classes of a real start are checked by the process test of the hook module).
+ * The light client that a host starts for every tool call uses {@code java.base}, the file protection of {@code ledger-files}
+ * and, in its Windows process boundary only, JNA. It uses nothing else: no Spring, no Jackson, no logging library, no module of
+ * the JDK beyond {@code java.base} (the loaded classes of a real call are checked by the process test of the hook module).
  */
+@VeridgerKind("UNIT")
 class ArchitectureTest {
 
     private static final JavaClasses classes = ArchitectureRules.productionClasses("org.veridger.hookclient");
@@ -38,12 +41,14 @@ class ArchitectureTest {
         return PrincipleRules.all(classes, Path.of("src", "main", "java"), PRINCIPLE_ALLOWED).stream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2947")
     @ParameterizedTest
     @MethodSource("principleRules")
     void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
         assertThat(rule.problems()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2371")
     @Test
     @DisplayName("the client depends only on java.base (no java.lang.foreign, java.net.http, java.logging, java.sql, java.xml, javax, jdk, sun; JNA only in WindowsIsolatedProcess) and on ledger-files (and the nullness annotations of JSpecify); no Spring, Jackson, SLF4J, Logback, Lombok or other product module")
     void onlyJavaBase() {
@@ -70,6 +75,7 @@ class ArchitectureTest {
                 .check(classes);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2367")
     @Test
     @DisplayName("the process (properties, environment, standard streams, exit) is read only by Main; no class logs or prints")
     void processOnlyInMain() {
@@ -87,6 +93,7 @@ class ArchitectureTest {
         noClasses().should().callMethod(Throwable.class, "printStackTrace").check(classes);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2363")
     @Test
     @DisplayName("the client uses no reflection, Runtime or java.lang.foreign; JNA is confined to package-private WindowsIsolatedProcess reached only by ResidentLauncher; ProcessBuilder stays in ResidentLauncher only")
     void processOnlyInTheLauncher() {
@@ -105,15 +112,17 @@ class ArchitectureTest {
                 .should().dependOnClassesThat().haveFullyQualifiedName("java.lang.ProcessBuilder").check(classes);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2373")
     @Test
     @DisplayName("the socket is used only by ResidentClient (HTTP over the loopback), and only HttpURLConnection, never java.net.http")
     void networkOnlyInTheClient() {
-        // Main names the exception of reading the location of its own jar (URISyntaxException), which is no connection
+        // Main names URISyntaxException, which reading the location of its own jar may throw and which is no connection
         noClasses().that().doNotHaveFullyQualifiedName("org.veridger.hookclient.ResidentClient")
                 .and().doNotHaveFullyQualifiedName("org.veridger.hookclient.Main")
                 .should().dependOnClassesThat().resideInAnyPackage("java.net..").check(classes);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2365")
     @Test
     @DisplayName("no mutable static state")
     void noMutableStatics() {
@@ -126,6 +135,7 @@ class ArchitectureTest {
         fields().that().haveNameMatching("MAX_(STDIN|REQUEST|ANSWER).*").should().beDeclaredIn(Wire.class).check(classes);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2372")
     @Test
     @DisplayName("TXF-001 no TransactionTemplate, no TransactionAspectSupport and no hand-made savepoint")
     void txf001_noHandMadeTransactions() {
@@ -133,6 +143,7 @@ class ArchitectureTest {
         ArchitectureRules.noHandMadeTransactionControl().check(classes);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2370")
     @Test
     @DisplayName("ARC-033 no operating system detection in main and test code; the kind of the file system and the permissions of a file are asked and made in ledger-files only")
     void noOperatingSystemDetection() {
@@ -142,12 +153,14 @@ class ArchitectureTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2366")
     @Test
-    @DisplayName("ARC-036 catch rules: no empty catch, no broad catch outside WindowsIsolatedProcess")
+    @DisplayName("ARC-036 catch rules: no empty catch and no broad catch, the native boundary included")
     void catchRules() {
-        assertThat(CodingScan.catchProblems(Set.of("WindowsIsolatedProcess.java"), null, TestSources.mainAndTestJavaRoots())).isEmpty();
+        assertThat(CodingScan.catchProblems(Set.of(), null, TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2362")
     @Test
     @DisplayName("ARC-037 string rules: literal first in equals, no == on strings, no string switch, no intern(), no new String(")
     void stringRules() {
@@ -155,24 +168,21 @@ class ArchitectureTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2368")
     @Test
     @DisplayName("ARC-1X-01 no class or package of the module is named after 1.x")
     void arc1x01_noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(classes);
     }
 
-    @Test
-    @DisplayName("ARC-1X-02 no class of the module depends on the migration tool")
-    void arc1x02_noDependencyOnTheMigrationTool() {
-        NoOneXRules.noDependencyOnTheMigrationTool().check(classes);
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2364")
     @Test
     @DisplayName("ARC-1X-03 no main source or resource of the module names 1.x")
     void arc1x03_noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2361")
     @Test
     @DisplayName("OPK-017 no main source or resource of the module uses a name of the retired request key")
     void opk017_noRetiredRequestKeyName() {

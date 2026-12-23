@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
@@ -22,12 +24,13 @@ import org.veridger.domain.rule.IssueStatus;
  * deliverable_ref and location are free texts of at most 300 characters. 300 characters are recorded (asserts the
  * longest reference with its history key), 301 are VALIDATION_FAILED at the field and write nothing.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class DeliverableTextLimitsServiceTest {
 
     private static RecordDeliverableCommand command(String issueId, String ref, String location) {
         return new RecordDeliverableCommand(Scenario.uuid(), "issue", issueId, "code_change", ref, Scenario.REASON, location,
-                "Deliverable summary", null, null, null, null);
+                "Deliverable summary", null, null, null, true);
     }
 
     private static void assertRefusedAt(LedgerException failure, String path) {
@@ -37,12 +40,13 @@ class DeliverableTextLimitsServiceTest {
         assertThat(Expect.firstIssue(failure).reasonArgs()).containsExactly("300");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8214")
     @Test
     @DisplayName("SVC-FIX-04: a deliverable_ref or a location of 301 characters is VALIDATION_FAILED at its field and writes nothing, and a location of 300 characters is recorded")
     void theTextsOfADeliverableHaveNoLimitBeyond300(Scenario s) {
         SaveResult issue = s.newIssue("limits");
         RecordDeliverableService service = s.bean(RecordDeliverableService.class);
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long history = s.historyCount();
 
         LedgerException longRef = Expect.failure(() -> service.recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, command(issue.id(), "r".repeat(301), "repo/e2e"))),
@@ -53,7 +57,7 @@ class DeliverableTextLimitsServiceTest {
 
         assertRefusedAt(longRef, "deliverable_ref");
         assertRefusedAt(longLocation, "location");
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.historyCount()).isEqualTo(history);
         assertThat(s.issue(issue.id()).status()).isEqualTo(IssueStatus.OPEN);
 
         assertThat(service.recordDeliverable(Scenario.AUTHOR,

@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * HK-052: the hook logs with SLF4J (Spring Boot's Logback), to stderr and from the level WARN on, so a call that goes well
@@ -22,11 +24,13 @@ import org.junit.jupiter.params.provider.MethodSource;
  * the host. That malformed input at the default level leaves nothing but the answer of HK-008 on stderr is tested by
  * {@code JarProcessTest.malformedThroughTheJar}.
  */
+@VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
 class LoggingTest {
 
     private static final byte[] MALFORMED = "{".getBytes(StandardCharsets.UTF_8);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1380")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-052 (changed by the user decision of 2026-11-22) resident program at the DEBUG level of the hook's loggers (LOGGING_LEVEL_ORG_VERIDGER_HOOK): the log line of malformed input is in the log file of the state folder, and the answer, the stdout, the stderr and the exit code of the call are exactly those of HK-008: a log line reaches neither stdout nor stderr of a call")
@@ -42,6 +46,7 @@ class LoggingTest {
         assertThat(log).contains("DEBUG").contains("the hook input is not valid JSON");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1381")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-052 stdin that cannot be read: exit 2 and nothing written to the host's streams (the failure is logged at ERROR, not printed)")

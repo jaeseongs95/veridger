@@ -29,6 +29,8 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.files.FileProtection;
@@ -36,6 +38,7 @@ import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.testing.files.InMemoryFileSystem;
 
 /** Unit tests covering POSIX and ACL branches and all exposure descriptions of {@link SecretProtection}. */
+@VeridgerKind("UNIT")
 class SecretProtectionBoundaryTest {
 
     private static UserPrincipal principal(String name) {
@@ -57,16 +60,19 @@ class SecretProtectionBoundaryTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6398")
     @Test
     @DisplayName("selects posix protection when the volume supports the posix view and exposes owner-only attributes")
     void selectsPosixProtectionAndAttributes() throws IOException {
-        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(Set.of("basic", "posix"));
-        Path directory = files.path("/secrets");
-        files.add(directory, true);
+        SecretProtection chosen;
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(Set.of("basic", "posix"))) {
+            Path directory = files.path("/secrets");
+            files.add(directory, true);
 
-        SecretProtection chosen = SecretProtection.of(directory, fs -> {
-            throw new AssertionError("ProcessUser must not be queried on POSIX file systems");
-        });
+            chosen = SecretProtection.of(directory, _ -> {
+                throw new AssertionError("ProcessUser must not be queried on POSIX file systems");
+            });
+        }
 
         assertThat(chosen.delegate()).isInstanceOf(FileProtection.Posix.class);
         FileAttribute<?>[] dirAttrs = chosen.directoryAttributes();
@@ -80,6 +86,7 @@ class SecretProtectionBoundaryTest {
         assertThat(fileAttrs[0].value()).isEqualTo(FileProtection.Posix.FILE_MODE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6399")
     @Test
     @DisplayName("posix settle accepts owner-only permissions and rejects group or other bits with mode string")
     void posixSettleChecksPermissions() throws IOException {
@@ -107,6 +114,7 @@ class SecretProtectionBoundaryTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6400")
     @Test
     @DisplayName("acl protection verifies owner and service entries and reports empty acl, foreign principal, and unsettled acl")
     void aclRequireOwnerOnlyAccessAndSettle() throws IOException {

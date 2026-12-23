@@ -68,21 +68,6 @@ sourceSets.named("integrationTest") {
     runtimeClasspath += sourceSets.test.get().output
 }
 
-// The test support of this module (the application context of the service tests, the scenario helpers, the key ring) is offered
-// to the tests of ledger-migrate-1x, whose import runs in a context of the real services: the compiled classes of the small and the
-// integration tests as one jar, consumed through the configuration testSupport only. No main code of any module depends on it.
-val testSupportJar = tasks.register<Jar>("testSupportJar") {
-    description = "Assembles the compiled small and integration tests of this module as the test support of ledger-migrate-1x."
-    archiveClassifier = "test-support"
-    from(sourceSets.test.get().output)
-    from(sourceSets.named("integrationTest").get().output)
-}
-val testSupport = configurations.create("testSupport") {
-    isCanBeConsumed = true
-    isCanBeResolved = false
-}
-artifacts.add(testSupport.name, testSupportJar)
-
 // Tests reach the Windows well-known account SID boundary via JNA, which Java 25 restricts unless native access is enabled;
 // executable jars allow it via manifest attribute, while a test JVM receives the flag explicitly.
 tasks.withType<Test>().configureEach {

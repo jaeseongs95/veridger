@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -16,8 +17,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.attachment.AttachmentProperties;
@@ -46,6 +51,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.AuthorId;
@@ -57,6 +63,7 @@ import org.veridger.domain.value.StorageKey;
  * attachment, at the service level), 013, 025, 026, 028 and 029. A failure of the service between two file steps is made with the test
  * double {@link FailingUploadService}, which throws once in the step it is told to and passes every other call on.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class AttachmentServiceTest {
 
@@ -72,6 +79,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-001
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8061")
     @Test
     @DisplayName("ATA-001: begin, three chunks of 256, 256 and 88 KiB, finish, status and read in pages give the body and its declared SHA-256")
     void ata001_theNormalUpload(Scenario s) {
@@ -124,6 +132,7 @@ class AttachmentServiceTest {
         assertThat(Uploads.currentStorage(ctx, finished.attachmentId()).rev()).as("the finish writes rev 0").isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8062")
     @Test
     @DisplayName("ATA-001: an empty body and a body of one byte are uploads like any other")
     void ata001_smallBodies(Scenario s) {
@@ -140,6 +149,7 @@ class AttachmentServiceTest {
         assertThat(Uploads.readAll(flow, actor, single.attachmentId(), 100)).isEqualTo(one);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8063")
     @Test
     @DisplayName("ATA-001: an unlinked attachment and pending upload are visible only to the uploading session")
     void ata001_readersAndOwners(Scenario s) {
@@ -164,6 +174,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-002
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8064")
     @Test
     @DisplayName("ATA-002: out of order, the last chunk again (idempotent), another content for it, an earlier sequence, a wrong chunk hash")
     void ata002_theRulesOfTheSequence(Scenario s) throws IOException {
@@ -205,6 +216,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-003
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8065")
     @Test
     @DisplayName("ATA-003: a declared SHA-256 that is not the bytes' fails the finish with ARTIFACT_HASH_MISMATCH; the bytes and the row stay and the finish fails again the same way")
     void ata003_aWrongDeclaredHash(Scenario s) throws IOException {
@@ -230,6 +242,7 @@ class AttachmentServiceTest {
         assertThat(flow.uploadStatus(actor, id).state()).isEqualTo("STAGING");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8066")
     @Test
     @DisplayName("ATA-003: fewer bytes than declared fail the finish with ARTIFACT_INCOMPLETE; after the missing chunk is sent the same upload finishes")
     void ata003_aMissingChunkCanBeSentAfterTheFailedFinish(Scenario s) throws IOException {
@@ -253,6 +266,7 @@ class AttachmentServiceTest {
         assertThat(Uploads.readAll(flow, actor, finished.attachmentId(), 250)).isEqualTo(body);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8067")
     @Test
     @DisplayName("ATA-003: a chunk that would pass the declared size is refused with ARTIFACT_HASH_MISMATCH and nothing is appended")
     void ata003_aChunkPastTheDeclaredSizeIsRefused(Scenario s) {
@@ -270,6 +284,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-013
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8068")
     @Test
     @DisplayName("ATA-013: a chunk appended and not recorded (the record step failed once): finish answers ARTIFACT_INCOMPLETE, the same chunk is applied once, finish passes")
     void ata013_theTailOfAFailedChunk(Scenario s) throws IOException {
@@ -306,6 +321,7 @@ class AttachmentServiceTest {
         assertThat(Uploads.readAll(flow, actor, finished.attachmentId(), 123)).isEqualTo(body);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8069")
     @Test
     @DisplayName("ATA-013: a tail that is another chunk is not the one sent again: ARTIFACT_CHUNK_CONFLICT, and the tail is not cut off")
     void ata013_anotherChunkOverATail(Scenario s) throws IOException {
@@ -318,7 +334,8 @@ class AttachmentServiceTest {
         List<byte[]> parts = Uploads.parts(body, 200);
         Begun begun = flow.begin(actor, Uploads.begin(body));
         String id = begun.files().getFirst().uploadId();
-        assertThatThrownBy(() -> Uploads.send(failing, actor, id, 0, parts.getFirst())).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> Uploads.send(failing, actor, id, 0, parts.getFirst()))
+                .isInstanceOf(IllegalStateException.class).hasMessage("injected failure in recordChunk");
         long withTail = Files.size(fileOf(ctx, id));
 
         Expect.fails(() -> Uploads.send(flow, actor, id, 0, Uploads.body(200, 43)), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
@@ -331,6 +348,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-028
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8070")
     @Test
     @DisplayName("ATA-028: the end segment was appended and the transaction of the finish failed: finish again finds the tail to be the end segment, appends nothing and passes with the same attachment id")
     void ata028_theEndSegmentTail(Scenario s) throws IOException {
@@ -363,6 +381,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-025
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8071")
     @Test
     @DisplayName("ATA-025: the same operation key with the same content gives the same upload; other content is ARTIFACT_OPERATION_CONFLICT; the request receipt is not used")
     void ata025_beginTwiceWithTheSameOperationKey(Scenario s) {
@@ -372,7 +391,7 @@ class AttachmentServiceTest {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         byte[] body = Uploads.body(300, 61);
         String operationKey = "op-" + Scenario.uuid();
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
+        long receipts = s.requestReceiptCount();
 
         Begun first = flow.begin(actor, Uploads.begin(operationKey, body));
         ctx.clock().set(TestClock.START.plusSeconds(30));
@@ -387,13 +406,14 @@ class AttachmentServiceTest {
         Expect.fails(() -> flow.begin(actor, new Begin(operationKey,
                 List.of(new BeginFile(Uploads.NAME, Uploads.MEDIA_TYPE, body.length, Uploads.sha(Uploads.body(300, 63)))), null)),
                 ConflictCode.ARTIFACT_OPERATION_CONFLICT);
-        assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?", actor, operationKey))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?").param(actor).param(operationKey).query(Long.class).single())
                 .isEqualTo(1);
         assertThat(flow.begin(other, Uploads.begin(operationKey, body)).attachmentId()).as("the key belongs to its author")
                 .isNotEqualTo(first.attachmentId());
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).as("no second decision point").isEqualTo(receipts);
+        assertThat(s.requestReceiptCount()).as("no second decision point").isEqualTo(receipts);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8072")
     @Test
     @DisplayName("ATA-025: an operation key is required, and a blank or too long one is refused")
     void ata025_theOperationKeyIsRequired(Scenario s) {
@@ -401,15 +421,16 @@ class AttachmentServiceTest {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         byte[] body = Uploads.body(10, 64);
 
-        for (String bad : new String[] {null, "", "   ", "x".repeat(129)}) {
-            LedgerException failure = Expect.failure(() -> flow.begin(actor, Uploads.begin(bad, body)),
-                    ValidationCode.VALIDATION_FAILED);
-            assertThat(Expect.firstIssue(failure).path()).isEqualTo("operationKey");
+        for (@Nullable String blank : new @Nullable String[] {null, "", "   "}) {
+            Expect.refused(() -> flow.begin(actor, Uploads.begin(blank, body)), "operationKey", ValidationReason.REQUIRED);
         }
+        Expect.refused(() -> flow.begin(actor, Uploads.begin("x".repeat(129), body)), "operationKey",
+                ValidationReason.MUST_BE_AT_MOST_CHARS, "128");
     }
 
     // ------------------------------------------------------------------------------------------------ ATA-026
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8073")
     @Test
     @DisplayName("ATA-026: no purpose and the purpose evidence are accepted; upload, staged and x are refused with ARTIFACT_UNSUPPORTED_PURPOSE and no row")
     void ata026_thePurpose(Scenario s) {
@@ -421,7 +442,7 @@ class AttachmentServiceTest {
                 .isNotBlank();
         assertThat(flow.begin(actor, new Begin("op-" + Scenario.uuid(), List.of(Uploads.beginFile(body)), "evidence"))
                 .attachmentId()).isNotBlank();
-        long rows = s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", actor);
+        long rows = s.uploadStagingCountForOwner(actor);
         assertThat(rows).isEqualTo(2);
 
         for (String purpose : new String[] {"upload", "staged", "x"}) {
@@ -433,14 +454,15 @@ class AttachmentServiceTest {
             assertThat(Expect.message(failure)).as("a message in English").contains(purpose).contains("evidence");
             assertThat(ResourceBundle.getBundle("messages/ledger-errors", Locale.KOREAN).getString(failure.code().messageKey()))
                     .as("and one in Korean").contains("evidence").isNotEqualTo(Expect.message(failure));
-            assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?", actor, operationKey))
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?").param(actor).param(operationKey).query(Long.class).single())
                     .as("no row for the refused purpose").isZero();
         }
-        assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", actor)).isEqualTo(rows);
+        assertThat(s.uploadStagingCountForOwner(actor)).isEqualTo(rows);
     }
 
     // ------------------------------------------------------------------------------------------------ ATA-029
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8074")
     @Test
     @DisplayName("ATA-029: while an append holds the lock past the end of the file, the read of another attachment and the status of the same upload answer, and a second chunk gets ARTIFACT_BUSY without waiting")
     void ata029_anAppendDoesNotBlockReadsAndStatus(Scenario s) throws IOException {
@@ -457,7 +479,7 @@ class AttachmentServiceTest {
         Path file = fileOf(ctx, id);
         long stored = Files.size(file);
 
-        // the append of another request: the byte past the end of the file is locked through a second channel of the same file
+        // another request is appending: the byte past the end of the file is locked through a second channel of the same file
         try (FileChannel appender = FileChannel.open(file, StandardOpenOption.READ, StandardOpenOption.WRITE);
                 FileLock lock = appender.tryLock(Long.MAX_VALUE - 1, 1, false)) {
             assertThat(lock).isNotNull();
@@ -477,10 +499,10 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-012 (the check of a record)
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8075")
     @Test
     @DisplayName("ATA-012: the check of a record that points to an attachment: an attachment of the writing author passes, one that does not exist or is another author's is ARTIFACT_NOT_FOUND, no id passes")
     void ata012_theAttachmentCheckOfARecord(Scenario s) {
-        LedgerAppContext ctx = s.ctx();
         String actor = s.actorWith("issue");
         String other = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
@@ -488,32 +510,28 @@ class AttachmentServiceTest {
         String mine = Uploads.upload(flow, actor, Uploads.body(100, 91)).attachmentId();
         String theirs = Uploads.upload(flow, other, Uploads.body(100, 92)).attachmentId();
 
-        ctx.tx(() -> {
+        s.bean(TransactionTemplate.class).executeWithoutResult(_ -> {
             links.requireOwnedBy(mine, AuthorId.of(actor));
             links.requireOwnedBy(null, AuthorId.of(actor));
-            return null;
         });
-        Expect.fails(() -> ctx.tx(() -> {
-            links.requireOwnedBy(theirs, AuthorId.of(actor));
-            return null;
-        }), LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.fails(() -> ctx.tx(() -> {
-            links.requireOwnedBy(Scenario.uuid(), AuthorId.of(actor));
-            return null;
-        }), LookupCode.ARTIFACT_NOT_FOUND);
-        LedgerException notUuid = Expect.failure(() -> ctx.tx(() -> {
-            links.requireOwnedBy("not-a-uuid", AuthorId.of(actor));
-            return null;
-        }), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(notUuid).path()).isEqualTo("attachment_id");
-        assertThat(Expect.failure(() -> ctx.tx(() -> {
-            links.requireOwnedBy(theirs, AuthorId.of(actor));
-            return null;
-        }), LookupCode.ARTIFACT_NOT_FOUND).args()).as("the answer is the one of a missing attachment").containsExactly(theirs);
+        Expect.fails(() -> s.bean(TransactionTemplate.class).executeWithoutResult(_ ->
+            links.requireOwnedBy(theirs, AuthorId.of(actor))
+        ), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> s.bean(TransactionTemplate.class).executeWithoutResult(_ ->
+            links.requireOwnedBy(Scenario.uuid(), AuthorId.of(actor))
+        ), LookupCode.ARTIFACT_NOT_FOUND);
+        LedgerException notUuid = Expect.failure(() -> s.bean(TransactionTemplate.class).executeWithoutResult(_ ->
+            links.requireOwnedBy("not-a-uuid", AuthorId.of(actor))
+        ), ValidationCode.VALIDATION_FAILED);
+        assertThat(notUuid).satisfies(refusal("attachment_id", ValidationReason.MUST_BE_UUID));
+        assertThat(Expect.failure(() -> s.bean(TransactionTemplate.class).executeWithoutResult(_ ->
+            links.requireOwnedBy(theirs, AuthorId.of(actor))
+        ), LookupCode.ARTIFACT_NOT_FOUND).args()).as("the answer is the one of a missing attachment").containsExactly(theirs);
     }
 
     // ------------------------------------------------------------------------------------------------ the expiry
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8076")
     @Test
     @DisplayName("an upload that has expired and was not yet removed takes no chunk and no finish: ARTIFACT_EXPIRED")
     void anExpiredUploadTakesNothing(Scenario s) {
@@ -535,6 +553,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-044
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8077")
     @Test
     @DisplayName("ATA-044: multi-file bundle extends sibling expiry, fails atomically if any file is incomplete, and commits all files together")
     void ata044_multiFileBundleLifecycleAtomicityAndExpiryExtension(Scenario s) {
@@ -560,9 +579,9 @@ class AttachmentServiceTest {
 
         // Finishing while file 1 is incomplete leaves zero rows in attachment/attachment_file/attachment_storage
         Expect.fails(() -> flow.finish(actor, begun.attachmentId()), ConflictCode.ARTIFACT_INCOMPLETE);
-        assertThat(s.count("SELECT COUNT(*) FROM attachment WHERE id = ?", begun.attachmentId())).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM attachment_file WHERE attachment_id = ?", begun.attachmentId())).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?", begun.attachmentId())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM attachment WHERE id = ?").param(begun.attachmentId()).query(Long.class).single()).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM attachment_file WHERE attachment_id = ?").param(begun.attachmentId()).query(Long.class).single()).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?").param(begun.attachmentId()).query(Long.class).single()).isZero();
 
         // Send remaining file via null-actor uploadId capability (editions 9/12), then finish
         assertThat(flow.uploadStatus(null, f1.uploadId()).received()).isZero();

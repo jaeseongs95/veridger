@@ -29,10 +29,10 @@ public class ApplicationAccountConfiguration {
     @Bean
     ApplicationAccountAccess applicationAccountAccess(RegisteredDriver driver, ApplicationAccountSettings account,
             ResourcePatternResolver resolver, SchemaProperties schema) {
-        if (!account.configured()) {
+        LedgerJdbcProperties application = account.settings();
+        if (application == null) {
             return ApplicationAccountAccess.notConfigured();
         }
-        LedgerJdbcProperties application = account.settings();
         DataSource connections = DriverDataSources.applicationAccountDataSource(driver, application, schema.name());
         return new ApplicationAccountAccess(application.username(), new SchemaVerifier(
                 new SchemaHistoryRepository(JdbcClient.create(connections), connections), resolver, schema));

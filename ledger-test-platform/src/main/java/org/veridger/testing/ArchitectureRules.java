@@ -8,6 +8,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaConstructorCall;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
@@ -109,14 +110,14 @@ public final class ArchitectureRules {
     /** ARC-006. */
     public static ArchRule noStandardStreamsAndOtherLoggers() {
         // the bytecode names the static type of the receiver (an Exception, an IOException...), so the owner is matched by
-        // what it extends rather than equal to Throwable
-        DescribedPredicate<JavaMethodCall> printedStackTrace = DescribedPredicate.describe(
+        // what it extends rather than equal to Throwable; an access is a call or a method reference
+        DescribedPredicate<JavaAccess<?>> printedStackTrace = DescribedPredicate.describe(
                 "prints a stack trace (Throwable.printStackTrace on any Throwable)",
-                call -> call.getTargetOwner().isAssignableTo(Throwable.class)
-                        && "printStackTrace".equals(call.getTarget().getName()));
+                access -> access.getTargetOwner().isAssignableTo(Throwable.class)
+                        && "printStackTrace".equals(access.getTarget().getName()));
         return noClasses().should().accessField(System.class, "out")
                 .orShould().accessField(System.class, "err")
-                .orShould().callMethodWhere(printedStackTrace)
+                .orShould().accessTargetWhere(printedStackTrace)
                 .orShould().dependOnClassesThat().resideInAnyPackage("java.util.logging..", "org.apache.log4j..",
                         "org.apache.logging..", "org.apache.commons.logging..");
     }
@@ -233,7 +234,7 @@ public final class ArchitectureRules {
      * {@code releaseSavepoint}). Nor is there a transaction by annotation that stands in for one made by hand: no
      * {@code Propagation.NESTED} (a savepoint), no {@code REQUIRES_NEW} and no {@code MANDATORY} anywhere in production code, which
      * {@code PrincipleRules.nonDefaultPropagation} (TXP-001) checks in every module. One use case is one service method and one
-     * transaction (principle 4.4); a write that loses a race is not taken back alone and continued, it ends the call with the
+     * transaction (principle 4.4); a change that loses a race is not taken back alone and continued, it ends the call with the
      * translated error and the whole transaction is rolled back.
      */
     public static ArchRule noHandMadeTransactionControl() {
@@ -323,8 +324,8 @@ public final class ArchitectureRules {
 
     /**
      * The same rule for another package (the negative control points it at a fixture package). Classes the compiler generates
-     * (synthetic, such as the switch map {@code X$1} of a {@code switch} over an enum, or anonymous) are not hand-written
-     * model types and are skipped; a hand-written plain class is still refused.
+     * (synthetic, such as the switch map {@code X$1} of a {@code switch} over an enum, or anonymous) are not handwritten
+     * model types and are skipped; a handwritten plain class is still refused.
      */
     public static ArchRule modelTypesAreRecordsEnumsOrInterfaces(String packageName) {
         return com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes().that()

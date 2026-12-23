@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -16,6 +17,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
@@ -42,6 +45,7 @@ import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.application.oauth.OAuthTokenService.TokenRequest;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.OwnerAuditRows;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
@@ -52,7 +56,7 @@ import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.domain.context.CallerScope;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.Channel;
@@ -62,12 +66,14 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.database.LockWaits;
 
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthApplicationFlowTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final String ISSUER = "https://mcp.example.test";
     private static final String RESOURCE_URI = "https://mcp.example.test/mcp";
+    private static final String LOCK_ORDER_REDIRECT = "https://client.example.test/lock-order";
     private static final TokenPolicy POLICY = new TokenPolicy(ISSUER, RESOURCE_URI, Duration.ofMinutes(15),
             Duration.ofDays(30));
 
@@ -76,6 +82,7 @@ class OAuthApplicationFlowTest {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(sha);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8396")
     @Test
     @DisplayName("OAUTH-APP-01: OAuth 2.1 full application flow: disk key bootstrap, DCR, consent with initial grants, handoff, PKCE S256 exchange, CallerScope whoami/save, refresh rotation, reuse detection, and revocation")
     void fullOAuthLifecycleAndReuseRevocation(Scenario s, @TempDir Path tempDir) throws Exception {
@@ -116,17 +123,17 @@ class OAuthApplicationFlowTest {
         ApprovalHandoff handoff = consent.approve(new ApproveCommand(
                 query,
                 oauthAuthor,
-                List.of(new ProjectGrantSelection(s.projectId(), List.of("issue", "task"))),
+                List.of(new ProjectGrantSelection(s.projectId(), List.of("issue_create", "task_create"))),
                 "Approved in test"), OWNER);
         assertThat(handoff.authorId().value()).isEqualTo(oauthAuthor);
         assertThat(handoff.issuedGrants()).isEqualTo(2);
 
         // Wrong owner cannot redeem handoff; matching owner redeems once
         assertThatThrownBy(() -> consent.completeHandoff(handoff.rawHandoff(), OwnerIdentity.of("passkey:intruder")))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("handoff", ValidationReason.OAUTH_HANDOFF_INVALID));
         CompletedRedirect completed = consent.completeHandoff(handoff.rawHandoff(), OWNER);
         assertThatThrownBy(() -> consent.completeHandoff(handoff.rawHandoff(), OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("handoff", ValidationReason.OAUTH_HANDOFF_INVALID));
 
         Map<String, String> callbackParams = OAuthFlows.queryParams(completed.locationUri());
         assertThat(callbackParams.get("state")).isEqualTo("state-xyz");
@@ -183,20 +190,16 @@ class OAuthApplicationFlowTest {
         assertThat(tokenService.authenticateAccessToken(tokens2.accessToken(), ISSUER, RESOURCE_URI)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8397")
     @Test
     @DisplayName("OAUTH-APP-02: confidential client Basic/Post auth, RFC 7009 revocation, owner audit lock order, and retention pruning")
     void confidentialClientRevocationLockOrderAndPruning(Scenario s, @TempDir Path tempDir) throws Exception {
-        OAuthKeyStore keyStore = s.bean(OAuthKeyStore.class);
-        OAuthKeyBootstrapService bootstrap = s.bean(OAuthKeyBootstrapService.class);
         OAuthAdminService admin = s.bean(OAuthAdminService.class);
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
         OAuthTokenService tokenService = s.bean(OAuthTokenService.class);
         OAuthPruner pruner = s.bean(OAuthPruner.class);
         TestClock clock = s.bean(TestClock.class);
-
-        List<LoadedKey> diskKeys = keyStore.prepareOnDisk(tempDir.resolve("oauth-keys-2"));
-        OAuthSigningKey activeKey = bootstrap.reconcileDatabase(diskKeys);
-        keyStore.selectActiveKey(activeKey.keyId());
+        OAuthFlows.installKey(s, tempDir.resolve("oauth-keys-2"));
 
         RegisteredClient confidential = admin.registerManualClient(
                 new ManualClientCommand("Confidential Remote App", List.of("https://client.example.test/cb"),
@@ -231,11 +234,11 @@ class OAuthApplicationFlowTest {
         assertThat(pruneRun.deletedCodes()).isGreaterThanOrEqualTo(1);
         assertThat(pruneRun.deletedFamilies()).isGreaterThanOrEqualTo(1);
 
-        // Owner revocations take Counter.OWNER_AUDIT first: while they wait for it they hold neither the row of the
+        // Owner revocations take Counter.OWNER_AUDIT first: while they wait for it, they hold neither the row of the
         // client nor that of a family, so a third connection can lock both without waiting
-        String client = OAuthFlows.publicClient(s, "https://client.example.test/lock-order");
-        String firstFamily = liveFamilyAfterExchange(s, client, "https://client.example.test/lock-order");
-        HeldTransaction<Integer> counterHold = holdOwnerAuditCounter(s);
+        String client = OAuthFlows.publicClient(s, LOCK_ORDER_REDIRECT);
+        String firstFamily = liveFamilyAfterExchange(s, client);
+        HeldTransaction<Integer> counterHold = OwnerAuditRows.holdCounter(s);
         int holder = counterHold.awaitHeld();
         var familyRevocation = Parallel.start(() -> admin.revokeTokenFamily(firstFamily, OWNER));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
@@ -246,8 +249,8 @@ class OAuthApplicationFlowTest {
         assertThat(tokenRepo(s).findFamily(firstFamily).orElseThrow().revocationReason())
                 .isEqualTo(OAuthRevocationReason.OWNER_REVOKED);
 
-        String secondFamily = liveFamilyAfterExchange(s, client, "https://client.example.test/lock-order");
-        counterHold = holdOwnerAuditCounter(s);
+        String secondFamily = liveFamilyAfterExchange(s, client);
+        counterHold = OwnerAuditRows.holdCounter(s);
         holder = counterHold.awaitHeld();
         var clientRevocation = Parallel.start(() -> admin.revokeClient(client, OWNER));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
@@ -265,25 +268,20 @@ class OAuthApplicationFlowTest {
         return s.bean(OAuthTokenRepository.class);
     }
 
-    private static HeldTransaction<Integer> holdOwnerAuditCounter(Scenario s) {
-        return HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
-                .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'OWNER_AUDIT'").update());
-    }
-
     /** Locks the row from a connection of its own with {@code NOWAIT}: fails at once if another transaction holds it. */
     private static int lockWithoutWaiting(Scenario s, String table, String key, String id) {
         return s.ctx().tx(() -> s.ctx().jdbc().sql("SELECT " + key + " FROM " + table + " WHERE " + key
                 + " = :id FOR UPDATE NOWAIT").param("id", id).query(String.class).list().size());
     }
 
-    private static String liveFamilyAfterExchange(Scenario s, String clientId, String redirect) {
-        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, redirect, null));
-        assertThat(OAuthFlows.exchange(s, clientId, code, redirect, OAuthFlows.VERIFIER, null))
+    private static String liveFamilyAfterExchange(Scenario s, String clientId) {
+        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, LOCK_ORDER_REDIRECT, null));
+        assertThat(OAuthFlows.exchange(s, clientId, code, LOCK_ORDER_REDIRECT, OAuthFlows.VERIFIER, null))
                 .isInstanceOf(TokenOutcome.Issued.class);
         return tokenRepo(s).findLiveFamilies(s.bean(TestClock.class).instant()).stream()
                 .filter(family -> family.clientId().equals(clientId))
                 .map(OAuthTokenFamily::familyId)
-                .reduce((a, b) -> { throw new AssertionError("more than one live family of " + clientId); })
+                .reduce((_, _) -> { throw new AssertionError("more than one live family of " + clientId); })
                 .orElseThrow();
     }
 }

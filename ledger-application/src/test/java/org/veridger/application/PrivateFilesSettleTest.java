@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -26,6 +28,7 @@ import org.veridger.domain.error.InfrastructureException;
  * file system is a POSIX one here (the folder of the test); a file system with ACLs only is settled by replacing the inherited
  * ACL, which is the case of {@code FileProtectionTest}.
  */
+@VeridgerKind("UNIT")
 class PrivateFilesSettleTest {
 
     private static final Set<PosixFilePermission> LOOSE = PosixFilePermissions.fromString("rw-rw-rw-");
@@ -42,6 +45,7 @@ class PrivateFilesSettleTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1104")
     @Test
     @DisplayName("REM-010: a newly created file that the file system left exposed is refused with ARTIFACT_STORAGE_UNSAFE, one made private is accepted")
     void anExposedNewFileIsRefusedAndAPrivateOneIsAccepted(@TempDir Path temp) throws IOException {
@@ -64,6 +68,7 @@ class PrivateFilesSettleTest {
         assertThat(Files.getPosixFilePermissions(normal)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1105")
     @Test
     @DisplayName("REM-010: the file that is opened to be written for the first time is settled as well: an exposed new one is refused and the channel is closed")
     void anExposedFileOpenedForTheFirstTimeIsRefused(@TempDir Path temp) throws IOException {
@@ -75,7 +80,11 @@ class PrivateFilesSettleTest {
                 "the umask of the process removes the group and other bits of a new file");
 
         Path exposed = temp.resolve("opened.bin");
-        assertThatThrownBy(() -> creatingWithLooseFiles().openReadWrite(exposed)).isInstanceOfSatisfying(
+        assertThatThrownBy(() -> {
+            try (var ignored = creatingWithLooseFiles().openReadWrite(exposed)) {
+                assertThat(ignored.isOpen()).isTrue();
+            }
+        }).isInstanceOfSatisfying(
                 InfrastructureException.class,
                 failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
 

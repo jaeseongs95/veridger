@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="presets" type="java.util.List<org.veridger.domain.model.GrantPreset>"*/-->
+<!--/*@thymesVar id="providedPresets" type="java.util.List<org.veridger.domain.rule.ProvidedPreset>"*/-->
+<body>
+
+<!-- Where a choice of permissions starts: the presets of the product and the saved ones. A preset only checks its permissions
+     (each can be changed after that), and the line below names the preset that the checked ones are exactly, or their number.
+     expiryTarget is the input that takes the default expiry of a saved preset, or null on a form without one; first is whether
+     the picker is the first thing of its dialog, which then opens with the focus on it. -->
+<div th:fragment="picker(expiryTarget, first)" class="preset-picker">
+  <!--/*@thymesVar id="first" type="java.lang.Boolean"*/-->
+  <!--/*@thymesVar id="expiryTarget" type="java.lang.String"*/-->
+  <p class="hint" th:text="#{grants.preset.help}">Start from a preset, then change single permissions.</p>
+  <div class="provided-presets" role="group" th:attr="aria-label=#{grants.preset.provided}">
+    <button th:each="provided, place : ${providedPresets}" type="button" class="secondary provided-preset"
+            th:with="name=${@labels.providedPreset(provided)}"
+            th:attr="data-scope-preset=${provided.token()},data-scope-preset-scopes=${provided.scopeTokensCsv()},data-scope-preset-name=${name},data-initial-focus=${first and place.first} ? 'true'">
+      <!--/*@thymesVar id="name" type="java.lang.String"*/-->
+      <span th:text="${name}">Author</span>
+      <span class="provided-preset-desc" th:text="${@labels.providedPresetDesc(provided)}">Does the work and reports it</span>
+    </button>
+  </div>
+  <div th:if="${!#lists.isEmpty(presets)}" class="custom-preset-strip">
+    <span class="custom-preset-label" th:text="#{grants.presets.customLabel}">Saved presets</span>
+    <button th:each="preset : ${presets}" type="button" class="secondary btn-sm custom-preset-btn"
+            th:data-sensitive="${preset.hasSensitiveScopes()} ? 'true'"
+            th:attr="data-custom-preset-scopes=${preset.scopeTokensCsv()},data-custom-preset-name=${preset.name()},data-custom-preset-expiry-days=${expiryTarget != null ? preset.defaultExpiryDays() : null},data-custom-preset-expiry-target=${expiryTarget},title=${preset.description()}">
+      <span th:text="${preset.name()}">Preset</span>
+      <span th:if="${expiryTarget != null and preset.defaultExpiryDays() != null}" class="custom-preset-expiry"
+            th:text="|(#{grants.presets.expiryShort(${preset.defaultExpiryDays()})})|">(+30d)</span>
+      <span th:if="${preset.hasSensitiveScopes()}" class="sr-only" th:text="#{grants.presets.sensitiveBadge}">Sensitive</span>
+    </button>
+  </div>
+  <p class="preset-choice">
+    <span th:text="#{grants.preset.current}">Chosen:</span>
+    <strong data-preset-choice role="status"
+            th:attr="data-none=#{grants.preset.nothing},data-custom-pattern=#{grants.preset.custom('{0}')}"></strong>
+  </p>
+</div>
+
+</body>
+</html>

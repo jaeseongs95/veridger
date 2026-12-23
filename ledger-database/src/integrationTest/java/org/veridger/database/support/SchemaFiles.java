@@ -2,6 +2,8 @@
 
 package org.veridger.database.support;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -15,11 +17,13 @@ import org.veridger.database.schema.LedgerSchemaGuardConfiguration;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
@@ -70,13 +74,30 @@ public final class SchemaFiles {
      * {@code dir} and without the UTC requirement of the server.
      */
     public static ConfigurableApplicationContext startGuard(DataSource pool, Clock clock, Path dir) {
+        String schema = JdbcClient.create(pool).sql("SELECT current_schema()").query(String.class).single();
         return new SpringApplicationBuilder(LedgerSchemaGuardConfiguration.class).web(WebApplicationType.NONE)
                 .properties("spring.main.banner-mode=off", "logging.level.root=WARN",
-                        "ledger.schema.location=" + dir.toUri(), "ledger.schema.require-utc=false")
+                        "ledger.schema.location=" + dir.toUri(),
+                        "ledger.schema.name=" + schema,
+                        "ledger.schema.require-utc=false")
                 .initializers(context -> {
                     context.getBeanFactory().registerSingleton("dataSource", pool);
                     context.getBeanFactory().registerSingleton("jdbcClient", JdbcClient.create(pool));
+                    context.getBeanFactory().registerSingleton("jdbcTemplate", new JdbcTemplate(pool));
                     context.getBeanFactory().registerSingleton("clock", clock);
                 }).run();
+    }
+
+    /**
+     * Upgrades {@code schema} from V54 to the latest version the way installations went: V55 and V56 each by itself (V56 is the
+     * last file of 17.0.2, the release that {@code UpgradePath} upgrades from), then every later file. The files of the steps are
+     * written below {@code dir}.
+     */
+    public static void upgradeFromV54(TestSchema schema, Path dir, Instant at) {
+        for (int version : new int[] {55, 56}) {
+            String files = shippedUpTo(dir.resolve("v" + version), version).toUri().toString();
+            assertThat(migrator(schema.dataSource(), schema.name(), files, at).migrate()).containsExactly(version);
+        }
+        migrator(schema.dataSource(), schema.name(), SchemaProperties.DEFAULT_LOCATION, at).migrate();
     }
 }

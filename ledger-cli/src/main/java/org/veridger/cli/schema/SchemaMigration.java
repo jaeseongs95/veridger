@@ -8,7 +8,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.veridger.application.admin.MilestoneNameRepairService;
 import org.veridger.application.admin.MilestoneOrderBackfill;
-import org.veridger.application.admin.TestCaseV17Backfill;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
@@ -61,7 +60,6 @@ public class SchemaMigration {
     private final ObjectProvider<PendingDriverAudit> pendingDriver;
     private final ObjectProvider<MilestoneNameRepairService> milestoneNames;
     private final ObjectProvider<MilestoneOrderBackfill> milestoneOrder;
-    private final ObjectProvider<TestCaseV17Backfill> testCasesV17;
     private final CliActor actor;
     private final LedgerRefusals refusals;
     private final CliOutput output;
@@ -69,14 +67,13 @@ public class SchemaMigration {
 
     SchemaMigration(ObjectProvider<SchemaMigrator> migrator, ObjectProvider<GrantApplier> grants,
             ObjectProvider<PendingDriverAudit> pendingDriver, ObjectProvider<MilestoneNameRepairService> milestoneNames,
-            ObjectProvider<MilestoneOrderBackfill> milestoneOrder, ObjectProvider<TestCaseV17Backfill> testCasesV17,
-            CliActor actor, LedgerRefusals refusals, CliOutput output, CliMessages messages) {
+            ObjectProvider<MilestoneOrderBackfill> milestoneOrder, CliActor actor, LedgerRefusals refusals,
+            CliOutput output, CliMessages messages) {
         this.migrator = migrator;
         this.grants = grants;
         this.pendingDriver = pendingDriver;
         this.milestoneNames = milestoneNames;
         this.milestoneOrder = milestoneOrder;
-        this.testCasesV17 = testCasesV17;
         this.actor = actor;
         this.refusals = refusals;
         this.output = output;
@@ -119,9 +116,12 @@ public class SchemaMigration {
             UtcSessionCheck.verifyJvmZone();
             applied = target.migrate();
         } catch (InfrastructureException failed) {
+            // nothing was changed in either case: the operator is told the release to upgrade to, or to finish with, first
             if (failed.code() == InfrastructureCode.SCHEMA_UPGRADE_PATH) {
-                // nothing was changed: the operator is told the release to upgrade to first, step by step
                 throw new FailureException(ErrorCode.UPGRADE_PATH_REFUSED, failed, failed.args().toArray(String[]::new));
+            }
+            if (failed.code() == InfrastructureCode.SCHEMA_UPGRADE_UNFINISHED) {
+                throw new FailureException(ErrorCode.UPGRADE_UNFINISHED, failed, failed.args().toArray(String[]::new));
             }
             throw new FailureException(ErrorCode.MIGRATION_FAILED, failed, failed.getMessage());
         } catch (DataAccessException failure) {
@@ -136,7 +136,6 @@ public class SchemaMigration {
         recordPendingDriver();
         repairMilestoneNames();
         numberMilestones();
-        renumberTestCasesV17();
     }
 
     /**
@@ -195,8 +194,8 @@ public class SchemaMigration {
 
     /**
      * The milestones that have no place in the order of their project yet (zero or below, left by the upgrade that gave
-     * milestones an order) are numbered 1..n per project in the order they were made, each project in a transaction of its
-     * own, and each numbered project is printed. A run that stopped part way is completed by the next one; a schema that has
+     * milestones an order) are numbered from 1 per project, in the order they were made. Each project is numbered in a
+     * transaction of its own and then printed. A run that stopped part way is completed by the next one; a schema that has
      * been through it changes nothing. Failures end the command as in {@link #repairMilestoneNames()}.
      */
     private void numberMilestones() {
@@ -205,31 +204,9 @@ public class SchemaMigration {
             return;
         }
         try {
-            for (MilestoneOrderBackfill.Numbered numbered : backfill.backfill()) {
-                output.info(messages.get("migrate.milestones-ordered", numbered.projectId(),
-                        String.valueOf(numbered.milestones()), String.valueOf(numbered.byRecord()),
-                        String.valueOf(numbered.byName())));
-            }
-        } catch (LedgerException refused) {
-            throw refusals.translate(refused, LedgerRefusals.Context.GENERIC);
-        } catch (DataAccessException | TransactionException failure) {
-            throw new FailureException(ErrorCode.DATABASE_FAILED, failure);
-        }
-    }
-
-    /**
-     * Stage 2 of the v17 test-case upgrade: renumbers pre-v17 6-digit test case ids to
-     * {@code <PROJECT_CODE>-TC-<KIND_CODE>-<NNNN>} one project transaction at a time. Idempotent; no-op on fresh or
-     * already-migrated databases.
-     */
-    private void renumberTestCasesV17() {
-        TestCaseV17Backfill backfill = testCasesV17.getIfAvailable();
-        if (backfill == null) {
-            return;
-        }
-        try {
-            backfill.backfill(done -> output.info(messages.get("migrate.test-cases-backfilled", done.projectId(),
-                    done.projectCode(), String.valueOf(done.cases()))));
+            backfill.backfill(numbered -> output.info(messages.get("migrate.milestones-ordered", numbered.projectId(),
+                    String.valueOf(numbered.milestones()), String.valueOf(numbered.byRecord()),
+                    String.valueOf(numbered.byName()))));
         } catch (LedgerException refused) {
             throw refusals.translate(refused, LedgerRefusals.Context.GENERIC);
         } catch (DataAccessException | TransactionException failure) {

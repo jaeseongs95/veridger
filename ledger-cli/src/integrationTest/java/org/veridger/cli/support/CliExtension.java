@@ -6,13 +6,14 @@ import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sql.DataSource;
 
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolver;
@@ -51,7 +52,8 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
 public final class CliExtension implements ParameterResolver {
 
     /** @param failure what {@code SpringApplication.run} threw, or null; @param context closed by the time the run returns */
-    public record Outcome(int exitCode, RuntimeException failure, ConfigurableApplicationContext context) {
+    public record Outcome(int exitCode, @Nullable RuntimeException failure,
+            @Nullable ConfigurableApplicationContext context) {
 
         /** The refusal in the failure chain, if the run was refused. */
         public Optional<CliException> refusal() {
@@ -74,20 +76,21 @@ public final class CliExtension implements ParameterResolver {
 
     public static final class Cli {
 
-        private final DataSource database;
-        private final String processUser;
+        private final @Nullable DataSource database;
+        private final @Nullable String processUser;
         private final List<String> extraArguments;
-        private final byte[] standardInput;
-        private final HostAccounts hostAccounts;
-        private final DataSource applicationAccount;
+        private final byte @Nullable [] standardInput;
+        private final @Nullable HostAccounts hostAccounts;
+        private final @Nullable DataSource applicationAccount;
         private final java.util.Map<String, String> environmentVariables;
 
         Cli() {
             this(null, null, List.of(), null, null, null, java.util.Map.of());
         }
 
-        private Cli(DataSource database, String processUser, List<String> extraArguments, byte[] standardInput,
-                HostAccounts hostAccounts, DataSource applicationAccount,
+        private Cli(@Nullable DataSource database, @Nullable String processUser, List<String> extraArguments,
+                byte @Nullable [] standardInput, @Nullable HostAccounts hostAccounts,
+                @Nullable DataSource applicationAccount,
                 java.util.Map<String, String> environmentVariables) {
             this.hostAccounts = hostAccounts;
             this.applicationAccount = applicationAccount;
@@ -156,12 +159,13 @@ public final class CliExtension implements ParameterResolver {
         }
 
         /** @param input null keeps the product Console input; @param output null keeps the product stream output */
-        public Outcome run(Path secretsDirectory, SecretInput input, CliOutput output, String... args) {
+        public Outcome run(Path secretsDirectory, @Nullable SecretInput input, @Nullable CliOutput output,
+                String... args) {
             List<String> all = new ArrayList<>(List.of(args));
             all.add("--ledger.secrets.directory=" + secretsDirectory);
             all.addAll(extraArguments);
             boolean stdinFlag = all.contains("--stdin");
-            AtomicReference<ConfigurableApplicationContext> started = new AtomicReference<>();
+            AtomicReference<@Nullable ConfigurableApplicationContext> started = new AtomicReference<>();
             ExitCodes exitCodes = new ExitCodes();
             SpringApplicationBuilder builder = new SpringApplicationBuilder(LedgerCliApplication.class)
                     .listeners(exitCodes)
@@ -200,7 +204,7 @@ public final class CliExtension implements ParameterResolver {
                         }
                         if (processUser != null) {
                             UserPrincipal principal = () -> processUser;
-                            generic.registerBean("testProcessUser", ProcessUser.class, () -> fileSystem -> principal,
+                            generic.registerBean("testProcessUser", ProcessUser.class, () -> _ -> principal,
                                     bd -> bd.setPrimary(true));
                         }
                         if (standardInput != null) {
@@ -220,7 +224,7 @@ public final class CliExtension implements ParameterResolver {
                                     && stdinFlag) {
                                 // the product reads the process's own standard input there; the test plays it with the stream
                                 sources.replace(OwnerAccountPropertySource.SOURCE_NAME, new OwnerAccountPropertySource(
-                                        (String) owner.getProperty("ledger.jdbc.username"), "",
+                                        Objects.requireNonNull((String) owner.getProperty("ledger.jdbc.username")), "",
                                         new StdinSecretInput(shared)));
                             }
                         }
@@ -262,12 +266,12 @@ public final class CliExtension implements ParameterResolver {
     }
 
     @Override
-    public boolean supportsParameter(@NonNull ParameterContext parameter, @NonNull ExtensionContext extension) {
+    public boolean supportsParameter(ParameterContext parameter, ExtensionContext extension) {
         return parameter.getParameter().getType() == Cli.class;
     }
 
     @Override
-    public Object resolveParameter(@NonNull ParameterContext parameter, @NonNull ExtensionContext extension) {
+    public Object resolveParameter(ParameterContext parameter, ExtensionContext extension) {
         return new Cli();
     }
 }

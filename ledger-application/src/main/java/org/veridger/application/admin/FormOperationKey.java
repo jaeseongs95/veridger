@@ -3,6 +3,7 @@
 package org.veridger.application.admin;
 
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.OperationKey;
 
@@ -21,7 +22,7 @@ public final class FormOperationKey {
      * follow too: a missing key is refused as {@link ValidationReason#REQUIRED} on {@value OperationKey#WIRE_NAME}, a blank
      * key or one longer than {@link OperationKey#MAX_LENGTH} characters as {@link ValidationReason#MUST_BE_CHARS_RANGE}.
      */
-    public static String required(String sent) {
+    public static String required(@Nullable String sent) {
         return OperationKey.parse(sent).value();
     }
 
@@ -29,7 +30,7 @@ public final class FormOperationKey {
      * The key a form shows: the key the form sent when it is one (a refused write does not consume its key, so sending the
      * form again is still one operation), otherwise a fresh key.
      */
-    public static String forForm(String sent) {
+    public static String forForm(@Nullable String sent) {
         return OperationKey.find(sent).map(OperationKey::value).orElseGet(FormOperationKey::fresh);
     }
 

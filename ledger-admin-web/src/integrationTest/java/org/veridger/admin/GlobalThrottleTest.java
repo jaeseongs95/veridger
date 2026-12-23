@@ -31,16 +31,19 @@ import org.veridger.testing.database.TestDriverRegistration;
 import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-070 (audit2 N1; changed by LGN-005, LGN-006): a flood of wrong tokens, from many clients or from one, slows the checks
  * down and never keeps the owner out, and no client is locked;
  * the budget of the global throttle is counted and decided in one atomic step, so checks that arrive together cannot
- * overshoot it. The budget is 8 checks per window and a check beyond it waits 400 ms. The delay is recorded, not slept
+ * overshoot it. The budget is 8 checks per window and a check beyond it waits 0.4 seconds. The delay is recorded, not slept
  * ({@link RecordingLoginDelay}): which checks were delayed is what the throttle decided, not what a clock measured, so a slow
  * machine can neither make a quick check look delayed nor hide an overshoot. Every test starts a new window (the test clock
  * moves the ticker of the application).
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, properties = {AdminTestSettings.TOKEN_PROPERTY,
     AdminTestSettings.AGENT_TOKEN_PROPERTY, "ledger.admin.lockout.global-max-failures=8",
@@ -106,6 +109,7 @@ class GlobalThrottleTest {
         return statuses;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7682")
     @RepeatedTest(2)
     @DisplayName("ADM-070 / WCL-01: 64 wrong tokens from 64 addresses at the same moment: all are answered 401 (never 429), and exactly the budget of 8 is not delayed while the other 56 are given the delay (the count and the decision are one atomic step)")
     void adm070_concurrentChecksCannotOvershootTheBudget(org.junit.jupiter.api.RepetitionInfo repetition) throws Exception {
@@ -120,6 +124,7 @@ class GlobalThrottleTest {
                 .hasSize(THREADS - BUDGET).containsOnly(DELAY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7683")
     @Test
     @DisplayName("ADM-070 / WCL-02 (changed by LGN-005): after a flood of wrong tokens from 12 clients (more than the budget of 8), the owner's right token from another client logs in (200, given the delay), and a client that kept going is answered 401 each time, never 429, and its right token is 200")
     void adm070_theOwnerStillLogsInAfterTheFlood() throws Exception {
@@ -140,6 +145,7 @@ class GlobalThrottleTest {
         assertThat(attempt("10.202.0.1", AdminTestSettings.TOKEN)).as("its right token still logs in").isEqualTo(200);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7684")
     @Test
     @DisplayName("LGN-006 / WCL-03: 64 wrong tokens of ONE address at the same moment: all are 401 (never 429), and exactly 56 are given the delay (the address plays no part)")
     void lgn006_oneAddressIsNotLocked() throws Exception {
@@ -152,6 +158,7 @@ class GlobalThrottleTest {
                 .containsOnly(DELAY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7685")
     @Test
     @DisplayName("REM-006: virtual threads are enabled so blocking LoginDelay.await does not tie up platform threads")
     void rem006_virtualThreadsEnabled() {

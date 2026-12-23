@@ -29,8 +29,8 @@ sealed interface Intake {
      *
      * @param arguments arbitrary JSON of the model, kept as a Jackson tree so that it is given back unchanged except
      *                  for the reserved key; {@code null} if the host event has none
-     * @param host      the host session or conversation id: a {@link HostId}, or {@link HostIdentity.Invalid} if the
-     *                  event had none of the allowed form
+     * @param host      the host session or conversation id that the call is signed for: a {@link HostId}, or
+     *                  {@link HostIdentity.Invalid} if the event had none of the allowed form
      * @param tool      the write tool the host tool name stands for; the attestation is issued for its canonical name
      *                  {@code ledger_<operation>} or {@code artifact-<operation>}
      * @param server    the MCP server the host tool name stands for: the audience of the attestation, whose key is

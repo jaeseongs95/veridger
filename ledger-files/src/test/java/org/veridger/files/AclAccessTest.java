@@ -18,41 +18,44 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.files.InMemoryFileSystem.Node;
 import org.veridger.testing.files.InMemoryFileSystem;
 
 /** The ACL of a folder of a host: set, read first and put back when a run fails; the owner is never changed. */
+@VeridgerKind("UNIT")
 class AclAccessTest {
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.InMemoryViewsTest.aclAccess()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2299")
     @DisplayName("the ACL is set, read back, and put back only when it changed; the owner stays; a file system without ACLs is refused")
     void setReadRestore() throws IOException {
-        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
-        Path folder = files.path("C:/folder");
-        Node node = files.add(folder, true);
-        List<AclEntry> original = new FileProtection.Acl(OWNER).entries(true);
-        InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
-        Path plain = posix.path("/plain");
-        posix.add(plain, false);
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
+                InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
+            Path folder = files.path("C:/folder");
+            Node node = files.add(folder, true);
+            List<AclEntry> original = new FileProtection.Acl(OWNER).entries(true);
+            Path plain = posix.path("/plain");
+            posix.add(plain, false);
 
-        AclAccess.set(folder, original);
-        List<AclEntry> saved = AclAccess.read(folder);
-        AclAccess.set(folder, new FileProtection.Acl(OTHER).entries(true));
-        AclAccess.restore(folder, saved);
-        int changes = node.aclChanges;
-        AclAccess.restore(folder, saved);
+            AclAccess.set(folder, original);
+            List<AclEntry> saved = AclAccess.read(folder);
+            AclAccess.set(folder, new FileProtection.Acl(OTHER).entries(true));
+            AclAccess.restore(folder, saved);
+            int changes = node.aclChanges;
+            AclAccess.restore(folder, saved);
 
-        assertThat(saved).isEqualTo(original);
-        assertThat(node.acl).isEqualTo(original);
-        assertThat(changes).isEqualTo(3);
-        assertThat(node.aclChanges).as("an ACL that is as it was is not set again").isEqualTo(changes);
-        assertThat(node.ownerChanges).isZero();
-        assertThatThrownBy(() -> AclAccess.read(plain)).isInstanceOf(IOException.class).hasMessageContaining("no ACLs");
+            assertThat(saved).isEqualTo(original);
+            assertThat(node.acl).isEqualTo(original);
+            assertThat(changes).isEqualTo(3);
+            assertThat(node.aclChanges).as("an ACL that is as it was is not set again").isEqualTo(changes);
+            assertThat(node.ownerChanges).isZero();
+            assertThatThrownBy(() -> AclAccess.read(plain)).isInstanceOf(IOException.class).hasMessageContaining("no ACLs");
+        }
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.HostAccessTest.aclSetReadRestore(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2349")
     @DisplayName("on an ACL host set gives the folder the owner-only ACL, read finds it, restore puts the first ACL back, twice over")
     void onAnAclHost(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "ACLs exist on a file system with ACLs only");
@@ -70,7 +73,7 @@ class AclAccessTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.HostAccessTest.aclReadWithoutAclsIsRefused(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2348")
     @DisplayName("on a host without ACLs reading the ACL of a folder is an IOException that says so, not a null view")
     void onAHostWithoutAcls(@TempDir Path temp) {
         Assumptions.assumeTrue(FilesFixtures.hostKind() != FileKind.ACL, "this host has ACLs");

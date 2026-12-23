@@ -47,15 +47,19 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
 
 /** Error-recovery and race-branch regression tests for {@link OwnerOnlyFiles}. */
+@VeridgerKind("UNIT")
 class OwnerOnlyFilesErrorTest {
 
     @TempDir
     Path root;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2404")
     @Test
     @DisplayName("Concurrent regular file creation during createDirectories rethrows FileAlreadyExistsException")
     void createDirectoriesRethrowsWhenConcurrentRaceCreatesRegularFile() {
@@ -70,6 +74,7 @@ class OwnerOnlyFilesErrorTest {
         assertThat(realTarget).isRegularFile();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2400")
     @Test
     @DisplayName("Concurrent directory creation during createDirectories succeeds without error")
     void createDirectoriesSucceedsWhenConcurrentRaceCreatesDirectory() throws IOException {
@@ -83,6 +88,7 @@ class OwnerOnlyFilesErrorTest {
         assertThat(realTarget).isDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2401")
     @Test
     @DisplayName("Concurrent file creation during createIfMissing is absorbed cleanly")
     void createIfMissingAbsorbsConcurrentFileAlreadyExists() throws IOException {
@@ -96,6 +102,7 @@ class OwnerOnlyFilesErrorTest {
         assertThat(realTarget).isRegularFile();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2402")
     @Test
     @DisplayName("writeNew deletes partial file when write fails and records suppressed exception if cleanup delete also fails")
     void writeNewCleansUpOnWriteFailureAndRecordsSuppressedDeleteFailure() {
@@ -128,6 +135,7 @@ class OwnerOnlyFilesErrorTest {
                                 .hasMessageContaining("simulated delete failure")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2403")
     @Test
     @DisplayName("openLockFile closes and deletes the created channel when protection verification fails, recording suppressed close and delete failures")
     void openLockFileClosesAndDeletesWhenSettleFails() throws IOException {

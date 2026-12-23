@@ -19,12 +19,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Verifies the unified button-triggered modal dialog CRUD and per-screen search UI across Projects ({@code /projects}),
  * Grants ({@code /grants}), and Common Codes ({@code /codes}), including HTML 4xx modal auto-reopen recovery and zero
  * mutating forms outside native {@code <dialog>} elements.
  */
+@VeridgerKind("INT")
 @AdminTest
 class ModalCrudUxTest {
 
@@ -43,6 +46,7 @@ class ModalCrudUxTest {
         return html.replaceAll("(?s)<dialog\\b[^>]*>.*?</dialog>", "");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7768")
     @Test
     @DisplayName("MUX-01: /projects renders search UI and moves project creation into a native <dialog> that auto-reopens on HTML 4xx")
     void mux01_projectsSearchAndModal() throws Exception {
@@ -73,6 +77,7 @@ class ModalCrudUxTest {
                 .contains("value=\"bad id\"", "value=\"Keep Title\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7769")
     @Test
     @DisplayName("MUX-02: /codes renders search+filter toolbar and moves add/edit/deactivate/reactivate into native <dialog> modals")
     void mux02_codesSearchAndModals() throws Exception {
@@ -105,6 +110,7 @@ class ModalCrudUxTest {
                 .contains("value=\"bad code\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7770")
     @Test
     @DisplayName("MUX-03: /grants renders search UI and moves all grant/edit/revoke forms into native <dialog> modals with auto-reopen on HTML 4xx")
     void mux03_grantsSearchAndModals() throws Exception {
@@ -113,7 +119,7 @@ class ModalCrudUxTest {
         Browser browser = Browser.signedIn(mvc);
 
         browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
-                project.project(), "scopes", "issue", "scopes", "task"), browser.csrfOf("/grants")))
+                project.project(), "scopes", "issue_create", "scopes", "task_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
         String enHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
@@ -141,7 +147,7 @@ class ModalCrudUxTest {
         // HTML 4xx on grant submission auto-reopens modal-add-project with preserved author
         String badSession = "agent:mux-err-" + SEQUENCE.incrementAndGet();
         String errHtml = browser.perform(browser.form("/grants/author",
-                Form.of("alias", "Test session", "author", badSession, "project", "no-such-proj-mux", "scopes", "issue"),
+                Form.of("alias", "Test session", "author", badSession, "project", "no-such-proj-mux", "scopes", "issue_create"),
                 browser.csrfOf("/grants")))
                 .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
         assertThat(errHtml)

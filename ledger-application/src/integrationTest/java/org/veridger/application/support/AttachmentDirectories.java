@@ -6,7 +6,6 @@ import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.Map;
 import org.veridger.application.attachment.AttachmentKeys;
-import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.PrivateFiles;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;

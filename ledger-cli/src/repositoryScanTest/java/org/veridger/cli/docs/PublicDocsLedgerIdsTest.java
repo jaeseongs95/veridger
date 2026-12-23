@@ -23,6 +23,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The public documents name nothing of the internal records of the work: every Markdown file below {@code docs/} (including
@@ -49,6 +51,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * plain words. The one Markdown name that the documents may give without a file is the release body that the release procedure
  * writes ({@code RELEASE_NOTES.md}).
  */
+@VeridgerKind("UNIT")
 class PublicDocsLedgerIdsTest {
 
     /** A Markdown file that a documented command writes; it is not kept in the repository. */
@@ -196,6 +199,7 @@ class PublicDocsLedgerIdsTest {
         return found;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6169")
     @ParameterizedTest(name = "{0} names no id, label or plan file of the internal records")
     @MethodSource("documents")
     void noPublicDocumentNamesAnInternalRecord(String document) {
@@ -203,6 +207,7 @@ class PublicDocsLedgerIdsTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6170")
     @Test
     @DisplayName("The documents read include every Markdown file below docs/, every root public Markdown file, and every client README")
     void theDocumentsAreEveryPublicMarkdownFile() {
@@ -214,6 +219,7 @@ class PublicDocsLedgerIdsTest {
                 "clients/claude/README.md", "clients/claude/README.ko.md").hasSizeGreaterThan(75);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6171")
     @Test
     @DisplayName("The check finds every form of internal id, deprecated test id, and audit label while keeping product notations")
     void theCheckFindsEveryFormAndNothingElse() {
@@ -237,6 +243,7 @@ class PublicDocsLedgerIdsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6172")
     @Test
     @DisplayName("No cell is left out: a row id of the ledger form, a later cell, and a line of prose are read alike")
     void noCellIsLeftOut() {
@@ -248,6 +255,7 @@ class PublicDocsLedgerIdsTest {
         assertThat(disclosures("text\n| row-2 | x |\nmore I-0217", names)).containsExactly("3: I-0217");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6173")
     @Test
     @DisplayName("A numbered item of an unpublished plan, decision list, review or principles document is found; the same words without a number are not")
     void aNumberedItemOfAnInternalDocumentIsFound() {
@@ -267,6 +275,7 @@ class PublicDocsLedgerIdsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6174")
     @Test
     @DisplayName("A Markdown name that no file of the repository has is an internal plan; a name of a file of the repository is not")
     void aMarkdownNameWithoutAFileIsAnInternalPlan() {

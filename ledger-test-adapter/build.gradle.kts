@@ -1,4 +1,4 @@
-// File-only JUnit 5 / JUnit Platform test client adapter: writes Veridger test manifest v2 (NDJSON) and result files
+// File-only JUnit 5 / JUnit Platform test client adapter: writes Veridger test manifest v3 (NDJSON) and result files
 // with zero network calls and zero runtime dependencies outside the user's test classpath.
 // It is built for Java 25, as every module of the repository is.
 plugins {
@@ -22,6 +22,11 @@ dependencies {
         suite(testFixtures(project(":ledger-files")))
     }
     repositoryScanTestImplementation(libs.archunit)
+    // src/processTest starts JVMs of its own whose JUnit Platform launcher finds the listener through the service loader, and
+    // runs the Maven wrappers on outputs that are links.
+    processTestImplementation("org.junit.platform:junit-platform-launcher")
+    processTestImplementation(project(":ledger-test-platform"))
+    processTestImplementation(testFixtures(project(":ledger-attestation")))
     // The contract vectors that every producer of a manifest shares are read as JSON.
     testImplementation("tools.jackson.core:jackson-databind")
 }
@@ -42,8 +47,7 @@ tasks.test {
     useJUnitPlatform {
         excludeTags("veridger-fixture")
     }
-    // The repository root holds the kind map (veridger-test-kinds.txt) that a producer reads at the project root; the tests
-    // that resolve the sources of this module use it as the project root.
+    // The tests that resolve the sources of this module use the repository root as the project root.
     systemProperty("veridger.repo.root", rootProject.layout.projectDirectory.asFile.absolutePath)
 }
 
@@ -55,18 +59,83 @@ tasks.named<Test>("repositoryScanTest") {
     }).withPropertyName("adapterTrees").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
+// A real Maven for src/processTest: its distribution, and an offline Maven repository with the plugins of the profiles of
+// adapters/maven and all they need. Both are configurations of their own that no classpath extends, and the verification metadata
+// holds the checksum of every file. One configuration holds one version of a module, so each further version goes to the next one.
+val mavenDistribution = configurations.register("mavenDistribution") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies.addProvider(mavenDistribution.name, libs.maven.distribution.map { "$it:bin@zip" })
+val mavenRepositoryModules = listOf(libs.maven.surefire.plugin, libs.maven.surefire.junit.platform, libs.maven.exec.plugin)
+    .map { it.get().toString() } +
+    providers.fileContents(layout.projectDirectory.file("maven-test-repository.txt")).asText.get().lines()
+        .filter { it.isNotBlank() && !it.startsWith("#") }
+// file name -> its path in the layout of a Maven repository
+val mavenRepositoryPaths = mutableMapOf<String, String>()
+val mavenRepositoryConfigurations = mavenRepositoryModules.groupBy { it.substringBeforeLast(":") }.values
+    .flatMap { versions -> versions.withIndex() }.groupBy({ it.index }, { it.value }).map { (index, modules) ->
+        configurations.create("mavenRepository$index") {
+            isCanBeConsumed = false
+            isTransitive = false
+            for (module in modules) {
+                val coordinates = module.removeSuffix("@pom")
+                val (group, artifact, version) = coordinates.split(":")
+                for (type in if (coordinates == module) listOf("jar", "pom") else listOf("pom")) {
+                    dependencies.add(project.dependencies.create("$coordinates@$type"))
+                    val file = "$artifact-$version.$type"
+                    check(mavenRepositoryPaths.put(file, "${group.replace('.', '/')}/$artifact/$version/$file") == null) {
+                        "two files of the Maven repository are named $file"
+                    }
+                }
+            }
+        }
+    }
+val unpackMaven = tasks.register<Sync>("unpackMaven") {
+    description = "Unpacks the Maven distribution that the process tests run."
+    from(mavenDistribution.map { it.incoming.files.elements.map { zips -> zips.map { zip -> zipTree(zip) } } })
+    into(layout.buildDirectory.dir("maven/distribution"))
+}
+val layOutMavenRepository = tasks.register<Sync>("layOutMavenRepository") {
+    description = "Lays out the offline Maven repository of the process tests."
+    val paths = mavenRepositoryPaths.toMap()
+    inputs.property("paths", paths)
+    from(mavenRepositoryConfigurations)
+    into(layout.buildDirectory.dir("maven/repository"))
+    eachFile { path = paths.getValue(name) }
+}
+
 // src/processTest runs the Gradle scripts of the adapter (adapters/gradle) in a real Gradle build of a fixture project: a child
-// process of the Gradle installation of this build, offline, with the packaged adapter and the JUnit jars of the test JVM. The
-// scripts under test are inputs.
+// process of the Gradle installation of this build, offline, with the packaged adapter and the JUnit jars of the test JVM. It
+// also runs the Maven wrappers (adapters/maven) with a stand-in for Maven, and the wrappers and the profiles with a real Maven,
+// offline as well. The scripts under test are inputs.
+// The tests wait for the builds that they start, each in a temporary folder of its own with a Gradle user home of its own. One
+// class holds most of that time, so its tests run at the same time (it says so itself), beside the other classes: three threads
+// of one test JVM take them from one queue. Each build is up to three JVMs, so more threads would crowd a small machine.
 tasks.named<Test>("processTest") {
+    maxParallelForks = 1
+    systemProperty("junit.jupiter.execution.parallel.enabled", "true")
+    systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread")
+    systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent")
+    systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
+    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", "3")
+    useJUnitPlatform {
+        excludeTags("veridger-fixture")
+    }
     val adapterJar = tasks.jar.flatMap { it.archiveFile }
     inputs.file(adapterJar).withPropertyName("adapterJar").withPathSensitivity(PathSensitivity.NONE)
     inputs.files(rootProject.layout.projectDirectory.dir("adapters/gradle")).withPropertyName("gradleScripts")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(rootProject.layout.projectDirectory.dir("adapters/maven")).withPropertyName("mavenWrappers")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(unpackMaven).withPropertyName("mavenDistribution").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(layOutMavenRepository).withPropertyName("mavenRepository").withPathSensitivity(PathSensitivity.RELATIVE)
+    val mavenHome = layout.buildDirectory.dir("maven/distribution/apache-maven-${libs.versions.maven.get()}").get().asFile.absolutePath
+    val mavenRepository = layout.buildDirectory.dir("maven/repository").get().asFile.absolutePath
     val gradleHome = gradle.gradleHomeDir!!.absolutePath
     val repositoryRoot = rootProject.layout.projectDirectory.asFile.absolutePath
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf("-Dveridger.adapter.jar=" + adapterJar.get().asFile.absolutePath, "-Dveridger.gradle.home=$gradleHome",
-            "-Dveridger.repo.root=$repositoryRoot")
+            "-Dveridger.maven.home=$mavenHome", "-Dveridger.maven.repository=$mavenRepository", "-Dveridger.repo.root=$repositoryRoot")
     })
 }

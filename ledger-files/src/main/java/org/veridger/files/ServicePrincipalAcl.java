@@ -72,10 +72,13 @@ public final class ServicePrincipalAcl {
         return List.copyOf(acl);
     }
 
-    /** Whether {@code entry} grants {@code service} at most folder-read permissions. */
-    public static boolean isServiceRead(AclEntry entry, UserPrincipal service) {
+    /**
+     * Whether {@code entry} grants {@code service} at most the read that {@link #ownerAndService} gives it: {@link #READ_FOLDER} on
+     * a folder, {@link #READ_FILE} on a file.
+     */
+    public static boolean isServiceRead(AclEntry entry, UserPrincipal service, boolean directory) {
         return entry.type() == AclEntryType.ALLOW && Objects.equals(entry.principal(), service)
-                && READ_FOLDER.containsAll(entry.permissions());
+                && (directory ? READ_FOLDER : READ_FILE).containsAll(entry.permissions());
     }
 
     /**

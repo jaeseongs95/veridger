@@ -3,21 +3,25 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentFlow.DownloadMetadata;
 import org.veridger.application.attachment.AttachmentFlow.TicketedRead;
+import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.UploadCommands.Begun;
 import org.veridger.application.attachment.UploadCommands.Finished;
 import org.veridger.application.attachment.UploadCommands.Page;
-import org.veridger.application.attachment.UploadCommands.Received;
 import org.veridger.application.attachment.UploadCommands.Status;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
@@ -31,10 +35,11 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.AuthorId;
 
 /**
- * the checks that the attachment tools made themselves (a missing sequence, the two ids of a status
- * call, the default file of a download, the order of the checks of a read with a ticket) are made by {@link AttachmentFlow},
- * so a tool calls it once (ARC-021).
+ * {@link AttachmentFlow} makes the checks that the attachment tools made themselves, so a tool calls it once (ARC-021): a
+ * missing sequence, the two ids of a status call, the default file of a download, the order of the checks of a read with a
+ * ticket.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class AttachmentToolInputsTest {
 
@@ -42,6 +47,7 @@ class AttachmentToolInputsTest {
         return Base64.getEncoder().encodeToString(bytes);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8079")
     @Test
     @DisplayName("a chunk from the fields of a call needs its sequence (REQUIRED at sequence, before the upload is looked at) and is received as the chunk record is")
     void chunkNeedsItsSequence(Scenario s) {
@@ -55,14 +61,12 @@ class AttachmentToolInputsTest {
 
         assertThat(Expect.firstIssue(missing).path()).isEqualTo("sequence");
         assertThat(Expect.firstIssue(missing).reason()).isEqualTo(ValidationReason.REQUIRED);
-        Received received = flow.chunk(actor, uploadId, 0L, base64(body), Uploads.sha(body));
-        assertThat(received.sequence()).isZero();
-        assertThat(received.received()).isEqualTo(300L);
-        assertThat(flow.chunk(actor, uploadId, 0L, base64(body), Uploads.sha(body))).isEqualTo(received);
-        Expect.fails(() -> flow.chunk(actor, uploadId, 1L, base64(body), "bad-sha"),
-                ValidationCode.VALIDATION_FAILED);
+        Uploads.assertReceivedOnce(() -> flow.chunk(actor, uploadId, 0L, base64(body), Uploads.sha(body)), 300L);
+        Expect.refused(() -> flow.chunk(actor, uploadId, 1L, base64(body), "bad-sha"), "chunkSha256",
+                ValidationReason.MUST_BE_LOWER_CASE_HEX, "64");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8080")
     @Test
     @DisplayName("a status call names exactly one of uploadId and attachmentId: none, both, or an empty one beside a named one are refused at uploadId; one of them answers")
     void statusNamesExactlyOneId(Scenario s) {
@@ -73,7 +77,7 @@ class AttachmentToolInputsTest {
         String uploadId = begun.files().getFirst().uploadId();
         String attachmentId = begun.attachmentId();
 
-        for (String[] ids : new String[][] {{null, null}, {uploadId, attachmentId}, {"", attachmentId},
+        for (@Nullable String[] ids : new @Nullable String[][] {{null, null}, {uploadId, attachmentId}, {"", attachmentId},
                 {uploadId, ""}, {null, ""}, {"", null}}) {
             LedgerException refused = Expect.failure(() -> flow.status(actor, ids[0], ids[1]),
                     ValidationCode.VALIDATION_FAILED);
@@ -89,6 +93,7 @@ class AttachmentToolInputsTest {
         assertThat(attachment.attachmentId()).isEqualTo(attachmentId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8081")
     @Test
     @DisplayName("a download request without seq is for the first file (0) and answers what the request for seq 0 answers; seq 1 is the second file; a file that is not there is not found")
     void aMissingSeqIsTheFirstFile(Scenario s) {
@@ -117,6 +122,7 @@ class AttachmentToolInputsTest {
         Expect.fails(() -> flow.requestDownload(actor, attachmentId, 5), LookupCode.ARTIFACT_NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8082")
     @Test
     @DisplayName("a read with a ticket checks offsetBytes first (the ticket is not asked), then asks the ticket (its failure is the failure of the call), then reads as the claims say; a missing maxBytes is a whole chunk")
     void aReadWithATicketChecksInOrder(Scenario s) {
@@ -141,7 +147,7 @@ class AttachmentToolInputsTest {
         LedgerException notLive = Expect.failure(() -> flow.readWithTicket(0L, null, () -> {
             throw ValidationException.invalid("downloadTicket", ValidationReason.MUST_MATCH, "a live download ticket");
         }), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(notLive).path()).isEqualTo("downloadTicket");
+        assertThat(notLive).satisfies(refusal("downloadTicket", ValidationReason.MUST_MATCH, "a live download ticket"));
 
         Page whole = flow.readWithTicket(0L, null, ticket);
         assertThat(asked.get()).isEqualTo(1);
@@ -154,8 +160,9 @@ class AttachmentToolInputsTest {
         assertThat(part.offsetBytes()).isEqualTo(100L);
         assertThat(part).isEqualTo(flow.read(AuthorId.of(actor), attachmentId, 0, 100L, 50));
 
-        Expect.fails(() -> flow.readWithTicket(-1L, 10, ticket), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> flow.readWithTicket(0L, 0, ticket), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> flow.readWithTicket(-1L, 10, ticket), "offsetBytes", ValidationReason.MUST_NOT_BE_NEGATIVE);
+        Expect.refused(() -> flow.readWithTicket(0L, 0, ticket), "maxBytes", ValidationReason.OUT_OF_RANGE, "1",
+                String.valueOf(AttachmentProperties.CHUNK_BYTES));
         Expect.fails(() -> flow.readWithTicket(0L, 10, () -> new TicketedRead(other, attachmentId, 0)),
                 LookupCode.ARTIFACT_NOT_FOUND);
         Expect.fails(() -> flow.readWithTicket(0L, 10, () -> new TicketedRead(actor, attachmentId, 1)),

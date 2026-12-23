@@ -17,9 +17,9 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Streams a single authorized original to the local attachment client. A refusal of the application (an attachment that is
- * not there or not readable for the author of the ticket is not found, a grant that is gone is forbidden) is answered by
- * {@link org.veridger.mcp.security.McpHttpExceptionAdvice} before any byte is written, as on every HTTP endpoint of the server.
+ * Streams a single authorized original to the local attachment client. An attachment that is not there or not readable for
+ * the author of the ticket is not found, and a grant that is gone is forbidden. As on every HTTP endpoint of the server,
+ * {@link org.veridger.mcp.security.McpHttpExceptionAdvice} answers such a refusal, before any byte is written.
  */
 @RestController
 @ConditionalOnAttachments

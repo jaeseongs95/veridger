@@ -27,11 +27,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Real loopback and filesystem tests for {@link ResidentRuntime}, {@link ResidentClient}, {@link ClientCommand}, and
  * {@link HookClient}.
  */
+@VeridgerKind("INT")
 class ResidentClientAndRuntimeTest {
 
     private @Nullable HttpServer server;
@@ -45,6 +48,7 @@ class ResidentClientAndRuntimeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9510")
     @Test
     @DisplayName("HCL-RT-01 ResidentRuntime installs resident jar once per build and prunes stale builds")
     void residentRuntimeInstallAndPrune(@TempDir Path home) throws IOException {
@@ -72,6 +76,7 @@ class ResidentClientAndRuntimeTest {
         assertThat(installedB).isRegularFile();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9511")
     @Test
     @DisplayName("HCL-RC-01 / WCL-10 ResidentClient round-trips /call and /stop, maps 401/500/malformed/connect/timeout errors; the timeout is the one of a program that never answers, and the calls that are answered wait as long as a host call allows")
     void residentClientLoopbackAndFailurePaths() throws IOException, ResidentException {
@@ -246,6 +251,7 @@ class ResidentClientAndRuntimeTest {
                 .hasCauseInstanceOf(Wire.LimitExceededException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9512")
     @Test
     @DisplayName("HCL-CC-01 ClientCommand & HookClient forward stdout/stderr/exit, handle start and stop, and report closed stdout or unavailable resident")
     void clientCommandAndHookClientEndToEnd(@TempDir Path dir) throws IOException {

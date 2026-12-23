@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -21,10 +22,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.UploadCommands.Begin;
 import org.veridger.application.attachment.UploadCommands.BeginFile;
 import org.veridger.application.attachment.UploadCommands.Begun;
@@ -55,6 +59,8 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Attachment;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.model.AttachmentStorage;
@@ -71,6 +77,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Branch and boundary tests for {@link UploadService} covering validation, quotas, replay conflicts,
  * chunk races, completion fallbacks, capability paths, and deliverable-origin reader authorization.
  */
+@VeridgerKind("UNIT")
 class UploadServiceBranchTest {
 
     private static final Instant NOW = Instant.parse("2026-11-05T12:00:00Z");
@@ -88,7 +95,6 @@ class UploadServiceBranchTest {
     private AttachmentStorageRepository storages;
     private HistoryQueryRepository history;
     private LedgerJson json;
-    private AttachmentProperties properties;
     private StorageKeys storageKeys;
     private Clock clock;
     private UploadService service;
@@ -102,8 +108,8 @@ class UploadServiceBranchTest {
         storages = mock(AttachmentStorageRepository.class);
         history = mock(HistoryQueryRepository.class);
         json = new LedgerJson(JsonMapper.builder().build());
-        properties = propertiesWith("key-active", DataSize.ofKilobytes(100), DataSize.ofKilobytes(200),
-                DataSize.ofKilobytes(300), 2);
+        AttachmentProperties properties = propertiesWith("key-active", DataSize.ofKilobytes(100),
+                DataSize.ofKilobytes(200), DataSize.ofKilobytes(300));
         storageKeys = new StorageKeys(new SecureRandom());
         clock = Clock.fixed(NOW, ZoneOffset.UTC);
         service = new UploadService(gate, uploads, attachments, files, storages, history, json, properties,
@@ -117,21 +123,22 @@ class UploadServiceBranchTest {
         when(uploads.quotaCounters()).thenReturn(new QuotaCounters(0L, 0L));
     }
 
-    private static AttachmentProperties propertiesWith(String activeKeyId, DataSize maxFile, DataSize stagingBudget,
-            DataSize attachmentBudget, int maxOpen) {
+    private static AttachmentProperties propertiesWith(@Nullable String activeKeyId, DataSize maxFile,
+            DataSize stagingBudget, DataSize attachmentBudget) {
         return new AttachmentProperties(Path.of("/tmp/att-branch"), Path.of("/tmp/key-branch"), activeKeyId,
-                maxFile, stagingBudget, attachmentBudget, maxOpen, DataSize.ofBytes(0), Duration.ofMinutes(10),
+                maxFile, stagingBudget, attachmentBudget, 2, DataSize.ofBytes(0), Duration.ofMinutes(10),
                 Duration.ofHours(24), Duration.ofMinutes(1));
     }
 
-    private static UploadStaging staging(String uploadId, String attachmentId, int seq, AuthorId owner,
-            long declaredSize, long receivedBytes, long storedBytes, long nextSeq, Sha256 lastSha,
+    private static UploadStaging staging(String uploadId, String attachmentId, int seq,
+            long declaredSize, long receivedBytes, long storedBytes, long nextSeq, @Nullable Sha256 lastSha,
             UploadState state, Instant expiresAt) {
-        return new UploadStaging(uploadId, attachmentId, seq, owner, "op-1", "doc.txt", "text/plain",
+        return new UploadStaging(uploadId, attachmentId, seq, OWNER, "op-1", "doc.txt", "text/plain",
                 declaredSize, SHA_A, receivedBytes, storedBytes, nextSeq, lastSha, STORAGE_KEY, "key-active",
                 state, expiresAt, NOW, NOW, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0490")
     @Test
     @DisplayName("planBegin validates null fields, long names, delete characters, null purpose, and quotas")
     void planBeginValidationAndQuotaBoundaries() {
@@ -141,7 +148,9 @@ class UploadServiceBranchTest {
         assertThatThrownBy(() -> service.planBegin(OWNER.value(), new Begin(null, null, null)))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
                     assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
-                    assertThat(e.issues()).hasSize(2);
+                    assertThat(e.issues()).containsExactly(
+                            new ValidationIssue("operationKey", ValidationReason.REQUIRED, List.of()),
+                            new ValidationIssue("files", ValidationReason.REQUIRED, List.of()));
                 });
 
         // Null fileName, over-length fileName, DEL character in fileName, null mediaType, over-length mediaType
@@ -194,15 +203,16 @@ class UploadServiceBranchTest {
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_LIMIT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0491")
     @Test
     @DisplayName("begin rejects missing active key id and detects seq or sha256 replay conflicts")
     void beginActiveKeyAndReplayConflicts() {
         BeginFile file = new BeginFile("doc.txt", "text/plain", 5L, SHA_A.hex());
 
         // Missing or blank active key id throws IllegalStateException
-        for (String badKey : new String[] {null, "   "}) {
+        for (@Nullable String badKey : new @Nullable String[] {null, "   "}) {
             AttachmentProperties noKeyProps = propertiesWith(badKey, DataSize.ofKilobytes(100), DataSize.ofKilobytes(200),
-                    DataSize.ofKilobytes(300), 2);
+                    DataSize.ofKilobytes(300));
             UploadService noKeyService = new UploadService(gate, uploads, attachments, files, storages, history, json,
                     noKeyProps, storageKeys, clock);
             when(uploads.findByOwnerAndOperationKey(OWNER.value(), "op-nokey")).thenReturn(List.of());
@@ -214,14 +224,14 @@ class UploadServiceBranchTest {
         // Replay inside begin() when lockQuotaGate observes existing rows
         String attId = UUID.randomUUID().toString();
         String upId = UUID.randomUUID().toString();
-        UploadStaging existing = staging(upId, attId, 0, OWNER, 5L, 0L, 0L, 0L, null, UploadState.STAGING, FUTURE);
+        UploadStaging existing = staging(upId, attId, 0, 5L, 0L, 0L, 0L, null, UploadState.STAGING, FUTURE);
         when(uploads.findByOwnerAndOperationKey(OWNER.value(), "op-replay")).thenReturn(List.of(existing));
         Begun replayed = service.begin(OWNER.value(), new Begin("op-replay", List.of(file), "evidence"));
         assertThat(replayed.attachmentId()).isEqualTo(attId);
         assertThat(replayed.files()).singleElement().satisfies(f -> assertThat(f.uploadId()).isEqualTo(upId));
 
         // Wrong seq in existing row -> ARTIFACT_OPERATION_CONFLICT
-        UploadStaging wrongSeq = staging(upId, attId, 1, OWNER, 5L, 0L, 0L, 0L, null, UploadState.STAGING, FUTURE);
+        UploadStaging wrongSeq = staging(upId, attId, 1, 5L, 0L, 0L, 0L, null, UploadState.STAGING, FUTURE);
         when(uploads.findByOwnerAndOperationKey(OWNER.value(), "op-bad-seq")).thenReturn(List.of(wrongSeq));
         assertThatThrownBy(() -> service.planBegin(OWNER.value(), new Begin("op-bad-seq", List.of(file), "evidence")))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -243,6 +253,7 @@ class UploadServiceBranchTest {
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_OPERATION_CONFLICT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0489")
     @Test
     @DisplayName("planChunk and recordChunk cover capability path, expiry, duplicate retries, and concurrent races")
     void planAndRecordChunkBranches() {
@@ -251,32 +262,31 @@ class UploadServiceBranchTest {
 
         // chunkBytes > CHUNK_BYTES -> VALIDATION_FAILED
         assertThatThrownBy(() -> service.planChunk(OWNER.value(), upId, 0L, AttachmentProperties.CHUNK_BYTES + 1, SHA_A))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("data", ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES)));
 
-        // Null uploadId -> ARTIFACT_NOT_FOUND with empty arg
-        assertThatThrownBy(() -> service.planChunk(OWNER.value(), null, 0L, 5, SHA_A))
+        // Empty uploadId (what the transfer gives for a missing one) -> ARTIFACT_NOT_FOUND with empty arg
+        assertThatThrownBy(() -> service.planChunk(OWNER.value(), "", 0L, 5, SHA_A))
                 .isInstanceOfSatisfying(LookupException.class, e -> {
                     assertThat(e.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND);
                     assertThat(e.args()).containsExactly("");
                 });
 
         // Completed upload -> ARTIFACT_CHUNK_CONFLICT
-        UploadStaging completed = staging(upId, attId, 0, OWNER, 10L, 10L, 42L, 1L, SHA_A, UploadState.COMPLETED, FUTURE);
+        UploadStaging completed = staging(upId, attId, 0, 10L, 10L, 42L, 1L, SHA_A, UploadState.COMPLETED, FUTURE);
         when(uploads.findById(upId)).thenReturn(Optional.of(completed));
         assertThatThrownBy(() -> service.planChunk(OWNER.value(), upId, 1L, 5, SHA_A))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
 
         // Expired upload (expiresAt == now) -> ARTIFACT_EXPIRED
-        UploadStaging expired = staging(upId, attId, 0, OWNER, 10L, 0L, 0L, 0L, null, UploadState.STAGING, NOW);
+        UploadStaging expired = staging(upId, attId, 0, 10L, 0L, 0L, 0L, null, UploadState.STAGING, NOW);
         when(uploads.findById(upId)).thenReturn(Optional.of(expired));
         assertThatThrownBy(() -> service.planChunk(OWNER.value(), upId, 0L, 5, SHA_A))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_EXPIRED));
 
         // Retry previous sequence with different sha256 -> ARTIFACT_CHUNK_CONFLICT
-        UploadStaging seq1 = staging(upId, attId, 0, OWNER, 10L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, FUTURE);
+        UploadStaging seq1 = staging(upId, attId, 0, 10L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, FUTURE);
         when(uploads.findById(upId)).thenReturn(Optional.of(seq1));
         assertThatThrownBy(() -> service.planChunk(OWNER.value(), upId, 0L, 5, SHA_B))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -293,7 +303,7 @@ class UploadServiceBranchTest {
         assertThat(status.uploadId()).isEqualTo(upId);
 
         // recordChunk happy path
-        UploadStaging seq0 = staging(upId, attId, 0, OWNER, 10L, 0L, 0L, 0L, null, UploadState.STAGING, FUTURE);
+        UploadStaging seq0 = staging(upId, attId, 0, 10L, 0L, 0L, 0L, null, UploadState.STAGING, FUTURE);
         when(uploads.advance(eq(upId), eq(0L), eq(37L), eq(5L), eq(SHA_A), any(), eq(NOW))).thenReturn(true);
         Received recorded = service.recordChunk(null, seq0, 37L, 5, SHA_A);
         assertThat(recorded).isEqualTo(new Received(0L, 5L));
@@ -306,7 +316,7 @@ class UploadServiceBranchTest {
         assertThat(concurrentSame).isEqualTo(new Received(0L, 5L));
 
         // advance returns false, concurrent chunk had different sha256 -> ARTIFACT_CHUNK_CONFLICT
-        UploadStaging seq1DiffSha = staging(upId, attId, 0, OWNER, 10L, 5L, 37L, 1L, SHA_B, UploadState.STAGING, FUTURE);
+        UploadStaging seq1DiffSha = staging(upId, attId, 0, 10L, 5L, 37L, 1L, SHA_B, UploadState.STAGING, FUTURE);
         when(uploads.findById(upId)).thenReturn(Optional.of(seq1DiffSha));
         assertThatThrownBy(() -> service.recordChunk(OWNER.value(), seq0, 37L, 5, SHA_A))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -325,6 +335,7 @@ class UploadServiceBranchTest {
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0488")
     @Test
     @DisplayName("planFinish and completeUpload cover empty rows, ownership checks, corrupt sequences, and race fallbacks")
     void planFinishAndCompleteUploadBranches() {
@@ -350,29 +361,29 @@ class UploadServiceBranchTest {
         assertThat(doneFromAttachment).isInstanceOf(FinishPlan.Done.class);
 
         // planFinish when staging rows exist: wrong owner, already COMPLETED, wrong seq, expired, mixed state
-        UploadStaging row0 = staging(upId, attId, 0, OWNER, 5L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, FUTURE);
+        UploadStaging row0 = staging(upId, attId, 0, 5L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, FUTURE);
         when(uploads.findByAttachmentId(attId)).thenReturn(List.of(row0));
         assertThatThrownBy(() -> service.planFinish(OTHER.value(), attId))
                 .isInstanceOfSatisfying(LookupException.class,
                         e -> assertThat(e.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
 
-        UploadStaging doneRow = staging(upId, attId, 0, OWNER, 5L, 5L, 37L, 1L, SHA_A, UploadState.COMPLETED, FUTURE);
+        UploadStaging doneRow = staging(upId, attId, 0, 5L, 5L, 37L, 1L, SHA_A, UploadState.COMPLETED, FUTURE);
         when(uploads.findByAttachmentId(attId)).thenReturn(List.of(doneRow));
         assertThat(service.planFinish(OWNER.value(), attId)).isInstanceOf(FinishPlan.Done.class);
 
-        UploadStaging badSeq = staging(upId, attId, 2, OWNER, 5L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, FUTURE);
+        UploadStaging badSeq = staging(upId, attId, 2, 5L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, FUTURE);
         when(uploads.findByAttachmentId(attId)).thenReturn(List.of(badSeq));
         assertThatThrownBy(() -> service.planFinish(OWNER.value(), attId))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_EXPIRED));
 
-        UploadStaging expiredRow = staging(upId, attId, 0, OWNER, 5L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, NOW);
+        UploadStaging expiredRow = staging(upId, attId, 0, 5L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, NOW);
         when(uploads.findByAttachmentId(attId)).thenReturn(List.of(expiredRow));
         assertThatThrownBy(() -> service.planFinish(OWNER.value(), attId))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_EXPIRED));
 
-        UploadStaging secondCompleted = staging(UUID.randomUUID().toString(), attId, 1, OWNER, 5L, 5L, 37L, 1L,
+        UploadStaging secondCompleted = staging(UUID.randomUUID().toString(), attId, 1, 5L, 5L, 37L, 1L,
                 SHA_A, UploadState.COMPLETED, FUTURE);
         when(uploads.findByAttachmentId(attId)).thenReturn(List.of(row0, secondCompleted));
         assertThatThrownBy(() -> service.planFinish(OWNER.value(), attId))
@@ -418,6 +429,7 @@ class UploadServiceBranchTest {
                         e -> assertThat(e.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0487")
     @Test
     @DisplayName("linkedInProjects resolves deliverable beforeData snapshots, changes maps, and missing file views")
     void readerAuthorizationAndFileViewBranches() {
@@ -463,17 +475,16 @@ class UploadServiceBranchTest {
         FileView viaSnapshot = service.fileView(OTHER.value(), attId, 0);
         assertThat(viaSnapshot.attachment().id()).isEqualTo(attId);
 
-        // Deliverable origin with beforeData snapshot having unknown target entity and another with null targetId
+        // Deliverable origin with beforeData snapshot having unknown target entity and another without a target id
         String unknownTarget = json.write(new Snapshot.DeliverableRow(2L, "UNKNOWN_KIND", "X-1", "code_change",
                 "ref-2", "loc", "sum", null, null, null, attId, OWNER.value(), NOW, "DIRECT")).text();
-        String nullTargetId = json.write(new Snapshot.DeliverableRow(3L, "issue", null, "code_change",
-                "ref-3", "loc", "sum", null, null, null, attId, OWNER.value(), NOW, "DIRECT")).text();
+        String noTargetId = json.write(Map.of("target_entity", "issue", "attachment_id", attId)).text();
         // Origin with null beforeData and incomplete changes map (missing target_id)
         String partialChanges = json.write(new ChangeSet(Map.of("target_entity", new Change(null, "spec")))).text();
         String emptyChanges = json.write(new ChangeSet(Map.of())).text();
         when(history.deliverableAttachmentOrigins(attId)).thenReturn(List.of(
                 new DeliverableAttachmentOrigin("{}", unknownTarget),
-                new DeliverableAttachmentOrigin("{}", nullTargetId),
+                new DeliverableAttachmentOrigin("{}", noTargetId),
                 new DeliverableAttachmentOrigin(emptyChanges, null),
                 new DeliverableAttachmentOrigin(partialChanges, null)));
         assertThatThrownBy(() -> service.fileView(OTHER.value(), attId, 0))
@@ -492,12 +503,12 @@ class UploadServiceBranchTest {
 
         // Missing file row or missing storage row -> ARTIFACT_NOT_FOUND
         when(files.at(attId, 2)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.readFileView(attId, 2))
+        assertThatThrownBy(() -> service.downloadView(OTHER, attId, 2))
                 .isInstanceOfSatisfying(LookupException.class,
                         e -> assertThat(e.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
 
         when(storages.current(attId, 0)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.readFileView(attId, 0))
+        assertThatThrownBy(() -> service.downloadView(OTHER, attId, 0))
                 .isInstanceOfSatisfying(LookupException.class,
                         e -> assertThat(e.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
     }

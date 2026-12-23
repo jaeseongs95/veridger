@@ -10,10 +10,14 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.DetailService.CaseView;
 import org.veridger.application.read.DetailService.CriterionDetail;
@@ -28,6 +32,8 @@ import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.MergeFixture;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestRuns;
+import org.veridger.application.tests.SpecCases;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.LinkCommand;
@@ -53,10 +59,11 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 
 /**
- * the details of several ids are read by kind, one statement for each kind of row, and the result is
- * the one that the detail of each id alone gives (input order, repeated ids, the id that is not found, the last change
- * that skips imports, the cases of a merge chain in their order).
+ * The details of several ids are read by kind, one statement for each kind of row. The result is the one that the detail of
+ * each id alone gives: input order, repeated ids, the id that is not found, the last change that skips imports, the cases of
+ * a merge chain in their order.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class DetailBatchTest {
 
@@ -71,7 +78,7 @@ class DetailBatchTest {
                 new LinkCommand(Scenario.uuid(), kind, a, b, Scenario.REASON, null));
     }
 
-    private static void observe(Scenario s, String issue, String observation, String observedAt) {
+    private static void observe(Scenario s, String issue, String observation, @Nullable String observedAt) {
         s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), issue,
                 observation, Scenario.REASON, null, null, observedAt));
     }
@@ -81,12 +88,13 @@ class DetailBatchTest {
                 s.projectId(), name, Scenario.REASON, true, null, items, null)));
     }
 
-    private static SaveResult childSpec(Scenario s, String title, String parent) {
-        var fields = s.specFields(title);
+    private static SaveResult childSpec(Scenario s, String parent) {
+        var fields = s.specFields("sp2");
         fields.put("parent_id", parent);
         return s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, fields));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8215")
     @Test
     @DisplayName("the details of three issues, two specs, two tasks and two criteria in one call give each id its own links, relations, deliverables, cases, versions and children, as the detail of the id alone does")
     void everyIdGetsItsOwnRows(Scenario s) {
@@ -96,7 +104,7 @@ class DetailBatchTest {
         SaveResult t1 = s.newTask("t1");
         SaveResult t2 = s.newTask("t2");
         SaveResult sp1 = s.newSpec("sp1");
-        SaveResult sp2 = childSpec(s, "sp2", sp1.id());
+        SaveResult sp2 = childSpec(s, sp1.id());
         SaveResult c1 = s.newCriterion("1", "m", "c1");
         SaveResult c2 = s.newCriterion("2", "m", "c2");
         link(s, "issue_task", i1.id(), t1.id());
@@ -222,6 +230,7 @@ class DetailBatchTest {
         assertThat(k2).isEqualTo(service.criterion(c2.id()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8216")
     @Test
     @DisplayName("a repeated id repeats its detail, no ids of a kind give an empty list, and the first id that is not found is refused whatever kind the other ids are")
     void repeatedAndMissingIds(Scenario s) {
@@ -262,6 +271,7 @@ class DetailBatchTest {
         Expect.fails(() -> service.issue(s.issueId(97)), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8217")
     @Test
     @DisplayName("the newest five changes of each id are read by the id, and the last change skips the imports (a read of its own only when the newest five are all imports)")
     void recentChangesOfSeveralIds(Scenario s) {
@@ -283,20 +293,23 @@ class DetailBatchTest {
                 .details(items(s, many.id(), imports.id(), oneImport.id()));
 
         IssueDetail dMany = details.issues().getFirst();
-        List<Long> newestFive = s.history(HistoryEntity.ISSUE, many.id()).stream().map(HistoryEntry::id)
-                .sorted(Comparator.reverseOrder()).limit(5).toList();
+        List<Long> allIds = new ArrayList<>();
+        for (HistoryEntry entry : s.history(HistoryEntity.ISSUE, many.id())) {
+            allIds.add(Objects.requireNonNull(entry.id()));
+        }
+        List<Long> newestFive = allIds.stream().sorted(Comparator.reverseOrder()).limit(5).toList();
         assertThat(dMany.recentChanges()).extracting(DetailService.ChangeSummary::id).containsExactlyElementsOf(newestFive);
-        assertThat(dMany.lastChange().op()).isEqualTo("EDIT");
+        assertThat(Objects.requireNonNull(dMany.lastChange()).op()).isEqualTo("EDIT");
         IssueDetail dImports = details.issues().get(1);
         assertThat(dImports.recentChanges()).extracting(DetailService.ChangeSummary::id)
                 .containsExactlyElementsOf(importIds.reversed());
         assertThat(dImports.recentChanges()).extracting(DetailService.ChangeSummary::op).containsOnly("IMPORT");
-        assertThat(dImports.lastChange().op()).isEqualTo("CREATE");
+        assertThat(Objects.requireNonNull(dImports.lastChange()).op()).isEqualTo("CREATE");
         IssueDetail dOne = details.issues().get(2);
         assertThat(dOne.recentChanges()).extracting(DetailService.ChangeSummary::op).containsExactly("IMPORT",
                 "CREATE");
         assertThat(dOne.recentChanges().getFirst().id()).isEqualTo(singleImport);
-        assertThat(dOne.lastChange().op()).isEqualTo("CREATE");
+        assertThat(Objects.requireNonNull(dOne.lastChange()).op()).isEqualTo("CREATE");
     }
 
     private static long importRow(Scenario s, String issue, String key, int minute) {
@@ -337,6 +350,7 @@ class DetailBatchTest {
         return s.ctx().spy().statements().size();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8218")
     @Test
     @DisplayName("the statements of the details are one set for each kind plus one history digest for each issue, spec and criterion (4 ids, or 20 ids)")
     void statementsDoNotFollowTheIds(Scenario s) {
@@ -350,18 +364,41 @@ class DetailBatchTest {
         // What is counted (no merge, no import, one project, every kind present, linked as featured() does):
         //   issues    11: rows, deliverables, tasks, relations, specs, criteria, task summaries, merge chain (1 level),
         //                 cases, attachments of the cases, milestones
-        //   specs      8: rows, deliverables, transitions, children, tasks, issues, criteria, milestones
+        //   specs      9: rows, deliverables, transitions, children, tasks, issues, criteria, milestones, test cases
         //   tasks      7: rows, deliverables, transitions, issues, specs, criteria, milestones
         //   criteria   5: rows, links, first creation, the archived 12.x links to other versions, the current names of
         //                 their milestones and of the milestones of those links (a criterion keeps only the milestone id)
         // plus one read of the newest five history rows for each issue, spec and criterion (a task has no digest; the
         // read is by id because one read for all the ids reads their whole history).
-        int perKind = 11 + 8 + 7 + 5;
+        int perKind = 11 + 9 + 7 + 5;
         int digestsPerSet = 3;
         assertThat(forFour).as("statements for 4 ids").isEqualTo(perKind + digestsPerSet);
         assertThat(forTwenty).as("statements for 20 ids").isEqualTo(perKind + 5 * digestsPerSet);
     }
 
+    @Test
+    @DisplayName("the test cases of several specifications are read together: each more specification adds its history digest only, and each keeps its own cases")
+    void theCasesOfSpecificationsAreReadTogether(Scenario s) {
+        TestRuns.enable(s, "15.1.0");
+        List<String> specIds = new ArrayList<>();
+        List<String> caseIds = new ArrayList<>();
+        for (int n = 1; n <= 5; n++) {
+            specIds.add(s.newSpec("spec " + n).id());
+            caseIds.add(TestRuns.newCase(s, "a::case " + n, "15.1.0").id());
+            link(s, "test_case_spec", caseIds.getLast(), specIds.getLast());
+        }
+        link(s, "test_case_spec", caseIds.getFirst(), specIds.getLast());
+
+        int forOne = statementsOfDetails(s, specIds.subList(0, 1));
+        assertThat(statementsOfDetails(s, specIds)).isEqualTo(forOne + 4);
+
+        List<SpecDetail> details = s.bean(DetailService.class).details(s.bean(GetService.class).get(specIds).items()).specs();
+        assertThat(details.get(1).testCases()).extracting(SpecCases.SpecCase::caseId).containsExactly(caseIds.get(1));
+        assertThat(details.getLast().testCases()).extracting(SpecCases.SpecCase::caseId)
+                .containsExactly(caseIds.getFirst(), caseIds.getLast());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8219")
     @Test
     @DisplayName("the versions of items of two projects in one call are read for each project, and each item gets the versions that hold it")
     void versionsOfTwoProjects(Scenario s) {
@@ -408,24 +445,31 @@ class DetailBatchTest {
         return cases.stream().map(c -> c.source() + ":" + c.issue()).toList();
     }
 
+    /** The cases of the root of {@link #chain}: those of its own chain in the order of their instants. */
+    private static void assertCasesOfTheRoot(List<CaseView> cases, List<String> ids) {
+        String a = ids.get(0);
+        String b = ids.get(1);
+        String c = ids.get(2);
+        String d = ids.get(3);
+        assertThat(order(cases)).containsExactly("case:" + b, "case:" + c, "case:" + a, "merged_symptom:" + b,
+                "merged_symptom:" + c, "merged_symptom:" + d, "case:" + d);
+        assertThat(cases).filteredOn(v -> "case".equals(v.source())).extracting(CaseView::observation)
+                .containsExactly("x b1", "x c1", "x a1", "x d1");
+        assertThat(cases).filteredOn(v -> "merged_symptom".equals(v.source())).extracting(CaseView::caseId)
+                .containsOnlyNulls();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8220")
     @Test
     @DisplayName("the cases of an issue and of the issues merged into it, down a chain of depth three, are in the order of the observed instant, the case id and the issue, and a merged symptom has its own place")
     void casesOfAMergeChain(Scenario s) {
         List<String> ids = chain(s, "x");
-        String a = ids.get(0);
         String b = ids.get(1);
         String c = ids.get(2);
         String d = ids.get(3);
         DetailService service = s.bean(DetailService.class);
 
-        List<CaseView> ofA = service.issue(a).cases();
-
-        assertThat(order(ofA)).containsExactly("case:" + b, "case:" + c, "case:" + a, "merged_symptom:" + b,
-                "merged_symptom:" + c, "merged_symptom:" + d, "case:" + d);
-        assertThat(ofA).filteredOn(v -> "case".equals(v.source())).extracting(CaseView::observation)
-                .containsExactly("x b1", "x c1", "x a1", "x d1");
-        assertThat(ofA).filteredOn(v -> "merged_symptom".equals(v.source())).extracting(CaseView::caseId)
-                .containsOnlyNulls();
+        assertCasesOfTheRoot(service.issue(ids.getFirst()).cases(), ids);
         assertThat(order(service.issue(b).cases())).containsExactly("case:" + b, "case:" + c,
                 "merged_symptom:" + c, "merged_symptom:" + d, "case:" + d);
         assertThat(service.issue(d).cases()).extracting(CaseView::observation).containsExactly("x d1");
@@ -449,6 +493,7 @@ class DetailBatchTest {
         return s.ctx().spy().statements().size();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8221")
     @Test
     @DisplayName("the number of statements of the cases does not follow the number of issues merged into the issue (one source, or six)")
     void statementsDoNotFollowTheSources(Scenario s) {
@@ -462,6 +507,7 @@ class DetailBatchTest {
         assertThat(forSix).as("statements with 6 merged issues, against %s with 1", forOne).isEqualTo(forOne);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8222")
     @Test
     @DisplayName("the root of a chain and the issue merged into it asked in one call: each has the cases of its own chain, in the order of the detail of the id alone")
     void casesOfChainsAskedTogether(Scenario s) {
@@ -474,12 +520,7 @@ class DetailBatchTest {
         Details details = s.bean(DetailService.class).details(items(s, a, b));
 
         List<CaseView> ofA = details.issues().getFirst().cases();
-        assertThat(order(ofA)).containsExactly("case:" + b, "case:" + c, "case:" + a, "merged_symptom:" + b,
-                "merged_symptom:" + c, "merged_symptom:" + d, "case:" + d);
-        assertThat(ofA).filteredOn(v -> "case".equals(v.source())).extracting(CaseView::observation)
-                .containsExactly("x b1", "x c1", "x a1", "x d1");
-        assertThat(ofA).filteredOn(v -> "merged_symptom".equals(v.source())).extracting(CaseView::caseId)
-                .containsOnlyNulls();
+        assertCasesOfTheRoot(ofA, ids);
         List<CaseView> ofB = details.issues().get(1).cases();
         assertThat(order(ofB)).containsExactly("case:" + b, "case:" + c, "merged_symptom:" + c,
                 "merged_symptom:" + d, "case:" + d);
@@ -489,6 +530,7 @@ class DetailBatchTest {
                 .containsExactly("x d1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8223")
     @Test
     @DisplayName("the cases of several chains in one call, each chain with its own cases only")
     void severalChainsInOneCall(Scenario s) {
@@ -506,6 +548,7 @@ class DetailBatchTest {
         assertThat(details.issues().get(1).cases()).hasSize(7);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8224")
     @Test
     @DisplayName("the merge chains of several roots are read together: three chains of the same depth need the statements of one chain plus one history digest for each added root")
     void chainsAreFollowedTogether(Scenario s) {

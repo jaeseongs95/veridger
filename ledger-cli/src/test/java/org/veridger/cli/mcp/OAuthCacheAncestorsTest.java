@@ -15,12 +15,16 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccounts;
 
 /** The decisions about the directories above the OAuth cache on an ACL file system, over plain values (no file system, no OS). */
+@VeridgerKind("UNIT")
 class OAuthCacheAncestorsTest {
 
     private static final WellKnownAccounts ACCOUNTS = account -> switch (account) {
@@ -38,6 +42,7 @@ class OAuthCacheAncestorsTest {
     private static final UserPrincipal OTHER = principal("PC\\other");
     private static final UserPrincipal USERS = principal("BUILTIN\\Users");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6358")
     @Test
     @DisplayName("CLI-OAUTH-02 a home owned by the system or the administrators is as trusted as one owned by the account; one owned by another ordinary account is not")
     void ownersOfAnAncestor() throws IOException {
@@ -48,31 +53,34 @@ class OAuthCacheAncestorsTest {
         assertThat(OAuthCacheAncestors.trusted(USERS, CURRENT, ACCOUNTS)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6359")
     @Test
     @DisplayName("CLI-OAUTH-02 the usual ACL of a home (full control for the system, the administrators and the account, all inherited) lets nobody else change it")
     void usualHomeAcl() throws IOException {
-        List<AclEntry> acl = List.of(allow(SYSTEM, EnumSet.allOf(AclEntryPermission.class), true),
-                allow(ADMINISTRATORS, EnumSet.allOf(AclEntryPermission.class), true),
-                allow(CURRENT, EnumSet.allOf(AclEntryPermission.class), true));
+        List<AclEntry> acl = List.of(allow(SYSTEM, EnumSet.allOf(AclEntryPermission.class)),
+                allow(ADMINISTRATORS, EnumSet.allOf(AclEntryPermission.class)),
+                allow(CURRENT, EnumSet.allOf(AclEntryPermission.class)));
 
         assertThat(OAuthCacheAncestors.controllingPrincipal(acl, CURRENT, ACCOUNTS)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6360")
     @Test
     @DisplayName("CLI-OAUTH-02 another account that may only read (list, traverse, read attributes) does not control an ancestor, whatever else the ACL holds")
     void readersAreHarmless() throws IOException {
-        List<AclEntry> acl = List.of(allow(SYSTEM, EnumSet.allOf(AclEntryPermission.class), true),
-                allow(OTHER, ServicePrincipalAcl.READ_FOLDER, true), allow(USERS, ServicePrincipalAcl.READ_FILE, true));
+        List<AclEntry> acl = List.of(allow(SYSTEM, EnumSet.allOf(AclEntryPermission.class)),
+                allow(OTHER, ServicePrincipalAcl.READ_FOLDER), allow(USERS, ServicePrincipalAcl.READ_FILE));
 
         assertThat(OAuthCacheAncestors.controllingPrincipal(acl, CURRENT, ACCOUNTS)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6361")
     @Test
     @DisplayName("CLI-OAUTH-02 another account that may add files or folders, append, delete, delete a child, change the ACL or take ownership controls an ancestor")
     void everyControlRightIsRefused() throws IOException {
         for (AclEntryPermission right : OAuthCacheAncestors.CONTROL) {
-            List<AclEntry> acl = List.of(allow(CURRENT, EnumSet.allOf(AclEntryPermission.class), true),
-                    allow(OTHER, EnumSet.of(AclEntryPermission.READ_DATA, right), true));
+            List<AclEntry> acl = List.of(allow(CURRENT, EnumSet.allOf(AclEntryPermission.class)),
+                    allow(OTHER, EnumSet.of(AclEntryPermission.READ_DATA, right)));
 
             assertThat(OAuthCacheAncestors.controllingPrincipal(acl, CURRENT, ACCOUNTS)).as("%s", right)
                     .contains(OTHER);
@@ -82,6 +90,7 @@ class OAuthCacheAncestorsTest {
                 AclEntryPermission.WRITE_ACL, AclEntryPermission.WRITE_OWNER);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6362")
     @Test
     @DisplayName("CLI-OAUTH-02 an entry that only applies to what is inherited below, and a DENY entry, grant nothing on the ancestor itself")
     void inheritOnlyAndDenyEntriesAreIgnored() throws IOException {
@@ -94,6 +103,7 @@ class OAuthCacheAncestorsTest {
         assertThat(OAuthCacheAncestors.controllingPrincipal(List.of(inheritOnly, deny), CURRENT, ACCOUNTS)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6363")
     @Test
     @DisplayName("CLI-OAUTH-02 a link, a junction or another reparse point, and a file are not a plain directory")
     void onlyARealDirectoryIsPlain() {
@@ -103,13 +113,11 @@ class OAuthCacheAncestorsTest {
         assertThat(OAuthCacheAncestors.plainDirectory(attributes(false, false, false))).isFalse();
     }
 
-    private static AclEntry allow(UserPrincipal who, Set<AclEntryPermission> permissions, boolean inherited) {
-        AclEntry.Builder builder = AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(who)
-                .setPermissions(permissions);
-        if (inherited) {
-            builder.setFlags(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT);
-        }
-        return builder.build();
+    private static AclEntry allow(UserPrincipal who, Set<AclEntryPermission> permissions) {
+        return AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(who)
+                .setPermissions(permissions)
+                .setFlags(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT)
+                .build();
     }
 
     private static UserPrincipal principal(String name) {
@@ -179,7 +187,7 @@ class OAuthCacheAncestorsTest {
             }
 
             @Override
-            public Object fileKey() {
+            public @Nullable Object fileKey() {
                 return null;
             }
         };

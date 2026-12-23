@@ -3,6 +3,7 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -18,7 +19,6 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
-import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.sql.Connection;
@@ -37,6 +37,7 @@ import java.util.jar.JarOutputStream;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -58,9 +59,7 @@ import org.veridger.database.fake.BaseFakeDriver;
 import org.veridger.database.fake.FakeDriverA;
 import org.veridger.database.fake.FakeDriverB;
 import org.veridger.database.fake.NoDefaultConstructorDriver;
-import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
-import org.veridger.database.schema.SchemaVerifier;
 import org.veridger.database.support.Databases;
 import org.veridger.testing.database.PostgresDriver;
 import org.veridger.testing.database.TestDatabaseSettings;
@@ -78,11 +77,13 @@ import org.springframework.boot.context.properties.source.ConfigurationProperty;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.NestedExceptionUtils;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
-/** DRV-002 .. DRV-009, DRV-011, DRV-012, DRV-017 .. DRV-019, DRV-021, DRV-025 .. DRV-027, DRV-029, DCP-01: the driver boundary and its
+/** DRV-002 to DRV-009, DRV-011, DRV-012, DRV-017 to DRV-019, DRV-021, DRV-025 to DRV-027, DRV-029, DCP-01: the driver boundary and its
  * registration (DRV-028, the owner refusal, is NOT_RUN: it needs a file of another owner). */
+@VeridgerKind("INT")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @ExtendWith(LedgerDatabaseExtension.class)
 class DriverBoundaryTest {
@@ -91,7 +92,11 @@ class DriverBoundaryTest {
     /** The loader is a stateless component with no dependency, so the tests make it the way the Spring context does. */
     private static final DriverLoader LOADER = new DriverLoader();
 
-    private Path fakeJar;
+    private @Nullable Path fakeJar;
+
+    private Path fakeJar() {
+        return Objects.requireNonNull(fakeJar, "fakeJar");
+    }
 
     @TempDir
     Path temp;
@@ -99,8 +104,8 @@ class DriverBoundaryTest {
     @BeforeAll
     void buildTheFakeJar(@TempDir Path shared) throws IOException {
         OwnerOnlyFiles.restrict(shared);
-        fakeJar = shared.resolve("fake-drivers.jar");
-        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(fakeJar))) {
+        Path jarPath = shared.resolve("fake-drivers.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(jarPath))) {
             for (Class<?> type : List.of(BaseFakeDriver.class, FakeDriverA.class, FakeDriverB.class,
                     NoDefaultConstructorDriver.class)) {
                 String entry = type.getName().replace('.', '/') + ".class";
@@ -112,7 +117,8 @@ class DriverBoundaryTest {
                 jar.closeEntry();
             }
         }
-        OwnerOnlyFiles.restrict(fakeJar);
+        OwnerOnlyFiles.restrict(jarPath);
+        fakeJar = jarPath;
     }
 
     @BeforeEach
@@ -134,10 +140,6 @@ class DriverBoundaryTest {
      * a directory, that other accounts can write, and the Gradle cache is not that on every file system).
      */
     private static final Path DRIVER_JAR = OwnerOnlyFiles.copyToNewDirectory(PostgresDriver.jar());
-
-    private static Path driverJar() {
-        return DRIVER_JAR;
-    }
 
     private static String sha(Path file) {
         try {
@@ -162,6 +164,7 @@ class DriverBoundaryTest {
                 tmp.resolve("sub").resolve("..").resolve("x.jar"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0420")
     @ParameterizedTest
     @MethodSource("unusableJarPaths")
     void drv002_aPathThatIsNotAUsableJarIsRefused(Path path) {
@@ -178,15 +181,16 @@ class DriverBoundaryTest {
     }
 
     static Stream<Broken> brokenArchives() throws IOException {
-        byte[] real = Files.readAllBytes(driverJar());
+        byte[] real = Files.readAllBytes(DRIVER_JAR);
         return Stream.of(new Broken("text file", "this is not an archive".getBytes(StandardCharsets.UTF_8)),
                 new Broken("empty file", new byte[0]),
                 new Broken("truncated jar", java.util.Arrays.copyOf(real, 100)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1097")
     @ParameterizedTest
     @MethodSource("brokenArchives")
-    void drv003_aFileThatIsNotAJarIsRefused(Broken broken) throws IOException {
+    void drv003_aFileThatIsNotAJarIsRefused(Broken broken) {
         Path file = OwnerOnlyFiles.write(temp.resolve("broken.jar"), broken.content());
         assertThat(codeOf(describing(file, PostgresDriver.CLASS_NAME, "jdbc:postgresql://127.0.0.1:1/x"))).isEqualTo(
                 InfrastructureCode.DRIVER_INVALID);
@@ -202,17 +206,19 @@ class DriverBoundaryTest {
                 new ClassProblem(NoDefaultConstructorDriver.class.getName(), "no public no-argument constructor"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1098")
     @ParameterizedTest
     @MethodSource("classProblems")
     void drv004_aClassThatIsNotAUsableDriverIsRefusedWithItsOwnReason(ClassProblem problem) {
-        InfrastructureException thrown = describing(fakeJar, problem.className(), "jdbc:fake:x");
+        InfrastructureException thrown = describing(fakeJar(), problem.className(), "jdbc:fake:x");
         assertThat(thrown.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
         assertThat(thrown.args().getFirst()).contains(problem.reason());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0405")
     @Test
     void drv005_aDriverThatDoesNotAcceptTheUrlIsRefusedAndThePasswordIsNotShown() {
-        InfrastructureException thrown = describing(driverJar(), PostgresDriver.CLASS_NAME,
+        InfrastructureException thrown = describing(DRIVER_JAR, PostgresDriver.CLASS_NAME,
                 "jdbc:other://localhost/db?user=a&password=top-secret");
         assertThat(thrown.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
         assertThat(thrown.args().getFirst()).doesNotContain("top-secret").contains("***");
@@ -223,6 +229,7 @@ class DriverBoundaryTest {
                 .collect(Collectors.toSet());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0418")
     @DisplayName("DRV-006 / DRV-007 / TXD-013: the chain is class loader driver simple data source hikari and the driver manager is not used")
     @Test
     void drv006_007_011_theChainIsClassLoaderDriverSimpleDataSourceHikariAndTheDriverManagerIsNotUsed(
@@ -231,7 +238,7 @@ class DriverBoundaryTest {
         TestDatabaseSettings settings = databases.database().settings();
         String url = settings.url();
         String schema = databases.reserveSchemaName();
-        Path jar = driverJar();
+        Path jar = DRIVER_JAR;
         Set<String> before = registeredDrivers();
         DriverRegistration registration = LOADER.describe(jar, PostgresDriver.CLASS_NAME, url, NOW);
         assertThat(registration).isEqualTo(new DriverRegistration(jar, PostgresDriver.CLASS_NAME, sha(jar), NOW));
@@ -255,18 +262,18 @@ class DriverBoundaryTest {
         assertThat(registeredDrivers()).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0419")
     @Test
     @org.junit.jupiter.api.DisplayName("DBN-004 the pool asks for READ_COMMITTED with the JDBC standard name, whatever default the DBMS has; "
             + "its connections report it")
     void dbn004_thePoolIsReadCommitted(Databases databases) throws SQLException {
         TestDatabaseSettings settings = databases.database().settings();
         String url = settings.url();
-        Path jar = driverJar();
-        DriverRegistration registration = LOADER.describe(jar, PostgresDriver.CLASS_NAME, url, NOW);
+        DriverRegistration registration = LOADER.describe(DRIVER_JAR, PostgresDriver.CLASS_NAME, url, NOW);
         LedgerJdbcProperties properties = new LedgerJdbcProperties(url, settings.user(),
                 settings.ownerPassword().orElse(null), 2, registration);
         try (RegisteredDriver registered = LOADER.load(registration);
-                HikariDataSource pool = DriverDataSources.create(registered, properties, null)) {
+                HikariDataSource pool = DriverDataSources.create(registered, properties, "ledger")) {
             // red before the fix: the pool left the isolation to the default of the DBMS (null here)
             assertThat(pool.getTransactionIsolation()).isEqualTo("TRANSACTION_READ_COMMITTED");
             try (Connection c = pool.getConnection()) {
@@ -275,21 +282,23 @@ class DriverBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0414")
     @DisplayName("DRV-008: a jar that changed since registration is refused before any connection")
     @Test
     void drv008_aJarThatChangedSinceRegistrationIsRefusedBeforeAnyConnection() {
-        DriverRegistration registration = new DriverRegistration(driverJar(), PostgresDriver.CLASS_NAME,
+        DriverRegistration registration = new DriverRegistration(DRIVER_JAR, PostgresDriver.CLASS_NAME,
                 "0".repeat(64), NOW);
         InfrastructureException thrown = catchThrowableOfType(InfrastructureException.class,
                 () -> LOADER.load(registration).close());
         assertThat(thrown.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
-        assertThat(thrown.args().getFirst()).contains("digest mismatch").contains(driverJar().toString());
+        assertThat(thrown.args().getFirst()).contains("digest mismatch").contains(DRIVER_JAR.toString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0400")
     @DisplayName("DRV-009: a jar that is gone is refused with its path")
     @Test
     void drv009_aJarThatIsGoneIsRefusedWithItsPath() throws IOException {
-        Path copy = OwnerOnlyFiles.copy(driverJar(), temp.resolve("gone.jar"));
+        Path copy = OwnerOnlyFiles.copy(DRIVER_JAR, temp.resolve("gone.jar"));
         DriverRegistration registration = LOADER.describe(copy, PostgresDriver.CLASS_NAME, "jdbc:postgresql://127.0.0.1:1/g", NOW);
         Files.delete(copy);
         InfrastructureException thrown = catchThrowableOfType(InfrastructureException.class,
@@ -303,6 +312,7 @@ class DriverBoundaryTest {
                 new DriverRegistration(null, "  ", null, null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0398")
     @DisplayName("DRV-012: without a registration the start fails fast and names the command")
     @ParameterizedTest
     @MethodSource("unfinishedRegistrations")
@@ -313,19 +323,21 @@ class DriverBoundaryTest {
         assertThat(thrown.getMessage()).contains("driver-register");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0403")
     @Test
     void drv012_aHalfFilledRegistrationNamesTheMissingKey() {
         InfrastructureException thrown = catchThrowableOfType(InfrastructureException.class,
-                () -> LOADER.load(new DriverRegistration(driverJar(), null, null, null)).close());
+                () -> LOADER.load(new DriverRegistration(DRIVER_JAR, null, null, null)).close());
         assertThat(thrown.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
         assertThat(thrown.args().getFirst()).contains("ledger.jdbc.driver.class-name");
     }
 
     /** DRV-017 (changed by SFR-030): who may write the jar is not looked at, the jar loads. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0407")
     @Test
     void drv017_aJarThatOthersCanWriteIsLoaded() throws IOException {
         assumeTrue(temp.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs POSIX permissions");
-        Path copy = OwnerOnlyFiles.copy(driverJar(), temp.resolve("writable.jar"));
+        Path copy = OwnerOnlyFiles.copy(DRIVER_JAR, temp.resolve("writable.jar"));
         Files.setPosixFilePermissions(copy, PosixFilePermissions.fromString("rw-rw-r--"));
         DriverRegistration registration = LOADER.describe(copy, PostgresDriver.CLASS_NAME, "jdbc:postgresql://127.0.0.1:1/w", NOW);
         assertThat(registration.sha256()).isEqualTo(sha(copy));
@@ -333,20 +345,21 @@ class DriverBoundaryTest {
 
 
     private static boolean hasAcl(Path path) {
-        return Files.getFileAttributeView(path, AclFileAttributeView.class) != null;
+        return path.getFileSystem().supportedFileAttributeViews().contains("acl");
     }
 
     private static boolean hasPosix(Path path) {
-        return Files.getFileAttributeView(path, PosixFileAttributeView.class) != null;
+        return path.getFileSystem().supportedFileAttributeViews().contains("posix");
     }
 
     /** DRV-030 (changed by SFR-030): a directory that the group or others can write is not looked at, the jar in it loads. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0401")
     @DisplayName("DRV-030: a directory that others can write is not refused")
     @Test
     void drv030_aDirectoryThatOthersCanWriteIsNotRefused() throws IOException {
         assumeTrue(hasPosix(temp), "needs POSIX permissions");
         Path directory = OwnerOnlyFiles.restrict(Files.createDirectory(temp.resolve("drivers-open")));
-        Path jar = OwnerOnlyFiles.copy(driverJar(), directory.resolve("postgresql.jar"));
+        Path jar = OwnerOnlyFiles.copy(DRIVER_JAR, directory.resolve("postgresql.jar"));
         LOADER.describe(jar, PostgresDriver.CLASS_NAME, "jdbc:postgresql://127.0.0.1:1/dir-ok", NOW);
 
         for (String mode : List.of("rwxrwx---", "rwx---rwx", "rwx-w----", "rwx----w-")) {
@@ -361,6 +374,7 @@ class DriverBoundaryTest {
      * DRV-031 (changed by SFR-030): with ACLs, an entry that lets another account change the jar or its directory is not looked
      * at either: the jar loads whatever the entry holds.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0416")
     @DisplayName("DRV-031: a jar or directory that another account can write is not refused by acl")
     @Test
     void drv031_aJarOrDirectoryThatAnotherAccountCanWriteIsNotRefusedByAcl() throws IOException {
@@ -368,7 +382,7 @@ class DriverBoundaryTest {
         UserPrincipal everyone = temp.getFileSystem().getUserPrincipalLookupService().lookupPrincipalByName("Everyone");
         for (boolean onDirectory : new boolean[] {true, false}) {
             Path directory = OwnerOnlyFiles.restrict(Files.createDirectory(temp.resolve("acl-" + onDirectory)));
-            Path jar = OwnerOnlyFiles.copy(driverJar(), directory.resolve("postgresql.jar"));
+            Path jar = OwnerOnlyFiles.copy(DRIVER_JAR, directory.resolve("postgresql.jar"));
             Path target = onDirectory ? directory : jar;
             AclFileAttributeView view = Files.getFileAttributeView(target, AclFileAttributeView.class);
             List<AclEntry> original = view.getAcl();
@@ -397,31 +411,33 @@ class DriverBoundaryTest {
     }
 
     // DRV-032 (audit2 N4, S3: a directory whose ACL has no entry at all is refused) was removed by SFR-030: the ACL of the directory
-    // of the jar is not looked at any more. The case cannot be kept as "loads": the directory would grant nobody anything.
+    // of the jar is no longer looked at. The case cannot be kept as "loads": the directory would grant nobody anything.
 
     /** DRV-033 (changed by SFR-031): the jar is opened once and a link to a jar is followed: it loads and its digest is the jar's. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0424")
     @DisplayName("SFR-031: a symbolic link to a jar is followed")
     @Test
-    void drv033_aSymbolicLinkToAJarIsFollowed() throws IOException {
+    void drv033_aSymbolicLinkToAJarIsFollowed() {
         Path link = temp.resolve("link.jar");
         try {
-            Files.createSymbolicLink(link, driverJar());
+            Files.createSymbolicLink(link, DRIVER_JAR);
         } catch (UnsupportedOperationException | IOException cannot) {
             throw new TestAbortedException("this file system cannot make symbolic links here: " + cannot, cannot);
         }
         DriverRegistration registration = LOADER.describe(link, PostgresDriver.CLASS_NAME, "jdbc:postgresql://127.0.0.1:1/link", NOW);
-        assertThat(registration.sha256()).isEqualTo(sha(driverJar()));
+        assertThat(registration.sha256()).isEqualTo(sha(DRIVER_JAR));
     }
 
     /**
      * SFR-030: the jar and its directory opened to other accounts with write rights (an ALLOW entry of Authenticated Users, or
      * group and other bits) load: the loader does not look at who may write them.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0413")
     @Test
     void sfr030_aJarAndADirectoryOpenedToOtherAccountsLoad() throws IOException {
         assumeTrue(BroadAccess.supported(temp), "the file system has neither POSIX permissions nor ACLs");
         Path directory = OwnerOnlyFiles.restrict(Files.createDirectory(temp.resolve("drivers-broad")));
-        Path jar = OwnerOnlyFiles.copy(driverJar(), directory.resolve("postgresql.jar"));
+        Path jar = OwnerOnlyFiles.copy(DRIVER_JAR, directory.resolve("postgresql.jar"));
         BroadAccess.open(directory);
         BroadAccess.open(jar);
         assertThat(BroadAccess.reachedByOthers(directory)).isTrue();
@@ -436,6 +452,7 @@ class DriverBoundaryTest {
     }
 
     /** SFR-032: a directory and an empty file at the place of the jar are refused with DRIVER_INVALID (DRV-002 and DRV-003 keep the other forms). */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0411")
     @DisplayName("SFR-032: a directory or an empty file at the jar path is refused")
     @Test
     void sfr032_aDirectoryOrAnEmptyFileAtTheJarPathIsRefused() throws IOException {
@@ -448,27 +465,34 @@ class DriverBoundaryTest {
                 .isEqualTo(InfrastructureCode.DRIVER_INVALID);
     }
 
-    @DisplayName("DRV-018: only the named class is loaded when two drivers share a jar")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0412")
+    @DisplayName("DRV-018: only the named class is initialised when two drivers share a jar (the other one fails when initialised)")
     @Test
-    void drv018_onlyTheNamedClassIsLoadedWhenTwoDriversShareAJar() {
-        System.clearProperty(FakeDriverA.MARK);
-        System.clearProperty(FakeDriverB.MARK);
-        LOADER.describe(fakeJar, FakeDriverA.class.getName(), "jdbc:fake:x", NOW);
-        assertThat(System.getProperty(FakeDriverA.MARK)).isEqualTo("yes");
-        assertThat(System.getProperty(FakeDriverB.MARK)).isNull();
+    void drv018_onlyTheNamedClassIsLoadedWhenTwoDriversShareAJar() throws SQLException {
+        DriverRegistration registration = LOADER.describe(fakeJar(), FakeDriverA.class.getName(), "jdbc:fake:x", NOW);
+
+        assertThat(registration.className()).isEqualTo(FakeDriverA.class.getName());
+        try (RegisteredDriver driver = LOADER.load(registration)) {
+            assertThat(driver.driver().getClass().getName()).isEqualTo(FakeDriverA.class.getName());
+            assertThat(driver.driver().acceptsURL("jdbc:fake:x")).isTrue();
+        }
+        assertThat(codeOf(describing(fakeJar(), FakeDriverB.class.getName(), "jdbc:fake:x")))
+                .as("the jar's other driver fails when it is initialised, so a loader that initialised it would fail")
+                .isEqualTo(InfrastructureCode.DRIVER_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0406")
     @DisplayName("DRV-019: closing releases the jar so it can be deleted")
     @Test
     void drv019_closingReleasesTheJarSoItCanBeDeleted(Databases databases) throws IOException, SQLException {
-        Path copy = OwnerOnlyFiles.copy(driverJar(), temp.resolve("release.jar"));
+        Path copy = OwnerOnlyFiles.copy(DRIVER_JAR, temp.resolve("release.jar"));
         TestDatabaseSettings settings = databases.database().settings();
         String url = settings.url();
         DriverRegistration registration = LOADER.describe(copy, PostgresDriver.CLASS_NAME, url, NOW);
         try (RegisteredDriver registered = LOADER.load(registration);
                 HikariDataSource pool = DriverDataSources.create(registered,
                         new LedgerJdbcProperties(url, settings.user(), settings.ownerPassword().orElse(null), 1,
-                                registration), null);
+                                registration), "ledger");
                 Connection c = pool.getConnection()) {
             assertThat(c.isValid(2)).isTrue();
         }
@@ -505,7 +529,7 @@ class DriverBoundaryTest {
      * {@code close}. {@code elsewhere} runs while the driver is open, after the copy was counted.
      */
     private void assertTheCopyLifecycle(DriverLoader loader, Path copies, Runnable elsewhere) throws Exception {
-        Path registered = OwnerOnlyFiles.copy(fakeJar, temp.resolve("lifecycle.jar"));
+        Path registered = OwnerOnlyFiles.copy(fakeJar(), temp.resolve("lifecycle.jar"));
         Set<Path> before = jarsIn(copies);
 
         DriverRegistration registration = loader.describe(registered, FakeDriverA.class.getName(), "jdbc:fake:x", NOW);
@@ -526,10 +550,11 @@ class DriverBoundaryTest {
         assertThat(jarsIn(copies)).as("closing the driver removes the copy").isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0410")
     @DisplayName("ADM-062 / DRV-025: the classes come from a private copy of the bytes that were hashed")
     @Test
     void drv025_theClassesComeFromAPrivateCopyOfTheBytesThatWereHashed() throws Exception {
-        Path registered = OwnerOnlyFiles.copy(fakeJar, temp.resolve("swapped-after-load.jar"));
+        Path registered = OwnerOnlyFiles.copy(fakeJar(), temp.resolve("swapped-after-load.jar"));
         DriverRegistration registration = LOADER.describe(registered, FakeDriverA.class.getName(), "jdbc:fake:x",
                 NOW);
         try (RegisteredDriver driver = LOADER.load(registration)) {
@@ -537,17 +562,18 @@ class DriverBoundaryTest {
                     .toURI());
             assertThat(Files.isSameFile(source, registered)).as("the classes are not read from the registered file")
                     .isFalse();
-            Files.write(registered, Files.readAllBytes(driverJar()));
+            Files.write(registered, Files.readAllBytes(DRIVER_JAR));
             Class<?> notLoadedYet = driver.driver().getClass().getClassLoader().loadClass(FakeDriverB.class.getName());
             assertThat(notLoadedYet.getName()).as("still the old bytes after the file was overwritten")
                     .isEqualTo(FakeDriverB.class.getName());
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0402")
     @DisplayName("ADM-062 / DRV-026: the registered file can be deleted while the driver is open")
     @Test
     void drv026_theRegisteredFileCanBeDeletedWhileTheDriverIsOpen() throws Exception {
-        Path registered = OwnerOnlyFiles.copy(fakeJar, temp.resolve("deleted-while-open.jar"));
+        Path registered = OwnerOnlyFiles.copy(fakeJar(), temp.resolve("deleted-while-open.jar"));
         DriverRegistration registration = LOADER.describe(registered, FakeDriverA.class.getName(), "jdbc:fake:x",
                 NOW);
         try (RegisteredDriver driver = LOADER.load(registration)) {
@@ -559,6 +585,7 @@ class DriverBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0404")
     @DisplayName("ADM-062 / DRV-027: the private copy exists while the driver is open and is gone afterwards")
     @Test
     void drv027_thePrivateCopyExistsWhileTheDriverIsOpenAndIsGoneAfterwards() throws Exception {
@@ -566,14 +593,15 @@ class DriverBoundaryTest {
         assertTheCopyLifecycle(DriverLoaders.copyingInto(copies), copies, () -> { });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0423")
     @DisplayName("DCP-01: the count of the private copy ignores the copies that other loaders make and delete in the "
             + "shared temporary-file directory")
     @Test
     void drv027_theCountIgnoresTheCopiesOfOtherLoaders() throws Exception {
-        // Another test JVM of the build, modelled by a loader of the product: its copies go to the shared temporary-file
+        // Another test JVM of the build, modeled by a loader of the product: its copies go to the shared temporary-file
         // directory. One is open before the count starts; while the driver under test is open it is closed and another
         // one is opened.
-        Path elsewhere = OwnerOnlyFiles.copy(fakeJar, temp.resolve("other-jvm.jar"));
+        Path elsewhere = OwnerOnlyFiles.copy(fakeJar(), temp.resolve("other-jvm.jar"));
         DriverRegistration other = new DriverRegistration(elsewhere, FakeDriverA.class.getName(), sha(elsewhere), NOW);
         List<RegisteredDriver> open = new ArrayList<>(List.of(LOADER.load(other)));
         Path firstForeignCopy = copyOf(open.getFirst());
@@ -592,10 +620,11 @@ class DriverBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0408")
     @DisplayName("DRV-027: a refused load leaves no copy")
     @Test
     void drv027_aRefusedLoadLeavesNoCopy() throws IOException {
-        Path registered = OwnerOnlyFiles.copy(fakeJar, temp.resolve("refused.jar"));
+        Path registered = OwnerOnlyFiles.copy(fakeJar(), temp.resolve("refused.jar"));
         Path notAnArchive = OwnerOnlyFiles.write(temp.resolve("refused-text.jar"),
                 "this is not an archive".getBytes(StandardCharsets.UTF_8));
         Path copies = privateCopies();
@@ -615,11 +644,12 @@ class DriverBoundaryTest {
         assertThat(jarsIn(copies)).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0421")
     @DisplayName("DRV-029: a jar path with a placeholder is refused by the loader")
     @Test
     void drv029_aJarPathWithAPlaceholderIsRefusedByTheLoader() throws IOException {
         Path directory = Files.createDirectory(temp.resolve("${x}"));
-        Path jar = OwnerOnlyFiles.copy(driverJar(), directory.resolve("postgresql.jar"));
+        Path jar = OwnerOnlyFiles.copy(DRIVER_JAR, directory.resolve("postgresql.jar"));
 
         InfrastructureException described = describing(jar, PostgresDriver.CLASS_NAME, "jdbc:postgresql://127.0.0.1:1/p");
         InfrastructureException loaded = catchThrowableOfType(InfrastructureException.class,
@@ -634,7 +664,7 @@ class DriverBoundaryTest {
     }
 
     /** A registration file and what starting an application from it must do. */
-    private record RegistrationFile(String name, String yaml, ErrorCode failure) {
+    private record RegistrationFile(String name, String yaml, @Nullable ErrorCode failure) {
         @Override
         public String toString() {
             return name;
@@ -642,8 +672,8 @@ class DriverBoundaryTest {
     }
 
     static Stream<RegistrationFile> registrationFiles() {
-        String jar = driverJar().toString();
-        String sha = sha(driverJar());
+        String jar = DRIVER_JAR.toString();
+        String sha = sha(DRIVER_JAR);
         // A YAML single-quoted scalar keeps the path exactly as the file system writes it.
         // the complete registration connects to the test database (the URL of the test settings); the others stop before
         String url = TestDatabaseSettings.fromSystemProperties().url();
@@ -662,6 +692,7 @@ class DriverBoundaryTest {
                         InfrastructureCode.DRIVER_NOT_CONFIGURED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1099")
     @DisplayName("DRV-024: the registration file is read through config import and an incomplete one fails fast")
     @ParameterizedTest
     @MethodSource("registrationFiles")
@@ -675,7 +706,7 @@ class DriverBoundaryTest {
                 "spring.main.banner-mode=off", "logging.level.root=WARN", "ledger.jdbc.username=" + settings.user(),
                 "ledger.jdbc.pool-size=1"));
         settings.ownerPassword().ifPresent(password -> properties.add("ledger.jdbc.password=" + password));
-        Throwable failure = catchThrowableOfType(Throwable.class, () -> {
+        Throwable failure = catchThrowable(() -> {
             try (ConfigurableApplicationContext context = new SpringApplicationBuilder(
                     LedgerDataSourceConfiguration.class).web(WebApplicationType.NONE)
                     .properties(properties.toArray(String[]::new)).run()) {
@@ -689,6 +720,7 @@ class DriverBoundaryTest {
                 .isEqualTo(file.failure());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0409")
     @DisplayName("DRV-024: a jar value that is not a path stops the start with the binding failure naming the key")
     @Test
     void drv024_aJarValueThatIsNotAPathStopsTheStartWithTheBindingFailureNamingTheKey() throws IOException {
@@ -719,11 +751,12 @@ class DriverBoundaryTest {
         assertThat(property.getName().toString()).isEqualTo("ledger.jdbc.driver.jar");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0417")
     @Test
     void perfDb13_poolTimingPropertiesApplyToHikariIncludingZeroKeepalive() throws IOException {
         TestDatabaseSettings settings = TestDatabaseSettings.fromSystemProperties();
-        String jar = driverJar().toString();
-        String sha = sha(driverJar());
+        String jar = DRIVER_JAR.toString();
+        String sha = sha(DRIVER_JAR);
         Path yaml = Files.writeString(temp.resolve("jdbc-driver-pool-timing.yaml"),
                 "ledger:\n  jdbc:\n    url: " + settings.url() + "\n    driver:\n      jar: '" + jar
                         + "'\n      class-name: org.postgresql.Driver\n      sha256: " + sha

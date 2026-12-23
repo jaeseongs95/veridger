@@ -8,6 +8,8 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The single place that maps between {@link Instant} and a TIMESTAMP (without time zone) column that holds UTC.
@@ -20,15 +22,20 @@ public final class UtcTime {
     private UtcTime() {
     }
 
-    public static LocalDateTime toDb(Instant instant) {
+    public static @Nullable LocalDateTime toDb(@Nullable Instant instant) {
         return instant == null ? null : LocalDateTime.ofInstant(instant.truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
     }
 
-    public static Instant fromDb(LocalDateTime value) {
+    public static @Nullable Instant fromDb(@Nullable LocalDateTime value) {
         return value == null ? null : value.toInstant(ZoneOffset.UTC);
     }
 
-    public static Instant read(ResultSet rs, String column) throws SQLException {
+    public static @Nullable Instant read(ResultSet rs, String column) throws SQLException {
         return fromDb(rs.getObject(column, LocalDateTime.class));
+    }
+
+    /** The time in a column that is NOT NULL. */
+    public static Instant readPresent(ResultSet rs, String column) throws SQLException {
+        return Objects.requireNonNull(read(rs, column), column);
     }
 }

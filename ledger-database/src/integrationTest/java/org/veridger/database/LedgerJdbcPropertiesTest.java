@@ -11,11 +11,14 @@ import org.veridger.database.driver.LedgerJdbcProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * DRV-046 (F6): the settings of the ledger database never print a password, neither the one of the settings nor the one
  * inside the JDBC URL. A record prints every component by default, and a settings object ends up in logs and failures.
  */
+@VeridgerKind("INT")
 class LedgerJdbcPropertiesTest {
 
     private static final String SECRET = "s3cr3t-password-value";
@@ -25,6 +28,7 @@ class LedgerJdbcPropertiesTest {
     static class Settings {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0267")
     @Test
     @DisplayName("DRV-046 toString shows the URL without its password, the account and the pool size, and never the password")
     void theTextOfTheSettingsHasNoPassword() {
@@ -37,6 +41,7 @@ class LedgerJdbcPropertiesTest {
                 .contains("org.example.Driver").contains("password=***");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0265")
     @Test
     @DisplayName("DRV-046 settings bound from the environment print no password either, with the password in the settings and in the URL")
     void boundSettingsPrintNoPassword() {
@@ -55,6 +60,7 @@ class LedgerJdbcPropertiesTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0266")
     @Test
     @DisplayName("PERF-DB-12: keepaliveTimeMs accepts 0 or >= 30000ms and rejects sub-30000ms non-zero values")
     void keepaliveTimeValidationRejectsSubThirtySecondNonZeroValues() {

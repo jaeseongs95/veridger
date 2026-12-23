@@ -5,10 +5,13 @@ package org.veridger.domain.model;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AttributeFormat;
@@ -20,18 +23,18 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.TextRule;
 
 /** The attributes of a common code. */
+@VeridgerKind("UNIT")
 class CodeAttributesTest {
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.DomainModelsAndRulesBoundaryTest.codeAttributesEnforcesSlotCountLengthAndGroupChecks()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2110")
     @DisplayName("CodeAttributes enforces slot count, length limits, varargs padding, and group checks")
     void codeAttributesEnforcesSlotCountLengthAndGroupChecks() {
-        assertThatThrownBy(() -> new CodeAttributes(null))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("10");
-        assertThatThrownBy(() -> new CodeAttributes(List.of("only-one")))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("10");
+        for (List<@Nullable String> notTenSlots : Arrays.<@Nullable List<@Nullable String>>asList(null, List.of("only-one"))) {
+            assertThatThrownBy(() -> new CodeAttributes(notTenSlots)).as("%s", notTenSlots)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("10");
+        }
 
         CodeAttributes padded = CodeAttributes.of("Y", "extra");
         assertThat(padded.get(1)).isEqualTo("Y");
@@ -61,11 +64,25 @@ class CodeAttributesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.DomainModelsAndRulesBoundaryTest.commonCodeNormalizesNullAttributes()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2109")
     @DisplayName("CommonCode canonical constructor normalizes null attributes to CodeAttributes.NONE")
     void commonCodeNormalizesNullAttributes() {
         CommonCode code = new CommonCode(CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "웹", "Web",
                 null, null, 1, CodeState.ACTIVE, CodeDirection.CANONICAL, AuthorId.OWNER, null);
         assertThat(code.attributes()).isEqualTo(CodeAttributes.NONE);
+    }
+
+    @Test
+    @DisplayName("CommonCode English text without a visible glyph falls back to the Korean text, as the text rule judges blank")
+    void commonCodeEnglishTextFallsBackWhenItHasNoVisibleGlyph() {
+        CommonCode filler = new CommonCode(CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "웹", Character.toString(0x3164),
+                "웹 설명", "\u00A0", 1, CodeState.ACTIVE, CodeDirection.CANONICAL, AuthorId.OWNER);
+        assertThat(filler.nameEn()).isEqualTo("웹");
+        assertThat(filler.descriptionEn()).isEqualTo("웹 설명");
+
+        CommonCode given = new CommonCode(CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "웹", " Web ",
+                "웹 설명", "Web text", 1, CodeState.ACTIVE, CodeDirection.CANONICAL, AuthorId.OWNER);
+        assertThat(given.nameEn()).isEqualTo("Web");
+        assertThat(given.descriptionEn()).isEqualTo("Web text");
     }
 }

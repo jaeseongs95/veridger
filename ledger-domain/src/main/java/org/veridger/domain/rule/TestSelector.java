@@ -3,21 +3,20 @@
 package org.veridger.domain.rule;
 
 import java.util.Collection;
+import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
-import java.util.function.Predicate;
 
 /**
- * A selector of a test scope and its match: exact {@code test_ref} or case ID ({@code KEY}), {@code test_ref} prefix
- * ({@code PREFIX}), glob of {@code *} and {@code ?} ({@code GLOB}), tag ({@code TAG}), source path prefix ({@code PATH}),
- * or {@code TEST_CASE_KIND} code ({@code KIND}). Matching is linear in input length (no regex) and case-sensitive.
+ * A selector of a test scope and its match: the number of a case ({@code CASE}), the code of a tag ({@code TAG}) or a
+ * {@code TEST_CASE_KIND} code ({@code KIND}). Each matches the whole text and is case-sensitive.
  */
 public record TestSelector(TestSelectorMode mode, TestPatternKind kind, String pattern) {
-
-    /** The most characters of a pattern. */
-    public static final int MAX_PATTERN = 1000;
 
     public TestSelector {
         Objects.requireNonNull(mode, "mode");
@@ -25,65 +24,46 @@ public record TestSelector(TestSelectorMode mode, TestPatternKind kind, String p
         Objects.requireNonNull(pattern, "pattern");
     }
 
-    /** The facts of a case that a selector reads ({@code key} is {@code test_ref}, nullable for manual cases). */
-    public record Candidate(String key, String path, Collection<String> tags, String kind) {
-        public Candidate(String key, String path, Collection<String> tags) {
-            this(key, path, tags, null);
-        }
+    /** The facts of a case that a selector reads: its number, the codes of its tags and its kind. */
+    public record Candidate(String caseId, Set<String> tags, String kind) {
     }
 
     /** Whether the selector matches {@code candidate} (its mode aside). */
     public boolean matches(Candidate candidate) {
-        return switch (kind) {
-            case KEY -> candidate.key() != null && Objects.equals(pattern, candidate.key());
-            case PREFIX -> candidate.key() != null && candidate.key().startsWith(pattern);
-            case GLOB -> candidate.key() != null && glob(pattern, candidate.key());
-            case TAG -> candidate.tags() != null && candidate.tags().contains(pattern);
-            case PATH -> candidate.path() != null && candidate.path().startsWith(pattern);
-            case KIND -> candidate.kind() != null && Objects.equals(pattern, candidate.kind());
-        };
+        return matches(Map.of(kind, Set.of(pattern)), candidate);
     }
 
     /**
      * The cases of {@code plan} that a scope of {@code selectors} holds: those that an INCLUDE selector matches and no EXCLUDE
-     * selector matches. A scope without an INCLUDE selector is empty.
+     * selector matches. A scope without an INCLUDE selector is empty. The patterns are looked up and not compared one by one, so a
+     * scope that names each of its cases costs as much as one that names their tag.
      */
     public static <C> List<C> select(List<TestSelector> selectors, Collection<C> plan,
             Function<C, Candidate> facts) {
-        List<TestSelector> includes = selectors.stream().filter(s -> s.mode() == TestSelectorMode.INCLUDE).toList();
-        List<TestSelector> excludes = selectors.stream().filter(s -> s.mode() == TestSelectorMode.EXCLUDE).toList();
-        Predicate<Candidate> in = c -> includes.stream().anyMatch(s -> s.matches(c));
-        Predicate<Candidate> out = c -> excludes.stream().anyMatch(s -> s.matches(c));
+        Map<TestPatternKind, Set<String>> includes = patterns(selectors, TestSelectorMode.INCLUDE);
+        Map<TestPatternKind, Set<String>> excludes = patterns(selectors, TestSelectorMode.EXCLUDE);
         return plan.stream().filter(c -> {
             Candidate candidate = facts.apply(c);
-            return in.test(candidate) && !out.test(candidate);
+            return matches(includes, candidate) && !matches(excludes, candidate);
         }).toList();
     }
 
-    /** A glob match with {@code *} and {@code ?} by the greedy two-pointer method with one back-track point. */
-    static boolean glob(String pattern, String text) {
-        int p = 0;
-        int t = 0;
-        int star = -1;
-        int mark = 0;
-        while (t < text.length()) {
-            if (p < pattern.length() && (pattern.charAt(p) == '?' || pattern.charAt(p) == text.charAt(t))) {
-                p++;
-                t++;
-            } else if (p < pattern.length() && pattern.charAt(p) == '*') {
-                star = p++;
-                mark = t;
-            } else if (star >= 0) {
-                p = star + 1;
-                t = ++mark;
-            } else {
-                return false;
+    private static Map<TestPatternKind, Set<String>> patterns(List<TestSelector> selectors, TestSelectorMode mode) {
+        Map<TestPatternKind, Set<String>> out = new EnumMap<>(TestPatternKind.class);
+        for (TestSelector selector : selectors) {
+            if (selector.mode() == mode) {
+                out.computeIfAbsent(selector.kind(), _ -> new HashSet<>()).add(selector.pattern());
             }
         }
-        while (p < pattern.length() && pattern.charAt(p) == '*') {
-            p++;
-        }
-        return p == pattern.length();
+        return out;
+    }
+
+    private static boolean matches(Map<TestPatternKind, Set<String>> patterns, Candidate candidate) {
+        return patterns.entrySet().stream().anyMatch(of -> switch (of.getKey()) {
+            case CASE -> of.getValue().contains(candidate.caseId());
+            case TAG -> candidate.tags().stream().anyMatch(of.getValue()::contains);
+            case KIND -> of.getValue().contains(candidate.kind());
+        });
     }
 
     @Override

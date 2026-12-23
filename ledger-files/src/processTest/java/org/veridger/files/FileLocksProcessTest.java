@@ -18,8 +18,15 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.DirectoryLinks;
 
-/** {@link FileLocks} against the lock of another process: a child JVM that holds the file lock until told to let go. */
+/**
+ * {@link FileLocks} against the lock of another process and against a second name of the same file. The other process is a
+ * child JVM that holds the file lock until told to let go. The second name leads through a folder link, or through a junction,
+ * which cmd.exe makes where symbolic links are not allowed.
+ */
+@VeridgerKind("CLI")
 class FileLocksProcessTest {
 
     @TempDir
@@ -69,5 +76,31 @@ class FileLocksProcessTest {
             process.destroyForcibly();
             assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
         }
+    }
+
+    @Test
+    @DisplayName("two names of one lock file share one turn: a thread that comes through a folder link waits, and is Busy at its limit")
+    void twoNamesOfOneFileShareATurn() throws Exception {
+        Path real = Files.createDirectory(dir.resolve("real"));
+        Path file = Files.createFile(real.resolve("dup.lck"));
+        Path alias = dir.resolve("alias");
+        DirectoryLinks.createDirectoryLink(alias, real);
+        Path aliasFile = alias.resolve("dup.lck");
+
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<Boolean> waiter;
+            try (FileLocks.Held held = FileLocks.lock(file, Duration.ofSeconds(5))) {
+                assertThat(held.lock().isValid()).isTrue();
+                assertThatThrownBy(() -> FileLocks.lock(aliasFile, Duration.ofMillis(200)).close()).isInstanceOf(FileLocks.Busy.class);
+                waiter = pool.submit(() -> {
+                    try (FileLocks.Held mine = FileLocks.lock(aliasFile, Duration.ofSeconds(60))) {
+                        return mine.lock().isValid();
+                    }
+                });
+                assertThat(waiter.isDone()).isFalse();
+            }
+            assertThat(waiter.get(30, TimeUnit.SECONDS)).as("the lock came through the other name when the first let go").isTrue();
+        }
+        assertThat(FileLocks.hasTurn(file)).isFalse();
     }
 }

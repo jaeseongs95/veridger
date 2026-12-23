@@ -33,6 +33,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Browser;
@@ -50,6 +52,7 @@ import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.testing.TestOwners;
 
+@VeridgerKind("INT")
 @AdminTest
 class MilestoneWorkspaceTest {
     private static final String MILESTONE = "6.0.0";
@@ -94,6 +97,7 @@ class MilestoneWorkspaceTest {
                 }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7754")
     @ParameterizedTest
     @MethodSource("itemForms")
     void createsAnItemWithAVisibleMilestoneLink(HistoryEntity kind, String title, String[] fields) throws Exception {
@@ -153,6 +157,7 @@ class MilestoneWorkspaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7755")
     @Test
     void linksOnlyAnItemOfTheSelectedKindAndProjectAndCanUnlinkIt() throws Exception {
         var project = seeds.project();
@@ -194,6 +199,7 @@ class MilestoneWorkspaceTest {
         browser.perform(browser.get(page.replace("kind=task", "kind=deliverable"))).andExpect(status().isBadRequest());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7756")
     @Test
     void specAndTaskDetailPanelsLinkAndUnlinkMilestonesAndClosedMilestonesBlockNewWork() throws Exception {
         var project = seeds.project();
@@ -233,9 +239,10 @@ class MilestoneWorkspaceTest {
                 .contains(active.name());
 
         String blocked = seeds.issue(project, "Blocked by closed milestone");
-        browser.perform(browser.form("/issues/" + blocked + "/milestones", Form.of("name", active.name()),
+        String refused = browser.perform(browser.form("/issues/" + blocked + "/milestones", Form.of("name", active.name()),
                 browser.csrfOf("/issues/" + blocked)))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+        assertThat(refused.split("role=\"alert\">", -1)).as("one alert tells the refused link").hasSize(2);
 
         // Detaching from a CLOSED milestone remains allowed
         browser.perform(browser.form("/tasks/milestones", Form.of("id", task, "name", active.name(), "remove", "true"),
@@ -243,6 +250,7 @@ class MilestoneWorkspaceTest {
                 .andExpect(status().is3xxRedirection());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7757")
     @Test
     void preservesInvalidCreateInputAndPagesThroughLinkedItems() throws Exception {
         var project = seeds.project();
@@ -268,6 +276,7 @@ class MilestoneWorkspaceTest {
         assertThat(secondPageMain).contains(last).doesNotContain("rel=\"next\"", cursor);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7758")
     @Test
     void keepsAnUnavailableIssueMilestoneFilterVisibleAndShowsTotalsForAnUnfilteredProject() throws Exception {
         var project = seeds.project();
@@ -285,6 +294,7 @@ class MilestoneWorkspaceTest {
                 .containsPattern("value=\"unavailable-project\"\\s+selected>unavailable-project</option>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7759")
     @Test
     void overviewShowsMilestoneReadinessForTheSelectedProject() throws Exception {
         var project = seeds.project();
@@ -307,6 +317,7 @@ class MilestoneWorkspaceTest {
                 .contains("Active milestones", "0 of 1 criteria met", milestone.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7760")
     @Test
     void milestoneHistoryIncludesRelatedRecordsAndExcludesUnlinkedOrOutOfProjectRecords() throws Exception {
         var project = seeds.project();
@@ -316,22 +327,33 @@ class MilestoneWorkspaceTest {
         String linked = seeds.issue(project, TITLE);
         String unlinked = seeds.issue(project, "An unlinked issue");
         String outside = seeds.issue(external, "An outside issue");
+        milestones.changeItemLink(project.project(), milestone.id(), HistoryEntity.ISSUE, linked, true);
+        milestones.changeItemLink(external.project(), otherMilestone.id(), HistoryEntity.ISSUE, outside, true);
         for (String id : new String[] {linked, unlinked, outside}) {
             seeds.observe(id, "Case for " + id, "https://example.org/evidence");
         }
-        milestones.changeItemLink(project.project(), milestone.id(), HistoryEntity.ISSUE, linked, true);
-        milestones.changeItemLink(external.project(), otherMilestone.id(), HistoryEntity.ISSUE, outside, true);
         var browser = Browser.signedIn(mvc);
         String path = "/history?project=" + project.project() + "&entity=issue_case&milestone=" + MILESTONE;
         assertThat(html(browser, path)).contains(linked + "|", "1 shown · 1 matching")
-                .doesNotContain(unlinked + "|", outside + "|");
+                .doesNotContain(unlinked + "|", outside + "|")
+                .containsPattern("<a class=\"code\" href=\"/issues/" + linked + "\">" + linked + "\\|[^<]*</a>")
+                .contains("only the last 7 days up to the end date (or now) are shown")
+                .containsPattern("<span class=\"hint\">Milestones at the time</span>\\s*<div class=\"version-tags\">\\s*"
+                        + "<span class=\"version-tag\">" + Pattern.quote(MILESTONE) + "</span>");
+        assertThat(html(browser, "/history?entity=issue&entityId=" + linked)).as("the history of one record has no period")
+                .contains(linked).doesNotContain("only the last 7 days");
+        assertThat(html(browser, "/history?project=" + project.project() + "&entity=milestone"))
+                .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
+                        + "<(?:a|span) class=\"code[^\"]*\"[^>]*>" + Pattern.quote(milestone.id()) + "</(?:a|span)>");
         browser.perform(browser.get("/milestones/options").param("project", project.project())
                 .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk()).andExpect(jsonPath("$", contains(MILESTONE)));
         milestones.changeItemLink(project.project(), milestone.id(), HistoryEntity.ISSUE, linked, false);
-        assertThat(html(browser, path)).contains("0 shown · 0 matching").doesNotContain(linked + "|");
+        assertThat(html(browser, path)).as("the entry keeps the milestone it was written with")
+                .contains(linked + "|", "1 shown · 1 matching");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7761")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"SPEC", "TASK"})
     void compositeHistoryUsesTheLongestOwnerAcrossProjects(HistoryEntity kind) throws Exception {
@@ -349,22 +371,22 @@ class MilestoneWorkspaceTest {
             seeds.task(external, longer, "Long id");
         }
         milestones.changeItemLink(project.project(), milestone.id(), kind, shorter, true);
+        milestones.changeItemLink(external.project(), externalMilestone.id(), kind, longer, true);
         var result = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
                 UUID.randomUUID().toString(), kind.token(), longer, "code_change", "evidence-ref", Seeds.REASON,
                 "repo/evidence", "Release evidence", null, null, null, false, seeds.archivedAttachment()));
         var historyIds = List.of(result.historyId());
 
-        assertThat(history.milestones(historyIds)).isEmpty();
+        assertThat(history.milestones(historyIds)).containsEntry(result.historyId(), List.of(MILESTONE));
         var browser = Browser.signedIn(mvc);
         assertThat(html(browser, "/history?project=" + project.project() + "&entity=deliverable&milestone=" + MILESTONE))
                 .contains("0 shown · 0 matching");
 
-        milestones.changeItemLink(external.project(), externalMilestone.id(), kind, longer, true);
-        assertThat(history.milestones(historyIds)).containsEntry(result.historyId(), List.of(MILESTONE));
         assertThat(html(browser, "/history?project=" + external.project() + "&entity=deliverable&milestone=" + MILESTONE))
                 .contains("1 shown · 1 matching", longer);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7762")
     @Test
     void workspaceHandlesSlashAndLongSyntheticIdsAndRecoversInvalidStatus() throws Exception {
         var project = seeds.project();
@@ -425,6 +447,7 @@ class MilestoneWorkspaceTest {
         assertThat(afterFirst).contains(project.code() + "-C-b").doesNotContain(project.code() + "-C-a");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7763")
     @Test
     void bulkMilestoneLifecycleGuardsOverviewCapAndTamperedTabRecovery() throws Exception {
         var project = seeds.project();
@@ -432,7 +455,7 @@ class MilestoneWorkspaceTest {
             milestones.add(project.project(), "v1.0." + i, null);
         }
         var all = milestones.list(project.project(), true);
-        // Make v1.0.1 and v1.0.2 BLOCKED with open issues so Overview puts them ahead of v1.0.8..v1.0.3
+        // Make v1.0.1 and v1.0.2 BLOCKED with open issues so Overview puts them ahead of v1.0.8 down to v1.0.3
         String blocked1 = all.stream().filter(m -> "v1.0.1".equals(m.name())).findFirst().orElseThrow().id();
         String blocked2 = all.stream().filter(m -> "v1.0.2".equals(m.name())).findFirst().orElseThrow().id();
         String empty3 = all.stream().filter(m -> "v1.0.3".equals(m.name())).findFirst().orElseThrow().id();
@@ -489,7 +512,7 @@ class MilestoneWorkspaceTest {
                 .andExpect(flash().attribute("flashKey", "milestones.statusSaved"));
         assertThat(html(browser, "/milestones?project=" + project.project() + "&status=CLOSED")).contains(commaName);
 
-        // Missing CSRF or foreign-session CSRF is refused (403); unauthenticated caller with own CSRF redirects to login
+        // Missing CSRF or foreign-session CSRF is refused (403); a caller without a session but with its own CSRF is redirected
         browser.perform(browser.form("/milestones/status/bulk", commaBulk, null)).andExpect(status().isForbidden());
         Browser anonymous = new Browser(mvc);
         anonymous.perform(anonymous.form("/milestones/status/bulk", commaBulk, csrf)).andExpect(status().isForbidden());
@@ -498,6 +521,7 @@ class MilestoneWorkspaceTest {
                 .andExpect(status().is3xxRedirection());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7764")
     @Test
     @DisplayName("AWM-09: a bulk change of the most milestones a selection holds, each with the widest identifier a milestone can have (a migrated composite of a 64-character project and a 100-character legacy name of four-byte characters, percent-encoded as a browser sends it), fits the default request limit and is applied")
     void awm09_widestBulkSelectionFitsTheRequestLimit() throws Exception {
@@ -530,6 +554,7 @@ class MilestoneWorkspaceTest {
                 .allMatch(m -> m.status() == MilestoneStatus.ARCHIVED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7765")
     @Test
     @DisplayName("AWM-10: the close button of a row posts the identifier of its own milestone, also when the name of that milestone is the identifier of another; a tampered tab of a single change is answered by the active tab after the change, never by a refused page")
     void awm10_singleChangeNamesItsMilestoneByIdentifier() throws Exception {
@@ -560,6 +585,7 @@ class MilestoneWorkspaceTest {
         html(browser, "/milestones?project=" + project.project() + "&status=ACTIVE");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7766")
     @Test
     @DisplayName("AWF-01: every status form of the milestone list (close, archive, activate) and of the milestone workspace posts the identifier of its own milestone, also when the name of that milestone is the identifier of another; the archive posted from such a row changes that row only")
     void awf01_everyStatusFormNamesItsMilestoneByIdentifier() throws Exception {
@@ -602,6 +628,7 @@ class MilestoneWorkspaceTest {
                         tuple(closedDecoy, MilestoneStatus.CLOSED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7767")
     @Test
     @DisplayName("AWF-02: the English result of a bulk status change counts its milestones in the right number: one milestone, several milestones, and a partial result of one changed and one already in the status; the readiness list of the criteria counts one milestone and several")
     void awf02_bulkResultsUseTheNumberOfTheirCount() throws Exception {

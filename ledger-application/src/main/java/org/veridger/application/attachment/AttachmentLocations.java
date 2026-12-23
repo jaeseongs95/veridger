@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.database.repository.UploadStagingRepository;
@@ -93,7 +94,7 @@ public class AttachmentLocations {
     }
 
     @Transactional
-    public Change select(String input, OwnerIdentity owner) {
+    public Change select(@Nullable String input, OwnerIdentity owner) {
         if (input == null || input.isBlank() || input.length() > 1000) {
             return Change.NOT_ALLOWED;
         }
@@ -150,7 +151,7 @@ public class AttachmentLocations {
      * this process may not write there.
      */
     @Transactional
-    public Change create(String name, OwnerIdentity owner) {
+    public Change create(@Nullable String name, OwnerIdentity owner) {
         if (name == null || !NAME.matcher(name).matches() || RESERVED.contains(name)) {
             return Change.INVALID_NAME;
         }
@@ -165,11 +166,11 @@ public class AttachmentLocations {
                 return Change.UNAVAILABLE;
             }
             Path realRoot = realDirectory.resolve(AttachmentProperties.LOCATIONS_FOLDER);
-            if (Files.exists(root, LinkOption.NOFOLLOW_LINKS)
+            if (PrivateFiles.isPresent(root, LinkOption.NOFOLLOW_LINKS)
                     && (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) || !Objects.equals(root.toRealPath(), realRoot))) {
                 return Change.UNAVAILABLE;
             }
-            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            if (PrivateFiles.isPresent(target, LinkOption.NOFOLLOW_LINKS)) {
                 if (!Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)
                         || !Objects.equals(target.toRealPath(), realRoot.resolve(name))) {
                     return Change.UNAVAILABLE;
@@ -208,7 +209,7 @@ public class AttachmentLocations {
         }
     }
 
-    private static Path parse(String stored) {
+    private static @Nullable Path parse(String stored) {
         try {
             return Path.of(stored);
         } catch (InvalidPathException invalid) {

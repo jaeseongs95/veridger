@@ -46,7 +46,7 @@ public record ListDateFilter(@Nullable String dateField,
                 sortField, sortField != null && parsedDirection == SortDirection.ASC);
     }
 
-    void populate(Map<String, Object> model, String path, Map<String, @Nullable String> filters, @Nullable Integer limit,
+    void populate(Map<String, @Nullable Object> model, String path, Map<String, @Nullable String> filters, @Nullable Integer limit,
             @Nullable ListDateColumn defaultSort) {
         filters.put("dateField", dateField);
         filters.put("dateFrom", dateFrom == null ? null : dateFrom.toString());

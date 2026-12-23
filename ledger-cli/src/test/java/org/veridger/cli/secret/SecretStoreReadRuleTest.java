@@ -14,6 +14,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.testing.BroadAccess;
@@ -24,6 +26,7 @@ import org.veridger.testing.BroadAccess;
  * wrong kind and an empty secret file are refused; what the store creates is owner-only even below a folder that is open to everybody.
  * The cases choose by the attribute views of the file system (POSIX bits or an ACL), never by the name of the operating system.
  */
+@VeridgerKind("UNIT")
 class SecretStoreReadRuleTest {
 
     private static final SecretName NAME = new SecretName("cloudflare-api-token");
@@ -39,6 +42,7 @@ class SecretStoreReadRuleTest {
         assumeTrue(BroadAccess.supported(path), "the file system has neither POSIX permissions nor ACLs");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6405")
     @Test
     @DisplayName("SFR-010: a secrets directory and a secret file that other accounts may reach (an ALLOW entry of Authenticated Users, or group and other bits) are checked, found, loaded and replaced; the directory stays as it is and the replacement is owner-only")
     void sfr010_broadAccessIsNotRefused() throws IOException {
@@ -60,9 +64,10 @@ class SecretStoreReadRuleTest {
         assertThat(BroadAccess.ownerAndServiceRead(file)).as("what the store creates is owner-only").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6406")
     @Test
     @DisplayName("SFR-011: a secret file that is a link to a valid file, and a secrets directory that is a link, are read (a link is not refused); skipped where this process may not make links")
-    void sfr011_linksAreFollowed() throws IOException {
+    void sfr011_linksAreFollowed() {
         Path real = tmp.resolve("real");
         Path file = store(real).store(NAME, "through-a-link".toCharArray());
         Path directoryLink = tmp.resolve("link-to-secrets");
@@ -77,6 +82,7 @@ class SecretStoreReadRuleTest {
         assertThatCode(() -> store(other).check(NAME)).doesNotThrowAnyException();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6407")
     @Test
     @DisplayName("SFR-012: a directory at the place of the secret file, and a file at the place of the secrets directory, are refused with UNEXPECTED_FILE_TYPE (naming the path); an empty secret file is refused by load with EMPTY_SECRET_FILE (naming the secret, never a content)")
     void sfr012_wrongKindAndEmptyAreRefused() throws IOException {
@@ -107,6 +113,7 @@ class SecretStoreReadRuleTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6408")
     @Test
     @DisplayName("SFR-013: below a folder that is open to every account the store creates the secrets directory and the secret file owner-only (no group or other bit, or an ACL whose every entry is the owner's): the creation is unchanged")
     void sfr013_creationIsOwnerOnly() throws IOException {

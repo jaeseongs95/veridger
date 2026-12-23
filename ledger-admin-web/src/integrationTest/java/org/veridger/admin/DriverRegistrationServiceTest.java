@@ -64,6 +64,8 @@ import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * DRV-005, DRV-016, DRV-020 and ADM-060, ADM-061, ADM-062 as far as the admin does them: the URL the driver must
@@ -71,6 +73,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
  * refusal. The service is made by Spring from its beans (an {@link ApplicationContextRunner}), the way the application
  * makes it.
  */
+@VeridgerKind("INT")
 class DriverRegistrationServiceTest {
 
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-11-05T10:00:00Z"), ZoneOffset.UTC);
@@ -110,7 +113,7 @@ class DriverRegistrationServiceTest {
         return new ApplicationContextRunner()
                 .withBean(DriverRegistrationFile.class,
                         () -> new DriverRegistrationFile(new DriverRegistrationFile.Location(registrationFile)))
-                .withBean(LedgerJdbcProperties.class, () -> new LedgerJdbcProperties(url, null, null, 1,
+                .withBean(LedgerJdbcProperties.class, () -> new LedgerJdbcProperties(url, "", "", 1,
                         new DriverRegistration(null, null, null, null)))
                 .withBean(Clock.class, () -> CLOCK)
                 .withBean(LedgerAdminProperties.class, () -> adminProperties(registrationFile, driverDirectory))
@@ -199,6 +202,7 @@ class DriverRegistrationServiceTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7631")
     @Test
     @DisplayName("DRV-005: a driver that does not accept the configured JDBC URL is DRIVER_INVALID with the unified text, "
             + "without the password, and nothing is stored")
@@ -216,6 +220,7 @@ class DriverRegistrationServiceTest {
         assertThat(file).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7632")
     @Test
     @DisplayName("SET-033: the registration the driver form calls is refused while the JDBC URL of the ledger database is an H2 "
             + "URL (the PostgreSQL jar and class are usable, the URL is the only reason): DRIVER_INVALID, no registration file")
@@ -230,6 +235,7 @@ class DriverRegistrationServiceTest {
         assertThat(file).as("nothing is registered").doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7633")
     @Test
     @DisplayName("DRV-016/DRV-020: a second registration replaces the first atomically; no temporary file is left")
     void aSecondRegistrationReplacesTheFirst(@TempDir Path directory) throws Exception {
@@ -250,6 +256,7 @@ class DriverRegistrationServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7634")
     @Test
     @DisplayName("DRV-016: the state tells that a restart is needed while the registered driver differs from the one in use")
     void restartIsNeededUntilTheDriverInUseIsTheRegisteredOne(@TempDir Path directory) throws Exception {
@@ -266,6 +273,7 @@ class DriverRegistrationServiceTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7635")
     @Test
     @DisplayName("ADM-060: a jar inside the allowed directory is registered, with its real path")
     void adm060_aJarInsideTheAllowedDirectoryIsRegistered(@TempDir Path directory) throws Exception {
@@ -281,6 +289,7 @@ class DriverRegistrationServiceTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7636")
     @Test
     @DisplayName("ADM-060: a jar outside the allowed directory is refused with the unified text and nothing is stored")
     void adm060_aJarOutsideTheAllowedDirectoryIsRefused(@TempDir Path directory) throws Exception {
@@ -294,6 +303,7 @@ class DriverRegistrationServiceTest {
         assertThat(file).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7637")
     @Test
     @DisplayName("ADM-060: a sibling directory whose name starts with the allowed name is outside")
     void adm060_aSiblingWithTheSamePrefixIsOutside(@TempDir Path directory) throws Exception {
@@ -307,6 +317,7 @@ class DriverRegistrationServiceTest {
         assertThat(file).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7638")
     @Test
     @DisplayName("ADM-060: a path with '..' that leaves the allowed directory is refused")
     void adm060_dotDotThatLeavesTheDirectoryIsRefused(@TempDir Path directory) throws Exception {
@@ -321,6 +332,7 @@ class DriverRegistrationServiceTest {
         assertThat(file).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7639")
     @Test
     @DisplayName("ADM-060: a symbolic link or directory junction in the allowed directory that points outside is refused")
     void adm060_aSymbolicLinkThatPointsOutsideIsRefused(@TempDir Path directory) throws Exception {
@@ -348,6 +360,7 @@ class DriverRegistrationServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7640")
     @Test
     @DisplayName("ADM-060: a missing allowed directory refuses every registration with the unified text")
     void adm060_aMissingAllowedDirectoryIsRefused(@TempDir Path directory) throws Exception {
@@ -361,6 +374,7 @@ class DriverRegistrationServiceTest {
         assertThat(file).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7641")
     @Test
     @DisplayName("ADM-060: a jar that does not exist, a directory and a relative path are refused with the same text")
     void adm060_aMissingJarADirectoryAndARelativePathAreRefused(@TempDir Path directory) throws Exception {
@@ -380,6 +394,7 @@ class DriverRegistrationServiceTest {
         assertThat(file).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7642")
     @Test
     @DisplayName("ADM-060: a jar that cannot be read is refused with the same text (POSIX mode 000 or Windows DENY READ_DATA ACL)")
     void adm060_anUnreadableJarIsRefused(@TempDir Path directory) throws Exception {
@@ -418,6 +433,7 @@ class DriverRegistrationServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7643")
     @Test
     @DisplayName("ADM-060: whatever the loader refuses inside the allowed directory has the same text: not an archive, "
             + "class absent, class that is not a driver")
@@ -439,6 +455,7 @@ class DriverRegistrationServiceTest {
         assertThat(file).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7644")
     @Test
     @DisplayName("ADM-060: a blank jar and a blank class keep their own messages (they are what the user typed)")
     void adm060_blankFieldsKeepTheirMessages(@TempDir Path directory) throws Exception {
@@ -455,6 +472,7 @@ class DriverRegistrationServiceTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7645")
     @Test
     @DisplayName("ADM-061: a jar path with ${ is refused with the unified text and nothing is stored")
     void adm061_aPathWithAPlaceholderIsRefused(@TempDir Path directory) throws Exception {
@@ -468,6 +486,7 @@ class DriverRegistrationServiceTest {
         assertThat(file).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7646")
     @Test
     @DisplayName("ADM-PRN-01: a commit that is refused leaves the registration file byte for byte as it was, no temporary "
             + "file, and the caller gets the failure; with no file before, none exists afterwards")
@@ -499,6 +518,7 @@ class DriverRegistrationServiceTest {
         assertThat(names(fresh.getParent())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7647")
     @Test
     @DisplayName("ADM-PRN-03: the new file is written before the transaction and moved after its commit: at the commit the "
             + "registration file is still the old one, afterwards the new one")
@@ -533,6 +553,7 @@ class DriverRegistrationServiceTest {
         assertThat(names(configuration)).containsExactly("jdbc-driver.yaml");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7648")
     @Test
     @DisplayName("ADM-PRN-02 (service): a replacement that fails after the commit is an error to the caller, the audit row "
             + "was written and committed (it records the attempt), the file is as it was, no temporary file is left")
@@ -558,6 +579,7 @@ class DriverRegistrationServiceTest {
         assertThat(names(file)).containsExactly("occupied");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7649")
     @Test
     @DisplayName("ADM-PRN-04: in setup mode (no audit writer, no transaction manager) the file is replaced at once")
     void admPrn04_setupModeReplacesTheFileAtOnce(@TempDir Path directory) throws Exception {

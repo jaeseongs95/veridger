@@ -4,10 +4,13 @@ package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.SyncCommand;
@@ -31,7 +34,7 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
@@ -42,17 +45,17 @@ import org.veridger.testing.TestOwners;
  * ({@code rule_propose}), signed draft reads ({@code ledger_rule_drafts}), self-approval prevention, external override
  * protection, owner draft protection, stale proposal rejection, lockless pre-check sentinel stability, and revocation.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class WorkRuleDelegationTest {
 
     private static final String PROPOSER = "claude:rule-proposer";
     private static final String PUBLISHER = "codex:rule-publisher";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8876")
     @Test
     @DisplayName("Full delegated publish workflow: propose -> rule_drafts -> rule_decide -> rules_publish, self-approval, pre-check sentinel, and revocation")
     void delegatedPublishWorkflowAndGuards(Scenario s) {
-        s.ctx().enroll(PROPOSER);
-        s.ctx().enroll(PUBLISHER);
         GrantService grants = s.bean(GrantService.class);
         WorkRuleWriteService writes = s.bean(WorkRuleWriteService.class);
         RuleDraftsService draftsRead = s.bean(RuleDraftsService.class);
@@ -90,7 +93,7 @@ class WorkRuleDelegationTest {
         assertThatThrownBy(() -> writes.propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
                 unlinked, "ADD", null, "X", "Y", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
                 null, null, Scenario.REASON)))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_NOT_APPLICABLE, unlinked));
 
         // Link unlinked shared set (still unpublished!) -> proposal succeeds on shared set, but delegated decide fails SESSION_NOT_GRANTED
         sets.linkSharedSet(s.projectId(), unlinked, null, TestOwners.OWNER);
@@ -117,7 +120,7 @@ class WorkRuleDelegationTest {
         assertThat(snapDrafts.pendingProposals()).extracting(WorkRuleModels.ProposalView::proposalId)
                 .contains(p1.proposalId(), selfProp.proposalId());
 
-        // Delegated ACCEPT of p1 by PUBLISHER
+        // PUBLISHER, who holds the delegation, accepts p1
         RuleDecideResult dec1 = writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
                 p1.proposalId(), "ACCEPT", "Accepted by delegated reviewer", 0L));
         assertThat(dec1.draftRev()).isGreaterThan(snapDrafts.draftRev());
@@ -172,7 +175,8 @@ class WorkRuleDelegationTest {
                         e -> assertThat(e.code()).isEqualTo(TransitionCode.RULES_NOT_ACKNOWLEDGED));
         writes.ack(PUBLISHER, new RulesAckCommand(Scenario.uuid(), s.projectId(), 1L, pub1.rulesSha256()));
 
-        // Owner edits same rule in drafts (origin_author=NULL) -> delegated ACCEPT on that rule fails SESSION_NOT_GRANTED
+        // The owner edits the same rule in the drafts (origin_author=NULL): a delegate can no longer accept a proposal on it
+        // (SESSION_NOT_GRANTED)
         ownerDrafts.saveDraftAsOwner(s.code(), new DraftInput(ruleId, WorkRuleDraftAction.CHANGE, "MUST",
                 List.of("BEFORE_COMPLETE"), "ALL", "PROCESS", null, "Quote 1", null, 10, "Owner edit", "First body"),
                 TestOwners.OWNER);

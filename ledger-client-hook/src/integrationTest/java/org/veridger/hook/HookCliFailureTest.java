@@ -16,6 +16,8 @@ import java.time.ZoneOffset;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.keys.HostKeyStore;
 import tools.jackson.databind.JsonNode;
 
@@ -24,6 +26,7 @@ import tools.jackson.databind.JsonNode;
  * that cannot be read, or an output that cannot be written (the host closed its pipe), is exit 2, and the command that
  * prints the public key of a host key does not leave a half answer as success.
  */
+@VeridgerKind("INT")
 class HookCliFailureTest {
 
     private static final Instant NOW = Instant.parse("2026-11-11T09:00:00Z");
@@ -57,6 +60,7 @@ class HookCliFailureTest {
         return claude.event(claude.toolName("issue_save"), input);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9353")
     @Test
     @DisplayName("HK-057 a stdin that cannot be read is exit 2 with nothing on stdout, and no key is created")
     void unreadableStdinIsExit2(@TempDir Path temp) {
@@ -68,6 +72,7 @@ class HookCliFailureTest {
         assertThat(temp.resolve("keys")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9354")
     @Test
     @DisplayName("HK-057 an answer that cannot be written to stdout is exit 2, not an exception")
     void unwritableAnswerIsExit2(@TempDir Path temp) {
@@ -76,6 +81,7 @@ class HookCliFailureTest {
         assertThat(exit).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9355")
     @Test
     @DisplayName("HK-057 the three lines of host-key that cannot be written to stdout are exit 2, not an exception")
     void unwritableKeyLinesAreExit2(@TempDir Path temp) {
@@ -84,6 +90,7 @@ class HookCliFailureTest {
         assertThat(exit).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9356")
     @Test
     @DisplayName("HK-057 a message of a usage error that cannot be written to stderr is exit 2, not an exception")
     void unwritableMessageIsExit2(@TempDir Path temp) {
@@ -92,6 +99,7 @@ class HookCliFailureTest {
         assertThat(exit).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9357")
     @Test
     @DisplayName("HK-057 host-key does not read stdin: a stdin that cannot be read changes nothing for it")
     void hostKeyIgnoresStdin(@TempDir Path temp) {

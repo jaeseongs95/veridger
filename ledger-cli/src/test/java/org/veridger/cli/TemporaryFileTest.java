@@ -11,9 +11,13 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class TemporaryFileTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6241")
     @Test
     @DisplayName("TemporaryFile deletes the file on close unless moved() was called, and preserves primary failures with cleanup errors suppressed")
     void deletesUnlessMovedAndPreservesPrimaryException(@TempDir Path temp) throws IOException {

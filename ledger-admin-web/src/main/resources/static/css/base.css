@@ -11,7 +11,7 @@
     scroll-padding-top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px) + var(--space-3));
   }
 
-  html.has-scroll-lock,
+  html[data-scroll-lock],
   html:has(dialog.modal-dialog[open]) {
     overflow: hidden;
     overscroll-behavior: contain;
@@ -22,7 +22,7 @@
     min-height: 100dvh;
     background: var(--bg-canvas);
     color: var(--text-primary);
-    font-family: var(--font-sans);
+    font-family: var(--font-sans), sans-serif;
     font-size: var(--text-base);
     font-weight: var(--weight-regular);
     line-height: 1.55;
@@ -85,9 +85,15 @@
   }
 
   code, .code {
-    font-family: var(--font-mono);
+    font-family: var(--font-mono), monospace;
     font-size: 0.875em;
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
+  }
+
+  /* A long line (JSON, a command) goes on in the next line and keeps its own line breaks. */
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   code {

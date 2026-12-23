@@ -7,12 +7,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.mcp.error.ToolError;
@@ -25,6 +27,7 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.ReadCase;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.Seed;
+import org.veridger.mcp.support.SharedSeed;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.VerificationOutputs;
@@ -45,15 +48,15 @@ import org.veridger.testing.TestOwners;
  * project even for their original uploader.</li>
  * </ul>
  */
+@VeridgerKind("INT")
 @McpServerTest
 class ReadScopeSecurityTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ReadCase#all")
     @DisplayName("Every read tool refuses unsigned calls (HOST_ATTESTATION_REQUIRED), zero-grant calls, and write-only calls without Scope.READ (SESSION_NOT_GRANTED)")
-    void everyReadToolEnforcesAttestationAndReadScope(ReadCase read, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
-        String writeOnly = scenario.actorWith("writeonly", "issue", "spec", "task", "deliverable", "verify");
+    void everyReadToolEnforcesAttestationAndReadScope(ReadCase read, McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
 
         CallToolResult unsigned = session.callUnsigned(read.tool(), read.call(seed));
         assertThat(unsigned.isError()).as("%s unsigned must fail", read.tool()).isTrue();
@@ -64,10 +67,11 @@ class ReadScopeSecurityTest {
         assertThat(noGrantErr.code()).as("%s ungranted must fail", read.tool()).isEqualTo("SESSION_NOT_GRANTED");
 
         ToolError writeOnlyErr = session.failed(read.tool(),
-                Args.from(session.mapper(), read.call(seed)).with("_hostAttestation", writeOnly));
+                Args.from(session.mapper(), read.call(seed)).with("_hostAttestation", shared.writeOnly()));
         assertThat(writeOnlyErr.code()).as("%s write-only must fail", read.tool()).isEqualTo("SESSION_NOT_GRANTED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9515")
     @Test
     @DisplayName("Only ledger_whoami succeeds for a signed caller with zero grants")
     void whoamiAloneSucceedsWithZeroGrants(McpSession session) {
@@ -79,10 +83,7 @@ class ReadScopeSecurityTest {
 
     @Test
     @DisplayName("Project-taking read tools return identical SESSION_NOT_GRANTED for an existing ungranted project and a nonexistent project (zero existence oracle)")
-    void projectScopedReadsHaveNoExistenceOracle(McpSession session, Scenario projA) {
-        Seed.create(session, projA);
-        Scenario projB = projA.anotherProject();
-        Seed.create(session, projB);
+    void projectScopedReadsHaveNoExistenceOracle(McpSession session, Scenario projA, SharedSeed ungranted) {
         String readerA = projA.actorWith("readerA", "read");
         String missingProject = "NO_SUCH_PROJECT_" + UUID.randomUUID().toString().substring(0, 8);
 
@@ -91,13 +92,13 @@ class ReadScopeSecurityTest {
                 "ledger_history", "ledger_verifications");
         for (String tool : projectTools) {
             ToolError existing = session.failed(tool,
-                    Args.of().with("project", projB.projectId()).with("_hostAttestation", readerA));
+                    Args.of().with("project", ungranted.data().project()).with("_hostAttestation", readerA));
             ToolError nonexistent = session.failed(tool,
                     Args.of().with("project", missingProject).with("_hostAttestation", readerA));
             assertThat(existing.code()).as("%s on existing ungranted project", tool).isEqualTo("SESSION_NOT_GRANTED");
             assertThat(nonexistent.code()).as("%s on nonexistent project", tool).isEqualTo("SESSION_NOT_GRANTED");
         }
-        ToolError searchExisting = session.failed("ledger_search", Args.of().with("project", projB.projectId())
+        ToolError searchExisting = session.failed("ledger_search", Args.of().with("project", ungranted.data().project())
                 .with("keywords", List.of("seed")).with("_hostAttestation", readerA));
         ToolError searchMissing = session.failed("ledger_search", Args.of().with("project", missingProject)
                 .with("keywords", List.of("seed")).with("_hostAttestation", readerA));
@@ -105,6 +106,7 @@ class ReadScopeSecurityTest {
         assertThat(searchMissing.code()).isEqualTo("SESSION_NOT_GRANTED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9516")
     @Test
     @DisplayName("Broad queries isolate projects to allowedProjects; entity detail reads hide unauthorized IDs and strip cross-project links")
     void broadQueriesIsolateAndDetailViewsStripCrossProjectLinks(McpSession session, Scenario projA) {
@@ -161,7 +163,8 @@ class ReadScopeSecurityTest {
         assertThat(broadStats.specs()).isEqualTo(singleStats.specs());
         assertThat(broadStats.tasks()).isEqualTo(singleStats.tasks());
         assertThat(broadStats.criteria()).isEqualTo(singleStats.criteria());
-        assertThat(broadStats.projectsByKind().values().stream().mapToLong(Long::longValue).sum()).isEqualTo(1L);
+        assertThat(Objects.requireNonNull(broadStats.projectsByKind()).values().stream()
+                .mapToLong(Long::longValue).sum()).isEqualTo(1L);
 
         ReadOutputs.Items<ReadOutputs.History> history = session.readItems(
                 session.call("ledger_history", Args.of().with("max_rows", 500).with("_hostAttestation", readerA)),
@@ -220,6 +223,7 @@ class ReadScopeSecurityTest {
         assertThat(critDetailA.issues()).doesNotContain(issueB.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9517")
     @Test
     @DisplayName("Read-only session cannot upload attachments; revoking Scope.READ cuts off linked attachment reads even for the uploader while unlinked bundles stay readable")
     void attachmentReadAndWriteBoundaries(McpSession session, Scenario projA) {
@@ -250,7 +254,7 @@ class ReadScopeSecurityTest {
         assertThat(session.ok("artifact_status", new AttachmentCalls.Status(null, unlinkedAtt, uploader),
                 AttachmentOutputs.Status.class).attachmentId()).isEqualTo(unlinkedAtt);
 
-        // Revoke ONLY Scope.READ on Project A (uploader still has write scopes on A and read on B)
+        // Revoke only Scope.READ on Project A: the uploader still has the write scopes on A and the read scope on B
         projA.bean(GrantService.class).revoke(new RevokeCommand(uploader, projA.projectId(), "read"), TestOwners.OWNER);
 
         // Linked attachment is now refused even for its uploader

@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Optional;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.value.OperationKey;
 import org.springframework.data.repository.Repository;
 
 /**
@@ -21,6 +20,4 @@ public interface HistoryRepository extends Repository<HistoryEntry, Long>, Inser
     List<HistoryEntry> findByIdIn(Collection<Long> ids);
 
     List<HistoryEntry> findByEntityAndEntityIdOrderById(HistoryEntity entity, String entityId);
-
-    List<HistoryEntry> findByOperationKeyOrderById(OperationKey operationKey);
 }

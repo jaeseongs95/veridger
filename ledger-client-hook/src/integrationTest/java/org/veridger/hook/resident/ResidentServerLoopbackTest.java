@@ -3,17 +3,21 @@
 package org.veridger.hook.resident;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.ConnectException;
 import java.net.HttpURLConnection;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -22,6 +26,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.HookBeans;
 import org.veridger.hook.HookCli;
 import org.veridger.hookclient.AddressFile;
@@ -37,8 +43,10 @@ import org.veridger.testing.Waits;
  * Direct loopback tests for {@link SecretAuthenticator}, {@link CallHandler}, {@link StopHandler}, and
  * {@link ResidentServer}.
  */
+@VeridgerKind("INT")
 class ResidentServerLoopbackTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9464")
     @Test
     @DisplayName("HKS-AUTH-01 SecretAuthenticator enforces exact username and constant-time secret comparison")
     void secretAuthenticatorChecksUserAndSecret() {
@@ -50,6 +58,7 @@ class ResidentServerLoopbackTest {
         assertThat(auth.checkCredentials("other", "wrong-secret")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9465")
     @Test
     @DisplayName("HKS-SRV-01 ResidentServer enforces auth, 405/411/413/400/200 on /call, lock exclusivity, and clean /stop")
     void residentServerHandlesAllHttpBranchesAndCleanShutdown(@TempDir Path home) throws Exception {
@@ -113,6 +122,37 @@ class ResidentServerLoopbackTest {
                 client.stop(address);
                 running.get(5, TimeUnit.SECONDS);
                 assertThat(state.addressFile()).doesNotExist();
+            } finally {
+                running.cancel(true);
+                pool.shutdownNow();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("HKS-SRV-02 ResidentServer stops listening when the address file cannot be removed and reports that failure")
+    void residentServerStopsWhenTheAddressCannotBeRemoved(@TempDir Path home) throws Exception {
+        StateFolder state = StateFolder.locate(home.toString(), home.resolve("keys").toString());
+        ResidentServer server = new ResidentServer(new HookService(HookBeans.cli()), new ResidentAccountProperties(""));
+
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<?> running = pool.submit(() -> {
+                server.run(state, "build-test");
+                return null;
+            });
+            try {
+                ResidentAddress address = waitForAddress(new AddressFile(state.addressFile()));
+                // a folder in the place of the address file cannot be read, so the removal at the end fails
+                Files.delete(state.addressFile());
+                Files.createDirectory(state.addressFile());
+
+                new ResidentClient(new Wire(), 2000).stop(address);
+
+                assertThatThrownBy(() -> running.get(10, TimeUnit.SECONDS))
+                        .isInstanceOf(ExecutionException.class)
+                        .hasCauseInstanceOf(IOException.class);
+                assertThatThrownBy(() -> new Socket("127.0.0.1", address.port()).close())
+                        .isInstanceOf(ConnectException.class);
             } finally {
                 running.cancel(true);
                 pool.shutdownNow();

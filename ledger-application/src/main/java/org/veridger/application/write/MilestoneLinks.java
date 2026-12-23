@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.MilestoneService.ItemRef;
 import org.veridger.application.gate.Target;
 import org.veridger.domain.error.ValidationException;
@@ -46,14 +47,14 @@ record MilestoneLinks(Set<ItemRef> linked, Set<ItemRef> unlinked) {
         return scopes.stream().map(scope -> new Target(project, scope)).toList();
     }
 
-    private static Set<ItemRef> selection(String path, BatchOpInput.MilestoneItems groups) {
+    private static Set<ItemRef> selection(String path, BatchOpInput.@Nullable MilestoneItems groups) {
         Set<ItemRef> items = new LinkedHashSet<>();
         if (groups == null) {
             return items;
         }
         int count = 0;
         for (var group : groups.byEntity().entrySet()) {
-            List<String> ids = group.getValue();
+            List<@Nullable String> ids = group.getValue();
             count += ids.size();
             if (count > MAX_ITEMS) {
                 throw ValidationException.invalid(path, ValidationReason.MUST_HOLD_ITEMS, "0",

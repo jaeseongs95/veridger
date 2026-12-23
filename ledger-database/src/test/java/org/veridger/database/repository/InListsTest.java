@@ -9,10 +9,13 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The chunked reads of {@link InLists} and the project scope of {@link ProjectScope}. */
+@VeridgerKind("UNIT")
 class InListsTest {
 
     private static List<String> ids(int count) {
@@ -33,7 +36,7 @@ class InListsTest {
 
         assertThat(sizes).containsExactly(InLists.CHUNK_SIZE, InLists.CHUNK_SIZE, 1);
         assertThat(rows).hasSize(InLists.CHUNK_SIZE * 2 + 1).startsWith("row-id-0000").endsWith("row-id-1000");
-        assertThat(InLists.read(List.<String>of(), chunk -> List.of("never"))).isEmpty();
+        assertThat(InLists.read(List.<String>of(), _ -> List.of("never"))).isEmpty();
     }
 
     @Test
@@ -64,7 +67,7 @@ class InListsTest {
     @DisplayName("sum adds the count of every chunk")
     void sumAddsEveryChunk() {
         assertThat(InLists.sum(List.of(List.of(1, 2), List.of(3)), chunk -> chunk.size() * 10L)).isEqualTo(30L);
-        assertThat(InLists.sum(List.<List<Integer>>of(), chunk -> 1L)).isZero();
+        assertThat(InLists.sum(List.<List<Integer>>of(), _ -> 1L)).isZero();
     }
 
     @Test
@@ -78,12 +81,17 @@ class InListsTest {
         assertThat(ProjectScope.excludesAll(null, Set.of("p1"))).isFalse();
     }
 
+    /** A chosen project and an allow-list, either of which may be missing, and whether the query spans the list. */
+    private record Spanning(@Nullable String project, @Nullable Set<String> allowed, boolean spans) {
+    }
+
     @Test
     @DisplayName("ProjectScope: only a query with no chosen project and an allow-list spans the list chunk by chunk")
     void scopeSpansAllowed() {
-        assertThat(ProjectScope.spansAllowed(null, Set.of("p1"))).isTrue();
-        assertThat(ProjectScope.spansAllowed("p1", Set.of("p1"))).isFalse();
-        assertThat(ProjectScope.spansAllowed(null, null)).isFalse();
+        assertThat(List.of(new Spanning(null, Set.of("p1"), true), new Spanning("p1", Set.of("p1"), false),
+                new Spanning(null, null, false)))
+                .allSatisfy(query -> assertThat(ProjectScope.spansAllowed(query.project(), query.allowed()))
+                        .isEqualTo(query.spans()));
     }
 
     @Test

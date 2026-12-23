@@ -25,9 +25,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
-import org.veridger.admin.support.TestRestClient;
+import org.veridger.admin.support.TestHttpClient;
+import org.veridger.release.SemVer;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 import tools.jackson.databind.json.JsonMapper;
@@ -36,6 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Exhaustive unit tests for {@link GitHubReleaseClient} and {@link FileUpdateQueue} covering redirect hops, SSRF guards,
  * size caps, schema marker parsing, HTML URL sanitization, and queue state/error branches.
  */
+@VeridgerKind("INT")
 class GitHubReleaseAndQueueUnitTest {
 
     private @Nullable HttpServer server;
@@ -61,6 +65,7 @@ class GitHubReleaseAndQueueUnitTest {
                         List.of("127.0.0.1", "localhost"), updateDir, Duration.ofSeconds(5), "4.3.0", null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7952")
     @Test
     @DisplayName("UPD-GH-01 GitHubReleaseClient handles trailing slash, redirects, SSRF/URI guards, non-2xx, draft/prerelease, and size caps")
     void gitHubReleaseClientFailureAndRedirectBranches(@TempDir Path dir) throws IOException {
@@ -120,7 +125,7 @@ class GitHubReleaseAndQueueUnitTest {
 
         String base = "http://127.0.0.1:" + server.getAddress().getPort();
         JsonMapper mapper = JsonMapper.builder().build();
-        GitHubReleaseClient client = new GitHubReleaseClient(props(base + "/", dir), TestRestClient.shared(), mapper);
+        GitHubReleaseClient client = new GitHubReleaseClient(props(base + "/", dir), TestHttpClient.shared(), mapper);
 
         // sanitizeHtmlUrl rejects javascript:
         ReleaseInfo info = client.fetchLatest();
@@ -165,11 +170,12 @@ class GitHubReleaseAndQueueUnitTest {
         assertThatThrownBy(() -> client.downloadBytes(URI.create("http://user:pass@127.0.0.1/file"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("user information");
 
-        GitHubReleaseClient httpsClient = new GitHubReleaseClient(props("https://api.github.com", dir), TestRestClient.shared(), mapper);
+        GitHubReleaseClient httpsClient = new GitHubReleaseClient(props("https://api.github.com", dir), TestHttpClient.shared(), mapper);
         assertThatThrownBy(() -> httpsClient.downloadBytes(URI.create("https://api.github.com:8443/x"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("port");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7953")
     @Test
     @DisplayName("UPD-FQ-01 FileUpdateQueue handles all status states, BOM/oversized status files, duplicate pending, and path escape")
     void fileUpdateQueueStateAndValidationBranches(@TempDir Path dir) throws IOException {
@@ -214,6 +220,7 @@ class GitHubReleaseAndQueueUnitTest {
                 .isInstanceOf(IOException.class).hasMessageContaining("already pending");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7954")
     @Test
     @DisplayName("FileUpdateQueue refuses symbolic links and directory junctions at staged, update root, and ancestor segments")
     void fileUpdateQueueRefusesLinksAndJunctionsAtEverySegment(@TempDir Path dir) throws IOException {
@@ -277,6 +284,7 @@ class GitHubReleaseAndQueueUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7955")
     @Test
     @DisplayName("FileUpdateQueue reads pending request files and reports UNKNOWN for non-regular, corrupt, or unreadable state paths")
     void fileUpdateQueueReadStatusHandlesPendingRequestCorruptAndUnreadableStates(@TempDir Path dir) throws IOException {
@@ -317,7 +325,7 @@ class GitHubReleaseAndQueueUnitTest {
         Files.writeString(statusFile, "", StandardCharsets.UTF_8);
         assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
 
-        // Malformed unicode escape in status.properties -> caught IllegalArgumentException -> UNKNOWN
+        // Malformed Unicode escape in status.properties -> caught IllegalArgumentException -> UNKNOWN
         Files.writeString(statusFile, "state=\\uZZZZ\n", StandardCharsets.UTF_8);
         assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
 
@@ -358,6 +366,7 @@ class GitHubReleaseAndQueueUnitTest {
         assertThat(escapedStatusQueue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7956")
     @Test
     @DisplayName("FileUpdateQueue rejects non-directory and canonical-path-escaping update, verification, and staged paths")
     void fileUpdateQueueRejectsNonDirectoryAndCanonicalEscapePaths(@TempDir Path dir) throws IOException {

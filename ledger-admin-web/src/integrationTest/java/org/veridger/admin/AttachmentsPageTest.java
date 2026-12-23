@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.CopyButton;
 import org.veridger.admin.support.MutableClock;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
@@ -37,11 +38,14 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The attachments page ({@code /attachments}) of an installation with attachments and no other prepared place: it sets where new
  * uploads go and the size of the file list, and it no longer runs the attachment check when it is opened.
  */
+@VeridgerKind("INT")
 @AdminTest
 class AttachmentsPageTest {
 
@@ -122,6 +126,7 @@ class AttachmentsPageTest {
         return DIRECTORY.resolve(key.folder()).resolve(key.hex());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7582")
     @Test
     @DisplayName("ATD-01: opening the page runs no attachment check: with a missing attachment, an unreferenced one and a file "
             + "without a row, the page has no counts, no lists of ids, no failure of a check and no check result in its model, "
@@ -148,6 +153,7 @@ class AttachmentsPageTest {
         assertThat(store.listQuarantined()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7583")
     @Test
     @DisplayName("ATD-02: an unauthenticated caller of the attachments page is sent to the sign-in")
     void atd02_thePageNeedsTheSignIn() throws Exception {
@@ -156,6 +162,7 @@ class AttachmentsPageTest {
         anonymous.perform(anonymous.get("/attachments")).andExpect(status().is3xxRedirection());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7584")
     @Test
     @DisplayName("ATD-03: the page has the title of its menu, a link to the deliverables, a read-only summary of the place and the "
             + "limit, a storage card that says there is no other prepared place (no select, no free text) and makes a new place "
@@ -170,9 +177,10 @@ class AttachmentsPageTest {
 
         assertThat(english).contains("<h1>Attachments</h1>", "href=\"/deliverables\"", ">View deliverables<",
                 "aria-labelledby=\"attachment-summary-heading\"", "id=\"attachment-current-path\">" + DIRECTORY + "<",
-                "class=\"secondary btn-sm\" data-copy=\"" + DIRECTORY + "\"", "aria-label=\"Copy the storage location path\"",
                 "id=\"attachment-current-limit\">" + limit + " KiB<")
                 .doesNotContain("<datalist", "Attachment check", "id=\"attachments-not-configured\"");
+        assertThat(CopyButton.of(english)).as("the copy button of the storage location")
+                .containsExactly(new CopyButton(CopyButton.LOOK, DIRECTORY.toString(), "Copy the storage location path", "Copy"));
         String storage = card(english, "attachment-storage");
         assertThat(storage).contains("aria-labelledby=\"attachment-storage-heading\"",
                 "id=\"attachment-storage-no-other\"", "There is no other prepared location. Create a new location below.",
@@ -199,6 +207,7 @@ class AttachmentsPageTest {
                 "이 화면은 파일을 옮기거나 지우지 않습니다.").doesNotContain("첨부 점검");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7585")
     @Test
     @DisplayName("ATD-04: a refused name of a new place is shown again in its input, marked invalid and tied to the alert, which "
             + "is in the block of the new place between its heading and its input (role alert, not status); the limit card shows "
@@ -226,6 +235,7 @@ class AttachmentsPageTest {
                 "aria-invalid");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7586")
     @Test
     @DisplayName("ATD-05: a refused limit is shown again in its input, marked invalid and tied to the alert of the limit card; a "
             + "saved limit is a status in the limit card, the input and the summary show it, and nothing is marked invalid")

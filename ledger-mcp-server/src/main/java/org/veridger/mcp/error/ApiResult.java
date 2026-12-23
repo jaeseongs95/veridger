@@ -4,6 +4,7 @@ package org.veridger.mcp.error;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Standard {@code ApiResult.v1} envelope returned by every MCP tool call.
@@ -18,8 +19,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 public record ApiResult<T>(
         @JsonProperty("schemaVersion") String schemaVersion,
         @JsonProperty("ok") boolean ok,
-        @JsonProperty("data") T data,
-        @JsonProperty("error") ToolError error) {
+        @JsonProperty("data") @Nullable T data,
+        @JsonProperty("error") @Nullable ToolError error) {
 
     public static final String SCHEMA_VERSION = "1.0.0";
 

@@ -22,12 +22,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Verifies the overhauled admin web UI/UX contracts: grouped sidebar shell, static design system assets,
  * overview drilldown links, list filter reset & empty states, history detail deep-links, flash feedback,
  * and HTML form error recovery with input preservation (while preserving JSON ProblemDetail responses).
  */
+@VeridgerKind("INT")
 @AdminTest
 class UiOverhaulTest {
 
@@ -37,6 +40,7 @@ class UiOverhaulTest {
     @Autowired
     private Seeds seeds;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7899")
     @Test
     @DisplayName("UI-01: static tokens.css and the module script admin/main.js are served and the console shell renders grouped sidebar, theme toggle, and top-of-page passkey-status")
     void ui01_shellAndStaticAssets() throws Exception {
@@ -64,6 +68,7 @@ class UiOverhaulTest {
         assertThat(overview.indexOf("id=\"passkey-status\"")).isLessThan(overview.indexOf("<main id=\"main\""));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7900")
     @Test
     @DisplayName("AWM-11: every page declares the icon of the console in its head (the sign-in page, a page of the console and an error page), so a browser asks for that icon and not for the undeclared /favicon.ico; the icon is served to a client that is not signed in, within the content security policy")
     void awm11_theIconIsDeclaredAndServed() throws Exception {
@@ -85,6 +90,7 @@ class UiOverhaulTest {
                 .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString()).contains(declaration);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7901")
     @Test
     @DisplayName("AWF-03: a signed-in browser that opens a path that does not exist, or sends a method a page does not take, gets the error page of the console (its head with the icon, the status kept, the code, a sentence of the console in the language of the browser) and not the problem detail; a client that asks for JSON still gets the problem detail with the same status")
     void awf03_standardFailuresOfANavigationRenderTheErrorPage() throws Exception {
@@ -119,6 +125,7 @@ class UiOverhaulTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7902")
     @Test
     @DisplayName("AWF-04: the icon address that a browser asks for by itself (/favicon.ico) answers 204 No Content, signed in or not, so a page without an icon of its own leaves no failed request")
     void awf04_theDefaultIconAddressAnswersNoContent() throws Exception {
@@ -130,6 +137,7 @@ class UiOverhaulTest {
                 .andExpect(status().isNoContent());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7903")
     @Test
     @DisplayName("UI-02: overview renders clickable KPI, attention drilldown, and status/severity distribution links")
     void ui02_overviewDrilldownLinks() throws Exception {
@@ -159,6 +167,7 @@ class UiOverhaulTest {
                 .contains("href=\"/issues?project=" + project.project() + "&amp;attention=OPEN_NO_OWNER\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7904")
     @Test
     @DisplayName("UI-03: list pages distinguish filtered empty state with reset link, and history deep-links issue/spec/task rows")
     void ui03_listFilterResetAndHistoryDeepLinks() throws Exception {
@@ -187,6 +196,7 @@ class UiOverhaulTest {
                 .contains(">조회</button>").doesNotContain(">적용</button>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7905")
     @Test
     @DisplayName("UI-04: HTML form validation error stays on the page with inline error banner and preserved input; JSON keeps ProblemDetail")
     void ui04_htmlFormRecoveryPreservesInputAndJsonKeepsProblemDetail() throws Exception {
@@ -208,6 +218,7 @@ class UiOverhaulTest {
                 .andExpect(jsonPath("$.errors[0].path").value("project_code"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7906")
     @Test
     @DisplayName("UI-05: successful project creation sets a flash message for the redirected page")
     void ui05_flashFeedbackOnRedirect() throws Exception {
@@ -219,6 +230,7 @@ class UiOverhaulTest {
                 .andExpect(flash().attribute("flashKey", "flash.projectAdded"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7907")
     @Test
     void milestoneFormsKeepIssueLinksAcrossRenames() throws Exception {
         Seeded project = seeds.project();

@@ -10,6 +10,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.IssueQueryRepository;
 import org.veridger.database.support.LedgerDataJdbcTest;
@@ -23,6 +25,7 @@ import org.veridger.domain.value.MaxRows;
  * The statement of a deep issue page that the 12.0.0 change sends. The measurements that justify them are
  * in the evidence of the tasks; a test of the text keeps a later edit from dropping the part that makes them fast.
  */
+@VeridgerKind("INT")
 @LedgerDataJdbcTest
 class SeekStatementShapeTest {
 
@@ -48,6 +51,7 @@ class SeekStatementShapeTest {
         return spy.statements().getLast();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0369")
     @Test
     @DisplayName("a deep issue page repeats the position as a plain bound before the OR form, in both "
             + "directions; the first page has no bound")
@@ -64,6 +68,6 @@ class SeekStatementShapeTest {
         assertThat(lastStatement()).contains(" AND created_at >= ? AND (created_at > ? OR (created_at = ? AND id > ?))");
         issues.page(project.id(), IssueQueryRepository.Filter.NONE, new MaxRows(2),
                 IssueQueryRepository.Order.NEWEST_FIRST, newest, null, null);
-        assertThat(lastStatement()).doesNotContain("created_at <=");
+        assertThat(lastStatement()).doesNotContain("AND created_at <= ?").doesNotContain("AND (created_at < ? OR");
     }
 }

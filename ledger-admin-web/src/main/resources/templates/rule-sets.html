@@ -61,7 +61,7 @@
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{common.status}">Status</span>
               <span th:class="${s.state().name() == 'ACTIVE'} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
-                    th:text="#{${'rules.setState.' + s.state().name()}}">Active</span>
+                    th:text="${@labels.ruleSetState(s.state().name())}">Active</span>
             </td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{rules.sets.scope}">Scope</span>
@@ -77,7 +77,7 @@
               <span class="cell-label" th:text="#{projects.actions}">Actions</span>
               <div class="form-actions">
                 <a class="button secondary btn-sm" th:href="@{/rule-sets/{code}(code=${s.setCode()})}"
-                   th:text="#{rules.sets.manage}">Manage</a>
+                   th:attr="aria-label=|#{rules.sets.manage}: ${s.setCode()}|" th:text="#{rules.sets.manage}">Manage</a>
                 <form th:if="${s.state().name() == 'ACTIVE' and !s.allProjects() and s.linkedProjectCount() == 0}"
                       method="post" th:action="@{/rule-sets/{code}/retire(code=${s.setCode()})}"
                       th:attr="data-confirm-title=#{confirm.ruleSetRetire.title},data-confirm-body=#{confirm.ruleSetRetire.body(${s.setCode()})},data-confirm-submit=#{confirm.ruleSetRetire.submit}">

@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -10,16 +11,17 @@ import org.veridger.domain.error.ValidationReason;
  * milestone criterion. A new issue, specification or task can be linked to a milestone named by its name
  * ({@code milestone}), its id ({@code milestoneId}) or both (which must then name the same milestone).
  */
-public record SaveCommand(String operationKey, String entity, String id, Long expectedVersion,
-        FieldsInput fields, String reason, String milestone, String milestoneId) implements WriteCommand {
+public record SaveCommand(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
+        @Nullable FieldsInput fields, @Nullable String reason, @Nullable String milestone, @Nullable String milestoneId)
+        implements WriteCommand {
 
-    public SaveCommand(String operationKey, String entity, String id, Long expectedVersion, FieldsInput fields,
-            String reason) {
+    public SaveCommand(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
+            @Nullable FieldsInput fields, @Nullable String reason) {
         this(operationKey, entity, id, expectedVersion, fields, reason, null, null);
     }
 
-    public SaveCommand(String operationKey, String entity, String id, Long expectedVersion, FieldsInput fields,
-            String reason, String milestone) {
+    public SaveCommand(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
+            @Nullable FieldsInput fields, @Nullable String reason, @Nullable String milestone) {
         this(operationKey, entity, id, expectedVersion, fields, reason, milestone, null);
     }
 
@@ -37,7 +39,7 @@ public record SaveCommand(String operationKey, String entity, String id, Long ex
         return id;
     }
 
-    String mentionedProject() {
+    @Nullable String mentionedProject() {
         return fields == null ? null : fields.projectId().orNull();
     }
 }

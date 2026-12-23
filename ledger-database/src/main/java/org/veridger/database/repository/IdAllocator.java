@@ -2,6 +2,8 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Positive;
 import java.util.List;
 import java.util.OptionalLong;
 import org.veridger.domain.error.ConflictCode;
@@ -13,15 +15,17 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.value.ProjectCode;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * Counter based id allocation. The UPDATE takes the row lock and keeps it until the caller's transaction ends, so
  * the SELECT that follows reads the number this transaction issued and a concurrent allocation waits. A rolled
  * back transaction gives its number back. Like every repository it only joins the transaction of the service method that
  * calls it and opens none (principle 4.4, so it carries no {@code @Transactional}); it must be called inside one, because
- * the number is the write of the use case and the lock of its UPDATE lasts until that transaction ends.
+ * the number belongs to the use case and the lock of its UPDATE lasts until that transaction ends.
  */
 @Repository
+@Validated
 public class IdAllocator {
 
     private final JdbcClient jdbc;
@@ -77,10 +81,7 @@ public class IdAllocator {
      * (the caller holds the project row lock so concurrent allocations for the same project are serialized). Returns the
      * first allocated number; subsequent numbers follow without a gap.
      */
-    public long nextTestCaseKindNos(String projectId, String kindCode, int count) {
-        if (count < 1) {
-            throw new IllegalArgumentException("count must be at least 1: " + count);
-        }
+    public long nextTestCaseKindNos(String projectId, @NotEmpty String kindCode, @Positive int count) {
         int updated = jdbc.sql("UPDATE test_case_seq SET next_no = next_no + :count "
                 + "WHERE project_id = :project AND kind_code = :kind")
                 .param("count", count).param("project", projectId).param("kind", kindCode).update();
@@ -97,10 +98,7 @@ public class IdAllocator {
      * Takes {@code count} test case numbers of a project at once (at least 1) and returns the first; the others follow it
      * without a gap.
      */
-    public long nextTestCaseNos(ProjectCode code, int count) {
-        if (count < 1) {
-            throw new IllegalArgumentException("count must be at least 1: " + count);
-        }
+    public long nextTestCaseNos(ProjectCode code, @Positive int count) {
         int updated = jdbc.sql("UPDATE project SET next_tc_no = next_tc_no + :count WHERE code = :code")
                 .param("count", count).param("code", code.value()).update();
         if (updated != 1) {
@@ -113,7 +111,7 @@ public class IdAllocator {
     /**
      * Takes the number of an explicit issue id. The column holds the last number that was issued, so the next number is the
      * column plus one: that number is taken (the column is set to it, by the one conditional UPDATE that decides it) and a
-     * number at or below the column is a past number that nothing issued any more (a free gap), which is accepted and leaves
+     * number at or below the column is a past number that nothing holds (a free gap), which is accepted and leaves
      * the column alone. A number above the next one is refused, so one explicit id cannot push the counter out of reach of
      * the ids that the server issues.
      *
@@ -176,19 +174,29 @@ public class IdAllocator {
      * transaction commit, identical to {@link #next(Counter)} while eliminating {@code 2 * (count - 1)} round-trips
      * inside multi-row batch flushes.
      */
-    public long reserveRange(Counter counter, int count) {
-        if (count < 1) {
-            throw new IllegalArgumentException("count must be at least 1: " + count);
-        }
-        int rows = jdbc.sql("UPDATE id_counter SET issued_no = issued_no + :delta WHERE name = :name")
-                .param("delta", count).param("name", counter.name()).update();
+    public long reserveRange(Counter counter, @Positive int count) {
+        requireRow(counter, jdbc.sql("UPDATE id_counter SET issued_no = issued_no + :delta WHERE name = :name")
+                .param("delta", count).param("name", counter.name()).update());
+        long last = jdbc.sql("SELECT issued_no FROM id_counter WHERE name = :name").param("name", counter.name())
+                .query(Long.class).single();
+        return last - count + 1L;
+    }
+
+    /**
+     * Takes the row lock of the counter as {@link #reserveRange} does, until the transaction ends, and issues no number: the
+     * numbers stay without a gap. For a write that must come before the other users of the counter and does not yet know how
+     * many numbers it needs.
+     */
+    public void hold(Counter counter) {
+        requireRow(counter, jdbc.sql("UPDATE id_counter SET issued_no = issued_no WHERE name = :name")
+                .param("name", counter.name()).update());
+    }
+
+    private static void requireRow(Counter counter, int rows) {
         if (rows != 1) {
             throw new InfrastructureException(InfrastructureCode.INTEGRITY_VIOLATION,
                     List.of("counter row missing: " + counter));
         }
-        long last = jdbc.sql("SELECT issued_no FROM id_counter WHERE name = :name").param("name", counter.name())
-                .query(Long.class).single();
-        return last - count + 1L;
     }
 
     /**

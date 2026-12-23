@@ -3,6 +3,7 @@
 package org.veridger.domain.value;
 
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -14,17 +15,18 @@ public record VerificationId(String value) {
 
     public static final Pattern FORMAT = Pattern.compile("([A-Z][A-Z0-9_]{0,31})-VER-([0-9]{4," + IssueId.MAX_DIGITS + "})");
 
-    public VerificationId {
+    public VerificationId(@Nullable String value) {
         if (value == null || !FORMAT.matcher(value).matches()) {
             throw malformed();
         }
+        this.value = value;
     }
 
     public static ValidationException malformed() {
         return ValidationException.invalid("verification_id", ValidationReason.VERIFICATION_ID_FORMAT);
     }
 
-    public static VerificationId of(String value) {
+    public static VerificationId of(@Nullable String value) {
         return new VerificationId(value);
     }
 

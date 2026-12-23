@@ -15,7 +15,7 @@ import java.util.stream.Stream;
 /** Source-text rules of the catalogue that bytecode cannot express. Each returns the problems found. */
 public final class SourceRules {
 
-    private static final Pattern EMPTY_CATCH = Pattern.compile("catch\\s*\\([^)]*\\)\\s*\\{\\s*(?://[^\\n]*\\n\\s*)*(?://[^\\n]*)?\\}");
+    private static final Pattern EMPTY_CATCH = Pattern.compile("catch\\s*\\([^)]*\\)\\s*\\{\\s*(?://[^\\n]*\\n\\s*)*(?://[^\\n]*)?}");
     private static final Pattern BROAD_CATCH = Pattern
             .compile("catch\\s*\\(\\s*(?:final\\s+)?(?:Exception|Throwable)\\s+\\w+\\s*\\)");
     private static final Pattern VENDOR = Pattern
@@ -27,7 +27,7 @@ public final class SourceRules {
     private static final Pattern OS_HELPER_CALL = Pattern
             .compile("\\b(?:isWindows|isLinux|isMac|isMacOs|isPosix|isUnix|windowsPaths)\\s*\\(");
     private static final Pattern PATH_SEPARATOR_SNIFF = Pattern.compile(
-            "(?:pathSeparator(?:Char)?\\s*(?:==|!=|\\.equals)|[\"';:]\\s*(?:==|!=|\\.equals\\s*\\()\\s*(?:java\\.io\\.)?File\\.pathSeparator)");
+            "pathSeparator(?:Char)?\\s*(?:==|!=|\\.equals)|[\"';:]\\s*(?:==|!=|\\.equals\\s*\\()\\s*(?:java\\.io\\.)?File\\.pathSeparator");
 
     private SourceRules() {
     }

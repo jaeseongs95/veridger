@@ -2,6 +2,8 @@
 
 package org.veridger.application.write;
 
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validator;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -12,10 +14,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import org.veridger.application.gate.Lookup;
+import java.util.Set;
+import java.util.function.UnaryOperator;
+import org.jspecify.annotations.Nullable;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.receipt.ReceiptService;
@@ -48,6 +54,10 @@ import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.springframework.stereotype.Component;
+import org.veridger.database.validation.ViolationTranslator;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 
 /**
  * Creates or changes an architecture decision record ({@code ledger_adr_save}).
@@ -78,10 +88,11 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     private final IdAllocator ids;
     private final HistoryWriter history;
     private final MilestoneRepository milestones;
+    private final Validator validator;
     private final Clock clock;
 
     public AdrSaveOperation(WriteGate gate, ReceiptService receipts, Rows rows, AdrRepository adrs, IdAllocator ids,
-            HistoryWriter history, MilestoneRepository milestones, Clock clock) {
+            HistoryWriter history, MilestoneRepository milestones, Validator validator, Clock clock) {
         super(gate, receipts, ReceiptOperation.ADR_SAVE, AdrResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -89,15 +100,16 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         this.ids = ids;
         this.history = history;
         this.milestones = milestones;
+        this.validator = validator;
         this.clock = clock;
     }
 
     /** A text field of the command: whether it was given, and its value ({@code null} clears it). */
-    private record Text(boolean given, String value) {
+    private record Text(boolean given, @Nullable String value) {
 
         static final Text ABSENT = new Text(false, null);
 
-        String or(String current) {
+        @Nullable String or(@Nullable String current) {
             return given ? value : current;
         }
     }
@@ -111,9 +123,21 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     }
 
     /** The validated input of a call. */
-    private record Input(AdrId id, Long expectedVersion, ProjectId project, String title, Text context, Text decision,
-            Text alternatives, Text consequences, Text owner, Text originRef, AdrStatus status, List<AdrId> supersedes,
-            AdrId supersededBy, List<LinkChange> links) {
+    private record Input(@Nullable AdrId id, @Nullable Long expectedVersion, @Nullable ProjectId project,
+            @Nullable String title, Text context, Text decision, Text alternatives, Text consequences, Text owner,
+            Text originRef, @Nullable AdrStatus status, List<AdrId> supersedes, @Nullable AdrId supersededBy,
+            List<LinkChange> links) implements SelfConsistent {
+
+        /** What the call asks for: a call that names another record but no status would else be ignored. */
+        @Override
+        public List<ValidationIssue> inconsistencies() {
+            return new Inconsistencies()
+                    .when((supersededBy == null) == (status == AdrStatus.SUPERSEDED), "superseded_by",
+                            ValidationReason.SET_EXACTLY_WHEN_STATUS_IS, AdrStatus.SUPERSEDED.name())
+                    .when(supersededBy != null && Objects.equals(supersededBy, id), "superseded_by",
+                            ValidationReason.MUST_DIFFER_FROM, "id")
+                    .list();
+        }
 
         boolean create() {
             return id == null;
@@ -129,23 +153,16 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     }
 
     @Override
-    protected Lookup resolve(AdrSaveCommand c) {
-        return Lookup.afterActor(() -> targets(c));
-    }
-
-    private List<Target> targets(AdrSaveCommand c) {
+    protected Resolution resolve(AdrSaveCommand c) {
         if (c.isCreate()) {
             ProjectId project = requiredProject(c.projectId());
-            rows.project(project);
-            List<Target> targets = new ArrayList<>(List.of(new Target(project, Scope.ADR_CREATE)));
-            if (needsUpdateOnCreate(c)) {
-                targets.add(new Target(project, Scope.ADR_UPDATE));
-            }
-            return targets;
+            Target create = new Target(project, Scope.ADR_CREATE);
+            return needsUpdateOnCreate(c) ? Resolution.of(create, new Target(project, Scope.ADR_UPDATE)) : Resolution.of(create);
         }
         AdrId id = AdrId.of(c.id());
-        Adr row = load(id);
-        return List.of(new Target(row.projectId(), Scope.ADR_UPDATE));
+        return adrs.findById(id)
+                .map(row -> Resolution.found(row.projectId(), HistoryEntity.ADR.token(), id.value(), Scope.ADR_UPDATE))
+                .orElseGet(() -> Resolution.failed(Rows.notFound(HistoryEntity.ADR.token(), id.value())));
     }
 
     /**
@@ -157,7 +174,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                 || !c.supersedes().isEmpty() || !c.links().isEmpty();
     }
 
-    private static ProjectId requiredProject(String raw) {
+    private static ProjectId requiredProject(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid("project_id", ValidationReason.REQUIRED);
         }
@@ -167,6 +184,10 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     @Override
     protected Prepared<AdrResult> prepare(AdrSaveCommand c) {
         Input input = parse(c);
+        Set<ConstraintViolation<Input>> violations = validator.validate(input);
+        if (!violations.isEmpty()) {
+            throw new ViolationTranslator().translate(violations);
+        }
         CanonicalPayload.Fields fields = CanonicalPayload.Fields.empty()
                 .text("title", input.title())
                 .text("context", payload(input.context()))
@@ -181,7 +202,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                 .empty().text("kind", link.kind()).text("id", link.id()).text("remove", Boolean.toString(link.remove())))
                 .toList();
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty()
-                .text("id", input.create() ? null : input.id().value())
+                .text("id", input.id() == null ? null : input.id().value())
                 .text("v", input.expectedVersion() == null ? null : Long.toString(input.expectedVersion()))
                 .text("project_id", input.project() == null ? null : input.project().value())
                 .with("fields", fields)
@@ -192,7 +213,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         return new Prepared<>(payload, ctx -> input.create() ? create(ctx, input) : change(ctx, input));
     }
 
-    private static String payload(Text text) {
+    private static @Nullable String payload(Text text) {
         if (!text.given()) {
             return null;
         }
@@ -219,13 +240,6 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         List<AdrId> supersedes = supersedes(c, id);
         AdrId supersededBy = c.supersededBy() == null || c.supersededBy().isBlank() ? null
                 : AdrId.of(c.supersededBy());
-        if ((supersededBy == null) == (status == AdrStatus.SUPERSEDED)) {
-            throw ValidationException.invalid("superseded_by", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS,
-                    AdrStatus.SUPERSEDED.name());
-        }
-        if (supersededBy != null && Objects.equals(supersededBy, id)) {
-            throw ValidationException.invalid("superseded_by", ValidationReason.MUST_DIFFER_FROM, "id");
-        }
         if (!supersedes.isEmpty() && status != null && status != AdrStatus.ACCEPTED) {
             throw ValidationException.invalid("supersedes", ValidationReason.EXISTS_ONLY_FOR,
                     "status " + AdrStatus.ACCEPTED.name());
@@ -236,18 +250,18 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                 text(c.originRef(), TextRule.ORIGIN_REF), status, supersedes, supersededBy, links(c.links()));
     }
 
-    private static Text text(String raw, TextRule rule) {
+    private static Text text(@Nullable String raw, TextRule rule) {
         return raw == null ? Text.ABSENT : new Text(true, rule.optional(raw));
     }
 
-    private static Text owner(String raw) {
+    private static Text owner(@Nullable String raw) {
         if (raw == null) {
             return Text.ABSENT;
         }
         return new Text(true, raw.isBlank() ? null : AuthorId.of(raw).value());
     }
 
-    private static List<AdrId> supersedes(AdrSaveCommand c, AdrId self) {
+    private static List<AdrId> supersedes(AdrSaveCommand c, @Nullable AdrId self) {
         if (c.supersedes().size() > AdrSaveCommand.MAX_SUPERSEDES) {
             throw ValidationException.invalid("supersedes", ValidationReason.MUST_HOLD_ITEMS, "0",
                     Integer.toString(AdrSaveCommand.MAX_SUPERSEDES));
@@ -267,7 +281,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         return List.copyOf(out);
     }
 
-    private static List<LinkChange> links(List<AdrSaveCommand.LinkInput> raw) {
+    private static List<LinkChange> links(List<AdrSaveCommand.@Nullable LinkInput> raw) {
         if (raw.size() > AdrSaveCommand.MAX_LINKS) {
             throw ValidationException.invalid("links", ValidationReason.MUST_HOLD_ITEMS, "0",
                     Integer.toString(AdrSaveCommand.MAX_LINKS));
@@ -288,31 +302,28 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
 
     /** The kinds of link of a call: the three kinds of record ({@link LinkKind}) and {@code milestone}. */
     private static final List<String> LINK_KINDS = List.of("issue", "spec", "task", "milestone");
+    private static final Map<String, UnaryOperator<String>> LINK_TARGET_PARSERS = Map.of(
+            "issue", raw -> IssueId.parse(raw).orElseThrow(IssueId::malformed).value(),
+            "spec", raw -> SpecId.of(raw).value(),
+            "task", raw -> TaskId.of(raw).value(),
+            "milestone", raw -> MilestoneIds.required("links.id", raw));
 
     /** The id of the target of a link in its canonical form, or the milestone id / name for a milestone. */
     private static String linkTarget(String kind, String raw) {
-        if ("issue".equals(kind)) {
-            return IssueId.parse(raw).orElseThrow(IssueId::malformed).value();
+        UnaryOperator<String> parser = LINK_TARGET_PARSERS.get(kind);
+        if (parser == null) {
+            throw ValidationException.invalid("links.kind", ValidationReason.UNKNOWN_VALUE, LINK_KINDS, kind);
         }
-        if ("spec".equals(kind)) {
-            return SpecId.of(raw).value();
-        }
-        if ("task".equals(kind)) {
-            return TaskId.of(raw).value();
-        }
-        if ("milestone".equals(kind)) {
-            return MilestoneIds.required("links.id", raw);
-        }
-        throw ValidationException.invalid("links.kind", ValidationReason.UNKNOWN_VALUE, LINK_KINDS, kind);
+        return parser.apply(raw);
     }
 
     private AdrResult create(WriteContext ctx, Input in) {
         Instant now = clock.instant();
-        Project project = rows.project(in.project());
+        Project project = rows.project(Objects.requireNonNull(in.project()));
         ctx.pinProject(rows, project.id());
         authorize(ctx, project.id(), in);
         AdrId id = AdrId.of(project.code(), ids.nextAdrNo(project.code()));
-        Adr row = new Adr(id, project.id(), in.title(), AdrStatus.PROPOSED, in.context().value(),
+        Adr row = new Adr(id, project.id(), Objects.requireNonNull(in.title()), AdrStatus.PROPOSED, in.context().value(),
                 in.decision().value(), in.alternatives().value(), in.consequences().value(), null, null,
                 in.owner().value(), in.originRef().value(), 1, now, now, ctx.author().value());
         IssuedIds.insert(() -> {
@@ -333,10 +344,11 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
 
     private AdrResult change(WriteContext ctx, Input in) {
         Instant now = clock.instant();
-        Adr hint = load(in.id());
+        AdrId id = Objects.requireNonNull(in.id());
+        Adr hint = load(id);
         ctx.pinProject(rows, hint.projectId());
         // read again under the pin: what a write of the project committed before it is seen now
-        Adr row = load(in.id());
+        Adr row = load(id);
         Rows.requireVersion(HistoryEntity.ADR.token(), row.id().value(), in.expectedVersion(), row.version());
         if (in.project() != null && !Objects.equals(in.project(), row.projectId())) {
             throw new TransitionException(TransitionCode.PROJECT_MOVE_FORBIDDEN, List.of());
@@ -402,7 +414,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         }
         AdrId by = null;
         if (in.supersededBy() != null) {
-            Adr successor = sameProject(row, in.supersededBy(), "superseded_by");
+            Adr successor = sameProject(ctx, row, in.supersededBy(), "superseded_by");
             if (successor.status() != AdrStatus.ACCEPTED) {
                 throw new TransitionException(TransitionCode.ADR_NOT_ACCEPTED,
                         List.of(successor.id().value(), successor.status().name()));
@@ -411,7 +423,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         }
         List<Adr> replaced = new ArrayList<>();
         for (AdrId other : in.supersedes()) {
-            Adr old = sameProject(row, other, "supersedes");
+            Adr old = sameProject(ctx, row, other, "supersedes");
             if (old.status() != AdrStatus.ACCEPTED) {
                 throw new TransitionException(TransitionCode.ADR_NOT_ACCEPTED,
                         List.of(old.id().value(), old.status().name()));
@@ -451,10 +463,11 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         return new Outcome(after, moved, List.copyOf(superseded), historyId, version);
     }
 
-    private Adr sameProject(Adr row, AdrId other, String path) {
+    private Adr sameProject(WriteContext ctx, Adr row, AdrId other, String path) {
         Adr found = load(other);
         if (!Objects.equals(found.projectId(), row.projectId())) {
-            throw ValidationException.invalid(path, ValidationReason.MUST_MATCH, row.projectId().value());
+            throw gate.elsewhere(ctx.session(), new Resolution.Found(found.projectId(), HistoryEntity.ADR.token(), other.value()),
+                    ValidationException.invalid(path, ValidationReason.MUST_MATCH, row.projectId().value()));
         }
         return found;
     }
@@ -491,7 +504,8 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                 case TASK -> rows.task(TaskId.of(link.id())).projectId();
             };
             if (!Objects.equals(target, row.projectId())) {
-                throw ValidationException.invalid("links", ValidationReason.MUST_MATCH, row.projectId().value());
+                throw gate.elsewhere(ctx.session(), new Resolution.Found(target, link.kind(), link.id()),
+                        ValidationException.invalid("links", ValidationReason.MUST_MATCH, row.projectId().value()));
             }
             done = adrs.link(row.id(), kind, link.id(), ctx.author().value());
         }
@@ -502,7 +516,9 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                 : ChangeSet.empty().with(link.kind(), null, link.id());
         return ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.ADR_LINK, kind.key(row.id(), link.id()),
                 link.remove() ? HistoryOp.UNLINK : HistoryOp.LINK, changes).withOwner(row.id().value())
-                .withProject(row.projectId().value()));
+                .withProject(row.projectId().value())
+                .withMilestonesOf(new EntryMilestones.Item(HistoryEntity.ADR, row.id().value()),
+                        new EntryMilestones.Item(HistoryEntity.valueOf(kind.name()), link.id())));
     }
 
     private long milestone(WriteContext ctx, Adr row, LinkChange link) {
@@ -525,7 +541,10 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         }
         ChangeSet changes = link.remove() ? ChangeSet.empty().with("milestone", milestone.name(), null)
                 : ChangeSet.empty().with("milestone", null, milestone.name());
-        return ctx.appendHistory(history, entry(row, link.remove() ? HistoryOp.UNLINK : HistoryOp.LINK, changes));
+        HistoryWriter.Entry entry = entry(row, link.remove() ? HistoryOp.UNLINK : HistoryOp.LINK, changes);
+        return ctx.appendHistory(history, link.remove()
+                ? entry.unlinking(project, HistoryEntity.ADR, row.id().value(), milestone.id())
+                : entry.linking(project, HistoryEntity.ADR, row.id().value(), milestone.id()));
     }
 
     private Optional<MilestoneRepository.Stored> findMilestoneByName(String project, String raw) {

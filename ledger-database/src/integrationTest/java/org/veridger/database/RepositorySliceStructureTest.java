@@ -9,6 +9,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.LedgerDataJdbcTest;
 
 /**
@@ -18,6 +20,7 @@ import org.veridger.database.support.LedgerDataJdbcTest;
  * that the catalogue names: a committed row that another connection must see, concurrent callers, a statement that fails on
  * purpose, the pool of another account or zone, the DDL itself.
  */
+@VeridgerKind("INT")
 class RepositorySliceStructureTest {
 
     private static final List<String> MOVED = List.of("org.veridger.database.AggregateRepositoryTest",
@@ -48,6 +51,7 @@ class RepositorySliceStructureTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0247")
     @Test
     @DisplayName("AggregateRepositoryTest and QueryRepositoryTest are @DataJdbcTest slices of the ledger (the test schema of the migrator), and each of their tests runs in a transaction that is rolled back")
     void w7Slice01_theRepositoryTestsAreSlices() {
@@ -59,6 +63,7 @@ class RepositorySliceStructureTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0248")
     @Test
     @DisplayName("the tests that need a committed row, concurrent callers, a failing statement, the pool of another account or zone, or the DDL itself keep their form and are not slices")
     void w7Slice01_theOtherTestsKeepTheirForm() {

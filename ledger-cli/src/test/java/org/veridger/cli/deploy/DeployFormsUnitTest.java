@@ -6,16 +6,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 
 /**
  * Exhaustive unit tests for {@link DeployForms} covering host names, instance names, path limits, and plain absolute paths.
  */
+@VeridgerKind("UNIT")
 class DeployFormsUnitTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6276")
     @Test
     @DisplayName("DEP-FRM-01 isHostName validates RFC-1123 labels, length cap, and refuses backtracking/malformed hosts")
     void isHostNameBoundaries() {
@@ -35,6 +40,7 @@ class DeployFormsUnitTest {
         assertThat(DeployForms.isHostName("a".repeat(50) + "!")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6277")
     @Test
     @DisplayName("DEP-FRM-02 requireName validates plain instance names and rejects null, invalid, and -admin suffix")
     void requireNameBoundaries() {
@@ -42,13 +48,14 @@ class DeployFormsUnitTest {
         assertThat(DeployForms.requireName("veridger-prod-01", "--instance")).isEqualTo("veridger-prod-01");
         assertThat(DeployForms.requireName("a" + "b".repeat(21) + "9", "--instance")).hasSize(23);
 
-        for (String invalid : new String[] { null, "", "1bad", "UPPER", "bad-", "my-admin", "a".repeat(24) }) {
+        for (@Nullable String invalid : new @Nullable String[] { null, "", "1bad", "UPPER", "bad-", "my-admin", "a".repeat(24) }) {
             assertThatThrownBy(() -> DeployForms.requireName(invalid, "--instance"))
                     .isInstanceOf(UsageException.class)
                     .extracting(e -> ((UsageException) e).code()).isEqualTo(ErrorCode.INVALID_DEPLOY_VALUE);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6278")
     @Test
     @DisplayName("DEP-FRM-03 isPath, requirePath, and isPlainAbsolute enforce length cap, plain segments, and absolute roots")
     void pathValidationBoundaries() {

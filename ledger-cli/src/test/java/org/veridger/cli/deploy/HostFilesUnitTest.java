@@ -14,6 +14,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.files.FileKind;
@@ -22,11 +24,13 @@ import org.veridger.testing.files.InMemoryFileSystem;
 /**
  * Unit tests for {@link HostFiles} covering view checks, missing-path save, product jar copying, and failure formatting.
  */
+@VeridgerKind("UNIT")
 class HostFilesUnitTest {
 
     @TempDir
     Path tempDir;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6309")
     @Test
     @DisplayName("HFL-01 requireKind, save(missing), copyProduct, and failure formatting cover all host-file helper paths")
     void hostFilesHelpersAndFailureFormatting() throws IOException {
@@ -44,15 +48,16 @@ class HostFilesUnitTest {
 
         // every folder is judged by its own volume: one folder on a volume without POSIX permissions refuses the host, even when
         // the file system and the other folders have them
-        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
-        Path posixFolder = files.path("/opt/veridger");
-        files.add(posixFolder, true);
-        InMemoryFileSystem stick = new InMemoryFileSystem(InMemoryFileSystem.POSIX).withStoreViews(InMemoryFileSystem.DOS_ONLY);
-        Path stickFolder = stick.path("/mnt/stick");
-        stick.add(stickFolder, true);
-        hostFiles.requireKind(List.of(posixFolder, posixFolder.resolve("not-yet")), FileKind.POSIX);
-        assertThatThrownBy(() -> hostFiles.requireKind(List.of(posixFolder, stickFolder), FileKind.POSIX))
-                .isInstanceOfSatisfying(FailureException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.HOST_UNSUPPORTED));
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
+                InMemoryFileSystem stick = new InMemoryFileSystem(InMemoryFileSystem.POSIX).withStoreViews(InMemoryFileSystem.DOS_ONLY)) {
+            Path posixFolder = files.path("/opt/veridger");
+            files.add(posixFolder, true);
+            Path stickFolder = stick.path("/mnt/stick");
+            stick.add(stickFolder, true);
+            hostFiles.requireKind(List.of(posixFolder, posixFolder.resolve("not-yet")), FileKind.POSIX);
+            assertThatThrownBy(() -> hostFiles.requireKind(List.of(posixFolder, stickFolder), FileKind.POSIX))
+                    .isInstanceOfSatisfying(FailureException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.HOST_UNSUPPORTED));
+        }
 
         // save(missing) returns Optional.empty()
         assertThat(hostFiles.save(tempDir.resolve("does-not-exist"))).isEmpty();

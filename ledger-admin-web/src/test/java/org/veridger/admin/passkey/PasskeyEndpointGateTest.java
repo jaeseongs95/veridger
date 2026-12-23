@@ -39,13 +39,16 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * PSK-GATE-01 .. PSK-GATE-04: the part of {@link PasskeyEndpointGate} that keeps the one-passkey rule at the registration
+ * PSK-GATE-01 to PSK-GATE-04: the part of {@link PasskeyEndpointGate} that keeps the one-passkey rule at the registration
  * endpoints, without a database. The rule itself is {@code PasskeyService.save} (PSK-SVC-10, the race of two registrations in
  * {@code PasskeyRaceTest}); the gate answers it early, before the owner touches the authenticator, and answers the refusal of the
  * storage that the framework's registration filter lets out (the second of two registrations that passed the early check).
  */
+@VeridgerKind("UNIT")
 class PasskeyEndpointGateTest {
 
     private static final OwnerPasskey LIVE = new OwnerPasskey("credential", "user", "key", 0, 1, 0, 0, "", "attestation",
@@ -90,6 +93,7 @@ class PasskeyEndpointGateTest {
                 admin && admin.code() == AdminCode.PASSKEY_ALREADY_REGISTERED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0370")
     @Test
     @DisplayName("PSK-GATE-01: with no live passkey the registration requests of the enrolment session go on to the framework")
     void noLivePasskeyTheRegistrationGoesOn() throws Exception {
@@ -105,6 +109,7 @@ class PasskeyEndpointGateTest {
         verify(resolver, never()).resolveException(any(), any(), any(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0369")
     @Test
     @DisplayName("PSK-GATE-02: with a live passkey the options and the credential are refused before the framework (PASSKEY_ALREADY_REGISTERED), and a request that is not a registration is not asked")
     void aLivePasskeyRefusesTheRegistrationEarly() throws Exception {
@@ -127,6 +132,7 @@ class PasskeyEndpointGateTest {
         verify(chain).doFilter(read, readResponse);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0371")
     @Test
     @DisplayName("PSK-GATE-03: the refusal that the storage raises inside the framework's filter (the second of two registrations that both passed the early check), also when another exception wraps it, is answered as the same problem")
     void theRefusalOfTheStorageIsAnswered() throws Exception {
@@ -143,6 +149,7 @@ class PasskeyEndpointGateTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0368")
     @Test
     @DisplayName("PSK-GATE-04: any other failure of the registration, or another refusal of the ledger, is not answered here: it goes on as it was")
     void anotherFailureIsNotSwallowed() throws Exception {

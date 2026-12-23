@@ -20,16 +20,19 @@ import org.springframework.context.MessageSource;
 import org.springframework.context.NoSuchMessageException;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.context.support.MessageSourceSupport;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 
 /**
  * what makes a cold start of the hook cost processor time that no hook code asks for. The hook runs as one
  * short {@code java -jar} per host call, and REM-008 starts four of them at once; a machine with four cores spends the
  * processor time of all four, so the time of four starts is about four times the processor time of one. A default of
- * Spring made one start enumerate every locale of the JDK: on the measuring PC that was about 1.3 s of the 4.0 .. 4.7 s
- * of processor time of a start (2.7 .. 2.9 s without it), and four starts on four cores took 4.6 s (up to 5.1 s) instead
+ * Spring made one start enumerate every locale of the JDK: on the measuring PC that was about 1.3 s of the 4.0 to 4.7 s
+ * of processor time of a start (2.7 to 2.9 s without it), and four starts on four cores took 4.6 s (up to 5.1 s) instead
  * of 3.5 s. These tests do not measure time (no test does): they check the cause, which a loaded class shows exactly.
  */
+@VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
 class ColdStartCostTest {
 
@@ -72,6 +75,7 @@ class ColdStartCostTest {
         assertThat(loaded).anyMatch(line -> line.contains(" org.veridger.hook.HookMessages source:"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1343")
     @Test
     @DisplayName("the context of the hook has one message source, the one of the hook, and it is not a MessageSourceSupport")
     void theContextHasTheMessageSourceOfTheHook() {
@@ -83,6 +87,7 @@ class ColdStartCostTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1344")
     @Test
     @DisplayName("the message source has no bundle: a default message comes back as it is, any other code is unknown")
     void theMessageSourceHasNoBundle() {

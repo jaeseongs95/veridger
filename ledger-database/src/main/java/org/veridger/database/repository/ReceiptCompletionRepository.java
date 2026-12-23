@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
@@ -23,12 +24,10 @@ public class ReceiptCompletionRepository {
 
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
-    private final SqlBuilder sqlBuilder;
 
-    public ReceiptCompletionRepository(JdbcClient jdbc, JdbcTemplate batchJdbc, SqlBuilder sqlBuilder) {
+    public ReceiptCompletionRepository(JdbcClient jdbc, JdbcTemplate batchJdbc) {
         this.jdbc = jdbc;
         this.batchJdbc = batchJdbc;
-        this.sqlBuilder = sqlBuilder;
     }
 
     /** True when the receipt of the author and key existed without a response and now has one. */
@@ -42,22 +41,12 @@ public class ReceiptCompletionRepository {
     }
 
     /**
-     * Completes multiple reserved receipts in a single JDBC batch update when the database driver reliably reports
-     * exact per-row update counts (falling back to individual updates otherwise), returning the first failing key if
-     * any receipt was missing or already finished (or {@code null} when every receipt updated exactly one row).
-     * Never treats {@code Statement.SUCCESS_NO_INFO} as success, preserving fail-closed integrity.
+     * Completes reserved receipts in one JDBC batch update and returns the first key whose receipt was missing or already
+     * finished ({@code null} when every receipt updated exactly one row). The PostgreSQL driver reports the update count of
+     * each row; any other count ({@code Statement.SUCCESS_NO_INFO} included) or a count list of another length is a failure.
      */
-    public OperationKey finishAll(List<FinishedReceipt> items) {
+    public @Nullable OperationKey finishAll(List<FinishedReceipt> items) {
         if (items.isEmpty()) {
-            return null;
-        }
-        if (batchJdbc == null || sqlBuilder == null || !sqlBuilder.supportsExactBatchUpdateCounts()
-                || items.size() == 1) {
-            for (FinishedReceipt item : items) {
-                if (!finish(item.author(), item.operationKey(), item.response())) {
-                    return item.operationKey();
-                }
-            }
             return null;
         }
         int[] counts = batchJdbc.batchUpdate(FINISH_POSITIONAL, items, items.size(), (ps, item) -> {

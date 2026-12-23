@@ -12,9 +12,12 @@ import java.util.Locale;
 import javax.sql.DataSource;
 import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.application.oauth.OAuthAdminService.RegisteredClient;
@@ -42,33 +45,35 @@ import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.Sha256;
 
 /**
- * OAP-17: the owner consent refuses each authorization request the server cannot honour before it writes anything:
+ * OAP-17: the owner consent refuses each authorization request the server cannot honor before it writes anything:
  * no request, an unknown or revoked client, another response type, a malformed PKCE challenge, a state longer than the
  * limit, another resource, an unknown scope, an author that is not a session author, and a grant on an unknown
  * project. Grant selections without a project or a scope are skipped, and a blank handoff is refused.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthConsentEdgeTest {
 
     private static final String REDIRECT = "https://client.example.test/cb";
 
-    private static AuthorizeQuery query(String clientId, String responseType, String state, String challenge,
-            String resource, String scope) {
+    private static AuthorizeQuery query(@Nullable String clientId, @Nullable String responseType,
+            @Nullable String state, @Nullable String challenge, @Nullable String resource, @Nullable String scope) {
         return new AuthorizeQuery(clientId, REDIRECT, responseType, state, challenge, "S256", resource, scope,
                 OAuthFlows.RESOURCE_URI);
     }
 
-    private static ValidationReason reason(Scenario s, AuthorizeQuery query) {
+    private static ValidationReason reason(Scenario s, @Nullable AuthorizeQuery query) {
         return Expect.firstIssue(Expect.failure(() -> s.bean(OAuthConsentService.class).validateAuthorizeRequest(query),
                 ValidationCode.VALIDATION_FAILED)).reason();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8420")
     @Test
     @DisplayName("OAP-17: a request without its parts, of another response type, with a malformed challenge, a long state, another resource or an unknown scope is refused")
     void malformedAuthorizationRequests(Scenario s) {
         String clientId = OAuthFlows.publicClient(s, REDIRECT);
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
-        String challenge = OAuthFlows.challenge(OAuthFlows.VERIFIER);
+        String challenge = OAuthFlows.challenge();
 
         assertThat(reason(s, null)).isEqualTo(ValidationReason.REQUIRED);
         assertThat(reason(s, query(null, "code", null, challenge, null, null))).isEqualTo(ValidationReason.REQUIRED);
@@ -113,6 +118,7 @@ class OAuthConsentEdgeTest {
                 LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8421")
     @Test
     @DisplayName("OAP-17: the approval refuses no command, an author that is not a session author and a grant on an unknown project; it skips empty selections, opens a new session generation after a disabled one, and a blank handoff is refused")
     void approvalInputs(Scenario s, @TempDir Path keys) {
@@ -126,17 +132,17 @@ class OAuthConsentEdgeTest {
         Expect.fails(() -> consent.approve(new ApproveCommand(query, "not-an-author", List.of(), null),
                 OAuthFlows.OWNER), TrustCode.AUTHOR_ID_FORMAT);
         Expect.fails(() -> consent.approve(new ApproveCommand(query, "oauth:edge-unknown", List.of(
-                new ProjectGrantSelection("NOPE", List.of("issue"))), null), OAuthFlows.OWNER),
+                new ProjectGrantSelection("NOPE", List.of("issue_create"))), null), OAuthFlows.OWNER),
                 LookupCode.NOT_FOUND);
 
         ApprovalHandoff skipped = consent.approve(new ApproveCommand(query, "oauth:edge-skip", Arrays.asList(null,
-                new ProjectGrantSelection(null, List.of("issue")), new ProjectGrantSelection(" ", List.of("issue")),
+                new ProjectGrantSelection(null, List.of("issue_create")), new ProjectGrantSelection(" ", List.of("issue_create")),
                 new ProjectGrantSelection(s.projectId(), null), new ProjectGrantSelection(s.projectId(), List.of()),
                 new ProjectGrantSelection(s.projectId(), Arrays.asList(null, " "))), " "), OAuthFlows.OWNER);
         assertThat(skipped.issuedGrants()).isZero();
 
         ApprovalHandoff granted = consent.approve(new ApproveCommand(query, "oauth:edge-skip", List.of(
-                new ProjectGrantSelection(" " + s.projectId() + " ", List.of("issue"))), "edge note"),
+                new ProjectGrantSelection(" " + s.projectId() + " ", List.of("issue_create"))), "edge note"),
                 OAuthFlows.OWNER);
         assertThat(granted.issuedGrants()).isEqualTo(1);
         assertThat(granted.authorId()).isEqualTo(skipped.authorId());
@@ -183,13 +189,14 @@ class OAuthConsentEdgeTest {
                 "oauth_pending_consent=" + OAuthConsentService.MAX_STATE_LENGTH);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8422")
     @Test
     @DisplayName("OAuth authorize state supports payloads over 1000 chars up to 4096 chars end-to-end and rejects 4097 chars")
     void longStateRoundTripsUpTo4096CharsAndRejects4097(Scenario s, @TempDir Path keys) {
         OAuthFlows.installKey(s, keys);
         String clientId = OAuthFlows.publicClient(s, REDIRECT);
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
-        String challenge = OAuthFlows.challenge(OAuthFlows.VERIFIER);
+        String challenge = OAuthFlows.challenge();
 
         for (String state : List.of("a".repeat(1500), "b".repeat(OAuthConsentService.MAX_STATE_LENGTH))) {
             AuthorizeQuery authorize = query(clientId, "code", state, challenge, OAuthFlows.RESOURCE_URI, null);
@@ -221,6 +228,7 @@ class OAuthConsentEdgeTest {
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8423")
     @Test
     @DisplayName("manual client with trailing path wildcard binds concrete callback URI on auth code, enforces exact URI on token exchange, and supports metadata edit while keeping secret and auditing OAUTH_CLIENT_EDITED")
     void manualWildcardFlowAndClientEdit(Scenario s, @TempDir Path keys) {

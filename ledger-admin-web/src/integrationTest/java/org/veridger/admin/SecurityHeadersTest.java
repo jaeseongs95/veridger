@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -22,10 +23,22 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** ADM-001, ADM-002, ADM-036: the security headers on every class of response, and what a server error shows. */
+@VeridgerKind("INT")
 @AdminTest
 class SecurityHeadersTest {
+
+    /** The security headers of every response; the policy allows no inline script, no inline style and no eval. */
+    private static final Map<String, String> SECURITY_HEADERS = Map.of(
+            "Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                    + "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; "
+                    + "object-src 'none'",
+            "X-Frame-Options", "DENY",
+            "X-Content-Type-Options", "nosniff",
+            "Referrer-Policy", "no-referrer");
 
     /** One class of response: how to ask for it. */
     private record Response(String name, Function<Browser, MockHttpServletRequestBuilder> ask,
@@ -51,6 +64,7 @@ class SecurityHeadersTest {
     @Autowired
     private MockMvc mvc;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7875")
     @ParameterizedTest
     @MethodSource("classes")
     @DisplayName("ADM-002: CSP and the security headers are on every class of response; no inline script or style")
@@ -59,14 +73,11 @@ class SecurityHeadersTest {
 
         MvcResult result = browser.perform(response.ask().apply(browser)).andReturn();
 
-        String policy = result.getResponse().getHeader("Content-Security-Policy");
-        assertThat(policy).contains("default-src 'self'", "frame-ancestors 'none'", "form-action 'self'")
-                .doesNotContain("'unsafe-inline'", "'unsafe-eval'");
-        assertThat(result.getResponse().getHeader("X-Frame-Options")).isEqualTo("DENY");
-        assertThat(result.getResponse().getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
-        assertThat(result.getResponse().getHeader("Referrer-Policy")).isEqualTo("no-referrer");
+        SECURITY_HEADERS.forEach((name, value) ->
+                assertThat(result.getResponse().getHeader(name)).as(name).isEqualTo(value));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7876")
     @Test
     @DisplayName("ADM-001: /healthz is public, 200, and carries the headers; no other actuator endpoint is exposed")
     void adm001_health() throws Exception {
@@ -80,6 +91,7 @@ class SecurityHeadersTest {
         owner.perform(owner.get("/env").accept(MediaType.APPLICATION_JSON)).andExpect(status().isNotFound());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7877")
     @Test
     @DisplayName("ADM-036: a server error is a problem detail with code and trace id, without the text of the failure")
     void adm036_serverErrorShowsNoInternalDetail() throws Exception {

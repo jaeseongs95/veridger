@@ -4,6 +4,7 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.Mockito.mock;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -27,10 +28,9 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.MigrationDataCheckRepository;
-import org.veridger.database.repository.IdAllocator;
-import org.veridger.database.repository.CriterionVersionLinkRepository;
-import org.veridger.database.repository.ProjectVersionIdRepair;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
@@ -53,6 +53,7 @@ import org.veridger.testing.database.TestSchemaServices;
  * SchemaHistoryTest, DatabaseEncodingTest, GrantTemplateTest, JvmZoneTest and TimeZoneTest provoke are not made again, the list of
  * the codes is checked as a whole. No test here reads a message wording.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class SchemaFailureCodesTest {
 
@@ -62,35 +63,36 @@ class SchemaFailureCodesTest {
         return directory.toUri().toString();
     }
 
-    private static Path write(Path directory, String name, String text) throws IOException {
-        return Files.writeString(directory.resolve(name), text);
+    private static void writeValid(Path directory, String name) throws IOException {
+        Files.writeString(directory.resolve(name), VALID_FILE);
     }
 
     private static InfrastructureException failureOf(Runnable call) {
         return catchThrowableOfType(InfrastructureException.class, call::run);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0299")
     @Test
     @DisplayName("SCH-033: a file with a name that is no version, two files of one version and a gap in the versions are SCHEMA_FILE_NAME_INVALID, SCHEMA_VERSION_DUPLICATE and SCHEMA_VERSION_GAP with the file name, the version and the two versions as arguments")
     void theFilesOfTheSchemaAreRefusedWithTheirCodes(@TempDir Path directory) throws IOException {
         Path badName = Files.createDirectory(directory.resolve("bad-name"));
-        write(badName, "V1x.sql", VALID_FILE);
+        writeValid(badName, "V1x.sql");
         InfrastructureException invalid = failureOf(
                 () -> MigrationFile.load(new PathMatchingResourcePatternResolver(), locationOf(badName)));
         assertThat(invalid.code()).isEqualTo(InfrastructureCode.SCHEMA_FILE_NAME_INVALID);
         assertThat(invalid.args()).containsExactly("V1x.sql");
 
         Path duplicate = Files.createDirectory(directory.resolve("duplicate"));
-        write(duplicate, "V1__first.sql", VALID_FILE);
-        write(duplicate, "V1__second.sql", VALID_FILE);
+        writeValid(duplicate, "V1__first.sql");
+        writeValid(duplicate, "V1__second.sql");
         InfrastructureException twice = failureOf(
                 () -> MigrationFile.load(new PathMatchingResourcePatternResolver(), locationOf(duplicate)));
         assertThat(twice.code()).isEqualTo(InfrastructureCode.SCHEMA_VERSION_DUPLICATE);
         assertThat(twice.args()).containsExactly("1");
 
         Path gap = Files.createDirectory(directory.resolve("gap"));
-        write(gap, "V1__first.sql", VALID_FILE);
-        write(gap, "V3__third.sql", VALID_FILE);
+        writeValid(gap, "V1__first.sql");
+        writeValid(gap, "V3__third.sql");
         List<MigrationFile> files = MigrationFile.load(new PathMatchingResourcePatternResolver(), locationOf(gap));
         InfrastructureException missing = failureOf(() -> MigrationFile.requireContiguous(files));
         assertThat(missing.code()).isEqualTo(InfrastructureCode.SCHEMA_VERSION_GAP);
@@ -109,6 +111,7 @@ class SchemaFailureCodesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0296")
     @Test
     @DisplayName("SCH-033: a location whose files cannot be read is SCHEMA_FILES_UNREADABLE with the location as its argument and the read failure as its cause")
     void aLocationThatCannotBeReadIsRefusedWithItsCause(@TempDir Path directory) {
@@ -129,7 +132,12 @@ class SchemaFailureCodesTest {
                 "no connection", new SQLException("refused"));
 
         UnreachableHistory() {
-            super(null, null);
+            super(mock(JdbcClient.class), mock(DataSource.class));
+        }
+
+        @Override
+        public Session session() {
+            throw problem;
         }
 
         @Override
@@ -138,13 +146,14 @@ class SchemaFailureCodesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0298")
     @Test
     @DisplayName("SCH-033: a database that cannot be connected to is SCHEMA_DATABASE_UNREACHABLE with no argument and the connection failure as its cause, for the verifier and for the session zone check")
     void aDatabaseThatCannotBeReachedIsRefusedWithItsCause(@TempDir Path directory) throws IOException {
-        write(directory, "V1__first.sql", VALID_FILE);
+        writeValid(directory, "V1__first.sql");
         UnreachableHistory history = new UnreachableHistory();
         SchemaVerifier verifier = new SchemaVerifier(history, new PathMatchingResourcePatternResolver(),
-                new SchemaProperties(locationOf(directory), true, null));
+                new SchemaProperties(locationOf(directory), true, SchemaProperties.DEFAULT_NAME));
 
         InfrastructureException verified = failureOf(verifier::verify);
 
@@ -154,7 +163,7 @@ class SchemaFailureCodesTest {
 
         CannotGetJdbcConnectionException connection = new CannotGetJdbcConnectionException("no connection",
                 new SQLException("refused"));
-        SessionClockRepository unreachableClock = new SessionClockRepository(null) {
+        SessionClockRepository unreachableClock = new SessionClockRepository(mock(JdbcClient.class)) {
             @Override
             public Optional<java.time.LocalDateTime> sessionTimestamp() {
                 throw connection;
@@ -166,10 +175,11 @@ class SchemaFailureCodesTest {
         assertThat(checked.getCause()).isSameAs(connection);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0300")
     @Test
     @DisplayName("SCH-033: a session whose clock gives no value is SESSION_CLOCK_UNREADABLE with no argument")
     void aSessionClockWithoutAValueIsRefused() {
-        SessionClockRepository silentClock = new SessionClockRepository(null) {
+        SessionClockRepository silentClock = new SessionClockRepository(mock(JdbcClient.class)) {
             @Override
             public Optional<java.time.LocalDateTime> sessionTimestamp() {
                 return Optional.empty();
@@ -203,21 +213,21 @@ class SchemaFailureCodesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0295")
     @Test
     @DisplayName("SCH-033: a history table that cannot be created and is not there afterwards is SCHEMA_HISTORY_NOT_CREATED with no argument and the failure of the creation as its cause")
     void aHistoryTableThatCannotBeCreatedIsRefusedWithItsCause(Databases databases, @TempDir Path directory)
             throws IOException {
-        write(directory, "V1__first.sql", VALID_FILE);
+        writeValid(directory, "V1__first.sql");
         DataSource dataSource = databases.newDataSource();
         SqlBuilder sqlBuilder = new SqlBuilder(dataSource);
         UncreatableHistory history = new UncreatableHistory(dataSource);
         SchemaMigrator migrator = new SchemaMigrator(history, new SchemaFileApplier(dataSource, history,
                 new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder),
-                new ProjectVersionIdRepair(JdbcClient.create(dataSource)),
-                new CriterionVersionLinkRepository(JdbcClient.create(dataSource),
-                        new IdAllocator(JdbcClient.create(dataSource)))),
-                new PathMatchingResourcePatternResolver(), new SchemaProperties(locationOf(directory), true, null),
-                Clock.systemUTC(), sqlBuilder, TestSchemaServices.encodings(dataSource, sqlBuilder));
+                TestSchemaServices.historyMilestoneFill(dataSource), TestSchemaServices.testTagFill(dataSource)),
+                TestSchemaServices.placement(dataSource), new PathMatchingResourcePatternResolver(),
+                new SchemaProperties(locationOf(directory), true, SchemaProperties.DEFAULT_NAME), Clock.systemUTC(),
+                sqlBuilder, TestSchemaServices.encodings(dataSource, sqlBuilder));
 
         InfrastructureException failure = failureOf(migrator::migrate);
 
@@ -235,6 +245,7 @@ class SchemaFailureCodesTest {
         return bundle.stringPropertyNames().stream().sorted().toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0297")
     @Test
     @DisplayName("SCH-033: the codes of the migrator, the verifier, the grant applier and the UTC check are the SCHEMA codes and the two zone codes and the clock code of the domain module, and every one has its message in both languages")
     void everyCodeOfTheSchemaFailuresHasItsMessageInBothLanguages() throws IOException {

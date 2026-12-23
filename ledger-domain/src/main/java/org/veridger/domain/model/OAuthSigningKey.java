@@ -5,6 +5,7 @@ package org.veridger.domain.model;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.OAuthKeyState;
 
 /**
@@ -12,7 +13,7 @@ import org.veridger.domain.rule.OAuthKeyState;
  * enters the database.
  */
 public record OAuthSigningKey(String keyId, String publicKey, OAuthKeyState state, Instant createdAt,
-        Instant retiredAt) {
+        @Nullable Instant retiredAt) {
 
     public OAuthSigningKey {
         Objects.requireNonNull(keyId, "keyId");

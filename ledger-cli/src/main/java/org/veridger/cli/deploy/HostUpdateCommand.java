@@ -4,8 +4,8 @@ package org.veridger.cli.deploy;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -21,6 +21,7 @@ import org.springframework.stereotype.Component;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
+import org.veridger.cli.CliPaths;
 import org.veridger.cli.Command;
 import org.veridger.cli.CommandName;
 import org.veridger.cli.ErrorCode;
@@ -31,7 +32,6 @@ import org.veridger.cli.secret.SecretInput;
 import org.veridger.cli.secret.StandardInput;
 import org.veridger.cli.secret.StdinSecretInput;
 import org.veridger.files.FileKind;
-import org.veridger.files.PosixAccess;
 
 /**
  * {@code host-update <operation> --name=<value>...}: the steps of the host installers and updaters that run as root or in an
@@ -46,8 +46,8 @@ import org.veridger.files.PosixAccess;
 @Component
 public final class HostUpdateCommand implements Command {
 
-    static final String LIB = "lib";
-    static final String ETC = "etc";
+    static final String LIB = HostUpdateApplyOptions.OPTION_LIB;
+    static final String ETC = HostUpdateApplyOptions.OPTION_ETC;
     static final String CANDIDATE = "candidate";
     static final String BACKUP_DIRECTORY = "backup";
     static final String DRIVER_JAR = "driver-jar";
@@ -57,27 +57,36 @@ public final class HostUpdateCommand implements Command {
     static final String APP_ACCOUNT = "app-account";
     static final String SERVICE_ACCOUNT = "service-account";
     static final String STDIN = "stdin";
+    static final String NAME = HostUpdateApplyOptions.OPTION_NAME;
+    static final String MCP_PORT = HostUpdateApplyOptions.OPTION_MCP_PORT;
+    static final String ADMIN_PORT = HostUpdateApplyOptions.OPTION_ADMIN_PORT;
+    static final String REPO = HostUpdateApplyOptions.OPTION_REPO;
+    static final String HEALTH_CEILING = HostUpdateApplyOptions.OPTION_HEALTH_CEILING;
+    static final String JAVA = HostUpdateApplyOptions.OPTION_JAVA;
 
-    /** The operations, each with the options it requires and the flags it accepts. */
+    /** The operations, each with the options it requires, the optional valued options, and the flags it accepts. */
     enum Operation {
-        PROVISION("provision", List.of(LIB, ETC, DRIVER_JAR, PG_DUMP, OWNER_ACCOUNT, JDBC_URL, APP_ACCOUNT), Set.of(STDIN)),
-        PLAN("plan", List.of(LIB, CANDIDATE, ETC), Set.of()),
-        BACKUP("backup", List.of(LIB, BACKUP_DIRECTORY), Set.of()),
-        MIGRATE("migrate", List.of(LIB, CANDIDATE, BACKUP_DIRECTORY), Set.of()),
-        INIT_ATTACHMENT_KEY("init-attachment-key", List.of(ETC, SERVICE_ACCOUNT), Set.of());
+        PROVISION("provision", List.of(LIB, ETC, DRIVER_JAR, PG_DUMP, OWNER_ACCOUNT, JDBC_URL, APP_ACCOUNT), Set.of(), Set.of(STDIN)),
+        PLAN("plan", List.of(LIB, CANDIDATE, ETC), Set.of(), Set.of()),
+        BACKUP("backup", List.of(LIB, BACKUP_DIRECTORY), Set.of(), Set.of()),
+        MIGRATE("migrate", List.of(LIB, CANDIDATE, BACKUP_DIRECTORY), Set.of(), Set.of()),
+        INIT_ATTACHMENT_KEY("init-attachment-key", List.of(ETC, SERVICE_ACCOUNT), Set.of(), Set.of()),
+        APPLY("apply", List.of(NAME, LIB, ETC, MCP_PORT, ADMIN_PORT, REPO), Set.of(HEALTH_CEILING, JAVA), Set.of());
 
         private final String cliName;
         private final List<String> required;
+        private final Set<String> optional;
         private final Set<String> flags;
 
-        Operation(String cliName, List<String> required, Set<String> flags) {
+        Operation(String cliName, List<String> required, Set<String> optional, Set<String> flags) {
             this.cliName = cliName;
             this.required = required;
+            this.optional = optional;
             this.flags = flags;
         }
 
         boolean accepts(String option) {
-            return required.contains(option) || flags.contains(option);
+            return required.contains(option) || optional.contains(option) || flags.contains(option);
         }
 
         static Optional<Operation> parse(String word) {
@@ -88,15 +97,15 @@ public final class HostUpdateCommand implements Command {
     private final CliOutput output;
     private final Supplier<InputStream> standardInput;
     private final HostAccounts accounts;
-    private final HostDatabaseUpdate.PosixModeApplier posix;
+    private final HostDatabaseUpdate.PosixFileWriter posix;
 
     @Autowired
     public HostUpdateCommand(CliOutput output) {
-        this(output, StandardInput::ofProcess, new SystemHostAccounts(), PosixAccess::give);
+        this(output, StandardInput::ofProcess, new SystemHostAccounts(), HostDatabaseUpdate::writePinned);
     }
 
     HostUpdateCommand(CliOutput output, Supplier<InputStream> standardInput, HostAccounts accounts,
-            HostDatabaseUpdate.PosixModeApplier posix) {
+            HostDatabaseUpdate.PosixFileWriter posix) {
         this.output = output;
         this.standardInput = standardInput;
         this.accounts = accounts;
@@ -110,7 +119,8 @@ public final class HostUpdateCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Stream.of(Operation.values()).flatMap(operation -> Stream.concat(operation.required.stream(),
+        return Stream.of(Operation.values()).flatMap(operation -> Stream.concat(
+                Stream.concat(operation.required.stream(), operation.optional.stream()),
                 operation.flags.stream())).collect(Collectors.toUnmodifiableSet());
     }
 
@@ -166,6 +176,28 @@ public final class HostUpdateCommand implements Command {
                     HostDatabaseUpdate.initAttachmentKey(etc, serviceAccount, FileKind.of(etc) == FileKind.POSIX, accounts,
                             posix);
                 }
+                case APPLY -> {
+                    String name = CliOptions.required(arguments, NAME);
+                    Path lib = CliPaths.given(CliOptions.required(arguments, LIB), ErrorCode.INVALID_OPTION_VALUE);
+                    Path etc = CliPaths.given(CliOptions.required(arguments, ETC), ErrorCode.INVALID_OPTION_VALUE);
+                    int mcpPort = positiveInt(CliOptions.required(arguments, MCP_PORT));
+                    int adminPort = positiveInt(CliOptions.required(arguments, ADMIN_PORT));
+                    String repo = CliOptions.required(arguments, REPO);
+                    Duration healthCeiling = CliOptions.value(arguments, HEALTH_CEILING)
+                            .map(raw -> Duration.ofSeconds(positiveInt(raw)))
+                            .orElse(HostUpdateApplyOptions.DEFAULT_HEALTH_CEILING);
+                    String rawJava = CliOptions.valueOrNull(arguments, JAVA);
+                    Path javaExe = rawJava == null ? null : CliPaths.given(rawJava, ErrorCode.INVALID_OPTION_VALUE);
+                    HostUpdateApplyOptions options = new HostUpdateApplyOptions(
+                            name, lib, etc, mcpPort, adminPort, repo, healthCeiling, javaExe);
+                    HostUpdateApplyResult result = HostUpdateApplyService.apply(options, output);
+                    if (!result.succeeded()) {
+                        throw new FailureException(ErrorCode.HOST_UPDATE_FAILED, result.detail());
+                    }
+                    if (!result.detail().isBlank()) {
+                        output.info(result.detail());
+                    }
+                }
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -175,17 +207,25 @@ public final class HostUpdateCommand implements Command {
         }
     }
 
-    /**
-     * The path of a required option.
-     *
-     * @throws UsageException MISSING_ARGUMENT when it is absent, INVALID_OPTION_VALUE when it is no path of this file system
-     */
-    private static Path path(ApplicationArguments arguments, String name) {
-        String value = CliOptions.required(arguments, name);
+    private static int positiveInt(String raw) {
         try {
-            return Path.of(value);
-        } catch (InvalidPathException invalid) {
+            int value = Integer.parseInt(raw);
+            if (value <= 0) {
+                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+            }
+            return value;
+        } catch (NumberFormatException invalid) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, invalid);
         }
+    }
+
+    /**
+     * The path of a required option, checked by the one rule of a path that a person gives ({@link CliPaths#given}).
+     *
+     * @throws UsageException MISSING_ARGUMENT when it is absent, INVALID_OPTION_VALUE when it is no path of this file system
+     *         or one that the rule refuses (a device name, a stream, a UNC path)
+     */
+    private static Path path(ApplicationArguments arguments, String name) {
+        return CliPaths.given(CliOptions.required(arguments, name), ErrorCode.INVALID_OPTION_VALUE);
     }
 }

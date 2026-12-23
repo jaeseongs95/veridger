@@ -10,16 +10,17 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
+import org.veridger.cli.PlainFile;
 import org.veridger.cli.UsageException;
 import org.veridger.domain.value.OperationKey;
 import tools.jackson.databind.json.JsonMapper;
@@ -33,7 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>The answers are read by {@link TransferHttp}, as on the other transfer paths (one limit of an answer, one reading of a
  * refusal). What differs is only what the server differs in: the calls of the CI API are JSON with a bearer token instead of a
- * multipart chunk with a ticket, and each is sent once, because the CI API stages, publishes and syncs without the append of a
+ * multipart chunk with a ticket, and each is sent once, because the CI API stages, publishes and syncs without appending a
  * chunk, the one step whose busy refusal is sent again ({@link TransferHttp#sendChunk}). The chunks of a staged file go through
  * {@link TestUploadClient}.
  */
@@ -57,23 +58,27 @@ public class CiUploadClient {
      * run ({@link #operationKey(String)}): the same key sent again (a retry after a failure) is answered by the server with
      * what it answered the first time.
      */
-    public record Request(Path file, String format, String projectId, String milestone, String milestoneId,
-            String runKey, String environment, boolean sync, boolean oidc, Path oidcTokenFile, String urlOption,
-            String operationKey) {
+    public record Request(Path file, String format, String projectId, @Nullable String milestone,
+            @Nullable String milestoneId, @Nullable String runKey, @Nullable String environment, boolean sync,
+            boolean oidc, @Nullable Path oidcTokenFile, @Nullable String urlOption, String operationKey) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ExchangeAnswer(@JsonProperty("access_token") String accessToken) {
+    private record ExchangeAnswer(@JsonProperty("access_token") @Nullable String accessToken) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record IngestAnswer(
-            @JsonProperty("ingest_id") String ingestId,
+            @JsonProperty("ingest_id") @Nullable String ingestId,
             @JsonProperty("state") String state,
             @JsonProperty("size") long size,
             @JsonProperty("sha256") String sha256,
-            @JsonProperty("upload_ticket") String uploadTicket,
+            @JsonProperty("upload_ticket") @Nullable String uploadTicket,
             @JsonProperty("transfer_url") String transferUrl) {
+    }
+
+    private record Staged(String ingestId, String state, long size, String sha256,
+            @Nullable String uploadTicket, String transferUrl) {
     }
 
     private final TransferEndpoint endpoint;
@@ -94,10 +99,11 @@ public class CiUploadClient {
 
     /**
      * The value of {@code --operation-key}: the key the caller chose for one logical run (for example the id of the CI job),
-     * 1 to 128 characters as every operation key. The tool never makes one up, so running the same command again with the
-     * same key after a failure replays the steps the server has done instead of staging the file a second time.
+     * 1 to 128 characters without a control character, as every operation key. The tool never makes one up, so running the same
+     * command again with the same key after a failure replays the steps the server has done instead of staging the file a second
+     * time.
      *
-     * @throws UsageException INVALID_OPTION_VALUE for a key of more than 128 characters
+     * @throws UsageException INVALID_OPTION_VALUE for a key of more than 128 characters or with a control character
      */
     public static String operationKey(String text) {
         return OperationKey.find(text).map(OperationKey::value)
@@ -108,7 +114,7 @@ public class CiUploadClient {
      * Validates the transport URL policy ({@code https://}, or plain {@code http://} for loopback hosts only, without
      * userinfo, query, or fragment) so invalid addresses are refused before reading local files or credentials.
      */
-    public URI validateUrl(String urlOption) {
+    public URI validateUrl(@Nullable String urlOption) {
         return endpoint.resolve(urlOption);
     }
 
@@ -127,7 +133,7 @@ public class CiUploadClient {
 
         try (HttpClient client = TransferHttp.client()) {
             String bearer = resolveBearer(client, base, request);
-            IngestAnswer staged = stageFile(client, base, bearer, request, local, stageKey);
+            Staged staged = stageFile(client, base, bearer, request, local, stageKey);
             if ("STAGED".equals(staged.state()) && staged.uploadTicket() != null && !staged.uploadTicket().isBlank()) {
                 TestUploadClient.Staging staging = new TestUploadClient.Staging(
                         staged.ingestId(), staged.size(), staged.sha256(), staged.uploadTicket(), staged.transferUrl());
@@ -161,14 +167,14 @@ public class CiUploadClient {
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
                 .build();
-        ExchangeAnswer answer = transfer.answer(base, transfer.send(client, httpReq, base).body(), ExchangeAnswer.class);
+        ExchangeAnswer answer = transfer.answer(base, transfer.send(client, httpReq, base), ExchangeAnswer.class);
         if (answer.accessToken() == null || answer.accessToken().isBlank()) {
             throw TransferHttp.failed(base, "MissingAccessToken");
         }
         return answer.accessToken().strip();
     }
 
-    private IngestAnswer stageFile(HttpClient client, URI base, String bearer, Request request,
+    private Staged stageFile(HttpClient client, URI base, String bearer, Request request,
             PreparedFile.Measure local, String operationKey) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("project_id", request.projectId());
@@ -188,11 +194,13 @@ public class CiUploadClient {
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body), StandardCharsets.UTF_8))
                 .build();
-        IngestAnswer staged = transfer.answer(base, transfer.send(client, httpReq, base).body(), IngestAnswer.class);
-        if (staged.ingestId() == null || staged.ingestId().isBlank()) {
+        IngestAnswer staged = transfer.answer(base, transfer.send(client, httpReq, base), IngestAnswer.class);
+        String ingestId = staged.ingestId();
+        if (ingestId == null || ingestId.isBlank()) {
             throw TransferHttp.failed(base, "MissingIngestId");
         }
-        return staged;
+        return new Staged(ingestId, staged.state(), staged.size(), staged.sha256(),
+                staged.uploadTicket(), staged.transferUrl());
     }
 
     private String finalizeIngest(HttpClient client, URI base, String bearer, Request request, String ingestId,
@@ -215,15 +223,17 @@ public class CiUploadClient {
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body), StandardCharsets.UTF_8))
                 .build();
-        return transfer.text(base, transfer.send(client, httpReq, base).body());
+        return transfer.text(base, transfer.send(client, httpReq, base));
     }
 
-    private String readTokenFile(Path file) {
-        Path normalized = file.toAbsolutePath().normalize();
-        if (!Files.isRegularFile(normalized, LinkOption.NOFOLLOW_LINKS)) {
-            throw new UsageException(ErrorCode.UNEXPECTED_FILE_TYPE, normalized.toString());
+    private @Nullable String readTokenFile(Path file) {
+        PlainFile checked;
+        try {
+            checked = PlainFile.inspect(file);
+        } catch (IOException refused) {
+            throw new UsageException(ErrorCode.UNEXPECTED_FILE_TYPE, refused, file.toString());
         }
-        try (InputStream in = Files.newInputStream(normalized, LinkOption.NOFOLLOW_LINKS)) {
+        try (InputStream in = Channels.newInputStream(checked.open(file))) {
             byte[] raw = in.readNBytes(MAX_OIDC_TOKEN_BYTES + 1);
             if (raw.length > MAX_OIDC_TOKEN_BYTES) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
@@ -231,18 +241,18 @@ public class CiUploadClient {
             String text = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(raw)).toString().strip();
             return text.isEmpty() ? null : text;
         } catch (IOException unreadable) {
-            throw new FailureException(ErrorCode.IO_FAILED, unreadable, normalized.toString(),
+            throw new FailureException(ErrorCode.IO_FAILED, unreadable, file.toString(),
                     unreadable.getClass().getSimpleName());
         }
     }
 
-    private static void putIfPresent(Map<String, Object> map, String key, String value) {
+    private static void putIfPresent(Map<String, Object> map, String key, @Nullable String value) {
         if (value != null && !value.isBlank()) {
             map.put(key, value.strip());
         }
     }
 
-    private static String firstNonBlank(String primary, String fallback) {
+    private static @Nullable String firstNonBlank(@Nullable String primary, @Nullable String fallback) {
         if (primary != null && !primary.isBlank()) {
             return primary.strip();
         }

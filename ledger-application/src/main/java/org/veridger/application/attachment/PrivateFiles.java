@@ -19,10 +19,15 @@ import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.files.FileProtection;
+import org.veridger.files.NewFile;
+import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServicePrincipalAcl;
 import org.springframework.stereotype.Component;
@@ -93,15 +98,12 @@ public class PrivateFiles {
         } catch (FileAlreadyExistsException existing) {
             channel = openStored(file, StandardOpenOption.READ, StandardOpenOption.WRITE);
         }
-        try {
+        try (Checked opened = new Checked(channel)) {
             if (created) {
                 settle(file);
             }
             requireOwnFile(file);
-            return channel;
-        } catch (IOException | InfrastructureException failure) {
-            channel.close();
-            throw failure;
+            return opened.pass();
         }
     }
 
@@ -113,14 +115,7 @@ public class PrivateFiles {
      */
     public FileChannel openExistingReadWrite(Path file) throws IOException {
         requireOwnFolder(file);
-        FileChannel channel = openStored(file, StandardOpenOption.READ, StandardOpenOption.WRITE);
-        try {
-            requireOwnFile(file);
-            return channel;
-        } catch (InfrastructureException failure) {
-            channel.close();
-            throw failure;
-        }
+        return openOwn(file, StandardOpenOption.READ, StandardOpenOption.WRITE);
     }
 
     /**
@@ -136,13 +131,40 @@ public class PrivateFiles {
         } catch (NoSuchFileException missing) {
             throw unsafe("a regular file is expected, but nothing is there", missing);
         }
-        FileChannel channel = openStored(file, StandardOpenOption.READ);
-        try {
+        return openOwn(file, StandardOpenOption.READ);
+    }
+
+    /** Opens a stored file that exists and requires what was opened to be a regular file. */
+    private static FileChannel openOwn(Path file, OpenOption... options) throws IOException {
+        try (Checked opened = new Checked(openStored(file, options))) {
             requireOwnFile(file);
+            return opened.pass();
+        }
+    }
+
+    /**
+     * An open channel that is still being checked: closed unless it passed, whatever stopped the check, and a failure to close it is
+     * kept as a suppressed exception of that.
+     */
+    private static final class Checked implements AutoCloseable {
+
+        private final FileChannel channel;
+        private boolean passed;
+
+        Checked(FileChannel channel) {
+            this.channel = channel;
+        }
+
+        FileChannel pass() {
+            passed = true;
             return channel;
-        } catch (InfrastructureException failure) {
-            channel.close();
-            throw failure;
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (!passed) {
+                channel.close();
+            }
         }
     }
 
@@ -160,11 +182,28 @@ public class PrivateFiles {
         requireOwnFile(file);
     }
 
-    /** Creates a new empty private key file (it must not exist); the key folder is set by the owner and may be a link. */
-    public void createKeyFile(Path file) throws IOException {
-        Files.createFile(file, attributesFor(file, false));
-        settle(file);
-        requireFile(file);
+    /**
+     * Writes a new private key file, whose name must be free; the key folder is set by the owner and may be a link. One handle
+     * makes the file, is held while its protection is made certain, writes the key and gives the file its name: the key never goes
+     * into a file that another account put at the path, and a file that could not be written in full is not left behind.
+     */
+    public void writeNewKeyFile(Path file, byte[] key) throws IOException {
+        Path folder = file.toAbsolutePath().getParent().toRealPath();
+        NewFile privateFile = NewFile.of(NewFileMode.PRIVATE).over(NewFile.Existing.NOTHING)
+                .protectedBy(new NewFile.Protection() {
+                    @Override
+                    public FileAttribute<?>[] fileAttributes() {
+                        return attributesFor(folder, false);
+                    }
+
+                    @Override
+                    public void settle(Path created) throws IOException {
+                        PrivateFiles.this.settle(created);
+                    }
+                });
+        try (PinnedDirectory pinned = PinnedDirectory.open(folder)) {
+            pinned.writeAtomic(file.getFileName().toString(), privateFile, out -> out.write(key));
+        }
     }
 
     /**
@@ -180,7 +219,7 @@ public class PrivateFiles {
             throw defined;
         } catch (IOException refused) {
             // the JDK reports the refused link as a FileSystemException on Windows and as a plain IOException (ELOOP) on Linux
-            if (Files.isSymbolicLink(file)) {
+            if (isLink(file, refused)) {
                 throw unsafe(LINK_IN_STORAGE, refused);
             }
             throw refused;
@@ -188,21 +227,70 @@ public class PrivateFiles {
     }
 
     /**
+     * Whether a link or another reparse point stands at {@code file}, whose open was {@code refused}. When that cannot be read, the
+     * open stays the failure that is told, with this one as suppressed.
+     */
+    private static boolean isLink(Path file, IOException refused) {
+        try {
+            return attributesIfPresent(file, LinkOption.NOFOLLOW_LINKS).filter(PathGuards::isLinkOrReparse).isPresent();
+        } catch (IOException unreadable) {
+            refused.addSuppressed(unreadable);
+            return false;
+        }
+    }
+
+    /**
+     * The attributes of what stands at {@code path}, empty only when it is known that nothing is there: the path or a folder above it
+     * is missing, or a file stands where a folder above it belongs (which some systems report as another failure than a missing path).
+     * Every other failure is thrown: a path that cannot be read is not a free one, as {@link Files#exists} would have it.
+     */
+    static Optional<BasicFileAttributes> attributesIfPresent(Path path, LinkOption... options) throws IOException {
+        try {
+            return Optional.of(Files.readAttributes(path, BasicFileAttributes.class, options));
+        } catch (NoSuchFileException missing) {
+            return Optional.empty();
+        } catch (IOException unreadable) {
+            Path folder = path.toAbsolutePath().getParent();
+            if (folder == null || attributesIfPresent(folder).filter(BasicFileAttributes::isDirectory).isPresent()) {
+                throw unreadable;
+            }
+            return Optional.empty();
+        }
+    }
+
+    /** Whether something stands at {@code path} ({@link #attributesIfPresent}). */
+    static boolean isPresent(Path path, LinkOption... options) throws IOException {
+        return attributesIfPresent(path, options).isPresent();
+    }
+
+    /**
      * Requires the folder that holds the stored file to be a real folder: not a link, not a junction or another reparse point (the
      * attributes are read without following, and {@link BasicFileAttributes#isOther()} is true for a reparse point that is not a
      * symbolic link). A folder that is not there is a {@link NoSuchFileException}, as for a file that is gone.
      */
-    private static void requireOwnFolder(Path file) throws IOException {
-        Path folder = file.toAbsolutePath().getParent();
+    static void requireOwnFolder(Path file) throws IOException {
+        requireOwnDirectory(file.toAbsolutePath().getParent());
+    }
+
+    /**
+     * Requires {@code folder} to be a real folder of the storage ({@link #requireOwnFolder}): a Windows junction reads as a
+     * folder and as a reparse point at once, so a check that asks only whether it is a folder would pass it.
+     */
+    static void requireOwnDirectory(Path folder) throws IOException {
         BasicFileAttributes attributes;
         try {
             attributes = Files.readAttributes(folder, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         } catch (NotDirectoryException standsInTheWay) {
             throw unsafe(FOLDER_NOT_OWN, standsInTheWay);
         }
-        if (!attributes.isDirectory() || attributes.isOther()) {
+        if (!isOwnDirectory(attributes)) {
             throw unsafe(FOLDER_NOT_OWN);
         }
+    }
+
+    /** Whether these attributes, read without following a link, are those of a real folder: not a link, a junction or a file. */
+    static boolean isOwnDirectory(BasicFileAttributes attributes) {
+        return attributes.isDirectory() && !PathGuards.isLinkOrReparse(attributes);
     }
 
     /** Requires the stored file to be a regular file, read without following a link. */
@@ -222,7 +310,7 @@ public class PrivateFiles {
      */
     public void ensureDirectory(Path directory) {
         try {
-            if (!Files.exists(directory)) {
+            if (!isPresent(directory)) {
                 Path parent = directory.getParent();
                 if (parent != null) {
                     Files.createDirectories(parent);
@@ -288,16 +376,8 @@ public class PrivateFiles {
     private void settle(Path path) throws IOException {
         FileProtection protection = protection(path);
         protection.settle(path, true).ifPresent(exposure -> {
-            throw unsafe("newly created path is exposed: " + describe(exposure));
+            throw unsafe("newly created path is exposed: " + exposure.describe());
         });
-    }
-
-    private static String describe(FileProtection.Exposure exposure) {
-        return switch (exposure) {
-            case FileProtection.Exposure.EmptyAcl _ -> "an ACL without an entry";
-            case FileProtection.Exposure.PosixMode(var mode) -> mode;
-            case FileProtection.Exposure.AclPrincipal(var principal) -> "an ACL that allows " + principal;
-        };
     }
 
     /** The service account as a principal of the file system. */

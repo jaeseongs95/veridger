@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.domain.rule.Channel;
 import org.springframework.stereotype.Service;
@@ -18,7 +19,7 @@ public class RecordDeliverableService {
         this.operation = operation;
     }
 
-    public RecordDeliverableResult recordDeliverable(String actor, RecordDeliverableCommand command) {
+    public RecordDeliverableResult recordDeliverable(@Nullable String actor, RecordDeliverableCommand command) {
         return operation.run(actor, Channel.AUTHOR, command);
     }
 }

@@ -8,10 +8,9 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
+import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.Command;
-import org.veridger.cli.ErrorCode;
-import org.veridger.cli.UsageException;
 import org.veridger.cli.database.CliLedger;
 import org.veridger.cli.database.DatabaseBeans;
 import org.veridger.cli.database.LedgerRefusals;
@@ -40,13 +39,7 @@ public class OAuthClientRevokeCommand implements Command {
 
     @Override
     public void run(List<String> operands, ApplicationArguments arguments) {
-        if (operands.isEmpty()) {
-            throw new UsageException(ErrorCode.MISSING_ARGUMENT);
-        }
-        if (operands.size() > 1) {
-            throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
-        }
-        String clientId = operands.getFirst();
+        String clientId = CliOptions.onlyOperand(operands);
         CliLedger target = DatabaseBeans.require(ledger);
         int cascaded = target.call(LedgerRefusals.Context.OAUTH_CLIENT_REVOKE,
                 () -> target.oauth().revokeClient(clientId, target.actor()));

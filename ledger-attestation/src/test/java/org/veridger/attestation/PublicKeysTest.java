@@ -15,16 +15,21 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.AttestationException.Reason;
 
-/** ATT-010 .. ATT-012: the text forms of an Ed25519 public key and its fingerprint. */
+/** ATT-010 to ATT-012: the text forms of an Ed25519 public key and its fingerprint. */
+@VeridgerKind("UNIT")
 class PublicKeysTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1783")
     @Test
     @DisplayName("ATT-010 a public key is its X.509 DER in standard base64 and reads back to the same key, white space around it ignored")
     void roundTrip() {
@@ -37,6 +42,7 @@ class PublicKeysTest {
         assertThat(PublicKeys.canonical(" " + text + " ")).isEqualTo(text);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1781")
     @Test
     @DisplayName("ATT-011 the fingerprint is the SHA-256 of the DER bytes in 64 lower-case hex characters, another for another key")
     void fingerprint() throws NoSuchAlgorithmException {
@@ -47,13 +53,14 @@ class PublicKeysTest {
         assertThat(PublicKeys.fingerprint(OTHER_SIGNER.getPublic())).isNotEqualTo(expected);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1784")
     @Test
     @DisplayName("ATT-011 a fingerprint text is exactly 64 lower-case hex characters (the key id of a token)")
     void fingerprintForm() {
         String fingerprint = PublicKeys.fingerprint(SIGNER.getPublic());
 
         assertThat(PublicKeys.isFingerprint(fingerprint)).isTrue();
-        for (String other : new String[] {fingerprint.toUpperCase(Locale.ROOT), fingerprint.substring(1), fingerprint + "0", "g"
+        for (@Nullable String other : new @Nullable String[] {fingerprint.toUpperCase(Locale.ROOT), fingerprint.substring(1), fingerprint + "0", "g"
                 + fingerprint.substring(1), "", null}) {
             assertThat(PublicKeys.isFingerprint(other)).as("%s", other).isFalse();
         }
@@ -68,6 +75,7 @@ class PublicKeysTest {
                 Base64.getEncoder().encodeToString(AttestationFixtures.FOREIGN.getPublic().getEncoded()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1782")
     @ParameterizedTest
     @MethodSource("invalidKeys")
     @DisplayName("ATT-012 anything that is not a canonical Ed25519 X.509 public key (private key, other algorithm, damaged or padded "

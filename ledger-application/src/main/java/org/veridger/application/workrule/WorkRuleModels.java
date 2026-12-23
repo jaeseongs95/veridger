@@ -4,6 +4,7 @@ package org.veridger.application.workrule;
 
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.workrule.RulesEnforce;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleLevel;
@@ -22,21 +23,43 @@ public final class WorkRuleModels {
     private WorkRuleModels() {
     }
 
-    public record RuleSetView(String setCode, WorkRuleSetKind kind, String projectId, String name, boolean allProjects,
-            long draftRev, WorkRuleSetState state, long version, Long latestRevNo, String latestSha256,
-            int linkedProjectCount) {
+    private static <T> List<T> listOf(@Nullable List<T> given) {
+        return given == null ? List.of() : List.copyOf(given);
     }
 
-    public record LinkedSetView(String setCode, String name, int sortOrder, Long latestRevNo,
+    public record RuleSetView(String setCode, WorkRuleSetKind kind, @Nullable String projectId, String name,
+            boolean allProjects, long draftRev, WorkRuleSetState state, long version, @Nullable Long latestRevNo,
+            @Nullable String latestSha256, int linkedProjectCount) {
+    }
+
+    public record LinkedSetView(String setCode, String name, int sortOrder, @Nullable Long latestRevNo,
             WorkRuleSetState state) {
     }
 
     public record RuleItemView(String ruleId, String setCode, long verNo, WorkRuleLevel level,
-            List<WorkRulePhase> phases, WorkRuleRole role, String kindCode, int sortOrder, String title, String body,
-            String adrRef, String sourceQuote, String overridesRuleId, String createdBy, Instant createdAt) {
+            List<WorkRulePhase> phases, WorkRuleRole role, String kindCode, int sortOrder, String title,
+            @Nullable String body, @Nullable String adrRef, @Nullable String sourceQuote,
+            @Nullable String overridesRuleId, String createdBy, Instant createdAt) {
 
-        public RuleItemView {
-            phases = phases == null ? List.of() : List.copyOf(phases);
+        public RuleItemView(String ruleId, String setCode, long verNo, WorkRuleLevel level,
+                @Nullable List<WorkRulePhase> phases, WorkRuleRole role, String kindCode, int sortOrder, String title,
+                @Nullable String body, @Nullable String adrRef, @Nullable String sourceQuote,
+                @Nullable String overridesRuleId, String createdBy, Instant createdAt) {
+            this.ruleId = ruleId;
+            this.setCode = setCode;
+            this.verNo = verNo;
+            this.level = level;
+            this.phases = listOf(phases);
+            this.role = role;
+            this.kindCode = kindCode;
+            this.sortOrder = sortOrder;
+            this.title = title;
+            this.body = body;
+            this.adrRef = adrRef;
+            this.sourceQuote = sourceQuote;
+            this.overridesRuleId = overridesRuleId;
+            this.createdBy = createdBy;
+            this.createdAt = createdAt;
         }
     }
 
@@ -48,44 +71,105 @@ public final class WorkRuleModels {
 
     public record RuleChanges(List<RuleItemView> added, List<RuleChangePair> changed, List<RuleItemView> retired) {
 
-        public RuleChanges {
-            added = added == null ? List.of() : List.copyOf(added);
-            changed = changed == null ? List.of() : List.copyOf(changed);
-            retired = retired == null ? List.of() : List.copyOf(retired);
+        public RuleChanges(@Nullable List<RuleItemView> added, @Nullable List<RuleChangePair> changed,
+                @Nullable List<RuleItemView> retired) {
+            this.added = listOf(added);
+            this.changed = listOf(changed);
+            this.retired = listOf(retired);
         }
     }
 
-    public record RulesSnapshot(String projectId, long rulesRev, String rulesSha256, RulesEnforce rulesEnforce,
-            List<CompositionEntry> composition, List<RuleItemView> rules, RuleChanges changes, String markdown) {
+    public record RulesSnapshot(String projectId, long rulesRev, @Nullable String rulesSha256,
+            RulesEnforce rulesEnforce, List<CompositionEntry> composition, List<RuleItemView> rules,
+            @Nullable RuleChanges changes, @Nullable String markdown) {
 
-        public RulesSnapshot {
-            composition = composition == null ? List.of() : List.copyOf(composition);
-            rules = rules == null ? List.of() : List.copyOf(rules);
+        public RulesSnapshot(String projectId, long rulesRev, @Nullable String rulesSha256,
+                RulesEnforce rulesEnforce, @Nullable List<CompositionEntry> composition,
+                @Nullable List<RuleItemView> rules, @Nullable RuleChanges changes, @Nullable String markdown) {
+            this.projectId = projectId;
+            this.rulesRev = rulesRev;
+            this.rulesSha256 = rulesSha256;
+            this.rulesEnforce = rulesEnforce;
+            this.composition = listOf(composition);
+            this.rules = listOf(rules);
+            this.changes = changes;
+            this.markdown = markdown;
         }
     }
 
-    public record RuleNotice(String projectId, long rev, Long ackedRev) {
+    public record RuleNotice(String projectId, long rev, @Nullable Long ackedRev) {
     }
 
     public record DraftItemView(String ruleId, String setCode, WorkRuleDraftAction action, WorkRuleLevel level,
-            List<WorkRulePhase> phases, WorkRuleRole role, String kindCode, String adrRef, String sourceQuote,
-            String overridesRuleId, int sortOrder, String title, String body, String originAuthor,
-            String originProposalId, long version) {
+            List<WorkRulePhase> phases, WorkRuleRole role, String kindCode, @Nullable String adrRef,
+            @Nullable String sourceQuote, @Nullable String overridesRuleId, int sortOrder, String title, String body,
+            @Nullable String originAuthor, @Nullable String originProposalId, long version) {
 
-        public DraftItemView {
-            phases = phases == null ? List.of() : List.copyOf(phases);
+        public DraftItemView(String ruleId, String setCode, WorkRuleDraftAction action, WorkRuleLevel level,
+                @Nullable List<WorkRulePhase> phases, WorkRuleRole role, String kindCode, @Nullable String adrRef,
+                @Nullable String sourceQuote, @Nullable String overridesRuleId, int sortOrder, String title,
+                String body, @Nullable String originAuthor, @Nullable String originProposalId, long version) {
+            this.ruleId = ruleId;
+            this.setCode = setCode;
+            this.action = action;
+            this.level = level;
+            this.phases = listOf(phases);
+            this.role = role;
+            this.kindCode = kindCode;
+            this.adrRef = adrRef;
+            this.sourceQuote = sourceQuote;
+            this.overridesRuleId = overridesRuleId;
+            this.sortOrder = sortOrder;
+            this.title = title;
+            this.body = body;
+            this.originAuthor = originAuthor;
+            this.originProposalId = originProposalId;
+            this.version = version;
         }
     }
 
     public record ProposalView(String proposalId, String projectId, String setCode, WorkRuleDraftAction action,
-            String targetRuleId, Long baseVerNo, Long currentVerNo, boolean stale, boolean ownerOnlyOverride,
-            WorkRuleLevel level, List<WorkRulePhase> phases, WorkRuleRole role, String kindCode, String adrRef,
-            String sourceQuote, String overridesRuleId, String title, String body, String reason,
-            WorkRuleProposalState state, String proposedBy, Instant proposedAt, String decidedBy, Instant decidedAt,
-            String decisionReason, long version) {
+            @Nullable String targetRuleId, @Nullable Long baseVerNo, @Nullable Long currentVerNo, boolean stale,
+            boolean ownerOnlyOverride, @Nullable WorkRuleLevel level, List<WorkRulePhase> phases,
+            @Nullable WorkRuleRole role, @Nullable String kindCode, @Nullable String adrRef,
+            @Nullable String sourceQuote, @Nullable String overridesRuleId, @Nullable String title,
+            @Nullable String body, String reason, WorkRuleProposalState state, String proposedBy, Instant proposedAt,
+            @Nullable String decidedBy, @Nullable Instant decidedAt, @Nullable String decisionReason, long version) {
 
-        public ProposalView {
-            phases = phases == null ? List.of() : List.copyOf(phases);
+        public ProposalView(String proposalId, String projectId, String setCode, WorkRuleDraftAction action,
+                @Nullable String targetRuleId, @Nullable Long baseVerNo, @Nullable Long currentVerNo, boolean stale,
+                boolean ownerOnlyOverride, @Nullable WorkRuleLevel level, @Nullable List<WorkRulePhase> phases,
+                @Nullable WorkRuleRole role, @Nullable String kindCode, @Nullable String adrRef,
+                @Nullable String sourceQuote, @Nullable String overridesRuleId, @Nullable String title,
+                @Nullable String body, String reason, WorkRuleProposalState state, String proposedBy,
+                Instant proposedAt, @Nullable String decidedBy, @Nullable Instant decidedAt,
+                @Nullable String decisionReason, long version) {
+            this.proposalId = proposalId;
+            this.projectId = projectId;
+            this.setCode = setCode;
+            this.action = action;
+            this.targetRuleId = targetRuleId;
+            this.baseVerNo = baseVerNo;
+            this.currentVerNo = currentVerNo;
+            this.stale = stale;
+            this.ownerOnlyOverride = ownerOnlyOverride;
+            this.level = level;
+            this.phases = listOf(phases);
+            this.role = role;
+            this.kindCode = kindCode;
+            this.adrRef = adrRef;
+            this.sourceQuote = sourceQuote;
+            this.overridesRuleId = overridesRuleId;
+            this.title = title;
+            this.body = body;
+            this.reason = reason;
+            this.state = state;
+            this.proposedBy = proposedBy;
+            this.proposedAt = proposedAt;
+            this.decidedBy = decidedBy;
+            this.decidedAt = decidedAt;
+            this.decisionReason = decisionReason;
+            this.version = version;
         }
     }
 
@@ -95,10 +179,11 @@ public final class WorkRuleModels {
 
     public record DraftDiff(List<DraftItemView> added, List<DraftItemView> changed, List<String> retired) {
 
-        public DraftDiff {
-            added = added == null ? List.of() : List.copyOf(added);
-            changed = changed == null ? List.of() : List.copyOf(changed);
-            retired = retired == null ? List.of() : List.copyOf(retired);
+        public DraftDiff(@Nullable List<DraftItemView> added, @Nullable List<DraftItemView> changed,
+                @Nullable List<String> retired) {
+            this.added = listOf(added);
+            this.changed = listOf(changed);
+            this.retired = listOf(retired);
         }
     }
 
@@ -109,9 +194,20 @@ public final class WorkRuleModels {
             int maxActiveRules, int maxCanonicalBytes, int maxObservedBytes, boolean limitExceeded, DraftDiff diff,
             List<ProjectLimitStatus> affectedProjects, List<String> exceededProjects) {
 
-        public PublishPreview {
-            affectedProjects = affectedProjects == null ? List.of() : List.copyOf(affectedProjects);
-            exceededProjects = exceededProjects == null ? List.of() : List.copyOf(exceededProjects);
+        public PublishPreview(String setCode, long draftRev, boolean noChange, int activeRuleCount,
+                int maxActiveRules, int maxCanonicalBytes, int maxObservedBytes, boolean limitExceeded, DraftDiff diff,
+                @Nullable List<ProjectLimitStatus> affectedProjects, @Nullable List<String> exceededProjects) {
+            this.setCode = setCode;
+            this.draftRev = draftRev;
+            this.noChange = noChange;
+            this.activeRuleCount = activeRuleCount;
+            this.maxActiveRules = maxActiveRules;
+            this.maxCanonicalBytes = maxCanonicalBytes;
+            this.maxObservedBytes = maxObservedBytes;
+            this.limitExceeded = limitExceeded;
+            this.diff = diff;
+            this.affectedProjects = listOf(affectedProjects);
+            this.exceededProjects = listOf(exceededProjects);
         }
     }
 
@@ -124,9 +220,13 @@ public final class WorkRuleModels {
     public record PublishResult(String setCode, long setRevNo, String setSha256,
             List<AffectedProjectRev> affectedProjects, List<PublishedRuleVer> newVersions) {
 
-        public PublishResult {
-            affectedProjects = affectedProjects == null ? List.of() : List.copyOf(affectedProjects);
-            newVersions = newVersions == null ? List.of() : List.copyOf(newVersions);
+        public PublishResult(String setCode, long setRevNo, String setSha256,
+                @Nullable List<AffectedProjectRev> affectedProjects, @Nullable List<PublishedRuleVer> newVersions) {
+            this.setCode = setCode;
+            this.setRevNo = setRevNo;
+            this.setSha256 = setSha256;
+            this.affectedProjects = listOf(affectedProjects);
+            this.newVersions = listOf(newVersions);
         }
     }
 
@@ -135,13 +235,16 @@ public final class WorkRuleModels {
     }
 
     public record RuleCheckRow(String ruleId, long verNo, String title, WorkRuleLevel level, String status,
-            Long checkedVerNo, String actual) {
+            @Nullable Long checkedVerNo, @Nullable String actual) {
     }
 
     public record RuleViolationView(String ruleId, String setCode, String title, List<String> issueIds) {
 
-        public RuleViolationView {
-            issueIds = issueIds == null ? List.of() : List.copyOf(issueIds);
+        public RuleViolationView(String ruleId, String setCode, String title, @Nullable List<String> issueIds) {
+            this.ruleId = ruleId;
+            this.setCode = setCode;
+            this.title = title;
+            this.issueIds = listOf(issueIds);
         }
     }
 
@@ -149,18 +252,30 @@ public final class WorkRuleModels {
             DraftDiff diff, int activeRuleCount, int maxActiveRules, int projectCanonicalBytes, int maxCanonicalBytes,
             List<ProposalView> pendingProposals, boolean untrustedContent) {
 
-        public RuleDraftsView {
-            items = items == null ? List.of() : List.copyOf(items);
-            pendingProposals = pendingProposals == null ? List.of() : List.copyOf(pendingProposals);
+        public RuleDraftsView(String projectId, String setCode, long draftRev, @Nullable List<DraftItemView> items,
+                DraftDiff diff, int activeRuleCount, int maxActiveRules, int projectCanonicalBytes,
+                int maxCanonicalBytes, @Nullable List<ProposalView> pendingProposals, boolean untrustedContent) {
+            this.projectId = projectId;
+            this.setCode = setCode;
+            this.draftRev = draftRev;
+            this.items = listOf(items);
+            this.diff = diff;
+            this.activeRuleCount = activeRuleCount;
+            this.maxActiveRules = maxActiveRules;
+            this.projectCanonicalBytes = projectCanonicalBytes;
+            this.maxCanonicalBytes = maxCanonicalBytes;
+            this.pendingProposals = listOf(pendingProposals);
+            this.untrustedContent = untrustedContent;
         }
     }
 
-    public record DraftInput(String ruleId, WorkRuleDraftAction action, String level, List<String> phases, String role,
-            String kindCode, String adrRef, String sourceQuote, String overridesRuleId, Integer sortOrder, String title,
-            String body) {
+    public record DraftInput(@Nullable String ruleId, @Nullable WorkRuleDraftAction action, @Nullable String level,
+            @Nullable List<String> phases, @Nullable String role, @Nullable String kindCode, @Nullable String adrRef,
+            @Nullable String sourceQuote, @Nullable String overridesRuleId, @Nullable Integer sortOrder,
+            @Nullable String title, @Nullable String body) {
 
         public DraftInput {
-            phases = phases == null ? List.of() : List.copyOf(phases);
+            phases = listOf(phases);
         }
     }
 
@@ -172,8 +287,10 @@ public final class WorkRuleModels {
 
     public record RuleCheckStatus(boolean enforced, long rulesRev, List<MissingRule> missing) {
 
-        public RuleCheckStatus {
-            missing = missing == null ? List.of() : List.copyOf(missing);
+        public RuleCheckStatus(boolean enforced, long rulesRev, @Nullable List<MissingRule> missing) {
+            this.enforced = enforced;
+            this.rulesRev = rulesRev;
+            this.missing = listOf(missing);
         }
 
         public boolean hasMissing() {

@@ -4,11 +4,12 @@ package org.veridger.domain.value;
 
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
 /**
- * Id of an architecture decision record: the project code, {@code -ADR-} and a number of at least four digits
+ * The id of an architecture decision record: the project code, {@code -ADR-} and a number of at least four digits
  * ({@code <PROJECT_CODE>-ADR-NNNN}). Only the server issues it; the number orders the records of a project.
  */
 public record AdrId(String value) {
@@ -19,14 +20,15 @@ public record AdrId(String value) {
     /** The one form of the id; the number has 4 to 18 digits so that it always fits a {@code long}. */
     public static final Pattern FORMAT = Pattern.compile("([A-Z][A-Z0-9_]{0,31})-ADR-([0-9]{4," + IssueId.MAX_DIGITS + "})");
 
-    public AdrId {
+    public AdrId(@Nullable String value) {
         if (value == null || !FORMAT.matcher(value).matches()) {
             throw malformed();
         }
+        this.value = value;
     }
 
     /** The id of a text, or empty when the text is not an ADR id; nothing is thrown. */
-    public static Optional<AdrId> parse(String value) {
+    public static Optional<AdrId> parse(@Nullable String value) {
         return value != null && FORMAT.matcher(value).matches() ? Optional.of(new AdrId(value)) : Optional.empty();
     }
 
@@ -35,7 +37,7 @@ public record AdrId(String value) {
         return ValidationException.invalid("adr_id", ValidationReason.ADR_ID_FORMAT);
     }
 
-    public static AdrId of(String value) {
+    public static AdrId of(@Nullable String value) {
         return new AdrId(value);
     }
 

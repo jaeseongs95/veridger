@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""File-only pytest plugin that writes Veridger test manifest v2 (NDJSON) and result files.
+"""File-only pytest plugin that writes Veridger test manifest v3 (NDJSON) and result files.
 
 Zero network calls. Dormant unless --veridger-manifest / VERIDGER_MANIFEST_OUT or
 --veridger-results / VERIDGER_RESULTS_OUT is configured. Compatible with --collect-only
@@ -9,45 +9,49 @@ for flaky retry reporting.
 
 from __future__ import annotations
 
-import inspect
+import hashlib
 import json
 import os
 import re
 import stat
+import sys
 import tempfile
-import unicodedata
-from dataclasses import dataclass, field
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import IO, TYPE_CHECKING, Any, Iterable, Iterator, Sequence
 
 import veridger_sdk
-from veridger_sdk import LEDGER_ID_PATTERN, check_identifier, is_controlling
+from veridger_sdk import LEDGER_ID_PATTERN, is_controlling
 
-FORMAT_VERSION = 2
+if TYPE_CHECKING:
+    from veridger_discover import SourceTest
+
+FORMAT_VERSION = 3
 DEFAULT_TOOL_NAME = "veridger-pytest-plugin"
-DEFAULT_TOOL_VERSION = "17.0.2"
+DEFAULT_TOOL_VERSION = "18.0.0"
 DEFAULT_FRAMEWORK = "pytest"
 
-MAX_KEY_BYTES = 512
+MAX_NAME_BYTES = 512
 MAX_TOOL_CHARS = 100
 MAX_FRAMEWORK_CHARS = 32
-MAX_TITLE_CHARS = 300
-MAX_PURPOSE_CHARS = 2000
-MAX_PRECONDITIONS_CHARS = 2000
-MAX_STEPS_CHARS = 4000
-MAX_EXPECTED_RESULT_CHARS = 2000
+MAX_SUITE_CHARS = 64
 MAX_PATH_CHARS = 1000
-# The tag limits are enforced by veridger_sdk.normalize_tags; they are named here for the producers that read them.
-MAX_TAG_COUNT = veridger_sdk.MAX_TAG_COUNT
-MAX_TAGS_JOINED_CHARS = veridger_sdk.MAX_TAGS_JOINED_CHARS
+MAX_CASE_IDS = veridger_sdk.MAX_CASE_IDS
 MAX_MESSAGE_CHARS = 2000
+MAX_PART_MESSAGE_CHARS = 500
+MAX_PARTS = 200
 MAX_ATTEMPTS = 100
-MAX_CASES = 100_000
+MAX_TESTS = 100_000
+_MAX_DURATION_MS = (1 << 63) - 1
 
-_CASE_KIND_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,31}$")
-_PRIORITIES = frozenset({"P1", "P2", "P3"})
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]{0,32}[ -/]{0,8}[@-~]")
-_FRAMEWORK_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
+_FRAMEWORK_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}")
+_SUITE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+_UNNAMED_TEST = "(unnamed test)"
+# The part of a test that a failure around it makes: its file could not be collected.
+_OUTSIDE_PART = "(outside the test)"
+_KIND_MARK = "veridger_kind"
+_WORKER_PROPERTY = "_veridger_test"
 
 _RESERVED_WINDOWS_NAMES = frozenset(
     {
@@ -55,25 +59,18 @@ _RESERVED_WINDOWS_NAMES = frozenset(
         "PRN",
         "AUX",
         "NUL",
-        *(f"COM{i}" for i in range(1, 10)),
-        *(f"LPT{i}" for i in range(1, 10)),
+        "CONIN$",
+        "CONOUT$",
+        "CLOCK$",
+        *(f"COM{i}" for i in range(10)),
+        *(f"LPT{i}" for i in range(10)),
+        *(f"COM{d}" for d in "\u00b9\u00b2\u00b3"),
+        *(f"LPT{d}" for d in "\u00b9\u00b2\u00b3"),
     }
 )
 
-BUILTIN_MARKERS = frozenset(
-    {
-        "parametrize",
-        "skip",
-        "skipif",
-        "xfail",
-        "usefixtures",
-        "filterwarnings",
-        "tryfirst",
-        "trylast",
-        "flaky",
-        "rerun",
-    }
-)
+# The characters that embed, override or isolate the direction of text, so that a name reads as another one.
+_DIRECTION_CONTROL_RE = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 _OUTCOME_RANK = {
     "PASS": 0,
@@ -81,87 +78,18 @@ _OUTCOME_RANK = {
     "FAIL": 2,
     "ERROR": 3,
 }
+# Where the parts of an outcome stand in a result line; one that is not named here keeps its place behind them.
+_PART_ORDER = {"ERROR": 0, "FAIL": 1}
 
 _FILE_ATTRIBUTE_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
 
 
-def normalize_test_ref(raw: str) -> str:
-    checked = check_identifier(raw, "test_ref")
-    if len(checked.encode("utf-8")) > MAX_KEY_BYTES:
-        raise ValueError(f"test_ref exceeds {MAX_KEY_BYTES} UTF-8 bytes")
-    return checked
-
-
-def normalize_key(raw: str) -> str:
-    return normalize_test_ref(raw)
-
-
-def normalize_case_kind(raw: str | None) -> str:
-    """A case always has a kind (declared, or from the test kind map), so a missing one is refused."""
-    trimmed = "" if raw is None else str(raw).strip()
-    if not trimmed:
-        raise ValueError("case_kind is required")
-    if not _CASE_KIND_RE.match(trimmed):
-        raise ValueError(f"invalid case_kind: {trimmed}")
-    return trimmed
-
-
-def normalize_priority(raw: str | None) -> str | None:
-    if raw is None:
-        return None
-    trimmed = str(raw).strip()
-    if not trimmed:
-        return None
-    if trimmed not in _PRIORITIES:
-        raise ValueError(f"invalid priority: {trimmed}")
-    return trimmed
-
-
-def contains_ledger_id(text: str | None) -> bool:
-    return isinstance(text, str) and bool(LEDGER_ID_PATTERN.search(text))
-
-
-def mask_ledger_ids(text: str | None) -> str | None:
-    if text is None:
-        return None
+def mask_ledger_ids(text: str) -> str:
     return LEDGER_ID_PATTERN.sub("[id]", text)
 
 
-def _strip_controlling(text: str, *, allow_lf_tab: bool = False) -> str:
-    if allow_lf_tab:
-        return "".join(ch for ch in text if ch in ("\n", "\t") or not is_controlling(ch)).strip()
-    return "".join(ch for ch in text if not is_controlling(ch)).strip()
-
-
-def sanitize_qa_single_line(raw: str | None, max_chars: int) -> str | None:
-    """Sanitizes single-line QA prose (preserves ledger IDs; strips control/Bidi characters)."""
-    if raw is None:
-        return None
-    collapsed = unicodedata.normalize(
-        "NFC",
-        str(raw).replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("\t", " "),
-    ).strip()
-    if not collapsed:
-        return None
-    cleaned = _strip_controlling(collapsed, allow_lf_tab=False)
-    if not cleaned:
-        return None
-    clipped = cleaned[:max_chars].strip()
-    return clipped or None
-
-
-def sanitize_qa_multi_line(raw: str | None, max_chars: int) -> str | None:
-    """Sanitizes multi-line QA prose (preserves ledger IDs and LF/TAB; strips other control/Bidi chars)."""
-    if raw is None:
-        return None
-    normalized = unicodedata.normalize("NFC", str(raw).replace("\r\n", "\n").replace("\r", "\n")).strip()
-    if not normalized:
-        return None
-    cleaned = _strip_controlling(normalized, allow_lf_tab=True)
-    if not cleaned:
-        return None
-    clipped = cleaned[:max_chars].strip()
-    return clipped or None
+def _strip_controlling(text: str) -> str:
+    return veridger_sdk.strip_edges("".join(ch for ch in text if not is_controlling(ch)))
 
 
 def sanitize_framework(raw: str | None) -> str | None:
@@ -170,34 +98,40 @@ def sanitize_framework(raw: str | None) -> str | None:
     stripped = raw.strip()
     if not stripped:
         return None
-    masked = mask_ledger_ids(stripped) or ""
-    if len(masked) > MAX_FRAMEWORK_CHARS or not _FRAMEWORK_RE.match(masked):
+    masked = mask_ledger_ids(stripped)
+    if not _FRAMEWORK_RE.fullmatch(masked):
         raise ValueError("invalid framework name")
     return masked
+
+
+def setting_name(raw: str | None, what: str) -> str | None:
+    """The name of a suite or a variant that a person set, or None when it is blank; any other text is refused."""
+    text = (raw or "").strip()
+    if not text:
+        return None
+    if not _SUITE_RE.fullmatch(text):
+        raise ValueError(f"invalid {what} name {text!r}: letters, digits, '.', '_' and '-', at most {MAX_SUITE_CHARS}")
+    return text
 
 
 def sanitize_free_text(raw: str | None, max_chars: int) -> str | None:
     if raw is None:
         return None
-    stripped = raw.strip()
-    if not stripped:
-        return None
-    cleaned = _strip_controlling(mask_ledger_ids(stripped) or "")
-    if not cleaned:
-        return None
-    return cleaned[:max_chars]
+    cleaned = _strip_controlling(mask_ledger_ids(raw.strip()))
+    return cleaned[:max_chars] or None
 
 
-def sanitize_path(
+def relative_path(
     file_path: str | Path | None,
     project_root: Path | None = None,
     *,
     root_resolved: bool = False,
 ) -> str | None:
+    """The cleaned path of a file, below ``project_root`` when one is given (the bare name of a file outside it)."""
     if file_path is None:
         return None
-    candidate = str(file_path).strip()
-    if not candidate:
+    candidate = veridger_sdk.visible_or_none(str(file_path))
+    if candidate is None:
         return None
     if project_root is not None:
         p = Path(candidate)
@@ -207,13 +141,23 @@ def sanitize_path(
                 candidate = str(p.resolve().relative_to(resolved_root))
             except ValueError:
                 candidate = p.name
-    normalized = candidate.replace("\\", "/")
+    normalized = veridger_sdk.single_line(candidate).replace("\\", "/")
     while normalized.startswith("./"):
         normalized = normalized[2:]
-    cleaned = _strip_controlling(mask_ledger_ids(normalized) or "")
-    if not cleaned or len(cleaned) > MAX_PATH_CHARS:
-        return None
-    return cleaned
+    return veridger_sdk.visible_or_none(normalized)
+
+
+def sanitize_path(file_path: str | Path | None, project_root: Path | None = None) -> str | None:
+    """The path of a file as a test line holds it: without the numbers of a ledger, and none when it is too long."""
+    relative = relative_path(file_path, project_root)
+    cleaned = None if relative is None else mask_ledger_ids(relative)
+    return None if cleaned is None or len(cleaned) > MAX_PATH_CHARS else cleaned
+
+
+def module_name(relative: str | None) -> str:
+    """The dotted name of a module from its path below the project root."""
+    stem = (relative or "").removesuffix(".py")
+    return stem.strip("/").replace("/", ".")
 
 
 def sanitize_message(raw: str | None) -> str | None:
@@ -229,100 +173,280 @@ def sanitize_message(raw: str | None) -> str | None:
             break
     if first is None:
         return None
-    cleaned = _strip_controlling(mask_ledger_ids(first) or "")
-    if not cleaned:
-        return None
-    return cleaned[:MAX_MESSAGE_CHARS]
+    return _strip_controlling(mask_ledger_ids(first))[:MAX_MESSAGE_CHARS] or None
 
 
-def normalize_tags(raw_tags: Iterable[str | None] | None) -> list[str]:
-    return list(veridger_sdk.normalize_tags(raw_tags))
+def warn(text: str) -> Exception | None:
+    """Writes one warning line to the standard error stream. A stream that is gone or broken never replaces the error or
+    the result that the caller is about: the failure is answered, and there is no other place to tell it."""
+    try:
+        sys.stderr.write(f"veridger: {text}\n")
+    except Exception as stream_failure:
+        return stream_failure
+    return None
 
 
-def nodeid_to_key(nodeid: str) -> str:
-    """Converts a pytest nodeid into a stable Veridger test reference: the test function, with every parametrized
-    invocation folded into it (the parameters are part of the run, not of the case)."""
-    if not isinstance(nodeid, str) or not nodeid.strip():
-        raise ValueError("nodeid must not be blank")
-    stripped = nodeid.strip()
-    bracket = stripped.find("[")
-    head = stripped[:bracket] if bracket >= 0 and stripped.endswith("]") else stripped
-    parts = head.split("::")
-    file_part = parts[0].replace("\\", "/")
+def _note(primary: BaseException, text: str) -> None:
+    """Adds what failed after ``primary`` to it as a note; Python 3.10 has no notes on an exception, so there it is said."""
+    if hasattr(primary, "add_note"):
+        primary.add_note(text)
+    else:
+        warn(text)
+
+
+def display_name(raw: str) -> str:
+    """The name of a test or a part as the manifest holds it. A name is there to be read and to tell two tests apart, so
+    whatever it holds, it never costs the output file of the whole run: line breaks and tabs become spaces, characters that
+    a name may not hold are dropped, and a name of more than ``MAX_NAME_BYTES`` keeps its start and ends with ``~`` and the
+    first 16 hex digits of the SHA-256 of the whole, so that two long names stay two. The JavaScript adapters have the same
+    rules."""
+    name = veridger_sdk.visible_or_none(veridger_sdk.single_line(raw)) or _UNNAMED_TEST
+    encoded = name.encode("utf-8")
+    if len(encoded) <= MAX_NAME_BYTES:
+        return name
+    digest = "~" + hashlib.sha256(encoded).hexdigest()[:16]
+    # "ignore" drops the bytes of a code point that the cut went through, and only those
+    return veridger_sdk.strip_edges(encoded[:MAX_NAME_BYTES - len(digest)].decode("utf-8", "ignore")) + digest
+
+
+# The parameters of a class or another node above the test: a closed group that a further name of Python follows.
+_INNER_PARAMETERS_RE = re.compile(r"\[[^\[\]]*\](?=::[^\W\d]\w*(?:::|\[|$))")
+
+
+def split_nodeid(nodeid: str) -> tuple[str, list[str]]:
+    """The file of a nodeid and the names below it, without the parameters of a parametrized test. The file comes off
+    first, since a folder may have a '[' in its name; and a parameter may hold a '::', a '[' or a ']'."""
+    in_python = nodeid.find(".py::")
+    file_end = in_python + len(".py") if in_python >= 0 else nodeid.find("::")
+    if file_end < 0:
+        file_part, names = nodeid, ""
+    else:
+        file_part, names = nodeid[:file_end], nodeid[file_end + len("::"):]
+    file_part = file_part.replace("\\", "/")
     while file_part.startswith("./"):
         file_part = file_part[2:]
-    if file_part.endswith(".py") and len(parts) > 1:
-        module_part = file_part[:-3].replace("/", ".")
-        key_parts = [module_part, *parts[1:]] if module_part else parts[1:]
-        return normalize_test_ref(".".join(key_parts))
-    return normalize_test_ref("::".join([file_part, *parts[1:]]))
+    if in_python >= 0:
+        # no name of Python holds a '[', so whatever starts there is no part of the name
+        names = _INNER_PARAMETERS_RE.sub("", names).partition("[")[0]
+    elif names.endswith("]"):
+        names = names.partition("[")[0]
+    return file_part, names.split("::") if names else []
 
 
-@dataclass
-class CaseEntry:
-    test_ref: str
-    case_kind: str
-    title: str | None = None
-    purpose: str | None = None
-    preconditions: str | None = None
-    steps: str | None = None
-    expected_result: str | None = None
-    priority: str | None = None
-    framework: str | None = None
-    path: str | None = None
-    tags: list[str] = field(default_factory=list)
-    disabled: bool = False
+class Problem:
+    """Something in what the tests declare that keeps the files from being written. One of ``manifest_only`` (a kind) says
+    nothing against the results, so it counts only when a manifest is written."""
+
+    def __init__(self, text: str, manifest_only: bool = False):
+        self.text = text
+        self.manifest_only = manifest_only
 
 
-@dataclass
-class ResultEntry:
-    test_ref: str
-    outcome: str
-    flaky: bool = False
-    attempts: int = 1
-    duration_ms: int | None = None
-    message: str | None = None
+class Declaration:
+    """What the source says of a test where one class or module runs it. A test is one wherever it runs, so ``name`` is made
+    of the module and the class that declare its function, and ``part`` tells the runs apart."""
+
+    def __init__(
+        self,
+        *,
+        name: str,
+        case_ids: Iterable[str],
+        kind: str | None,
+        framework: str,
+        path: str | None,
+        disabled: bool,
+        part: str,
+        problems: Iterable[Problem] = (),
+    ):
+        self.name = name
+        self.case_ids = tuple(case_ids)
+        self.kind = kind
+        self.framework = framework
+        self.path = path
+        self.disabled = disabled
+        self.part = part
+        self.problems = tuple(problems)
+
+    def to_json(self) -> str:
+        """The text that a worker of xdist hands to the controller."""
+        return json.dumps({**vars(self), "problems": [vars(problem) for problem in self.problems]})
+
+    @classmethod
+    def from_json(cls, text: str) -> Declaration:
+        fields = json.loads(text)
+        problems = [Problem(**problem) for problem in fields.pop("problems")]
+        return cls(**fields, problems=problems)
 
 
-def combine_invocations(test_ref: str, invocations: list[ResultEntry]) -> ResultEntry:
-    """One result for a test_ref that several distinct tests share (parametrized invocations, or tests that declare the
-    same test_ref): a failing one is never hidden as a flaky PASS. The worst FAIL/ERROR wins; else PASS, flaky when one
-    invocation passed only on a retry; else SKIP. Attempts and durations add up (as the JUnit adapter folds them)."""
-    if len(invocations) == 1:
-        return invocations[0]
+class DeclaredTest:
+    """A test line of the manifest."""
+
+    def __init__(self, name: str, declared: Declaration):
+        self.name = name
+        self.case_ids = declared.case_ids
+        self.kind = declared.kind
+        self.framework = declared.framework
+        self.path = declared.path
+        self.disabled = declared.disabled
+
+
+class Run:
+    """What one part of a test did, its retries folded."""
+
+    def __init__(
+        self,
+        part: str,
+        outcome: str,
+        flaky: bool = False,
+        attempts: int = 1,
+        duration_ms: int | None = None,
+        message: str | None = None,
+    ):
+        self.part = part
+        self.outcome = outcome
+        self.flaky = flaky
+        self.attempts = attempts
+        self.duration_ms = duration_ms
+        self.message = message
+
+
+class JoinedResult:
+    """The joined result of a test and its parts, the failed ones first."""
+
+    def __init__(self, joined: Run, parts: Sequence[Run]):
+        self.joined = joined
+        self.parts = parts
+
+
+def resolve_kind(
+    path: str, module_kind: str | None, classes: Sequence[tuple[str, str | None]]
+) -> tuple[str | None, tuple[Problem, ...]]:
+    """The kind of the tests of a place, and what is wrong with it. ``classes`` are the classes around the test, the
+    outermost first, each with the kind that ``veridger_kind`` gave it or a base of it. The outermost one, or a module of
+    functions, has the kind; nothing inside changes it."""
+    if not classes:
+        if module_kind is not None:
+            return module_kind, ()
+        return None, (Problem(f"{path}: the kind of its test functions is missing: write pytestmark = veridger_kind(\"UNIT\") in "
+                              "the module, with the code of their kind", True),)
+    outer, kind = classes[0]
+    if kind is not None and module_kind is not None and kind != module_kind:
+        return kind, (Problem(f"{path}: the module declares the kind {module_kind}, and its class {outer} the kind {kind}: "
+                              "declare one of them", True),)
+    kind = kind or module_kind
+    if kind is None:
+        return None, (Problem(f"{path}: the kind of the class {outer} is missing: write @veridger_kind(\"UNIT\") above it, with "
+                              "the code of its kind", True),)
+    return kind, tuple(
+        Problem(f"{path}: the class {name} changes the kind of the class {outer} around it from {kind} to {own}: an inner class "
+                "has the kind of the outer one", True)
+        for name, own in classes[1:] if own is not None and own != kind)
+
+
+class DeclaredTests:
+    """The tests of a manifest by name, with every problem of what they declare. A problem does not stop the collection: all
+    of them are told at once, and then nothing is written."""
+
+    def __init__(self):
+        self._tests: dict[str, DeclaredTest] = {}
+        self._test_of_case: dict[str, DeclaredTest] = {}
+        self._problems: dict[str, bool] = {}
+
+    @property
+    def tests(self) -> list[DeclaredTest]:
+        return list(self._tests.values())
+
+    def add_problem(self, problem: Problem) -> None:
+        self._problems[problem.text] = problem.manifest_only and self._problems.get(problem.text, True)
+
+    def add(self, declared: Declaration) -> DeclaredTest:
+        """Adds a test, or one more place that runs a known one; answers the entry that is kept. A test that runs somewhere is
+        not disabled."""
+        for problem in declared.problems:
+            self.add_problem(problem)
+        name = display_name(declared.name)
+        entry = self._tests.get(name)
+        if entry is None:
+            if len(self._tests) >= MAX_TESTS:
+                raise RuntimeError(f"test count exceeds limit {MAX_TESTS}")
+            entry = self._tests[name] = DeclaredTest(name, declared)
+            self._own_numbers(entry)
+        else:
+            if entry.case_ids != declared.case_ids:
+                self.add_problem(Problem(f"two tests with different test case numbers have the name {name}: give them different "
+                                         "names"))
+            if entry.kind is not None and declared.kind is not None and entry.kind != declared.kind:
+                self.add_problem(Problem(f"{name}: the classes that run it declare the kinds {entry.kind} and {declared.kind}, "
+                                         "and a test has one", True))
+            entry.kind = entry.kind or declared.kind
+            entry.disabled = entry.disabled and declared.disabled
+        if declared.kind is not None:
+            for case_id in declared.case_ids:
+                kind = veridger_sdk.kind_of_case_id(case_id)
+                if kind != declared.kind:
+                    self.add_problem(Problem(f"{name}: the number {case_id} is of the kind {kind}, but its class or module "
+                                             f"declares the kind {declared.kind}", True))
+        return entry
+
+    def _own_numbers(self, entry: DeclaredTest) -> None:
+        for case_id in entry.case_ids:
+            other = self._test_of_case.setdefault(case_id, entry)
+            if other is not entry:
+                self.add_problem(Problem(f"the number {case_id} is on two tests, and a test case belongs to one: {other.name} and "
+                                         f"{entry.name}"))
+
+    def require_no_problems(self, *, with_manifest: bool) -> None:
+        """Raises one ``ValueError`` with every problem that keeps these files from being written."""
+        counted = [text for text, manifest_only in self._problems.items() if with_manifest or not manifest_only]
+        if counted:
+            raise ValueError("nothing was written, because of what the tests declare:\n" + "\n".join(f"- {t}" for t in counted))
+
+
+def _joined(part: str, runs: Iterable[Run]) -> Run:
+    """One result of several runs that are no retries of each other: a failing one is never hidden as a flaky PASS. The worst
+    FAIL/ERROR wins; else PASS, flaky when a run passed only on a retry; else SKIP. The message is the first one that a run
+    with this outcome has. Attempts and durations add up."""
     attempts = 0
     duration: int | None = None
-    worst: ResultEntry | None = None
-    passed: list[ResultEntry] = []
-    skipped: list[ResultEntry] = []
-    for entry in invocations:
-        attempts = min(MAX_ATTEMPTS, attempts + entry.attempts)
-        if entry.duration_ms is not None:
-            duration = entry.duration_ms if duration is None else min((1 << 63) - 1, duration + entry.duration_ms)
-        if entry.outcome == "PASS":
-            passed.append(entry)
-        elif entry.outcome == "SKIP":
-            skipped.append(entry)
-        elif worst is None or _OUTCOME_RANK[entry.outcome] > _OUTCOME_RANK[worst.outcome]:
-            worst = entry
+    worst: Run | None = None
+    passed: list[Run] = []
+    skipped: list[Run] = []
+    for run in runs:
+        attempts = min(MAX_ATTEMPTS, attempts + run.attempts)
+        if run.duration_ms is not None:
+            duration = min(_MAX_DURATION_MS, (duration or 0) + run.duration_ms)
+        if run.outcome == "PASS":
+            passed.append(run)
+        elif run.outcome == "SKIP":
+            skipped.append(run)
+        elif (worst is None or _OUTCOME_RANK[run.outcome] > _OUTCOME_RANK[worst.outcome]
+              or (run.outcome == worst.outcome and not worst.message)):
+            worst = run
     tries = max(1, attempts)
     if worst is not None:
-        return ResultEntry(test_ref=test_ref, outcome=worst.outcome, flaky=False, attempts=tries,
-                           duration_ms=duration, message=worst.message)
+        return Run(part, worst.outcome, attempts=tries, duration_ms=duration, message=worst.message)
     if passed:
-        flaky = next((p for p in passed if p.flaky), None)
-        return ResultEntry(test_ref=test_ref, outcome="PASS", flaky=flaky is not None,
-                           attempts=max(2, tries) if flaky is not None else tries, duration_ms=duration,
-                           message=flaky.message if flaky is not None else None)
-    return ResultEntry(test_ref=test_ref, outcome="SKIP", flaky=False, attempts=tries, duration_ms=duration,
-                       message=next((k.message for k in skipped if k.message), None))
+        flaky = next((run for run in passed if run.flaky), None)
+        if flaky is None:
+            return Run(part, "PASS", attempts=tries, duration_ms=duration)
+        return Run(part, "PASS", True, max(2, tries), duration, flaky.message)
+    return Run(part, "SKIP", attempts=tries, duration_ms=duration, message=next((r.message for r in skipped if r.message), None))
+
+
+def result_of_runs(runs: Sequence[Run]) -> JoinedResult:
+    """The result of a test from its runs. Runs of one part name are one part, told apart from each other by nothing."""
+    by_part: dict[str, list[Run]] = {}
+    for run in runs:
+        by_part.setdefault(display_name(run.part), []).append(run)
+    parts = [_joined(name, part_runs) for name, part_runs in by_part.items()]
+    parts.sort(key=lambda part: _PART_ORDER.get(part.outcome, len(_PART_ORDER)))
+    return JoinedResult(_joined("", runs), parts)
 
 
 class ResultFold:
-    """Folds multiple attempts of one test reference matching Veridger XmlCaseMerger rules."""
+    """Folds the attempts of one run: the same test with the same values, which the runner tried again."""
 
-    def __init__(self, test_ref: str) -> None:
-        self.test_ref = normalize_test_ref(test_ref)
+    def __init__(self):
         self.attempts = 0
         self.passed = False
         self.failed = False
@@ -354,162 +478,29 @@ class ResultFold:
             elif self.worst_message is None and msg is not None:
                 self.worst_message = msg
         if duration_ms is not None and duration_ms >= 0:
-            if self.duration_ms is None:
-                self.duration_ms = int(duration_ms)
-            else:
-                self.duration_ms = min((1 << 63) - 1, self.duration_ms + int(duration_ms))
+            self.duration_ms = min(_MAX_DURATION_MS, (self.duration_ms or 0) + int(duration_ms))
 
-    def to_result(self) -> ResultEntry:
-        tries = max(1, min(self.attempts, MAX_ATTEMPTS))
+    def to_run(self, part: str) -> Run:
+        tries = max(1, self.attempts)
+        if self.passed and self.failed:
+            return Run(part, "PASS", True, max(2, tries), self.duration_ms, self.fail_message)
         if self.passed:
-            flaky = self.failed
-            final_tries = max(2, tries) if flaky else tries
-            return ResultEntry(
-                test_ref=self.test_ref,
-                outcome="PASS",
-                flaky=flaky,
-                attempts=final_tries,
-                duration_ms=self.duration_ms,
-                message=self.fail_message if flaky else None,
-            )
-        return ResultEntry(
-            test_ref=self.test_ref,
-            outcome=self.worst or "SKIP",
-            flaky=False,
-            attempts=tries,
-            duration_ms=self.duration_ms,
-            message=self.worst_message,
-        )
+            return Run(part, "PASS", attempts=tries, duration_ms=self.duration_ms)
+        return Run(part, self.worst or "SKIP", attempts=tries, duration_ms=self.duration_ms, message=self.worst_message)
 
 
-# Test kind map: veridger-test-kinds.txt at the project root ('<glob> = <KIND>' per line, first match wins). The same rules as
-# TestKindMap of the JUnit adapter and parseTestKindMap of the JavaScript adapter; all three are tested against
-# adapters/contract/manifest-vectors.json.
-TEST_KIND_MAP_FILE = "veridger-test-kinds.txt"
-TEST_KIND_FALLBACK = "UNIT"
-_TEST_KIND_MAP_MAX_BYTES = 65536
-_TEST_KIND_MAP_MAX_RULES = 1000
-_ANY_SEGMENTS = object()
+def _json_line(obj: dict[str, Any]) -> str:
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
 
 
-def _compile_kind_glob(glob: str, line_no: int) -> list[Any]:
-    segments: list[Any] = []
-    for segment in glob.split("/"):
-        if segment == "**":
-            segments.append(_ANY_SEGMENTS)
-            continue
-        if "**" in segment:
-            raise ValueError(f"line {line_no} uses '**' inside a segment; it stands for whole segments only")
-        regex = ""
-        literal = ""
-        for ch in segment:
-            if ch in "*?":
-                regex += re.escape(literal)
-                literal = ""
-                regex += "[^/]*" if ch == "*" else "[^/]"
-            else:
-                literal += ch
-        regex += re.escape(literal)
-        segments.append(re.compile(regex))
-    return segments
-
-
-def _match_kind_segments(pattern: list[Any], p: int, path_segments: list[str], s: int) -> bool:
-    if p == len(pattern):
-        return s == len(path_segments)
-    segment = pattern[p]
-    if segment is _ANY_SEGMENTS:
-        return any(_match_kind_segments(pattern, p + 1, path_segments, nxt) for nxt in range(s, len(path_segments) + 1))
-    return (
-        s < len(path_segments)
-        and segment.fullmatch(path_segments[s]) is not None
-        and _match_kind_segments(pattern, p + 1, path_segments, s + 1)
-    )
-
-
-class TestKindMap:
-    """The rules of veridger-test-kinds.txt; build it with parse_test_kind_map or load_test_kind_map."""
-
-    __test__ = False
-
-    def __init__(self, rules: list[tuple[str, list[Any], str]]) -> None:
-        self._rules = tuple(rules)
-
-    def kind_of(self, relative_path: str | None) -> str:
-        if relative_path is None:
-            return TEST_KIND_FALLBACK
-        normalized = str(relative_path).replace("\\", "/")
-        while normalized.startswith("./"):
-            normalized = normalized[2:]
-        segments = normalized.split("/") if normalized else []
-        for _glob, pattern, kind in self._rules:
-            if _match_kind_segments(pattern, 0, segments, 0):
-                return kind
-        return TEST_KIND_FALLBACK
-
-    def resolve(self, declared_kind: str | None, relative_path: str | None) -> str:
-        if declared_kind is not None and str(declared_kind).strip():
-            return normalize_case_kind(declared_kind)
-        return self.kind_of(relative_path)
-
-
-def parse_test_kind_map(text: str) -> TestKindMap:
-    """Parses the text of a kind map; raises ValueError naming the first line that is not a rule."""
-    content = text[1:] if text.startswith("\ufeff") else text
-    rules: list[tuple[str, list[Any], str]] = []
-    for index, raw_line in enumerate(re.split(r"\r\n|\r|\n", content), start=1):
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        equals = line.rfind("=")
-        if equals < 0:
-            raise ValueError(f"line {index} is not '<glob> = <KIND>'")
-        glob = line[:equals].strip()
-        kind = line[equals + 1 :].strip()
-        if not glob:
-            raise ValueError(f"line {index} has no glob")
-        if not _CASE_KIND_RE.fullmatch(kind):
-            raise ValueError(
-                f"line {index} names the kind '{kind}', which is not upper case letters, digits and '_' "
-                "starting with a letter (at most 32)"
-            )
-        if glob.startswith("/") or glob.endswith("/") or "//" in glob or "\\" in glob:
-            raise ValueError(f"line {index} has the glob '{glob}', which is not a relative path with '/' between segments")
-        if len(rules) == _TEST_KIND_MAP_MAX_RULES:
-            raise ValueError(f"more than {_TEST_KIND_MAP_MAX_RULES} rules")
-        rules.append((glob, _compile_kind_glob(glob, index), kind))
-    return TestKindMap(rules)
-
-
-def load_test_kind_map(project_root: str | os.PathLike[str]) -> TestKindMap:
-    """Reads veridger-test-kinds.txt at project_root without following a link; raises ValueError when missing or invalid."""
-    file = Path(os.path.abspath(Path(project_root))) / TEST_KIND_MAP_FILE
-    st = lstat_or_none(file)
-    if st is None:
-        raise ValueError(
-            f"the test kind map {file} is missing: create it with one '<glob> = <KIND>' rule per line "
-            "(for example '**/src/integrationTest/** = INT')"
-        )
-    if is_link_or_reparse(st) or not stat.S_ISREG(st.st_mode):
-        raise ValueError(f"the test kind map {file} is not a regular file")
-    if st.st_size > _TEST_KIND_MAP_MAX_BYTES:
-        raise ValueError(f"the test kind map {file} is larger than {_TEST_KIND_MAP_MAX_BYTES} bytes")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-    with os.fdopen(os.open(file, flags), "rb") as handle:
-        data = handle.read(_TEST_KIND_MAP_MAX_BYTES + 1)
-    if len(data) > _TEST_KIND_MAP_MAX_BYTES:
-        raise ValueError(f"the test kind map {file} is larger than {_TEST_KIND_MAP_MAX_BYTES} bytes")
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError as not_utf8:
-        raise ValueError(f"the test kind map {file} is not UTF-8 text") from not_utf8
-    try:
-        return parse_test_kind_map(text)
-    except ValueError as invalid:
-        raise ValueError(f"the test kind map {file}: {invalid}") from invalid
-
-
-def format_header_line(tool: str = DEFAULT_TOOL_NAME, tool_version: str = DEFAULT_TOOL_VERSION) -> str:
+def format_header_line(
+    tool: str = DEFAULT_TOOL_NAME,
+    tool_version: str = DEFAULT_TOOL_VERSION,
+    *,
+    suite: str = DEFAULT_FRAMEWORK,
+    variant: str | None = None,
+) -> str:
+    """The first line of every file: the tool, the suite and, when one is set, the variant of the run."""
     obj: dict[str, Any] = {
         "format_version": FORMAT_VERSION,
         "kind": "header",
@@ -520,82 +511,93 @@ def format_header_line(tool: str = DEFAULT_TOOL_NAME, tool_version: str = DEFAUL
     safe_version = sanitize_free_text(tool_version, MAX_TOOL_CHARS)
     if safe_version is not None:
         obj["tool_version"] = safe_version
-    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    obj["suite"] = suite
+    if variant is not None:
+        obj["variant"] = variant
+    return _json_line(obj)
 
 
-def format_case_line(entry: CaseEntry) -> str:
-    case_kind = normalize_case_kind(entry.case_kind)
-    test_ref = normalize_test_ref(entry.test_ref)
-    title = sanitize_qa_single_line(entry.title, MAX_TITLE_CHARS) or sanitize_qa_single_line(test_ref, MAX_TITLE_CHARS)
-    purpose = sanitize_qa_multi_line(entry.purpose, MAX_PURPOSE_CHARS) or title
+def format_test_line(entry: DeclaredTest) -> str:
     obj: dict[str, Any] = {
         "format_version": FORMAT_VERSION,
-        "kind": "case",
-        "case_kind": case_kind,
-        "test_ref": test_ref,
-        "title": title,
-        "purpose": purpose,
+        "kind": "test",
+        "name": display_name(entry.name),
+        "case_kind": veridger_sdk.check_kind(entry.kind),
+        "case_ids": list(entry.case_ids),
+        "framework": entry.framework,
     }
-    preconditions = sanitize_qa_multi_line(entry.preconditions, MAX_PRECONDITIONS_CHARS)
-    if preconditions is not None:
-        obj["preconditions"] = preconditions
-    steps = sanitize_qa_multi_line(entry.steps, MAX_STEPS_CHARS)
-    if steps is not None:
-        obj["steps"] = steps
-    expected_result = sanitize_qa_multi_line(entry.expected_result, MAX_EXPECTED_RESULT_CHARS)
-    if expected_result is not None:
-        obj["expected_result"] = expected_result
-    priority = normalize_priority(entry.priority)
-    if priority is not None:
-        obj["priority"] = priority
-    fw = sanitize_framework(entry.framework)
-    if fw is not None:
-        obj["framework"] = fw
-    rel_path = sanitize_path(entry.path)
-    if rel_path is not None:
-        obj["path"] = rel_path
-    tags = normalize_tags(entry.tags)
-    if tags:
-        obj["tags"] = tags
+    safe_path = sanitize_path(entry.path)
+    if safe_path is not None:
+        obj["path"] = safe_path
     if entry.disabled:
         obj["disabled"] = True
-    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    return _json_line(obj)
 
 
-def format_result_line(entry: ResultEntry) -> str:
-    test_ref = normalize_test_ref(entry.test_ref)
-    if entry.outcome not in _OUTCOME_RANK:
-        raise ValueError(f"invalid outcome: {entry.outcome}")
-    if entry.flaky and entry.outcome != "PASS":
-        raise ValueError("flaky requires PASS outcome")
-    min_attempts = 2 if entry.flaky else 1
-    if entry.attempts < min_attempts or entry.attempts > MAX_ATTEMPTS:
-        raise ValueError(f"attempts out of range: {entry.attempts}")
-    if entry.duration_ms is not None and entry.duration_ms < 0:
-        raise ValueError("duration_ms must not be negative")
+def _add_measures(obj: dict[str, Any], run: Run, max_message_chars: int) -> None:
+    if run.duration_ms is not None:
+        obj["duration_ms"] = run.duration_ms
+    message = sanitize_message(run.message)
+    if message is not None:
+        obj["message"] = message[:max_message_chars]
 
+
+def format_result_line(case_id: str, result: JoinedResult) -> str:
+    """The result line of one test case from the result of its test. A line holds at most ``MAX_PARTS`` parts, the failed ones
+    first, and ``part_count`` tells how many there were."""
+    joined = result.joined
     obj: dict[str, Any] = {
         "format_version": FORMAT_VERSION,
         "kind": "result",
-        "test_ref": test_ref,
-        "outcome": entry.outcome,
+        "case_id": case_id,
+        "outcome": joined.outcome,
     }
-    if entry.flaky:
+    if joined.flaky:
         obj["flaky"] = True
-    if entry.attempts != 1:
-        obj["attempts"] = entry.attempts
-    if entry.duration_ms is not None:
-        obj["duration_ms"] = int(entry.duration_ms)
-    msg = sanitize_message(entry.message)
-    if msg is not None:
-        obj["message"] = msg
-    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    if joined.attempts != 1:
+        obj["attempts"] = joined.attempts
+    _add_measures(obj, joined, MAX_MESSAGE_CHARS)
+    if len(result.parts) > 1:
+        obj["part_count"] = len(result.parts)
+        obj["parts"] = []
+        for part in result.parts[:MAX_PARTS]:
+            line: dict[str, Any] = {"name": part.part, "outcome": part.outcome}
+            if part.flaky:
+                line["flaky"] = True
+            _add_measures(line, part, MAX_PART_MESSAGE_CHARS)
+            obj["parts"].append(line)
+    return _json_line(obj)
 
 
 def _is_unc_or_device_path(raw: str) -> bool:
     if len(raw) < 2:
         return False
     return raw[0] in ("\\", "/") and raw[1] in ("\\", "/")
+
+
+def _is_object_manager_path(raw: str) -> bool:
+    """Whether ``raw`` starts with the prefix ``\\??\\`` that Windows passes through to the object manager."""
+    return re.match(r"^[\\/]\?\?(?:[\\/]|$)", raw) is not None
+
+
+def _reject_links_stepped_out_of(raw: str, label: str) -> None:
+    """Refuses a parent-directory segment of ``raw`` that steps back out of a symbolic link, a junction or a file: a POSIX
+    system resolves the link before its parent, so the folder reached would not be the one the normalized path names."""
+    absolute = os.path.join(os.getcwd(), raw)
+    drive, rest = os.path.splitdrive(absolute)
+    current = Path(drive + os.sep) if rest[:1] in ("\\", "/") else Path(drive)
+    for part in re.split(r"[\\/]+", rest):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            st = lstat_or_none(current)
+            if st is not None and is_link_or_reparse(st):
+                raise OSError(f"refusing to step back out of a symlink or reparse point in {label}: {current}")
+            if st is not None and not stat.S_ISDIR(st.st_mode):
+                raise OSError(f"refusing to step back over a file in {label}: {current}")
+            current = current.parent
+        else:
+            current = current / part
 
 
 def _is_drive_relative_path(raw: str) -> bool:
@@ -607,9 +609,53 @@ def _is_drive_relative_path(raw: str) -> bool:
 
 
 def _is_reserved_windows_name(segment: str) -> bool:
+    """Whether ``segment`` names a Windows device, also with an extension, a stream or trailing spaces and dots."""
     trimmed = segment.rstrip(". ")
-    base = trimmed.split(".", 1)[0].rstrip(". ")
+    base = re.split(r"[.:]", trimmed, maxsplit=1)[0].rstrip(". ")
     return base.upper() in _RESERVED_WINDOWS_NAMES
+
+
+def validate_user_path(raw_path: str, label: str) -> Path:
+    """The absolute path of ``raw_path``, a path a person gave: refused (``OSError``) when it is blank, starts or ends with
+    white space (which one program would cut and another keep, so that they would open two files), holds a NUL or a
+    character that changes the direction of text, is a UNC or device path, is relative to the current directory of a drive,
+    or names a Windows device or an alternate data stream (a colon outside the drive) in any segment. The text is checked
+    as given, before anything resolves it. Refused on every system, so a path names the same thing everywhere. Links are
+    looked at by the caller."""
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        raise OSError(f"{label} must not be blank")
+    raw = raw_path
+    if "\0" in raw:
+        raise OSError(f"{label} must not contain NUL character")
+    if raw != raw.strip():
+        raise OSError(f"{label} must not start or end with white space")
+    if _DIRECTION_CONTROL_RE.search(raw):
+        raise OSError(f"{label} must not contain a character that changes the direction of text")
+    if _is_unc_or_device_path(raw) or _is_object_manager_path(raw):
+        raise OSError(f"UNC and device {label}s are not permitted")
+    if _is_drive_relative_path(raw):
+        raise OSError(f"drive-relative {label}s are not permitted")
+    for index, part in enumerate(re.split(r"[\\/]+", raw)):
+        if _is_reserved_windows_name(part):
+            raise OSError(f"reserved device name in {label}: {part}")
+        is_drive = (
+            index == 0
+            and len(part) == 2
+            and (("A" <= part[0] <= "Z") or ("a" <= part[0] <= "z"))
+            and part[1] == ":"
+        )
+        if ":" in part and not is_drive:
+            raise OSError(f"alternate data streams are not permitted in {label}: {part}")
+    _reject_links_stepped_out_of(raw, label)
+    resolved = Path(os.path.abspath(raw))
+    if resolved.anchor.startswith("\\\\") or resolved.anchor.startswith("//"):
+        raise OSError(f"UNC root {label}s are not permitted")
+    for part in resolved.parts[1:]:
+        if _is_reserved_windows_name(part):
+            raise OSError(f"reserved device name in {label}: {part}")
+        if ":" in part:
+            raise OSError(f"alternate data streams are not permitted in {label}: {part}")
+    return resolved
 
 
 def lstat_or_none(target: Path) -> os.stat_result | None:
@@ -627,27 +673,15 @@ def is_link_or_reparse(st: os.stat_result) -> bool:
 
 
 def validate_output_path(raw_path: str) -> Path:
-    if not isinstance(raw_path, str) or not raw_path.strip():
-        raise OSError("output path must not be blank")
-    raw = raw_path.strip()
-    if "\0" in raw:
-        raise OSError("output path must not contain NUL character")
-    if _is_unc_or_device_path(raw):
-        raise OSError("UNC and device output paths are not permitted")
-    if _is_drive_relative_path(raw):
-        raise OSError("drive-relative output paths are not permitted")
-    resolved = Path(os.path.abspath(raw))
-    if resolved.anchor.startswith("\\\\") or resolved.anchor.startswith("//"):
-        raise OSError("UNC root output paths are not permitted")
-    for part in resolved.parts[1:]:
-        if _is_reserved_windows_name(part):
-            raise OSError(f"reserved device name in output path: {part}")
+    resolved = validate_user_path(raw_path, "output path")
     if resolved.parent == resolved:
         raise OSError("output path must have a parent directory")
     return resolved
 
 
-def _reject_links_along_ancestors(directory: Path) -> None:
+def reject_links_along_ancestors(directory: Path) -> None:
+    """Refuses (``OSError``) a symbolic link, a reparse point or a non-directory at any existing segment of ``directory``,
+    from its root down to itself."""
     parts = directory.parts
     if not parts:
         return
@@ -673,38 +707,75 @@ def _reject_link_or_dir_target(target: Path) -> None:
         raise OSError(f"output target is a directory: {target}")
 
 
+@contextmanager
+def _opened(fd: int, mode: str, **text: Any) -> Iterator[IO[Any]]:
+    """The file of the descriptor ``fd``; it is closed whatever happens, and a failed close never replaces the error of
+    the block."""
+    handle = os.fdopen(fd, mode, **text)
+    try:
+        yield handle
+    except BaseException as primary:
+        try:
+            handle.close()
+        except OSError as unclosed:
+            _note(primary, f"failed to close the file: {unclosed}")
+        raise
+    handle.close()
+
+
+def read_plain_file(file: Path, max_bytes: int) -> bytes:
+    """The bytes of the plain file at the absolute path ``file``, at most ``max_bytes``: every folder above it must be a
+    plain folder, it is looked at without following a link, then opened (with O_NOFOLLOW where the system has it), and the
+    opened file must be the one looked at (same device and inode). O_NOFOLLOW says nothing of the folders above the file and
+    does not exist on every system, so the folders and the file are looked at again while the file is open, before any of
+    its bytes is given: a file or a folder swapped for a link or another one since an earlier check is refused
+    (``OSError``). A missing file raises ``FileNotFoundError``."""
+    reject_links_along_ancestors(file.parent)
+    before = os.lstat(file)
+    if is_link_or_reparse(before) or not stat.S_ISREG(before.st_mode):
+        raise OSError("not a regular file")
+    if before.st_size > max_bytes:
+        raise OSError(f"larger than {max_bytes} bytes")
+    try:
+        fd = os.open(file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+    except OSError as unopened:
+        raise OSError(f"cannot be opened ({unopened.strerror})") from unopened
+    with _opened(fd, "rb") as handle:
+        opened = os.fstat(handle.fileno())
+        reject_links_along_ancestors(file.parent)
+        after = lstat_or_none(file)
+        if (not stat.S_ISREG(opened.st_mode) or not os.path.samestat(opened, before)
+                or after is None or is_link_or_reparse(after) or not os.path.samestat(opened, after)):
+            raise OSError("changed while it was read")
+        data = handle.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise OSError(f"larger than {max_bytes} bytes")
+    return data
+
+
 def write_ndjson_atomically(raw_path: str, lines: Sequence[str]) -> Path:
     target = validate_output_path(raw_path)
     parent = target.parent
-    _reject_links_along_ancestors(parent)
+    reject_links_along_ancestors(parent)
     parent.mkdir(parents=True, exist_ok=True)
-    _reject_links_along_ancestors(parent)
+    reject_links_along_ancestors(parent)
     _reject_link_or_dir_target(target)
 
     payload = "\n".join(lines) + "\n"
     fd, tmp_name = tempfile.mkstemp(prefix=".veridger-adapter-", suffix=".tmp", dir=str(parent))
     tmp_path = Path(tmp_name)
-    moved = False
-    primary_error: BaseException | None = None
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+        with _opened(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(payload)
         _reject_link_or_dir_target(target)
         os.replace(tmp_path, target)
-        moved = True
-        return target
-    except BaseException as exc:
-        primary_error = exc
+    except BaseException as primary:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError as cleanup_err:
+            _note(primary, f"failed to remove temporary file {tmp_path}: {cleanup_err}")
         raise
-    finally:
-        if not moved:
-            try:
-                tmp_path.unlink(missing_ok=True)
-            except OSError as cleanup_err:
-                if primary_error is None:
-                    raise
-                if hasattr(primary_error, "add_note"):
-                    primary_error.add_note(f"failed to remove temporary file {tmp_path}: {cleanup_err}")
+    return target
 
 
 def _extract_skip_reason(report: Any) -> str | None:
@@ -747,193 +818,157 @@ def _is_unittest_item(item: Any) -> bool:
         return False
 
 
+_LITERAL_TYPES = (bool, int, float, complex, bytes, tuple, list, dict, set, type(None), type(...))
+
+
+def skipif_holds(args: Sequence[Any], kwargs: dict[str, Any]) -> bool:
+    """Whether ``@pytest.mark.skipif`` with these arguments skips its test, as pytest decides it: ``condition=`` stands
+    before the positional ones, one that holds is enough, and none at all skips always. A string is an expression that
+    only the run evaluates, and another object may not even have a truth: neither says that the source disables the test."""
+    conditions = (kwargs["condition"],) if "condition" in kwargs else tuple(args)
+    return not conditions or any(isinstance(c, _LITERAL_TYPES) and bool(c) for c in conditions)
+
+
 def _is_item_disabled_in_source(item: Any) -> bool:
     if item.get_closest_marker("skip") is not None:
         return True
-    # unittest.skip and a skipIf whose condition held mark the method or its class with __unittest_skip__.
+    # unittest.skip, and a skipIf or skipUnless whose condition says so, mark the method or its class.
     for target in (getattr(item, "obj", None), getattr(item, "cls", None)):
         if getattr(target, "__unittest_skip__", False) is True:
             return True
-    for marker in item.iter_markers("skipif"):
-        if (marker.args and marker.args[0] is True) or marker.kwargs.get("condition") is True:
-            return True
-    return False
+    return any(skipif_holds(marker.args, marker.kwargs) for marker in item.iter_markers("skipif"))
 
 
-def _get_sdk_meta(target: Any) -> dict[str, Any] | None:
-    meta = getattr(target, "__veridger_case__", None)
-    return meta if isinstance(meta, dict) else None
+def _declaring_class(cls: type | None, function_name: str) -> type | None:
+    """The class whose body holds the function that ``cls`` runs under this name."""
+    if cls is None:
+        return None
+    return next((base for base in cls.__mro__ if function_name in vars(base)), cls)
 
 
-def _resolve_item_test_ref(item: Any) -> str:
-    obj = getattr(item, "obj", None)
-    meta = _get_sdk_meta(obj)
-    if meta and isinstance(meta.get("test_ref"), str) and meta["test_ref"].strip():
-        return normalize_test_ref(meta["test_ref"])
-    return nodeid_to_key(item.nodeid)
+def _declaring_module(item: Any, function_name: str, owner: type | None) -> str:
+    """The name of the module that declares the test: the one of its class, or the one that a function is imported from under
+    its own name."""
+    if owner is not None:
+        return owner.__module__
+    imported_from = getattr(item.function, "__module__", None)
+    if imported_from is not None and getattr(sys.modules.get(imported_from), function_name, None) is item.function:
+        return imported_from
+    return item.module.__name__
 
 
-def _resolve_item_title(item: Any, fallback_ref: str) -> str:
-    obj = getattr(item, "obj", None)
-    meta = _get_sdk_meta(obj)
-    if meta and isinstance(meta.get("title"), str) and meta["title"].strip():
-        return meta["title"].strip()
-    # The test, not one parametrized run of it: originalname drops the "[params]" part of name.
-    return getattr(item, "originalname", None) or getattr(item, "name", fallback_ref)
+def _module_kind(item: Any, path: str) -> tuple[str | None, list[Problem]]:
+    """The kind that ``pytestmark`` of the module declares, and every other place where a mark tries to."""
+    kinds: list[str] = []
+    problems: list[Problem] = []
+    for node, mark in item.iter_markers_with_node(_KIND_MARK):
+        if getattr(node, "obj", None) is not item.module:
+            problems.append(Problem(f"{path}: {node.name} has the kind as a mark of pytest: write @veridger_kind(...) above the "
+                                    "class, or pytestmark = veridger_kind(...) in the module", True))
+            continue
+        try:
+            (kind,) = mark.args
+            kinds.append(veridger_sdk.check_kind(kind))
+        except (TypeError, ValueError) as refused:
+            problems.append(Problem(f"{path}: the kind in pytestmark cannot be read: {refused}", True))
+    if len(kinds) > 1:
+        problems.append(Problem(f"{path}: pytestmark declares the kind {len(kinds)} times ({', '.join(kinds)}), and the tests of a "
+                                "module have one", True))
+    return (kinds[0] if kinds else None), problems
 
 
-def _resolve_item_docstring(item: Any) -> str | None:
-    func = getattr(item, "function", None) or getattr(item, "obj", None)
-    doc = getattr(func, "__doc__", None) if func is not None else None
-    if isinstance(doc, str) and doc.strip():
-        cleaned = inspect.cleandoc(doc).strip()
-        if cleaned:
-            return cleaned
-    return None
-
-
-def _resolve_item_purpose(item: Any, resolved_title: str) -> str:
-    obj = getattr(item, "obj", None)
-    meta = _get_sdk_meta(obj)
-    if meta and isinstance(meta.get("purpose"), str) and meta["purpose"].strip():
-        return meta["purpose"].strip()
-    doc = _resolve_item_docstring(item)
-    if doc:
-        return doc
-    return resolved_title
-
-
-def _iter_sdk_targets(item: Any) -> list[Any]:
-    targets: list[Any] = []
-    seen: set[int] = set()
-
-    def _add(obj: Any) -> None:
-        if obj is None:
-            return
-        obj_id = id(obj)
-        if obj_id not in seen:
-            seen.add(obj_id)
-            targets.append(obj)
-
-    chain: list[Any] = []
-    node = getattr(item, "parent", None)
-    while node is not None:
-        chain.append(node)
-        node = getattr(node, "parent", None)
-    for ancestor in reversed(chain):
-        _add(getattr(ancestor, "cls", None))
-        _add(getattr(ancestor, "obj", None))
-    _add(getattr(item, "cls", None))
-    _add(getattr(item, "obj", None))
-    return targets
-
-
-def _resolve_inherited_sdk_field(item: Any, field_name: str) -> str | None:
-    value: str | None = None
-    for target in _iter_sdk_targets(item):
-        meta = _get_sdk_meta(target)
-        if meta and isinstance(meta.get(field_name), str) and meta[field_name].strip():
-            value = meta[field_name].strip()
-    return value
-
-
-def _resolve_item_qa_field(item: Any, field_name: str) -> str | None:
-    obj = getattr(item, "obj", None)
-    meta = _get_sdk_meta(obj)
-    if meta and isinstance(meta.get(field_name), str) and meta[field_name].strip():
-        return meta[field_name].strip()
-    return None
-
-
-def _collect_item_tags(item: Any) -> list[str]:
-    names: list[str] = []
-    for marker in item.iter_markers():
-        name = getattr(marker, "name", None)
-        if isinstance(name, str) and name not in BUILTIN_MARKERS:
-            names.append(name)
-    for target in _iter_sdk_targets(item):
-        meta = _get_sdk_meta(target)
-        if meta and meta.get("tags"):
-            for tag in meta["tags"]:
-                if isinstance(tag, str) and tag.strip():
-                    names.append(tag)
-    return normalize_tags(names)
-
-
-@dataclass
 class _AttemptState:
-    outcome: str | None = None
-    message: str | None = None
-    duration_sec: float = 0.0
-    finalized: bool = False
+    """What the reports of one attempt of the test ``nodeid`` have said so far."""
+
+    def __init__(self, nodeid: str):
+        self.nodeid = nodeid
+        self.outcome: str | None = None
+        self.message: str | None = None
+        self.duration_sec = 0.0
+        # reported as "rerun": it failed and the test runs again
+        self.rerun = False
+
+    def fail(self, when: str, message: str | None) -> None:
+        """A failure of the call is a FAIL, whose first message (the one of a failed subtest) is kept; one around it an ERROR,
+        the worst outcome, whatever the call did; an ERROR of the setup keeps its message."""
+        if when == "call":
+            if self.outcome != "FAIL":
+                self.outcome = "FAIL"
+                self.message = message
+        elif self.outcome != "ERROR":
+            self.outcome = "ERROR"
+            self.message = message
+
+
+class _Folded:
+    """The attempts of one nodeid, a part of the test ``name``."""
+
+    def __init__(self, name: str, part: str):
+        self.name = name
+        self.part = part
+        self.fold = ResultFold()
 
 
 class VeridgerPytestPlugin:
-    """Collects pytest test cases and execution outcomes into Veridger v2 NDJSON files."""
+    """Collects pytest tests and execution outcomes into Veridger v3 NDJSON files."""
 
     def __init__(
         self,
         *,
         manifest_out: str | None,
         results_out: str | None,
-        project_root: Path,
+        project_root: str | os.PathLike[str],
+        nodeid_root: str | os.PathLike[str] | None = None,
         framework: str | None = None,
-        kinds: TestKindMap | None = None,
+        suite: str | None = None,
+        variant: str | None = None,
         tool_name: str = DEFAULT_TOOL_NAME,
         tool_version: str = DEFAULT_TOOL_VERSION,
         is_xdist_worker: bool = False,
-    ) -> None:
-        self.manifest_out = manifest_out.strip() if manifest_out and manifest_out.strip() else None
-        self.results_out = results_out.strip() if results_out and results_out.strip() else None
-        self.project_root = project_root.resolve()
-        # A framework given by option or environment names every case; otherwise a case of a unittest.TestCase is
+    ):
+        self.manifest_out = manifest_out if manifest_out and manifest_out.strip() else None
+        self.results_out = results_out if results_out and results_out.strip() else None
+        # a path that cannot be written is said before the tests run, not after them
+        for output in (self.manifest_out, self.results_out):
+            if output is not None:
+                validate_output_path(output)
+        self.project_root = validate_user_path(os.fspath(project_root), "project root")
+        reject_links_along_ancestors(self.project_root)
+        # one spelling of the same folder (letter case, short names of Windows) for the paths that are made relative to it
+        self._resolved_root = self.project_root.resolve()
+        # the folder that the nodeids of pytest are relative to, which may be another one
+        self._nodeid_root = self._resolved_root if nodeid_root is None else Path(nodeid_root).resolve()
+        # A framework given by option or environment names every test; otherwise a test of a unittest.TestCase is
         # unittest and any other is pytest, as the static discovery (veridger_discover) names them.
-        self.framework = sanitize_framework(framework) if framework else None
-        # The declared kind, else the one of veridger-test-kinds.txt at the project root, which is required.
-        self.kinds = kinds if kinds is not None else load_test_kind_map(self.project_root)
+        self.framework = sanitize_framework(framework)
+        self.suite = setting_name(suite, "suite") or self.framework or DEFAULT_FRAMEWORK
+        self.variant = setting_name(variant, "variant")
         self.tool_name = tool_name
         self.tool_version = tool_version
         self.is_xdist_worker = bool(is_xdist_worker)
-        self._cases: dict[str, CaseEntry] = {}
-        self._folds: dict[str, ResultFold] = {}
+        self._declared = DeclaredTests()
+        # what each nodeid is a run of; None for an item that is no Python test function, such as a doctest
+        self._items: dict[str, tuple[str, str] | None] = {}
+        self._folds: dict[str, _Folded] = {}
+        self._outside: list[tuple[str, Run]] = []
+        self._uncollected: set[str] = set()
         self._in_progress: dict[str, _AttemptState] = {}
-        self._nodeid_refs: dict[str, str] = {}
-        self._nodeid_meta_json: dict[str, str] = {}
-        self._path_cache: dict[str, str | None] = {}
-
-    def _sanitize_item_path(self, item_path: str | Path | None) -> str | None:
-        if item_path is None:
-            return None
-        key = str(item_path)
-        if key in self._path_cache:
-            return self._path_cache[key]
-        result = sanitize_path(key, self.project_root, root_resolved=True)
-        self._path_cache[key] = result
-        return result
-
-    @staticmethod
-    def _case_to_wire_meta(entry: CaseEntry) -> str:
-        return json.dumps(
-            {
-                "test_ref": entry.test_ref,
-                "case_kind": entry.case_kind,
-                "title": entry.title,
-                "purpose": entry.purpose,
-                "preconditions": entry.preconditions,
-                "steps": entry.steps,
-                "expected_result": entry.expected_result,
-                "priority": entry.priority,
-                "framework": entry.framework,
-                "path": entry.path,
-                "tags": entry.tags,
-                "disabled": entry.disabled,
-            },
-            separators=(",", ":"),
-        )
+        self._relative_paths: dict[str, str | None] = {}
+        self._sources: dict[str, list[SourceTest]] = {}
 
     @property
     def enabled(self) -> bool:
         return self.manifest_out is not None or self.results_out is not None
+
+    @property
+    def tests(self) -> list[DeclaredTest]:
+        return self._declared.tests
+
+    def _relative(self, file: str | Path | None) -> str | None:
+        key = str(file)
+        if key not in self._relative_paths:
+            self._relative_paths[key] = relative_path(file, self._resolved_root, root_resolved=True)
+        return self._relative_paths[key]
 
     def pytest_collection_modifyitems(self, items: Sequence[Any]) -> None:
         if not self.enabled:
@@ -941,195 +976,204 @@ class VeridgerPytestPlugin:
         for item in items:
             self._register_item(item)
 
-    def pytest_runtest_setup(self, item: Any) -> None:
-        if not self.enabled or not self.is_xdist_worker:
-            return
-        meta_json = self._nodeid_meta_json.get(item.nodeid)
-        if meta_json is None:
-            self._register_item(item)
-            meta_json = self._nodeid_meta_json.get(item.nodeid)
-        if meta_json is not None:
-            props = getattr(item, "user_properties", None)
-            if isinstance(props, list) and not any(k == "_veridger_meta" for k, _ in props):
-                props.append(("_veridger_meta", meta_json))
-
-    def _register_item(self, item: Any) -> str:
-        test_ref = _resolve_item_test_ref(item)
-        self._nodeid_refs[item.nodeid] = test_ref
-        disabled = _is_item_disabled_in_source(item)
-        existing = self._cases.get(test_ref)
-        if existing is None:
-            if len(self._cases) >= MAX_CASES:
-                raise RuntimeError(f"test case count exceeds limit {MAX_CASES}")
-            item_path = getattr(item, "path", None)
-            if item_path is None:
-                fspath = getattr(item, "fspath", None)
-                item_path = str(fspath) if fspath is not None else None
-            rel_path = self._sanitize_item_path(item_path)
-            case_kind = self.kinds.resolve(_resolve_inherited_sdk_field(item, "kind"), rel_path)
-            title = _resolve_item_title(item, test_ref)
-            purpose = _resolve_item_purpose(item, title)
-            priority = normalize_priority(_resolve_inherited_sdk_field(item, "priority"))
-            entry = CaseEntry(
-                test_ref=test_ref,
-                case_kind=case_kind,
-                title=title,
-                purpose=purpose,
-                preconditions=_resolve_item_qa_field(item, "preconditions"),
-                steps=_resolve_item_qa_field(item, "steps"),
-                expected_result=_resolve_item_qa_field(item, "expected_result"),
-                priority=priority,
-                framework=self.framework or ("unittest" if _is_unittest_item(item) else DEFAULT_FRAMEWORK),
-                path=rel_path,
-                tags=_collect_item_tags(item),
-                disabled=disabled,
-            )
-            self._cases[test_ref] = entry
-        else:
-            if disabled and not existing.disabled:
-                existing.disabled = True
-            entry = existing
+    def _register_item(self, item: Any) -> None:
+        # a doctest or an item of another plugin can hold neither a number nor a kind, and the static discovery lists none
+        declared = self._declaration_of(item) if getattr(item, "function", None) is not None else None
         if self.is_xdist_worker:
-            self._nodeid_meta_json[item.nodeid] = self._case_to_wire_meta(entry)
-        return test_ref
+            # attached at collection: a test skipped by a marker never reaches a setup hook of this plugin, and its
+            # report must still carry the test to the controller
+            item.user_properties[:] = [pair for pair in item.user_properties if pair[0] != _WORKER_PROPERTY]
+            item.user_properties.append((_WORKER_PROPERTY, "" if declared is None else declared.to_json()))
+        self._add_run(item.nodeid, declared)
 
-    def _hydrate_from_xdist_report(self, report: Any) -> str | None:
-        props = getattr(report, "user_properties", None)
-        if not props:
+    def _add_run(self, nodeid: str, declared: Declaration | None) -> None:
+        self._items[nodeid] = None if declared is None else (self._declared.add(declared).name, declared.part)
+
+    def _declaration_of(self, item: Any) -> Declaration:
+        """What the source says of a collected test function; it is known by the module and the class that declare it."""
+        function_name = getattr(item, "originalname", None) or item.name
+        item_path = getattr(item, "path", None) or getattr(item, "fspath", None)
+        path = self._relative(item_path)
+        shown_path = path or item.nodeid
+        owner = _declaring_class(item.cls, function_name)
+        declared_in = _declaring_module(item, function_name, owner)
+        chain = item.listchain()
+        module_at = next(k for k, node in enumerate(chain) if getattr(node, "obj", None) is item.module)
+        below_module = chain[module_at + 1:]
+        if declared_in == item.module.__name__:
+            module_text = module_name(path)
+            part = ".".join(node.name for node in below_module)
+        else:
+            path = self._path_of_module(declared_in)
+            module_text = declared_in if path is None else module_name(path)
+            part = item.nodeid
+        module_kind, problems = _module_kind(item, shown_path)
+        classes = [node.obj for node in below_module if isinstance(node.obj, type)]
+        kind, kind_problems = resolve_kind(
+            shown_path, module_kind, [(cls.__qualname__, veridger_sdk.kind_of(cls)) for cls in classes])
+        return Declaration(
+            name=".".join(p for p in (module_text, owner.__qualname__ if owner is not None else None, function_name) if p),
+            case_ids=veridger_sdk.case_ids_of(item.obj),
+            kind=kind,
+            framework=self.framework or ("unittest" if _is_unittest_item(item) else DEFAULT_FRAMEWORK),
+            path=path,
+            disabled=_is_item_disabled_in_source(item),
+            part=part,
+            problems=(*problems, *kind_problems),
+        )
+
+    def _path_of_module(self, name: str) -> str | None:
+        """The path of an imported module below the project root, or None for one from elsewhere."""
+        file = getattr(sys.modules.get(name), "__file__", None)
+        if file is None or not Path(file).resolve().is_relative_to(self._resolved_root):
             return None
-        raw_meta: str | None = None
-        for pair in props:
-            if isinstance(pair, (tuple, list)) and len(pair) == 2 and pair[0] == "_veridger_meta":
-                raw_meta = str(pair[1])
-                break
-        if not raw_meta:
-            return None
-        data = json.loads(raw_meta)
-        test_ref = normalize_test_ref(data["test_ref"])
-        self._nodeid_refs[report.nodeid] = test_ref
-        disabled = bool(data.get("disabled", False))
-        existing = self._cases.get(test_ref)
-        if existing is None:
-            if len(self._cases) >= MAX_CASES:
-                raise RuntimeError(f"test case count exceeds limit {MAX_CASES}")
-            self._cases[test_ref] = CaseEntry(
-                test_ref=test_ref,
-                case_kind=normalize_case_kind(data.get("case_kind")),
-                title=data.get("title") or test_ref,
-                purpose=data.get("purpose") or data.get("title") or test_ref,
-                preconditions=data.get("preconditions"),
-                steps=data.get("steps"),
-                expected_result=data.get("expected_result"),
-                priority=normalize_priority(data.get("priority")),
-                framework=data.get("framework") or self.framework or DEFAULT_FRAMEWORK,
-                path=data.get("path"),
-                tags=normalize_tags(data.get("tags") or []),
-                disabled=disabled,
-            )
-        elif disabled and not existing.disabled:
-            existing.disabled = True
-        return test_ref
+        return self._relative(file)
+
+    def _source_tests(self, nodeid: str) -> list[SourceTest]:
+        """The tests that the source shows below a nodeid whose items pytest does not give, by the static discovery."""
+        # imported here: the discovery is built on this module, and most runs never need it
+        import veridger_discover
+
+        file_part, names = split_nodeid(nodeid)
+        if not file_part.endswith(".py"):
+            return []
+        if file_part not in self._sources:
+            self._sources[file_part] = veridger_discover.read_tests(
+                self._nodeid_root / file_part, self._relative(self._nodeid_root / file_part) or file_part, self.framework)
+        return [test for test in self._sources[file_part] if test.place[:len(names)] == tuple(names)]
+
+    def pytest_collectreport(self, report: Any) -> None:
+        """A module or a class that cannot be collected runs no test at all: each test in it is an ERROR, never a missing
+        result, and a SKIP when the module skips itself."""
+        failed = getattr(report, "failed", False)
+        skipped = getattr(report, "skipped", False)
+        nodeid = str(report.nodeid)
+        # every worker of xdist says it again
+        if not self.enabled or self.is_xdist_worker or not (failed or skipped) or nodeid in self._uncollected:
+            return
+        self._uncollected.add(nodeid)
+        try:
+            found = self._source_tests(nodeid)
+        except ValueError as unreadable:
+            self._declared.add_problem(Problem(f"the tests of a file that was not collected are not known: {unreadable}", skipped))
+            return
+        message = _extract_failure_message(report) if failed else _extract_skip_reason(report)
+        reached = False
+        for test in found:
+            entry = self._declared.add(test.declaration)
+            if skipped:
+                self._outside.append((entry.name, Run(test.declaration.part, "SKIP", message=message)))
+            elif not test.declaration.disabled:
+                self._outside.append((entry.name, Run(_OUTSIDE_PART, "ERROR", attempts=0, message=message)))
+                reached = reached or bool(entry.case_ids)
+        if failed and not reached:
+            warn("a failure outside the tests reaches no test with a number, so no result holds it: "
+                 + ": ".join(part for part in (nodeid, message) if part))
+
+    def _known_run(self, report: Any) -> tuple[str, str] | None:
+        """The test and the part that a report is about, or None when it is about none that is listed."""
+        nodeid = report.nodeid
+        carried = next((value for key, value in getattr(report, "user_properties", None) or () if key == _WORKER_PROPERTY), None)
+        if carried is not None and nodeid not in self._items:
+            self._add_run(nodeid, Declaration.from_json(carried) if carried else None)
+        if nodeid not in self._items:
+            # a worker of xdist that crashed gives no more than the nodeid
+            try:
+                source = self._source_tests(nodeid)
+            except ValueError as unreadable:
+                warn(str(unreadable))
+                source = []
+            if len(source) == 1:
+                self._add_run(nodeid, source[0].declaration)
+            else:
+                self._items[nodeid] = None
+                warn(f"no test is known for {nodeid}, so no result is recorded for it")
+        return self._items[nodeid]
 
     def pytest_runtest_logreport(self, report: Any) -> None:
-        if not self.enabled or self.is_xdist_worker:
+        if not self.enabled or self.is_xdist_worker or self._known_run(report) is None:
             return
-        hydrated_ref = self._hydrate_from_xdist_report(report)
-        test_ref = hydrated_ref or self._nodeid_refs.get(report.nodeid) or nodeid_to_key(report.nodeid)
-        if test_ref not in self._cases:
-            if len(self._cases) >= MAX_CASES:
-                raise RuntimeError(f"test case count exceeds limit {MAX_CASES}")
-            parts = report.nodeid.split("::")
-            rel_path = self._sanitize_item_path(parts[0]) if parts else None
-            fallback_title = parts[-1] if parts else test_ref
-            self._cases[test_ref] = CaseEntry(
-                test_ref=test_ref,
-                case_kind=self.kinds.kind_of(rel_path),
-                title=fallback_title,
-                purpose=fallback_title,
-                framework=self.framework or DEFAULT_FRAMEWORK,
-                path=rel_path,
-                tags=[],
-                disabled=False,
-            )
-
         when = getattr(report, "when", "call")
         outcome = getattr(report, "outcome", "")
         duration = float(getattr(report, "duration", 0.0) or 0.0)
 
-        if outcome == "rerun":
-            rerun_outcome = "ERROR" if when in ("setup", "teardown") else "FAIL"
-            state = self._in_progress.pop(report.nodeid, None)
-            total_sec = (state.duration_sec if state else 0.0) + max(0.0, duration)
-            duration_ms = int(round(total_sec * 1000.0))
-            self._record_attempt(report.nodeid, test_ref, rerun_outcome, duration_ms, _extract_failure_message(report))
+        state = self._in_progress.get(report.nodeid)
+        if state is not None and state.rerun and when != "teardown":
+            # The report "rerun" does not end an attempt: its teardown may still follow, which is no attempt of its own.
+            # Only the next setup or call starts another one.
+            self._finish_attempt(state)
+            state = None
+        if state is None:
+            state = self._in_progress[report.nodeid] = _AttemptState(report.nodeid)
+        if hasattr(report, "context"):
+            # a subtest: the report of the call that holds it follows, with the time of both
+            if outcome == "failed":
+                state.fail(when, _extract_failure_message(report))
             return
-
-        state = self._in_progress.setdefault(report.nodeid, _AttemptState())
         if duration > 0.0:
             state.duration_sec += duration
 
-        if when == "setup":
-            if outcome == "failed":
-                state.outcome = "ERROR"
-                state.message = _extract_failure_message(report)
-            elif outcome == "skipped":
-                state.outcome = "SKIP"
-                state.message = _extract_skip_reason(report)
-        elif when == "call":
-            if outcome == "passed":
-                if state.outcome is None:
-                    state.outcome = "PASS"
-            elif outcome == "failed":
-                state.outcome = "FAIL"
-                state.message = _extract_failure_message(report)
-            elif outcome == "skipped":
-                state.outcome = "SKIP"
-                state.message = _extract_skip_reason(report)
-        elif when == "teardown":
-            if outcome == "failed":
-                if state.outcome is None or state.outcome in ("PASS", "SKIP"):
-                    state.outcome = "ERROR"
-                    state.message = _extract_failure_message(report)
-            final_outcome = state.outcome or "PASS"
-            duration_ms = int(round(state.duration_sec * 1000.0))
-            self._record_attempt(report.nodeid, test_ref, final_outcome, duration_ms, state.message)
-            self._in_progress.pop(report.nodeid, None)
+        if outcome in ("failed", "rerun"):
+            state.fail(when, _extract_failure_message(report))
+            state.rerun = state.rerun or outcome == "rerun"
+        elif outcome == "skipped" and when != "teardown":
+            state.outcome = "SKIP"
+            state.message = _extract_skip_reason(report)
+        elif outcome == "passed" and when == "call" and state.outcome is None:
+            state.outcome = "PASS"
+        if when == "teardown" and not state.rerun:
+            self._finish_attempt(state)
 
-    def _record_attempt(
-        self, nodeid: str, test_ref: str, outcome: str, duration_ms: int | None, message: str | None
-    ) -> None:
-        # Folds by pytest nodeid, so only retries of the SAME test fold to a flaky PASS; the invocations that share a
-        # test_ref are combined into one result line at the end (combine_invocations), which the server requires.
-        fold = self._folds.get(nodeid)
-        if fold is None:
-            if len(self._folds) >= MAX_CASES:
-                raise RuntimeError(f"test result count exceeds limit {MAX_CASES}")
-            fold = ResultFold(test_ref)
-            self._folds[nodeid] = fold
-        fold.add_attempt(outcome, duration_ms=duration_ms, message=message)
+    def _finish_attempt(self, state: _AttemptState) -> None:
+        self._in_progress.pop(state.nodeid, None)
+        run = self._items.get(state.nodeid)
+        if run is None:
+            return
+        # Folded by nodeid, so only retries of the SAME run make a flaky PASS; the runs of one test are its parts.
+        folded = self._folds.get(state.nodeid)
+        if folded is None:
+            folded = self._folds[state.nodeid] = _Folded(*run)
+        folded.fold.add_attempt(state.outcome or "PASS", int(round(state.duration_sec * 1000.0)), state.message)
+
+    @property
+    def results(self) -> list[tuple[str, JoinedResult]]:
+        """The result of every test case that ran, in the order of the tests."""
+        runs: dict[str, list[Run]] = {}
+        for folded in self._folds.values():
+            runs.setdefault(folded.name, []).append(folded.fold.to_run(folded.part))
+        for name, run in self._outside:
+            runs.setdefault(name, []).append(run)
+        return [(case_id, result_of_runs(runs[test.name])) for test in self.tests if test.name in runs for case_id in test.case_ids]
+
+    def write(self, *, with_results: bool) -> None:
+        """Writes the files that are set. Raises, and writes neither, when what the tests declare has a problem."""
+        self._declared.require_no_problems(with_manifest=self.manifest_out is not None)
+        header = format_header_line(self.tool_name, self.tool_version, suite=self.suite, variant=self.variant)
+        tests = self.tests
+        if self.manifest_out is not None:
+            write_ndjson_atomically(self.manifest_out, [header, *(format_test_line(test) for test in tests)])
+        if self.results_out is not None and with_results:
+            write_ndjson_atomically(self.results_out,
+                                    [header, *(format_result_line(case_id, result) for case_id, result in self.results)])
+            unnumbered = sum(1 for test in tests if not test.case_ids)
+            if unnumbered:
+                warn(f"{unnumbered} of {len(tests)} tests have no test case number, so no result is recorded for them")
 
     def pytest_sessionfinish(self, session: Any) -> None:
         if not self.enabled or self.is_xdist_worker:
             return
-        for nodeid, state in list(self._in_progress.items()):
+        for state in list(self._in_progress.values()):
             if state.outcome is not None:
-                test_ref = self._nodeid_refs.get(nodeid) or nodeid_to_key(nodeid)
-                duration_ms = int(round(state.duration_sec * 1000.0))
-                self._record_attempt(nodeid, test_ref, state.outcome, duration_ms, state.message)
+                self._finish_attempt(state)
         self._in_progress.clear()
+        try:
+            self.write(with_results=not session.config.option.collectonly)
+        except (OSError, ValueError) as refused:
+            # the results of the tests stay as they are, but a missing file never passes unseen
+            import pytest
 
-        header = format_header_line(self.tool_name, self.tool_version)
-        if self.manifest_out is not None:
-            lines = [header, *(format_case_line(entry) for entry in self._cases.values())]
-            write_ndjson_atomically(self.manifest_out, lines)
-
-        collect_only = bool(getattr(getattr(session, "config", None), "option", None) and session.config.option.collectonly)
-        if self.results_out is not None and not collect_only:
-            by_ref: dict[str, list[ResultEntry]] = {}
-            for fold in self._folds.values():
-                by_ref.setdefault(fold.test_ref, []).append(fold.to_result())
-            lines = [header, *(format_result_line(combine_invocations(ref, entries)) for ref, entries in by_ref.items())]
-            write_ndjson_atomically(self.results_out, lines)
+            warn(str(refused))
+            session.exitstatus = session.exitstatus or pytest.ExitCode.USAGE_ERROR
 
 
 def pytest_addoption(parser: Any) -> None:
@@ -1139,14 +1183,14 @@ def pytest_addoption(parser: Any) -> None:
         action="store",
         default=None,
         dest="veridger_manifest",
-        help="Write discovered test cases as Veridger test manifest v2 NDJSON to this file.",
+        help="Write the collected tests as Veridger test manifest v3 NDJSON to this file.",
     )
     group.addoption(
         "--veridger-results",
         action="store",
         default=None,
         dest="veridger_results",
-        help="Write test execution outcomes as Veridger test manifest v2 NDJSON to this file.",
+        help="Write the results of the test cases as Veridger test manifest v3 NDJSON to this file.",
     )
     group.addoption(
         "--veridger-project-root",
@@ -1160,28 +1204,48 @@ def pytest_addoption(parser: Any) -> None:
         action="store",
         default=None,
         dest="veridger_framework",
-        help="Framework name recorded in manifest case lines (defaults to 'pytest').",
+        help="Framework name recorded in the test lines (defaults to 'unittest' for a unittest.TestCase, else 'pytest').",
+    )
+    group.addoption(
+        "--veridger-suite",
+        action="store",
+        default=None,
+        dest="veridger_suite",
+        help="Name of the suite that the tests belong to (defaults to the framework given, else 'pytest').",
+    )
+    group.addoption(
+        "--veridger-variant",
+        action="store",
+        default=None,
+        dest="veridger_variant",
+        help="Name of the environment of this run, such as 'ubuntu', when a suite runs in several.",
     )
 
 
 def pytest_configure(config: Any) -> None:
-    manifest_out = config.getoption("veridger_manifest") or os.environ.get("VERIDGER_MANIFEST_OUT")
-    results_out = config.getoption("veridger_results") or os.environ.get("VERIDGER_RESULTS_OUT")
+    # known also in a run that writes nothing, where --strict-markers would refuse the pytestmark of the SDK
+    config.addinivalue_line("markers", f"{_KIND_MARK}(kind): the kind of the test cases of a module, set by veridger_kind")
+
+    def setting(name: str, variable: str) -> str | None:
+        return config.getoption(name) or os.environ.get(variable) or None
+
+    manifest_out = setting("veridger_manifest", "VERIDGER_MANIFEST_OUT")
+    results_out = setting("veridger_results", "VERIDGER_RESULTS_OUT")
     if not (manifest_out and manifest_out.strip()) and not (results_out and results_out.strip()):
         return
-    root_opt = config.getoption("veridger_project_root") or os.environ.get("VERIDGER_PROJECT_ROOT")
-    project_root = Path(root_opt) if root_opt else Path(str(getattr(config, "rootpath", os.getcwd())))
-    framework = config.getoption("veridger_framework") or os.environ.get("VERIDGER_FRAMEWORK") or None
-    is_xdist_worker = hasattr(config, "workerinput") or bool(os.environ.get("PYTEST_XDIST_WORKER"))
+    root = str(getattr(config, "rootpath", os.getcwd()))
     try:
         plugin = VeridgerPytestPlugin(
             manifest_out=manifest_out,
             results_out=results_out,
-            project_root=project_root,
-            framework=framework,
-            is_xdist_worker=is_xdist_worker,
+            project_root=setting("veridger_project_root", "VERIDGER_PROJECT_ROOT") or root,
+            nodeid_root=root,
+            framework=setting("veridger_framework", "VERIDGER_FRAMEWORK"),
+            suite=setting("veridger_suite", "VERIDGER_SUITE"),
+            variant=setting("veridger_variant", "VERIDGER_VARIANT"),
+            is_xdist_worker=hasattr(config, "workerinput") or bool(os.environ.get("PYTEST_XDIST_WORKER")),
         )
-    except ValueError as refused:
+    except (OSError, ValueError) as refused:
         import pytest
 
         raise pytest.UsageError(f"veridger: {refused}") from refused

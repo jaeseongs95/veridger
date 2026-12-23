@@ -4,21 +4,18 @@ package org.veridger.application.attachment;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.veridger.domain.error.InfrastructureCode;
@@ -39,7 +36,7 @@ public class AttachmentKeys {
     public record Key(String id, SecretKey secret) {
 
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return "Key[" + id + ", hidden]";
         }
     }
@@ -70,30 +67,31 @@ public class AttachmentKeys {
      *
      * @throws InfrastructureException ARTIFACT_KEY_MISSING when there is no usable key: the file is not there, is empty or has not
      *         the length of a key; ARTIFACT_STORAGE_UNSAFE when the path is not a regular file (a link is followed) or the key
-     *         folder is not a directory. Who else may reach the file or its folder is not looked at.
+     *         folder is not a directory; ARTIFACT_STORAGE_IO_ERROR when the file cannot be looked at or read, which says nothing of
+     *         whether it is there. Who else may reach the file or its folder is not looked at.
      */
-    public Key byId(String keyId) {
+    public Key byId(@Nullable String keyId) {
         Path file = fileOf(keyId);
-        if (!Files.exists(file)) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(keyId));
+        String validKeyId = Objects.requireNonNull(keyId);
+        if (!isPresent(file)) {
+            throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(validKeyId));
         }
         files.requireDirectory(properties.keyDirectory());
         byte[] bytes = new byte[KEY_BYTES];
         try (FileChannel channel = files.openKeyFile(file)) {
             // no usable key (edition 11 of the design): an empty file or a file that has not the length of a key is a missing key
             if (channel.size() != KEY_BYTES) {
-                throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(keyId));
+                throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(validKeyId));
             }
             ByteBuffer buffer = ByteBuffer.wrap(bytes);
             while (buffer.hasRemaining()) {
                 if (channel.read(buffer) < 0) {
-                    throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(keyId));
+                    throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(validKeyId));
                 }
             }
-            return new Key(keyId, new SecretKeySpec(bytes, "AES"));
+            return new Key(validKeyId, new SecretKeySpec(bytes, "AES"));
         } catch (IOException failure) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
-                    List.of(failure.getClass().getSimpleName()), failure);
+            throw storageFailure(failure);
         } finally {
             Arrays.fill(bytes, (byte) 0);
         }
@@ -101,28 +99,36 @@ public class AttachmentKeys {
 
     /**
      * Creates a new key file (owner only, 256 random bits) and returns its key id. The setting {@code active-key-id} is not
-     * changed: the owner does that, and until then the key is only kept.
+     * changed: the owner does that, and until then the key is only kept. The file has its name only once it is written in full
+     * ({@link PrivateFiles#writeNewKeyFile}), so no empty or short key file is left for a later start to read as a missing key.
      */
     public String create() {
         files.ensureDirectory(properties.keyDirectory());
         byte[] bytes = new byte[KEY_BYTES];
         random.nextBytes(bytes);
         String keyId = PREFIX + HexFormat.of().formatHex(keyIdRandom());
-        Path file = fileOf(keyId);
         try {
-            files.createKeyFile(file);
-            try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-                // the stream writes until every byte is written; a channel write alone may write fewer
-                Channels.newOutputStream(channel).write(bytes);
-                channel.force(true);
-            }
+            files.writeNewKeyFile(fileOf(keyId), bytes);
             return keyId;
         } catch (IOException failure) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
-                    List.of(failure.getClass().getSimpleName()), failure);
+            throw storageFailure(failure);
         } finally {
             Arrays.fill(bytes, (byte) 0);
         }
+    }
+
+    /** Whether something stands at {@code path}; a path that cannot be looked at is a failure of the storage, not a missing one. */
+    private static boolean isPresent(Path path) {
+        try {
+            return PrivateFiles.isPresent(path);
+        } catch (IOException failure) {
+            throw storageFailure(failure);
+        }
+    }
+
+    private static InfrastructureException storageFailure(IOException failure) {
+        return new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
+                List.of(failure.getClass().getSimpleName()), failure);
     }
 
     /**
@@ -132,7 +138,7 @@ public class AttachmentKeys {
      * usable key" (ARTIFACT_KEY_MISSING naming the key id only), the answer of a missing key file, and a start that stops.
      */
     public void requirePresent(Collection<String> keyIds) {
-        if (Files.exists(properties.keyDirectory())) {
+        if (isPresent(properties.keyDirectory())) {
             files.requireDirectory(properties.keyDirectory());
         }
         byId(properties.activeKeyId());
@@ -147,7 +153,7 @@ public class AttachmentKeys {
         return bytes;
     }
 
-    private Path fileOf(String keyId) {
+    private Path fileOf(@Nullable String keyId) {
         if (keyId == null || !KEY_ID.matcher(keyId).matches()) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of("(not a key id)"));
         }

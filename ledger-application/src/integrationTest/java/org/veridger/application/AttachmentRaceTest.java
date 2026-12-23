@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -45,6 +46,8 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.veridger.testing.TestOwners;
 import org.springframework.dao.DuplicateKeyException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-009 (two requests for the same chunk of the same upload) and ATA-033 (two rekeys of the same current file) on the PostgreSQL of
@@ -54,6 +57,7 @@ import org.springframework.dao.DuplicateKeyException;
  * ({@link Parallel#all}), many rounds, with no claim about who was first: what is asserted is the effect (one chunk applied once, the
  * file as long as the row says, the loser's answer one of the allowed ones, the finish giving the declared hash).
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class AttachmentRaceTest {
 
@@ -81,6 +85,29 @@ class AttachmentRaceTest {
         return s.bean(AttachmentStore.class).append(row.storageKey(), row.keyId(), row.storedBytes(), 1, part, sha);
     }
 
+    /** The request of the second chunk: its segment is in the file and its conditional UPDATE has moved the row, not committed yet. */
+    private static HeldTransaction<Boolean> recording(Scenario s, Upload u) {
+        byte[] part = u.parts().get(1);
+        long stored = appended(s, u, part);
+        Instant now = s.ctx().clock().instant();
+        return HeldTransaction.start(s.ctx(), () -> s.bean(UploadStagingRepository.class).advance(u.id(), 1, stored,
+                2 * CHUNK, Sha256.ofBytes(part), now.plus(Duration.ofMinutes(10)), now));
+    }
+
+    /** Finishes the upload, whose file has the SHA-256 that was declared for it. */
+    private static Finished finishedAsDeclared(Scenario s, Upload u) {
+        Finished finished = s.bean(AttachmentFlow.class).finish(u.actor(), Uploads.row(s.ctx(), u.id()).attachmentId());
+        assertThat(finished.files().getFirst().sha256()).isEqualTo(Uploads.sha(u.body()));
+        return finished;
+    }
+
+    /** Two requests for the second chunk at one barrier. */
+    private static List<Outcome<Received>> atOneBarrier(Scenario s, Upload u, byte[] one, byte[] other) {
+        AttachmentFlow flow = s.bean(AttachmentFlow.class);
+        return Parallel.all(List.of(() -> Uploads.send(flow, u.actor(), u.id(), 1, one),
+                () -> Uploads.send(flow, u.actor(), u.id(), 1, other)));
+    }
+
     private static void assertAppliedOnce(Scenario s, Upload u) throws IOException {
         UploadStaging row = Uploads.row(s.ctx(), u.id());
         assertThat(row.nextSequence()).as("chunk 1 is applied once").isEqualTo(2);
@@ -91,63 +118,47 @@ class AttachmentRaceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-009
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8037")
     @Test
     @DisplayName("ATA-009 (a): the same chunk twice, the first not committed yet: the second waits for it and answers idempotently with the current state; the chunk is applied once and the finish gives the declared SHA-256")
     void ata009_theSameChunkTwice(Scenario s) throws Exception {
-        LedgerAppContext ctx = s.ctx();
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
-        UploadStagingRepository uploads = s.bean(UploadStagingRepository.class);
         for (int round = 0; round < ROUNDS; round++) {
             Upload u = started(s, 100L + round);
             byte[] part = u.parts().get(1);
-            long stored = appended(s, u, part);
-            Sha256 sha = Sha256.ofBytes(part);
-            Instant now = ctx.clock().instant();
+            HeldTransaction<Boolean> first = recording(s, u);
 
-            // the first request: its segment is in the file and its conditional UPDATE has moved the row, not committed yet
-            HeldTransaction<Boolean> first = HeldTransaction.start(ctx,
-                    () -> uploads.advance(u.id(), 1, stored, 2 * CHUNK, sha, now.plus(Duration.ofMinutes(10)), now));
-            int holder = first.awaitHeld();
-            Future<Received> second = Parallel.start(() -> Uploads.send(flow, u.actor(), u.id(), 1, part));
-            LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
+            Received second = first.commitBefore(() -> Uploads.send(flow, u.actor(), u.id(), 1, part));
             assertThat(first.release()).as("the first request moved the row").isTrue();
 
             Received applied = new Received(1, 2 * CHUNK);
-            assertThat(second.get(60, TimeUnit.SECONDS)).as("the loser answers with the state (round %d)", round).isEqualTo(applied);
+            assertThat(second).as("the loser answers with the state (round %d)", round).isEqualTo(applied);
             assertAppliedOnce(s, u);
-            Finished finished = flow.finish(u.actor(), Uploads.row(ctx, u.id()).attachmentId());
-            assertThat(finished.files().getFirst().sha256()).isEqualTo(Uploads.sha(u.body()));
+            Finished finished = finishedAsDeclared(s, u);
             assertThat(Uploads.readAll(flow, u.actor(), finished.attachmentId(), 150)).isEqualTo(u.body());
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8038")
     @Test
     @DisplayName("ATA-009 (b): another content for the chunk that another request has appended and not recorded yet: ARTIFACT_CHUNK_CONFLICT, and the winner's chunk is applied and finishes with the declared SHA-256")
     void ata009_anotherContentForTheSameChunk(Scenario s) throws Exception {
-        LedgerAppContext ctx = s.ctx();
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
-        UploadStagingRepository uploads = s.bean(UploadStagingRepository.class);
         for (int round = 0; round < ROUNDS; round++) {
             Upload u = started(s, 200L + round);
-            byte[] part = u.parts().get(1);
             byte[] other = Uploads.body(CHUNK, 300L + round);
-            long stored = appended(s, u, part);
-            Sha256 sha = Sha256.ofBytes(part);
-            Instant now = ctx.clock().instant();
-
-            HeldTransaction<Boolean> first = HeldTransaction.start(ctx,
-                    () -> uploads.advance(u.id(), 1, stored, 2 * CHUNK, sha, now.plus(Duration.ofMinutes(10)), now));
+            HeldTransaction<Boolean> first = recording(s, u);
             first.awaitHeld();
             Expect.fails(() -> Uploads.send(flow, u.actor(), u.id(), 1, other), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
             assertThat(first.release()).isTrue();
 
             Expect.fails(() -> Uploads.send(flow, u.actor(), u.id(), 1, other), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
             assertAppliedOnce(s, u);
-            Finished finished = flow.finish(u.actor(), Uploads.row(ctx, u.id()).attachmentId());
-            assertThat(finished.files().getFirst().sha256()).isEqualTo(Uploads.sha(u.body()));
+            finishedAsDeclared(s, u);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8039")
     @Test
     @DisplayName("ATA-009 (c): two requests with the same chunk at one barrier, many rounds: the chunk is applied once; the answers are the state or ARTIFACT_BUSY, never two segments")
     void ata009_atOneBarrierTheSameContent(Scenario s) throws Exception {
@@ -156,8 +167,7 @@ class AttachmentRaceTest {
             Upload u = started(s, 400L + round);
             byte[] part = u.parts().get(1);
 
-            List<Outcome<Received>> outcomes = Parallel.all(List.of(() -> Uploads.send(flow, u.actor(), u.id(), 1, part),
-                    () -> Uploads.send(flow, u.actor(), u.id(), 1, part)));
+            List<Outcome<Received>> outcomes = atOneBarrier(s, u, part, part);
 
             long successes = outcomes.stream().filter(Outcome::succeeded).count();
             assertThat(successes).as("at least one request applied or found the chunk (round %d)", round).isGreaterThanOrEqualTo(1);
@@ -174,11 +184,11 @@ class AttachmentRaceTest {
                         .isEqualTo(new Received(1, 2 * CHUNK));
             }
             assertAppliedOnce(s, u);
-            Finished finished = flow.finish(u.actor(), Uploads.row(s.ctx(), u.id()).attachmentId());
-            assertThat(finished.files().getFirst().sha256()).isEqualTo(Uploads.sha(u.body()));
+            finishedAsDeclared(s, u);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8040")
     @Test
     @DisplayName("ATA-009 (d): two requests with different content for the same chunk at one barrier, many rounds: exactly one is applied, the other is ARTIFACT_CHUNK_CONFLICT or ARTIFACT_BUSY; the finish agrees with the winner")
     void ata009_atOneBarrierOtherContent(Scenario s) throws Exception {
@@ -188,8 +198,7 @@ class AttachmentRaceTest {
             byte[] declared = u.parts().get(1);
             byte[] other = Uploads.body(CHUNK, 600L + round);
 
-            List<Outcome<Received>> outcomes = Parallel.all(List.of(() -> Uploads.send(flow, u.actor(), u.id(), 1, declared),
-                    () -> Uploads.send(flow, u.actor(), u.id(), 1, other)));
+            List<Outcome<Received>> outcomes = atOneBarrier(s, u, declared, other);
 
             long successes = outcomes.stream().filter(Outcome::succeeded).count();
             assertThat(successes).as("exactly one chunk is applied (round %d)", round).isEqualTo(1);
@@ -197,11 +206,10 @@ class AttachmentRaceTest {
             assertThat(loser.failure()).isInstanceOfSatisfying(ConflictException.class,
                     failure -> assertThat(failure.code()).isIn(ConflictCode.ARTIFACT_CHUNK_CONFLICT, ConflictCode.ARTIFACT_BUSY));
             assertAppliedOnce(s, u);
-            String attachmentId = Uploads.row(s.ctx(), u.id()).attachmentId();
             if (outcomes.getFirst().succeeded()) {
-                Finished finished = flow.finish(u.actor(), attachmentId);
-                assertThat(finished.files().getFirst().sha256()).as("the declared content won").isEqualTo(Uploads.sha(u.body()));
+                finishedAsDeclared(s, u);
             } else {
+                String attachmentId = Uploads.row(s.ctx(), u.id()).attachmentId();
                 Expect.fails(() -> flow.finish(u.actor(), attachmentId), ConflictCode.ARTIFACT_HASH_MISMATCH);
             }
         }
@@ -218,12 +226,13 @@ class AttachmentRaceTest {
         return new Rekeyed(id, Uploads.currentStorage(s.ctx(), id));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8041")
     @Test
     @DisplayName("ATA-033: two rekeys of the same current file, the first not committed yet: the second waits, then ends with the translated DuplicateKeyException; the current file is the winner's and the audit row is one")
     void ata033_theLoserOfTwoRekeysEndsWithDuplicateKey(Scenario s) throws Exception {
         LedgerAppContext ctx = s.ctx();
         AttachmentMaintenanceService maintenance = s.bean(AttachmentMaintenanceService.class);
-        String keyId = s.bean(AttachmentProperties.class).activeKeyId();
+        String keyId = Objects.requireNonNull(s.bean(AttachmentProperties.class).activeKeyId());
         for (int round = 0; round < 3; round++) {
             Rekeyed target = attachment(s, 700L + round);
             StorageKey winnerKey = s.bean(StorageKeys.class).next();
@@ -244,18 +253,18 @@ class AttachmentRaceTest {
             AttachmentStorage current = Uploads.currentStorage(ctx, target.attachmentId());
             assertThat(current.rev()).isEqualTo(1);
             assertThat(current.storageKey()).as("the current file is the winner's").isEqualTo(winnerKey);
-            assertThat(s.count("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?", target.attachmentId())).isEqualTo(2);
-            assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?",
-                    target.attachmentId())).as("the failed rekey left no audit row").isEqualTo(1);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?").param(target.attachmentId()).query(Long.class).single()).isEqualTo(2);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?").param(target.attachmentId()).query(Long.class).single()).as("the failed rekey left no audit row").isEqualTo(1);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8042")
     @Test
     @DisplayName("ATA-033: two rekeys of the same current file at one barrier, many rounds: exactly one adds the row; the other answers false or ends with DuplicateKeyException; never two rows of the same rev")
-    void ata033_atOneBarrier(Scenario s) throws Exception {
+    void ata033_atOneBarrier(Scenario s) {
         LedgerAppContext ctx = s.ctx();
         AttachmentMaintenanceService maintenance = s.bean(AttachmentMaintenanceService.class);
-        String keyId = s.bean(AttachmentProperties.class).activeKeyId();
+        String keyId = Objects.requireNonNull(s.bean(AttachmentProperties.class).activeKeyId());
         for (int round = 0; round < ROUNDS; round++) {
             Rekeyed target = attachment(s, 800L + round);
             StorageKey firstKey = s.bean(StorageKeys.class).next();
@@ -278,14 +287,14 @@ class AttachmentRaceTest {
             }
             StorageKey winner = Boolean.TRUE.equals(outcomes.getFirst().value()) ? firstKey : secondKey;
             assertThat(Uploads.currentStorage(ctx, target.attachmentId()).storageKey()).isEqualTo(winner);
-            assertThat(s.count("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?", target.attachmentId())).isEqualTo(2);
-            assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?",
-                    target.attachmentId())).isEqualTo(1);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?").param(target.attachmentId()).query(Long.class).single()).isEqualTo(2);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?").param(target.attachmentId()).query(Long.class).single()).isEqualTo(1);
         }
     }
 
     // ------------------------------------------------------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8043")
     @Test
     @DisplayName("(a): concurrent artifact_begin with the same (owner, operationKey) and identical files replays idempotently without INTEGRITY_VIOLATION")
     void concurrentBeginSameOperationKeyIdempotent(Scenario s) {
@@ -301,16 +310,17 @@ class AttachmentRaceTest {
                     () -> flow.begin(actor, command),
                     () -> flow.begin(actor, command)), 4);
             assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).isNull());
-            Begun expected = outcomes.getFirst().value();
+            Begun expected = Objects.requireNonNull(outcomes.getFirst().value());
             assertThat(outcomes).allSatisfy(o -> {
-                assertThat(o.value().attachmentId()).isEqualTo(expected.attachmentId());
-                assertThat(o.value().files()).isEqualTo(expected.files());
+                Begun actual = Objects.requireNonNull(o.value());
+                assertThat(actual.attachmentId()).isEqualTo(expected.attachmentId());
+                assertThat(actual.files()).isEqualTo(expected.files());
             });
-            assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?",
-                    actor, opKey)).isEqualTo(1);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?").param(actor).param(opKey).query(Long.class).single()).isEqualTo(1);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8044")
     @Test
     @DisplayName("(b): concurrent artifact_begin with the same (owner, operationKey) and different files fails ARTIFACT_OPERATION_CONFLICT, never INTEGRITY_VIOLATION")
     void concurrentBeginSameOperationKeyDifferentFilesConflicts(Scenario s) {
@@ -327,11 +337,11 @@ class AttachmentRaceTest {
             Outcome<Begun> loser = outcomes.stream().filter(o -> !o.succeeded()).findFirst().orElseThrow();
             assertThat(loser.failure()).isInstanceOfSatisfying(ConflictException.class,
                     ex -> assertThat(ex.code()).isEqualTo(ConflictCode.ARTIFACT_OPERATION_CONFLICT));
-            assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?",
-                    actor, opKey)).isEqualTo(1);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?").param(actor).param(opKey).query(Long.class).single()).isEqualTo(1);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8045")
     @Test
     @DisplayName("(c): concurrent artifact_begin burst enforces max-open-per-owner and staging-budget-bytes quotas without overshooting")
     void concurrentBeginRespectsQuotaLimits(Scenario s) {
@@ -380,7 +390,7 @@ class AttachmentRaceTest {
             for (Outcome<Begun> outcome : budgetOutcomes) {
                 if (outcome.succeeded()) {
                     s.ctx().jdbc().sql("DELETE FROM upload_staging WHERE attachment_id = ?")
-                            .param(outcome.value().attachmentId()).update();
+                            .param(Objects.requireNonNull(outcome.value()).attachmentId()).update();
                 }
             }
         }

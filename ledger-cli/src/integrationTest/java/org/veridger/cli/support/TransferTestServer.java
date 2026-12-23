@@ -72,7 +72,12 @@ public final class TransferTestServer implements AutoCloseable {
          * not give up by itself waits for it until the test ends.
          */
         public static Reply stalled(byte[] body) {
-            return new Reply(200, body, Map.of(DECLARED_LENGTH, Integer.toString(body.length + 10), STALL, ""));
+            return stalled(200, body);
+        }
+
+        /** As {@link #stalled(byte[])}, with another status. */
+        public static Reply stalled(int status, byte[] body) {
+            return new Reply(status, body, Map.of(DECLARED_LENGTH, Integer.toString(body.length + 10), STALL, ""));
         }
 
         /** An answer that declares more bytes than it sends and then closes the connection. */

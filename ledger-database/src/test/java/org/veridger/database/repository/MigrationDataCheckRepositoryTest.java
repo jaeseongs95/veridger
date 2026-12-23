@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
@@ -14,7 +15,6 @@ import static org.mockito.Mockito.when;
 
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -24,46 +24,78 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 
-/**
- * which tables {@link MigrationDataCheckRepository#lockTablesOf} locks, in which order, and that a product without a
- * write lock inside a transaction runs no statement (the lock itself on PostgreSQL is).
- */
+/** Which tables {@link MigrationDataCheckRepository#lockTablesOf} locks and in which order, and the checks of each file. */
+@VeridgerKind("UNIT")
 class MigrationDataCheckRepositoryTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6525")
     @Test
-    @DisplayName("before V32 the five tables its checks read are locked in one fixed order; before V33 its three tables")
+    @DisplayName("before V59 the two tables its checks read are locked in one fixed order")
     void theTablesOfAFileAreLockedInOrder() {
         JdbcClient jdbc = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
         SqlBuilder sqlBuilder = mock(SqlBuilder.class);
-        when(sqlBuilder.generateWriteLock(anyString())).thenAnswer(call -> Optional.of("LOCK " + call.getArgument(0)));
         MigrationDataCheckRepository repository = new MigrationDataCheckRepository(jdbc, sqlBuilder);
 
-        repository.lockTablesOf("V32__unify_milestones.sql");
-        repository.lockTablesOf("V33__milestone_project_keys.sql");
+        repository.lockTablesOf("V59__test_case_alias_project_keys.sql");
 
-        InOrder order = inOrder(jdbc);
-        for (String table : new String[] {"milestone_archive", "milestone_criterion", "project", "project_version",
-                "project_version_item", "milestone", "milestone_criterion", "milestone_item"}) {
-            order.verify(jdbc).sql("LOCK " + table);
+        InOrder order = inOrder(sqlBuilder);
+        for (SqlBuilder.LockTable table : new SqlBuilder.LockTable[] {SqlBuilder.LockTable.TEST_CASE,
+                SqlBuilder.LockTable.TEST_CASE_ALIAS}) {
+            order.verify(sqlBuilder).lockTable(eq(jdbc), eq(table));
         }
         order.verifyNoMoreInteractions();
     }
 
     @Test
-    @DisplayName("a file without data checks locks nothing, and a product without a write lock runs no statement")
-    void nothingIsLockedWithoutChecksOrWithoutALock() {
+    @DisplayName("before V61 the selectors and the members it converts are locked, although it has no data check")
+    void theTablesThatV61ConvertsAreLocked() {
         JdbcClient jdbc = mock(JdbcClient.class);
         SqlBuilder sqlBuilder = mock(SqlBuilder.class);
-        when(sqlBuilder.generateWriteLock(anyString())).thenReturn(Optional.empty());
+        MigrationDataCheckRepository repository = new MigrationDataCheckRepository(jdbc, sqlBuilder);
+
+        repository.lockTablesOf("V61__test_case_numbers.sql");
+
+        InOrder order = inOrder(sqlBuilder);
+        order.verify(sqlBuilder).lockTable(jdbc, SqlBuilder.LockTable.TEST_SELECTOR);
+        order.verify(sqlBuilder).lockTable(jdbc, SqlBuilder.LockTable.TEST_SCOPE_MEMBER);
+        order.verifyNoMoreInteractions();
+        assertThat(repository.conflictsBefore("V61__test_case_numbers.sql")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("before V62 the links of the milestones are locked and the history last, although it has no data check")
+    void theTablesThatV62ReadsAreLocked() {
+        JdbcClient jdbc = mock(JdbcClient.class);
+        SqlBuilder sqlBuilder = mock(SqlBuilder.class);
+        MigrationDataCheckRepository repository = new MigrationDataCheckRepository(jdbc, sqlBuilder);
+
+        repository.lockTablesOf("V62__history_milestones.sql");
+
+        InOrder order = inOrder(sqlBuilder);
+        for (SqlBuilder.LockTable table : new SqlBuilder.LockTable[] {SqlBuilder.LockTable.MILESTONE,
+                SqlBuilder.LockTable.MILESTONE_CRITERION, SqlBuilder.LockTable.MILESTONE_ITEM,
+                SqlBuilder.LockTable.TEST_CASE_MILESTONE, SqlBuilder.LockTable.HISTORY}) {
+            order.verify(sqlBuilder).lockTable(jdbc, table);
+        }
+        order.verifyNoMoreInteractions();
+        assertThat(repository.conflictsBefore("V62__history_milestones.sql")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a file without data checks locks nothing")
+    void nothingIsLockedWithoutChecks() {
+        JdbcClient jdbc = mock(JdbcClient.class);
+        SqlBuilder sqlBuilder = mock(SqlBuilder.class);
         MigrationDataCheckRepository repository = new MigrationDataCheckRepository(jdbc, sqlBuilder);
 
         repository.lockTablesOf("V7__other.sql");
-        repository.lockTablesOf("V32__unify_milestones.sql");
 
-        verify(sqlBuilder).generateWriteLock("milestone_archive");
+        verifyNoInteractions(sqlBuilder);
         verifyNoInteractions(jdbc);
     }
 
@@ -76,8 +108,9 @@ class MigrationDataCheckRepositoryTest {
         return new LinkedHashSet<>(sql.getAllValues());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6526")
     @Test
-    @DisplayName("for every shipped schema file with data checks, each table that its checks read is locked before them (V32, V33, V36 and V56)")
+    @DisplayName("for every shipped schema file with data checks, each table that its checks read is locked before them (V57, V59, V64)")
     void everyTableThatTheChecksOfAFileReadIsLocked() {
         Set<String> checked = new LinkedHashSet<>();
         for (MigrationFile file : MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)) {
@@ -97,12 +130,13 @@ class MigrationDataCheckRepositoryTest {
             checked.add(file.fileName());
             JdbcClient locks = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
             SqlBuilder sqlBuilder = mock(SqlBuilder.class);
-            when(sqlBuilder.generateWriteLock(anyString())).thenAnswer(call -> Optional.of("LOCK " + call.getArgument(0)));
             new MigrationDataCheckRepository(locks, sqlBuilder).lockTablesOf(file.fileName());
-            List<String> locked = statements(locks).stream().map(lock -> lock.substring("LOCK ".length())).toList();
+            ArgumentCaptor<SqlBuilder.LockTable> lockedTables = ArgumentCaptor.forClass(SqlBuilder.LockTable.class);
+            verify(sqlBuilder, atLeast(0)).lockTable(eq(locks), lockedTables.capture());
+            List<String> locked = lockedTables.getAllValues().stream().map(SqlBuilder.LockTable::tableName).toList();
             assertThat(locked).as(file.fileName()).containsAll(read);
         }
-        assertThat(checked).containsExactly("V32__unify_milestones.sql", "V33__milestone_project_keys.sql",
-                "V36__milestone_order_and_criterion_keys.sql", "V56__test_case_catalog_v17.sql");
+        assertThat(checked).containsExactly("V57__oauth_pending_consent_state.sql", "V59__test_case_alias_project_keys.sql",
+                "V64__test_tags.sql");
     }
 }

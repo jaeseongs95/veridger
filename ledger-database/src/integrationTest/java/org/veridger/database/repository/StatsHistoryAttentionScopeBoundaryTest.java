@@ -6,21 +6,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AttentionQueryRepository.BoundedCount;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
-import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueRuleLink;
@@ -48,6 +51,7 @@ import org.veridger.domain.workrule.WorkRuleId;
  * {@link OwnerAuditQueryRepository}, {@link VerificationQueryRepository}, {@link SearchQueryRepository},
  * {@link EntityLookupRepository}, {@link LinkRepository}, {@link IdAllocator}.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class StatsHistoryAttentionScopeBoundaryTest {
 
@@ -78,15 +82,16 @@ class StatsHistoryAttentionScopeBoundaryTest {
         return allowed;
     }
 
-    private HistoryEntry insertHistory(HistoryEntity entity, String entityId, String projectId, Instant at) {
+    private void insertIssueHistory(String entityId, @Nullable String projectId, Instant at) {
         IdAllocator ids = ctx.bean(IdAllocator.class);
-        return ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(
+        ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(
                 ids.next(Counter.HISTORY), at, Seed.ALICE, Channel.AUTHOR.login(), ActorAssurance.DECLARED,
-                entity, entityId, HistoryOp.CREATE, null, null, JsonDocument.EMPTY_OBJECT, null,
+                HistoryEntity.ISSUE, entityId, HistoryOp.CREATE, null, null, JsonDocument.EMPTY_OBJECT, null,
                 "scope boundary test", null, null, null, new OperationKey(UUID.randomUUID().toString()),
                 null, null, null, projectId)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0449")
     @Test
     @DisplayName("StatsQueryRepository covers empty scopes, disallowed single project, milestone count overloads, and multi-chunk allowedProjects")
     void statsQueryCoversEmptyScopesMilestoneOverloadsAndMultiChunkAllowed() {
@@ -103,11 +108,10 @@ class StatsHistoryAttentionScopeBoundaryTest {
 
         MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
         String m1Id = milestones.find(p1.id().value(), "m1").orElseThrow().id();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             milestones.linkItem(p1.id().value(), HistoryEntity.ISSUE, i1.id().value(), m1Id);
             milestones.linkItem(p1.id().value(), HistoryEntity.SPEC, s1.id().value(), m1Id);
             milestones.linkItem(p1.id().value(), HistoryEntity.TASK, t1.id().value(), m1Id);
-            return null;
         });
 
         StatsQueryRepository stats = ctx.bean(StatsQueryRepository.class);
@@ -155,31 +159,31 @@ class StatsHistoryAttentionScopeBoundaryTest {
         assertThat(t2.id()).isNotNull();
     }
 
+    private static void assertNoHistory(HistoryQueryRepository history, HistoryQueryRepository.Filter filter) {
+        assertThat(history.positions(filter, MaxRows.DEFAULT, DateQuery.NONE, null).rows()).isEmpty();
+        assertThat(history.count(filter, DateQuery.NONE, null)).isZero();
+    }
+
     @Test
-    @DisplayName("HistoryQueryRepository covers empty scopes, multi-chunk positions sorting/truncation, counts, and unkeyed allowedProjects fallback")
-    void historyQueryCoversMultiChunkAndUnkeyedAllowedProjects() {
+    @DisplayName("HistoryQueryRepository covers empty scopes, multi-chunk positions sorting/truncation and counts, and a row without a project is in no allowed project")
+    void historyQueryCoversMultiChunkAllowedProjects() {
         Project p1 = seedNamedProject("a-hist-1", "AHS1", "Hist One");
         Project p2 = seedNamedProject("z-hist-2", "ZHS2", "Hist Two");
         Issue i1 = seed.issue(p1, 1, "hist issue 1", T0);
         Issue i2 = seed.issue(p2, 1, "hist issue 2", T0.plusSeconds(10));
         Issue i3 = seed.issue(p2, 2, "hist issue 3", T0.plusSeconds(20));
 
-        insertHistory(HistoryEntity.ISSUE, i1.id().value(), p1.id().value(), T0);
-        insertHistory(HistoryEntity.ISSUE, i2.id().value(), p2.id().value(), T0.plusSeconds(10));
-        insertHistory(HistoryEntity.ISSUE, i3.id().value(), p2.id().value(), T0.plusSeconds(20));
+        insertIssueHistory(i1.id().value(), p1.id().value(), T0);
+        insertIssueHistory(i2.id().value(), p2.id().value(), T0.plusSeconds(10));
+        insertIssueHistory(i3.id().value(), p2.id().value(), T0.plusSeconds(20));
 
         HistoryQueryRepository history = ctx.bean(HistoryQueryRepository.class);
 
         // Empty allowedProjects & disallowed project short-circuits
-        HistoryQueryRepository.Filter emptyAllowed = new HistoryQueryRepository.Filter(
-                List.of(), null, null, null, null, null, null, null, null, null, Set.of());
-        assertThat(history.positions(emptyAllowed, MaxRows.DEFAULT, DateQuery.NONE, null).rows()).isEmpty();
-        assertThat(history.count(emptyAllowed, DateQuery.NONE, null)).isZero();
-
-        HistoryQueryRepository.Filter disallowedProject = new HistoryQueryRepository.Filter(
-                List.of(), null, null, null, null, p1.id(), null, null, null, null, Set.of(p2.id()));
-        assertThat(history.positions(disallowedProject, MaxRows.DEFAULT, DateQuery.NONE, null).rows()).isEmpty();
-        assertThat(history.count(disallowedProject, DateQuery.NONE, null)).isZero();
+        assertNoHistory(history, new HistoryQueryRepository.Filter(
+                List.of(), null, null, null, null, null, null, null, null, null, Set.of()));
+        assertNoHistory(history, new HistoryQueryRepository.Filter(
+                List.of(), null, null, null, null, p1.id(), null, null, null, null, Set.of(p2.id())));
 
         HistoryQueryRepository.Filter allowedSingle = new HistoryQueryRepository.Filter(
                 List.of(), null, null, null, null, p1.id(), null, null, null, null, Set.of(p1.id()));
@@ -209,11 +213,24 @@ class StatsHistoryAttentionScopeBoundaryTest {
         assertThat(ascPage.rows().getFirst().at()).isEqualTo(T0);
         assertThat(descPage.rows().getFirst().at()).isEqualTo(T0.plusSeconds(20));
 
-        // Insert one unkeyed history row (project_id = null) so hasUnkeyedProjectRows() == true and inProjectsFor() runs
-        insertHistory(HistoryEntity.ISSUE, i1.id().value(), null, T0.plusSeconds(30));
-        assertThat(history.count(multiFilter, DateQuery.NONE, null)).isEqualTo(4L);
+        // a row that stores no project is not given to the project of its issue
+        insertIssueHistory(i1.id().value(), null, T0.plusSeconds(30));
+        assertThat(history.count(multiFilter, DateQuery.NONE, null)).isEqualTo(3L);
+
+        // authorsOfEntities deduplicates the same author across multiple InLists chunks (>500 entity IDs)
+        assertThat(history.authorsOfEntities(HistoryEntity.ISSUE, null)).isEmpty();
+        assertThat(history.authorsOfEntities(HistoryEntity.ISSUE, List.of())).isEmpty();
+        List<String> wideEntityIds = new ArrayList<>();
+        wideEntityIds.add(i1.id().value());
+        for (int n = 1; n <= 510; n++) {
+            wideEntityIds.add(String.format("missing-entity-%04d", n));
+        }
+        wideEntityIds.add(i2.id().value());
+        assertThat(history.authorsOfEntities(HistoryEntity.ISSUE, wideEntityIds))
+                .containsExactly(Seed.ALICE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0448")
     @Test
     @DisplayName("AttentionQueryRepository, AttentionSql, SearchQueryRepository, and VerificationQueryRepository cover scope and multi-chunk edges")
     void attentionSearchAndVerificationCoverScopeAndMultiChunkEdges() {
@@ -255,14 +272,20 @@ class StatsHistoryAttentionScopeBoundaryTest {
         Map<AttentionKind, BoundedCount> singleAllowedCounts = attention.counts(p1.id(), 10, subset, null, Set.of(p1.id()));
         assertThat(singleAllowedCounts.get(AttentionKind.OPEN_NO_OWNER)).isEqualTo(new BoundedCount(2, false));
 
-        // AttentionSql boolean convenience overloads (both true and false)
+        // AttentionSql names the project only when one project is asked for
         SqlBuilder sqlBuilder = ctx.bean(SqlBuilder.class);
-        assertThat(AttentionSql.branch(AttentionKind.OPEN_NO_OWNER, true, false, false)).contains("project_id = :project");
-        assertThat(AttentionSql.branch(AttentionKind.OPEN_NO_OWNER, false, false, false)).doesNotContain(":project");
-        assertThat(AttentionSql.idsBranch(AttentionKind.OPEN_NO_OWNER, true, false)).contains("project_id = :project");
-        assertThat(AttentionSql.idsBranch(AttentionKind.OPEN_NO_OWNER, false, false)).doesNotContain(":project");
-        assertThat(AttentionSql.countLimited(sqlBuilder, AttentionKind.OPEN_NO_OWNER, true, false)).contains("project_id = :project");
-        assertThat(AttentionSql.countLimited(sqlBuilder, AttentionKind.OPEN_NO_OWNER, false, false)).doesNotContain(":project");
+        assertThat(AttentionSql.branch(AttentionKind.OPEN_NO_OWNER, AttentionSql.ProjectScope.SINGLE, false, false))
+                .contains("project_id = :project");
+        assertThat(AttentionSql.branch(AttentionKind.OPEN_NO_OWNER, AttentionSql.ProjectScope.ALL, false, false))
+                .doesNotContain(":project");
+        assertThat(AttentionSql.idsBranch(AttentionKind.OPEN_NO_OWNER, AttentionSql.ProjectScope.SINGLE, false))
+                .contains("project_id = :project");
+        assertThat(AttentionSql.idsBranch(AttentionKind.OPEN_NO_OWNER, AttentionSql.ProjectScope.ALL, false))
+                .doesNotContain(":project");
+        assertThat(AttentionSql.countLimited(sqlBuilder, AttentionKind.OPEN_NO_OWNER, AttentionSql.ProjectScope.SINGLE, false))
+                .contains("project_id = :project");
+        assertThat(AttentionSql.countLimited(sqlBuilder, AttentionKind.OPEN_NO_OWNER, AttentionSql.ProjectScope.ALL, false))
+                .doesNotContain(":project");
 
         // SearchQueryRepository empty/disallowed scopes + multi-chunk timed and criteria merged.size() > limit
         SearchQueryRepository search = ctx.bean(SearchQueryRepository.class);
@@ -295,6 +318,7 @@ class StatsHistoryAttentionScopeBoundaryTest {
         assertThat(verQuery.counts(verDenied)).isEqualTo(new VerificationQueryRepository.Counts(0, 0, 0, 0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0447")
     @Test
     @DisplayName("OwnerAuditQueryRepository, LinkRepository, IdAllocator and EntityLookupRepository cover remaining edges")
     void miscDatabaseRepositoriesCoverRemainingBranches() {
@@ -324,11 +348,10 @@ class StatsHistoryAttentionScopeBoundaryTest {
         WorkRuleMutationRepository workRuleMut = ctx.bean(WorkRuleMutationRepository.class);
         LinkRepository links = ctx.bean(LinkRepository.class);
         WorkRuleId ruleId = WorkRuleId.of("CORE-R-0001");
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             workRuleMut.insertNamespace("CORE", org.veridger.domain.workrule.WorkRuleSetKind.SHARED);
-            workRuleMut.insertSet("CORE", org.veridger.domain.workrule.WorkRuleSetKind.SHARED, null, "Core Rules", false);
+            workRuleMut.insertSharedSet("CORE", "Core Rules");
             workRuleMut.insertRule(ruleId.value(), "CORE", 1L, org.veridger.domain.workrule.WorkRuleSetState.ACTIVE);
-            return null;
         });
         IssueRuleLink link = new IssueRuleLink(issue.id(), ruleId, Seed.ALICE);
         assertThat(ctx.tx(() -> links.add(link))).isTrue();
@@ -338,8 +361,6 @@ class StatsHistoryAttentionScopeBoundaryTest {
         assertThat(ctx.tx(() -> links.remove(issue.id(), ruleId))).isFalse();
 
         // IdAllocator.nextTestCaseNos validation & missing project
-        assertThatThrownBy(() -> ids.nextTestCaseNos(project.code(), 0))
-                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ctx.tx(() -> ids.nextTestCaseNos(ProjectCode.of("NOPE99"), 1)))
                 .isInstanceOf(LookupException.class)
                 .extracting(ex -> ((LookupException) ex).code())

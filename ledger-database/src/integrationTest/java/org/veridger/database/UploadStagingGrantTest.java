@@ -17,7 +17,8 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.veridger.database.schema.GrantApplier;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.testing.database.TestDatabase;
@@ -30,6 +31,7 @@ import org.veridger.testing.database.TestSchemaServices;
  * reads, inserts, changes and deletes {@code upload_staging}. The statement lists of {@code DmlAccountTest} hold the same
  * statements one by one; this case adds the read of {@code upload_staging} and puts the whole row of the catalogue in one place.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class UploadStagingGrantTest {
 
@@ -57,6 +59,7 @@ class UploadStagingGrantTest {
                 e -> assertThat(e.getSQLState()).as("a refusal for a missing right").isEqualTo(PERMISSION_DENIED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0098")
     @Test
     @DisplayName("ATA-016: the application account reads and inserts attachment, attachment_file and attachment_storage and is refused UPDATE, DELETE and TRUNCATE on them; it reads, inserts, changes and deletes upload_staging")
     void ata016_theAttachmentTablesAndTheStagingTable() throws Exception {
@@ -67,7 +70,7 @@ class UploadStagingGrantTest {
             SchemaProperties properties = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name());
             DataSource owner = schema.dataSource();
             TestSchemaServices.migrator(owner, properties, Clock.systemUTC()).migrate();
-            new GrantApplier(owner).apply(account);
+            TestSchemaServices.grants(owner).apply(account);
             DataSource app = TestDatabase.scoped(database.appPool(), schema.name());
 
             run(app, "INSERT INTO attachment (id, created_by, created_at) VALUES ('" + BUNDLE

@@ -7,24 +7,30 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.write.FieldsInput;
 import org.veridger.domain.value.Patch;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.exc.MismatchedInputException;
+import tools.jackson.databind.exc.UnrecognizedPropertyException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * SVC-DIG-02: JSON binding of {@link FieldsInput} (three-state patches: set, empty-to-clear, absent).
  */
+@VeridgerKind("UNIT")
 class FieldsInputTest {
 
     private static final JsonMapper MAPPER = JsonMapper.builder()
             .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS).build();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1283")
     @Test
     @DisplayName("SVC-DIG-02: text is set, empty text clears, JSON null and omitted keys are absent")
     void threeStates() {
@@ -41,6 +47,7 @@ class FieldsInputTest {
         assertThat(fields.criterionText()).isEqualTo(Patch.absent());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1284")
     @Test
     @DisplayName("SVC-DIG-02: empty object leaves every key absent; JSON null equals omitted")
     void emptyObject() {
@@ -53,10 +60,11 @@ class FieldsInputTest {
         assertThat(MAPPER.readValue("{\"title\":\"\"}", FieldsInput.class).title()).isNotEqualTo(fields.title());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1279")
     @Test
     @DisplayName("SVC-DIG-02: map with null values converts identically to JSON text")
     void aMapIsConvertedLikeItsText() {
-        Map<String, Object> written = new LinkedHashMap<>();
+        Map<String, @Nullable Object> written = new LinkedHashMap<>();
         written.put("project_id", "p1");
         written.put("success_condition", null);
         written.put("origin_quote", "the words");
@@ -72,15 +80,21 @@ class FieldsInputTest {
                 FieldsInput.class));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1280")
     @Test
     @DisplayName("SVC-DIG-02: unknown keys and non-scalar values are refused")
     void unknownKeyAndWrongType() {
         assertThatThrownBy(() -> MAPPER.readValue("{\"titel\":\"x\"}", FieldsInput.class))
-                .isInstanceOf(JacksonException.class);
+                .isInstanceOfSatisfying(UnrecognizedPropertyException.class,
+                        refused -> assertThat(refused.getPropertyName()).isEqualTo("titel"));
         assertThatThrownBy(() -> MAPPER.readValue("{\"title\":{\"a\":1}}", FieldsInput.class))
-                .isInstanceOf(JacksonException.class);
+                .isInstanceOfSatisfying(MismatchedInputException.class, refused -> {
+                    assertThat(refused.getTargetType()).isEqualTo(String.class);
+                    assertThat(refused.getPath().getFirst().getPropertyName()).isEqualTo("title");
+                });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1281")
     @Test
     @DisplayName("SVC-DIG-02: null passed to constructor component means absent")
     void nullInCodeMeansAbsent() {
@@ -92,6 +106,7 @@ class FieldsInputTest {
         assertThat(fields.ownerActorId().mentioned()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1285")
     @Test
     @DisplayName("the fields of the flat save tools set the texts that are given (an empty one clears) and leave the "
             + "others and the keys of another kind of record absent")
@@ -118,6 +133,7 @@ class FieldsInputTest {
                 Patch.set("text")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1282")
     @Test
     @DisplayName("a text that is not given is not mentioned and an empty text is, in each flat tool")
     void noTextIsNotMentionedAndAnEmptyTextIs() {

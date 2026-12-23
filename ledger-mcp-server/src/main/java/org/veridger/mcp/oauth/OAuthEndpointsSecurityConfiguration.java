@@ -41,7 +41,7 @@ public class OAuthEndpointsSecurityConfiguration {
     @Bean
     @Order(2)
     SecurityFilterChain oauthEndpointsSecurity(HttpSecurity http, LedgerMcpProperties properties,
-            TransportOriginAuthorization origin) throws Exception {
+            TransportOriginAuthorization origin) {
         return http
                 .securityMatcher(WELL_KNOWN_RESOURCE, WELL_KNOWN_RESOURCE_SUB, WELL_KNOWN_AUTH_SERVER, WELL_KNOWN_JWKS,
                         REGISTER_PATH, TOKEN_PATH, REVOKE_PATH)
@@ -65,13 +65,13 @@ public class OAuthEndpointsSecurityConfiguration {
      */
     static CorsConfigurationSource corsConfigurationSource(List<String> allowedOrigins) {
         if (allowedOrigins.isEmpty()) {
-            return request -> null;
+            return ignored -> null;
         }
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(List.copyOf(allowedOrigins));
         config.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "MCP-Protocol-Version"));
         config.setAllowCredentials(false);
-        return request -> config;
+        return ignored -> config;
     }
 }

@@ -7,9 +7,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class ArchitectureRulesImportTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5961")
     @Test
     @DisplayName("the production classes of a package tree are imported once per JVM and hold no test class")
     void productionClassesAreImportedOnce() {
@@ -20,6 +24,7 @@ class ArchitectureRulesImportTest {
         assertThat(first.contain(ArchitectureRulesImportTest.class)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5962")
     @Test
     @DisplayName("the classes with the tests of a package tree are imported once per JVM, apart from the production classes, and hold the test classes")
     void classesWithTestsAreImportedOnce() {
@@ -31,6 +36,7 @@ class ArchitectureRulesImportTest {
         assertThat(first.contain(Waits.class)).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5963")
     @Test
     @DisplayName("named classes are imported as they are, each time: just those classes")
     void namedClassesAreImportedAsTheyAre() {

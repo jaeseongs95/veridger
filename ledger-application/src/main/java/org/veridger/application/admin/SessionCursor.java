@@ -9,6 +9,7 @@ import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The cursor of a page of the grants list as the links carry it: an opaque text that holds the order it was made for, the
@@ -40,7 +41,7 @@ public final class SessionCursor {
     }
 
     /** The place the cursor names in {@code sort}; empty for the first page (no cursor, or one that is not of this order). */
-    public static Optional<SessionListKey> decode(String cursor, SessionListSort sort) {
+    public static Optional<SessionListKey> decode(@Nullable String cursor, SessionListSort sort) {
         if (cursor == null || !cursor.startsWith(PREFIX)) {
             return Optional.empty();
         }

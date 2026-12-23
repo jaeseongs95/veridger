@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The passkey ceremonies of the admin pages, with the browser's WebAuthn API and the endpoints of Spring Security's WebAuthn
-// support (webauthn/authenticate/options, login/webauthn, webauthn/register/options, webauthn/register) and of the
-// re-authentication of a sensitive action (reauth/passkey/options, reauth/passkey/verify), all inside the application
-// (appUrl). Every byte string travels as base64url.
+// The passkey ceremonies of the admin pages, with the browser's WebAuthn API. The endpoints of Spring Security's WebAuthn
+// support are webauthn/authenticate/options, login/webauthn, webauthn/register/options and webauthn/register; those of the
+// re-authentication of a sensitive action are reauth/passkey/options and reauth/passkey/verify. All are inside the
+// application (appUrl). Every byte string travels as base64url.
 
-import { appUrl } from "./dom.js";
+import { appBase, appUrl, internalPath } from "./dom.js";
 
 const b64 = {
   encode(buffer) {
@@ -62,7 +62,8 @@ function friendlyMessage(failure) {
 
 async function post(path, body) {
   const headers = { "Content-Type": "application/json", "Accept": "application/json" };
-  if (meta("_csrf")) { headers[meta("_csrf_header")] = meta("_csrf"); }
+  const csrfHeader = meta("_csrf_header");
+  if (csrfHeader && meta("_csrf")) { headers[csrfHeader] = meta("_csrf"); }
   const response = await fetch(appUrl(path), {
     method: "POST",
     headers,
@@ -79,15 +80,27 @@ async function post(path, body) {
 
 const descriptors = (list) => (list || []).map((entry) => ({ ...entry, id: b64.decode(entry.id) }));
 
-async function assertion(optionsPath) {
-  const options = await post(optionsPath);
-  const credential = await navigator.credentials.get({
-    publicKey: {
-      ...options,
-      challenge: b64.decode(options.challenge),
-      allowCredentials: descriptors(options.allowCredentials)
-    }
+/** The options of the server, whose byte strings are base64url text, as the browser takes them for a sign-in. */
+function requestOptions(options) {
+  return /** @type {PublicKeyCredentialRequestOptions} */ ({
+    ...options,
+    challenge: b64.decode(options.challenge),
+    allowCredentials: descriptors(options.allowCredentials)
   });
+}
+
+/** The options of the server, whose byte strings are base64url text, as the browser takes them for a new passkey. */
+function creationOptions(options) {
+  return /** @type {PublicKeyCredentialCreationOptions} */ ({
+    ...options,
+    user: { ...options.user, id: b64.decode(options.user.id) },
+    challenge: b64.decode(options.challenge),
+    excludeCredentials: descriptors(options.excludeCredentials)
+  });
+}
+
+async function assertion(optionsPath) {
+  const credential = await navigator.credentials.get({ publicKey: requestOptions(await post(optionsPath)) });
   const response = credential.response;
   return {
     credential,
@@ -106,22 +119,25 @@ async function assertion(optionsPath) {
   };
 }
 
+/**
+ * What the server answers to a passkey sign-in.
+ * @typedef {Object} SignInResult
+ * @property {boolean} authenticated
+ * @property {string} redirectUrl the page asked for before the sign-in
+ */
+
 async function signIn() {
   const { credential, body } = await assertion("webauthn/authenticate/options");
+  /** @type {SignInResult} */
   const result = await post("login/webauthn", { ...body, clientExtensionResults: credential.getClientExtensionResults() });
   if (!(result && result.authenticated && result.redirectUrl)) { throw new Error("Passkey sign-in was not accepted"); }
-  window.location.href = result.redirectUrl;
+  // the page asked for before the sign-in, when it is one of this origin
+  window.location.assign(internalPath(result.redirectUrl) ?? appBase());
 }
 
 async function register(label) {
-  const options = await post("webauthn/register/options");
   const credential = await navigator.credentials.create({
-    publicKey: {
-      ...options,
-      user: { ...options.user, id: b64.decode(options.user.id) },
-      challenge: b64.decode(options.challenge),
-      excludeCredentials: descriptors(options.excludeCredentials)
-    }
+    publicKey: creationOptions(await post("webauthn/register/options"))
   });
   const response = credential.response;
   const result = await post("webauthn/register", {

@@ -2,7 +2,6 @@
 
 package org.veridger.mcp.reflection;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.lang.reflect.InvocationTargetException;
@@ -14,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.domain.context.ToolScope;
 import org.veridger.domain.error.ValidationCode;
@@ -46,23 +46,23 @@ import tools.jackson.databind.json.JsonMapper;
  * message and the message of its cause as one text, no structured content); the error token with one issue per
  * argument (path, reason, allowed values) that the ledger contract needs cannot be produced there. Evidence:
  * {@code javap} of {@code SyncMcpToolMethodCallback.apply} and {@code AbstractSyncMcpToolMethodCallback} in
- * spring-ai-mcp-annotations 2.0.2 (the class is {@code final}, {@code buildTypedArgument} is {@code protected}, the
+ * spring-ai-mcp-annotations 2.0.4 (the class is {@code final}, {@code buildTypedArgument} is {@code protected}, the
  * constructor with a {@code Class<? extends Throwable>} only stores the class for the asynchronous callback).</li>
  * <li>Its argument binding reads with a lenient mapper: an unknown key is accepted (spike report c8, section c of
  * {@code SPIKE_REPORT.md}); strict reading and the text form of an object are this class.</li>
- * <li>The SDK's own input validation ({@code McpServer.SyncSpecification#validateToolInputs}, 2.1.0) answers a
+ * <li>The SDK's own input validation ({@code McpServer.SyncSpecification#validateToolInputs}, 2.1.1) answers a
  * schema violation as one free-text error result; it is switched off in {@code McpServerConfiguration} for that
  * reason, and no Spring AI property exists for it.</li>
  * </ul>
  * Documents (read): Spring AI reference "MCP Annotations - Server"
- * (https://docs.spring.io/spring-ai/reference/api/mcp/mcp-annotations-server.html). Its section "Exception Handling"
+ * (<a href="https://docs.spring.io/spring-ai/reference/api/mcp/mcp-annotations-server.html">https://docs.spring.io/spring-ai/reference/api/mcp/mcp-annotations-server.html</a>). Its section "Exception Handling"
  * says "A {@code RuntimeException} is converted to an error {@code CallToolResult} and conveyed to the model, which
  * can reason about it or retry." and names no setting that changes the exception class, so a structured error token
  * cannot be produced by that path. The page does not describe argument binding or conversion, input validation, or a
  * customization of the input schema ({@code additionalProperties}, enumerations); the attributes of
  * {@code @McpToolParam} are only {@code description} and {@code required}. For all of these the documentation has no
- * feature. The MCP Java SDK javadoc and the Bean Validation documentation were not opened; the statements about the
- * SDK rest on {@code javap} of the jars (spring-ai-mcp-annotations 2.0.2, mcp-core 2.1.0) and on the spike report.
+ * feature. The Javadoc of the MCP Java SDK and the Bean Validation documentation were not opened; the statements about the
+ * SDK rest on {@code javap} of the jars (spring-ai-mcp-annotations 2.0.4, mcp-core 2.1.1) and on the spike report.
  *
  * <p><b>Why the required-argument checks are not Jakarta constraints</b> (principle 2.2 category 9). The services
  * validate every field rule with Jakarta Validation. What is checked here happens before any object exists that a
@@ -128,18 +128,18 @@ public final class ToolBinding {
      *
      * @throws ValidationException when the arguments do not fit the tool
      */
-    public Object call(Map<String, Object> arguments) {
+    public Object call(@Nullable Map<String, Object> arguments) {
         return call(arguments, Set.of());
     }
 
-    public Object call(Map<String, Object> arguments, Set<String> responseOptions) {
+    public Object call(@Nullable Map<String, Object> arguments, Set<String> responseOptions) {
         Map<String, Object> given = arguments == null ? Map.of() : arguments;
         List<ValidationIssue> issues = new ArrayList<>();
         List<JacksonException> causes = new ArrayList<>();
         given.keySet().stream().filter(key -> !declaredParameters.contains(key) && !responseOptions.contains(key))
                 .sorted().forEach(key -> issues.add(new ValidationIssue(key, ValidationReason.UNKNOWN_ARGUMENT,
                         List.of(), List.of())));
-        Object[] values = new Object[parameters.size()];
+        @Nullable Object[] values = new @Nullable Object[parameters.size()];
         for (int i = 0; i < values.length; i++) {
             ToolParameter parameter = parameters.get(i);
             Object raw = given.get(parameter.name());
@@ -169,7 +169,7 @@ public final class ToolBinding {
      * is left out of the digest). Non-JSON arguments leave the digest {@code null}, so no attestation matches them, and log a
      * debug diagnostic.
      */
-    private String argumentsDigest(Map<String, Object> given) {
+    private @Nullable String argumentsDigest(Map<String, Object> given) {
         if (!given.containsKey(ArgumentsDigest.ATTESTATION_MEMBER)) {
             return null;
         }
@@ -183,7 +183,7 @@ public final class ToolBinding {
         }
     }
 
-    private Object bind(ToolParameter parameter, JavaType type, Object raw, List<ValidationIssue> issues,
+    private @Nullable Object bind(ToolParameter parameter, JavaType type, Object raw, List<ValidationIssue> issues,
             List<JacksonException> causes) {
         try {
             if (raw instanceof String && parameter.structured()) {
@@ -220,7 +220,7 @@ public final class ToolBinding {
             }
         }
         return switch (failure) {
-            case PropertyBindingException unknown ->
+            case PropertyBindingException ignored ->
                 new ValidationIssue(path.toString(), ValidationReason.UNKNOWN_ARGUMENT, List.of(), List.of());
             case MismatchedInputException mismatch when mismatch.getTargetType() != null ->
                 new ValidationIssue(path.toString(), ValidationReason.WRONG_TYPE,
@@ -244,7 +244,7 @@ public final class ToolBinding {
         if (info == null || subtypes == null) {
             return new ValidationIssue(path, ValidationReason.INVALID_JSON, List.of(), List.of());
         }
-        String at = path + "." + info.property();
+        String at = path + "." + WireNames.typeKey(info);
         if (failure.getTypeId() == null) {
             return new ValidationIssue(at, ValidationReason.REQUIRED, List.of(), List.of());
         }
@@ -252,23 +252,23 @@ public final class ToolBinding {
                 Arrays.stream(subtypes.value()).map(JsonSubTypes.Type::name).toList());
     }
 
-    private void checkChoice(ChoiceSlot slot, Object[] values, List<ValidationIssue> issues) {
+    private void checkChoice(ChoiceSlot slot, @Nullable Object[] values, List<ValidationIssue> issues) {
+        List<SlotPath.Segment> segments = SlotPath.parse(slot.path());
         for (int i = 0; i < values.length; i++) {
             if (Objects.equals(parameters.get(i).name(), slot.parameter())) {
-                String[] segments = slot.path().split("\\.");
                 checkChoiceSegment(values[i], segments, 0, parameters.get(i).name(), slot.values(), issues);
             }
         }
     }
 
-    private void checkChoiceSegment(Object current, String[] segments, int index, String issuePath,
-            List<String> allowed, List<ValidationIssue> issues) {
+    private void checkChoiceSegment(@Nullable Object current, List<SlotPath.Segment> segments, int index,
+            String issuePath, List<String> allowed, List<ValidationIssue> issues) {
         if (current == null) {
             return;
         }
-        String segment = segments[index];
-        boolean isList = segment.endsWith("[]");
-        if (index == segments.length - 1) {
+        SlotPath.Segment segment = segments.get(index);
+        boolean isList = segment.item();
+        if (index == segments.size() - 1) {
             if (current instanceof String text) {
                 if (!allowed.contains(text)) {
                     issues.add(new ValidationIssue(issuePath, ValidationReason.UNKNOWN_VALUE, List.of(text), allowed));
@@ -283,12 +283,11 @@ public final class ToolBinding {
             }
             return;
         }
-        String nextSegment = segments[index + 1];
-        String nextProp = nextSegment.endsWith("[]") ? nextSegment.substring(0, nextSegment.length() - 2) : nextSegment;
+        String nextProp = segments.get(index + 1).name();
         if (isList && current instanceof List<?> list) {
             for (int elemIdx = 0; elemIdx < list.size(); elemIdx++) {
                 Object elem = list.get(elemIdx);
-                if (elem != null && elem.getClass().isRecord()) {
+                if (elem != null && elem.getClass().isRecord() && SlotPath.selects(segment, typeName(elem))) {
                     Object child = readRecordProperty(elem, nextProp);
                     if (child != MISSING_PROPERTY) {
                         checkChoiceSegment(child, segments, index + 1, issuePath + "[" + elemIdx + "]." + nextProp,
@@ -296,7 +295,7 @@ public final class ToolBinding {
                     }
                 }
             }
-        } else if (current.getClass().isRecord()) {
+        } else if (current.getClass().isRecord() && SlotPath.selects(segment, typeName(current))) {
             Object child = readRecordProperty(current, nextProp);
             if (child != MISSING_PROPERTY) {
                 checkChoiceSegment(child, segments, index + 1, issuePath + "." + nextProp, allowed, issues);
@@ -304,22 +303,35 @@ public final class ToolBinding {
         }
     }
 
-    private Object readRecordProperty(Object record, String wireName) {
+    /** The name of the variant that the value is, read from the {@code @JsonSubTypes} of its union; null for no variant. */
+    private static @Nullable String typeName(Object value) {
+        for (Class<?> union : value.getClass().getInterfaces()) {
+            JsonSubTypes subtypes = union.getAnnotation(JsonSubTypes.class);
+            if (subtypes != null) {
+                for (JsonSubTypes.Type sub : subtypes.value()) {
+                    if (sub.value() == value.getClass()) {
+                        return sub.name();
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private @Nullable Object readRecordProperty(Object record, String wireName) {
         for (RecordComponent component : record.getClass().getRecordComponents()) {
-            JsonProperty wire = component.getAnnotation(JsonProperty.class);
-            String key = wire == null || wire.value().isEmpty() ? component.getName() : wire.value();
-            if (Objects.equals(key, wireName)) {
+            if (Objects.equals(WireNames.of(component), wireName)) {
                 try {
                     return component.getAccessor().invoke(record);
                 } catch (IllegalAccessException | InvocationTargetException failure) {
-                    throw new IllegalStateException("tool " + name + " cannot read component " + key, failure);
+                    throw new IllegalStateException("tool " + name + " cannot read component " + wireName, failure);
                 }
             }
         }
         return MISSING_PROPERTY;
     }
 
-    private Object invoke(Object[] values) {
+    private Object invoke(@Nullable Object[] values) {
         try {
             return method.invoke(bean, values);
         } catch (InvocationTargetException failure) {

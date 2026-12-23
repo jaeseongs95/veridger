@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.adapter.junit5;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+import org.junit.platform.launcher.TestIdentifier;
+import org.junit.platform.launcher.TestPlan;
+import org.veridger.adapter.junit5.RunResult.Outcome;
+
+/**
+ * The tests and the results of the test plans that write one pair of files. A later plan of the same JVM goes on from it, so
+ * that a test that is run again is a retry of the same run. It is not safe for several threads: the listener locks around it.
+ */
+final class RunRecorder {
+
+    /** The part of a test that a failure around it makes: a set-up or a tear-down of the class, or a source of values. */
+    static final String OUTSIDE_PART = "(outside the test)";
+
+    private final TestCollection collection;
+    /** The runs of each test, by what tells the runs apart. */
+    private final Map<String, Map<String, Run>> runsOfTest = new LinkedHashMap<>();
+    /** The tests that the failure of a container reached, by the unique id of the container, over all plans. */
+    private final Map<String, Set<String>> failedContainers = new HashMap<>();
+
+    /** One run of a test with its retries. */
+    private record Run(String part, AttemptFold attempts) {
+    }
+
+    RunRecorder(int maxTests) {
+        this.collection = new TestCollection(maxTests);
+    }
+
+    TestCollection collection() {
+        return collection;
+    }
+
+    /** Records one try of the test {@code test}, which {@code identifier} is a run of. */
+    void addAttempt(TestEntry test, TestIdentifier identifier, TestPlan plan, Outcome outcome, @Nullable Long durationMs,
+            @Nullable String message) {
+        run(test.name(), JUnitTests.runOf(identifier, plan), JUnitTests.partOf(identifier, plan))
+                .addAttempt(outcome, durationMs, message);
+    }
+
+    /**
+     * Records the failure of {@code container} for the tests that it holds, also for one that never ran, so that none of them
+     * looks passed. A test that the source switches off did not need the container.
+     */
+    void addFailureAround(TestIdentifier container, Set<String> tests, @Nullable String message) {
+        boolean numbered = false;
+        Set<String> reached = new HashSet<>();
+        for (String name : tests) {
+            TestEntry test = collection.find(name);
+            if (test != null && !test.disabled()) {
+                run(name, outside(container), OUTSIDE_PART).addOutcome(Outcome.ERROR, message);
+                reached.add(name);
+                numbered |= !test.caseIds().isEmpty();
+            }
+        }
+        failedContainers.computeIfAbsent(container.getUniqueId(), _ -> new HashSet<>()).addAll(reached);
+        if (!numbered) {
+            System.err.println("[veridger-junit5-adapter] WARN: a failure outside the tests reaches no test with a number, so no "
+                    + "result holds it: " + container.getDisplayName() + (message == null ? "" : ": " + message));
+        }
+    }
+
+    /** A container that failed in an earlier plan and succeeds now passed on a retry, as a test does. */
+    void addSuccessAround(TestIdentifier container) {
+        Set<String> tests = failedContainers.remove(container.getUniqueId());
+        if (tests != null) {
+            tests.forEach(name -> run(name, outside(container), OUTSIDE_PART).addOutcome(Outcome.PASS, null));
+        }
+    }
+
+    /** What tells the run around the tests of a container from the runs of the tests. */
+    private static String outside(TestIdentifier container) {
+        return "outside:" + container.getUniqueId();
+    }
+
+    private AttemptFold run(String test, String run, String part) {
+        return runsOfTest.computeIfAbsent(test, _ -> new LinkedHashMap<>()).computeIfAbsent(run,
+                _ -> new Run(ManifestFormat.displayName(part), new AttemptFold())).attempts();
+    }
+
+    /** The lines of the tests, in the order they came first. */
+    List<String> testLines() {
+        return collection.tests().stream().map(ManifestFormat::formatTest).toList();
+    }
+
+    /** One line for each test case that has a result, in the order of the tests. */
+    List<String> resultLines() {
+        List<String> lines = new ArrayList<>();
+        for (TestEntry test : collection.tests()) {
+            Map<String, Run> runs = runsOfTest.get(test.name());
+            if (runs != null && !test.caseIds().isEmpty()) {
+                CaseResult result = CaseResult.ofRuns(runs.values().stream()
+                        .map(run -> new CaseResult.Part(null, run.part(), run.attempts().result())).toList());
+                test.caseIds().forEach(caseId -> lines.add(ManifestFormat.formatResult(caseId, result, null)));
+            }
+        }
+        return lines;
+    }
+
+    /** What a person is told about the tests that have no result because they have no number; null when there is none. */
+    @Nullable String unnumberedNotice() {
+        List<TestEntry> tests = collection.tests();
+        long unnumbered = tests.stream().filter(test -> test.caseIds().isEmpty()).count();
+        return unnumbered == 0 ? null
+                : unnumbered + " of " + tests.size() + " tests have no test case number, so no result is recorded for them";
+    }
+}

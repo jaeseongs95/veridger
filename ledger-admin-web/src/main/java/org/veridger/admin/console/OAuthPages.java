@@ -65,10 +65,11 @@ public class OAuthPages {
      */
     PageModel recovery(OAuthConsoleFilter shown, PageModel screen, String formKey, Object form, StepUpState stepUp) {
         PageModel page = page(shown, screen, stepUp);
-        Map<String, Object> model = new LinkedHashMap<>(page.attributes());
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         model.put(formKey, form);
         if (form instanceof OAuthClientsController.RevokeClientForm revoke) {
-            model.put("revokeClientExpected", ((List<?>) model.getOrDefault("clients", List.of())).stream()
+            List<?> clients = model.get("clients") instanceof List<?> listed ? listed : List.of();
+            model.put("revokeClientExpected", clients.stream()
                     .filter(OAuthClient.class::isInstance)
                     .map(OAuthClient.class::cast)
                     .filter(client -> Objects.equals(client.clientId(), revoke.clientId()))

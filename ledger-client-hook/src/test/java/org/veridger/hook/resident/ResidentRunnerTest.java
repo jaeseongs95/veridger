@@ -21,6 +21,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.ProcessAccount;
 import org.veridger.hook.HookBeans;
 import org.veridger.hook.HookCli;
@@ -33,6 +35,7 @@ import org.veridger.hookclient.Wire;
 import org.veridger.testing.Waits;
 
 /** Command-line usage, error-handling, interruption, and stop-handler tests for {@link ResidentRunner}. */
+@VeridgerKind("UNIT")
 class ResidentRunnerTest {
 
     private static ResidentServer newServer() {
@@ -45,6 +48,7 @@ class ResidentRunnerTest {
         return file.read().orElseThrow();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1870")
     @Test
     @DisplayName("ResidentRunner records exit code 2 on missing arguments, wrong count, or wrong command word")
     void recordsExitTwoOnUsageErrors(@TempDir Path dir) {
@@ -63,6 +67,7 @@ class ResidentRunnerTest {
         assertThat(wrongWord.getExitCode()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1872")
     @Test
     @DisplayName("ResidentRunner records exit code 2 when state folder path is invalid or blocked by a regular file")
     void recordsExitTwoOnInvalidPathAndIoFailure(@TempDir Path dir) throws IOException {
@@ -78,6 +83,7 @@ class ResidentRunnerTest {
         assertThat(ioFailure.getExitCode()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1871")
     @Test
     @DisplayName("ResidentRunner serves until POST /stop, rejects GET /stop with 405, and keeps exit code 0")
     void servesUntilPostStopAndRejectsGetStop(@TempDir Path home) throws Exception {
@@ -116,6 +122,7 @@ class ResidentRunnerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1869")
     @Test
     @DisplayName("ResidentRunner preserves the interrupt flag and records exit code 2 when interrupted while serving")
     void preservesInterruptFlagAndRecordsExitTwoWhenInterrupted(@TempDir Path home) throws Exception {
@@ -145,6 +152,7 @@ class ResidentRunnerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1873")
     @Test
     @DisplayName("ResidentAccountProperties returns explicit user name or falls back to process account when null or blank")
     void residentAccountPropertiesResolvesExplicitAndFallbackUserNames() {

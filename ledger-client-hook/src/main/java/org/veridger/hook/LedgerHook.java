@@ -29,7 +29,8 @@ import tools.jackson.databind.node.ObjectNode;
  * tools have no operation key in the claim ({@code WriteTool.carriesOperationKey}): the claim is empty (the digest of the
  * arguments covers the {@code operationKey} of {@code artifact_begin}). The digest covers the whole arguments object
  * whatever its size (an attachment chunk is up to 349528 base64 characters): the hook neither limits nor truncates the
- * arguments, the host 10 second hook timeout is the bound. Nothing else is changed.
+ * arguments; the transport and CLI enforce {@link org.veridger.hookclient.Wire#MAX_STDIN_BYTES} alongside the host 10 second
+ * hook timeout. Nothing else is changed.
  *
  * <p>The key pair of this account for a server is created in the key folder by the first call (or the first
  * {@code host-key} command) for that server.

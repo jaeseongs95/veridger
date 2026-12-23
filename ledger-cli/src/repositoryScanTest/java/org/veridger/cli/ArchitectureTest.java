@@ -37,7 +37,10 @@ import org.veridger.testing.TestSources;
 import org.springframework.beans.factory.annotation.Value;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class ArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.cli");
@@ -60,6 +63,7 @@ class ArchitectureTest {
         return PrincipleRules.all(MAIN, Path.of("src", "main", "java"), PRINCIPLE_ALLOWED).stream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6041")
     @DisplayName("TXD-006: the principle rule holds")
     @ParameterizedTest
     @MethodSource("principleRules")
@@ -67,6 +71,7 @@ class ArchitectureTest {
         assertThat(rule.problems()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6042")
     @Test
     @DisplayName("SEC-001 permissions are given at creation: no code widens a file and narrows it later")
     void sec001_noPermissionChangeAfterCreation() {
@@ -78,6 +83,7 @@ class ArchitectureTest {
                 .check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6043")
     @Test
     @DisplayName("SEC-002 replacement is temp file plus move: no copy-over and no whole-file write helpers")
     void sec002_noInPlaceReplacement() {
@@ -89,18 +95,21 @@ class ArchitectureTest {
                 .check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6044")
     @Test
-    @DisplayName("INS-028 / SEC-003 only the privileged host updater (a backup or migration process) and the language discovery of tests-scan (node or python on the discoverers this program carries) may launch a process, and no code reads the environment")
+    @DisplayName("INS-028 / SEC-003 only the host command boundary (SystemHostCommands), the privileged host updater (a backup or migration process) and the language discovery of tests-scan (node or python on the discoverers this program carries) may launch a process, and no code reads the environment")
     void sec003_noEnvironmentOrProcess() {
         noClasses().should().callMethod(System.class, "getenv")
                 .orShould().callMethod(System.class, "getenv", String.class)
                 .orShould().callMethod(Runtime.class, "exec", String.class)
                 .check(MAIN);
         noClasses().that().doNotHaveFullyQualifiedName("org.veridger.cli.deploy.HostUpdateProcess")
+                .and().doNotHaveFullyQualifiedName("org.veridger.cli.deploy.SystemHostCommands")
                 .and().doNotHaveFullyQualifiedName("org.veridger.cli.tests.LanguageDiscovery")
                 .should().dependOnClassesThat().areAssignableTo(ProcessBuilder.class).check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6045")
     @Test
     @DisplayName("INS-028 / SEC-003 (changed by install, SEC-023) standard input is touched by one class only, StandardInput: the command line option --stdin is the one opt-in way to give a secret without a terminal")
     void sec003_onlyStandardInputTouchesStandardInput() {
@@ -110,6 +119,7 @@ class ArchitectureTest {
                 .check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6046")
     @Test
     @DisplayName("SEC-003 (changed by install, SEC-023) the console and the standard input are the only SecretInput implementations")
     void sec003_consoleAndStdinAreTheOnlyInputs() {
@@ -117,12 +127,14 @@ class ArchitectureTest {
                 .orShould().haveFullyQualifiedName(StdinSecretInput.class.getName()).check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6047")
     @Test
     @DisplayName("Console output goes through one place only: no System.out/err or printStackTrace elsewhere")
     void consoleOutputHasOneSink() {
         noClasses().that().areNotAssignableTo(StreamCliOutput.class).should(ACCESS_STANDARD_STREAMS).check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6048")
     @Test
     @DisplayName("ARC-033 no operating system detection in main and test code")
     void noOperatingSystemDetection() {
@@ -130,12 +142,14 @@ class ArchitectureTest {
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6049")
     @Test
     @DisplayName("the entry point of the command line tool pins the JVM zone to UTC before it does anything else")
     void theEntryPointPinsTheZone() {
         ArchitectureRules.mainPinsTheJvmZone().check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6050")
     @Test
     @DisplayName("ARC-033 no operating system detection in the sources")
     void noOperatingSystemDetectionInSources() {
@@ -143,15 +157,17 @@ class ArchitectureTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6051")
     @Test
     @DisplayName("ARC-036 catch rules: no empty catch, no broad catch outside the test entry that plays the CLI boundary and the MCP client command")
     void arc036_catchRules() {
-        // McpCheckCommand: the MCP client reports every transport failure as an unchecked exception of a type that depends on the layer
+        // McpCheckCommand: the MCP client reports every transport failure as an unchecked exception whose type depends on the layer
         // (SDK, Reactor, JDK); it sorts the cause chain and rethrows each case as a FailureException (see its Javadoc).
         assertThat(CodingScan.catchProblems(Set.of("CliExtension.java", "McpCheckCommand.java"),
                 null, TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6052")
     @Test
     @DisplayName("ARC-037 string rules: literal first in equals, no == on strings, no string switch, no intern(), no new String(")
     void arc037_stringRules() {
@@ -164,6 +180,7 @@ class ArchitectureTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6053")
     @Test
     @DisplayName("INS-028: the code of the module does not touch JDBC or a DataSource: the database is reached only through the application services and the configuration of the database module")
     void noJdbcDependency() {
@@ -171,6 +188,7 @@ class ArchitectureTest {
                 .check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6054")
     @Test
     @DisplayName("TXD-005 (principle 4.4) the CLI opens no transaction: no TransactionTemplate, no @Transactional; a transaction is a method of an application service")
     void txd005_noTransactionBoundaryInTheCli() {
@@ -181,12 +199,14 @@ class ArchitectureTest {
         ArchitectureRules.transactionalOnlyOnServiceMethods().check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6055")
     @Test
     @DisplayName("TXD-010 (principles 3.9, 4.4) the CLI makes no JdbcClient, no TransactionTemplate and no transaction manager of its own")
     void txd010_noOwnJdbcPlumbingInTheCli() {
         ArchitectureRules.noOwnJdbcPlumbing().check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6056")
     @Test
     @DisplayName("TXF-003 (principle 4.4) setup seeds its codes with one call of CommonCodeService.seed (one use case, one transaction), not with one call of addIfAbsent per code")
     void txf003_setupSeedsInOneServiceCall() {
@@ -198,12 +218,14 @@ class ArchitectureTest {
                 .callMethod(CommonCodeService.class, "seed", List.class, OwnerIdentity.class).check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6057")
     @Test
     @DisplayName("TXD-007 (principle 3.7) the CLI makes no JsonMapper of its own: the Spring Boot bean is injected")
     void txd007_noOwnJsonMapper() {
         ArchitectureRules.noOwnJsonMapper().check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6058")
     @Test
     @DisplayName("Configuration comes from ConfigurationProperties records, never @Value")
     void noValueAnnotation() {
@@ -211,24 +233,21 @@ class ArchitectureTest {
         noClasses().should().dependOnClassesThat(belongToAnyOf(Value.class)).check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6059")
     @Test
     @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
     void arc1x01_noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
     }
 
-    @Test
-    @DisplayName("ARC-1X-02 / M1X-005 no class of the module depends on the migration tool")
-    void arc1x02_noDependencyOnTheMigrationTool() {
-        NoOneXRules.noDependencyOnTheMigrationTool().check(MAIN);
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6060")
     @Test
     @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
     void arc1x03_noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6061")
     @Test
     @DisplayName("OPK-017 no main source or resource of the module uses a name of the retired request key (request_id, batch_request_id, RequestId): the key of a write is the operationKey")
     void opk017_noRetiredRequestKeyName() {

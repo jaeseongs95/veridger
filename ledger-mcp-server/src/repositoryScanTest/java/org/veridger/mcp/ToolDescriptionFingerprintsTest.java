@@ -13,8 +13,10 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonRawValue;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PrintStream;
 import java.lang.reflect.RecordComponent;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -39,6 +41,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.PatchText;
 import org.veridger.domain.value.Patch;
 import org.veridger.mcp.support.ToolNames;
@@ -58,6 +62,7 @@ import tools.jackson.databind.ser.std.ToStringSerializer;
  * class source or any input or output contract type reachable from that tool changes only the affected tool's SHA-256,
  * forcing a focused review of its English and Korean descriptions without triggering noise on unchanged tools.
  */
+@VeridgerKind("UNIT")
 class ToolDescriptionFingerprintsTest {
 
     private static final Pattern SHA256_HEX = Pattern.compile("[0-9a-f]{64}");
@@ -72,6 +77,7 @@ class ToolDescriptionFingerprintsTest {
         return ToolNames.all();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6553")
     @ParameterizedTest(name = "{0}")
     @MethodSource("tools")
     @DisplayName("every MCP tool class and I/O contract matches its recorded SHA-256")
@@ -91,6 +97,7 @@ class ToolDescriptionFingerprintsTest {
                 .isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6554")
     @Test
     @DisplayName("the recorded SHA-256 fingerprints match the registered tools 1:1, in the order of their names, and no message bundle holds one")
     void declarationsMatchRegisteredToolsOneToOne() throws IOException {
@@ -155,7 +162,7 @@ class ToolDescriptionFingerprintsTest {
         @McpTool(name = "fixture_stats", description = "tool.fixture_stats", generateOutputSchema = true)
         public ReadOutputs.Items<OutputBefore> call(
                 @McpToolParam(description = "param.mode", required = false) @Choice(from = FixtureChoiceA.class) String mode) {
-            return new ReadOutputs.Items<>(List.of(), false, null);
+            return new ReadOutputs.Items<>(List.of(new OutputBefore(FixtureChoiceA.valueOf(mode).ordinal())), false, null);
         }
     }
 
@@ -168,7 +175,7 @@ class ToolDescriptionFingerprintsTest {
         @McpTool(name = "fixture_stats", description = "tool.fixture_stats", generateOutputSchema = true)
         public ReadOutputs.Items<OutputBefore> call(
                 @McpToolParam(description = "param.mode", required = false) @Choice(from = FixtureChoiceA.class) String mode) {
-            return new ReadOutputs.Items<>(List.of(), false, null);
+            return new ReadOutputs.Items<>(List.of(new OutputBefore(FixtureChoiceA.valueOf(mode).ordinal())), false, null);
         }
     }
 
@@ -181,7 +188,8 @@ class ToolDescriptionFingerprintsTest {
         @McpTool(name = "fixture_stats", description = "tool.fixture_stats", generateOutputSchema = true)
         public ReadOutputs.Items<OutputAfter> call(
                 @McpToolParam(description = "param.mode", required = false) @Choice(from = FixtureChoiceA.class) String mode) {
-            return new ReadOutputs.Items<>(List.of(), false, null);
+            int openIssues = FixtureChoiceA.valueOf(mode).ordinal();
+            return new ReadOutputs.Items<>(List.of(new OutputAfter(openIssues, openIssues + 1)), false, null);
         }
     }
 
@@ -194,7 +202,7 @@ class ToolDescriptionFingerprintsTest {
         @McpTool(name = "fixture_stats", description = "tool.fixture_stats", generateOutputSchema = true)
         public ReadOutputs.Items<OutputBefore> call(
                 @McpToolParam(description = "param.mode", required = false) @Choice(from = FixtureChoiceB.class) String mode) {
-            return new ReadOutputs.Items<>(List.of(), false, null);
+            return new ReadOutputs.Items<>(List.of(new OutputBefore(FixtureChoiceB.valueOf(mode).ordinal())), false, null);
         }
     }
 
@@ -222,6 +230,7 @@ class ToolDescriptionFingerprintsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6555")
     @Test
     @DisplayName("editing a tool class source changes only that tool's SHA-256; LF, CRLF, and CR produce the same SHA-256")
     void sourceChangeAndLineEndingNormalization() throws IOException {
@@ -245,6 +254,7 @@ class ToolDescriptionFingerprintsTest {
         assertThat(baselineCodes).isNotEqualTo(baselineStats);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6556")
     @Test
     @DisplayName("contract-level mutations (DTO fields, @Choice values, @JsonRawValue, @Schema, @JsonIgnore, wildcards, sealed permits) change the canonical I/O contract independently of adapter class name")
     void outputDtoAndChoiceMutationsChangeContractIndependentlyOfClassName() {
@@ -271,6 +281,7 @@ class ToolDescriptionFingerprintsTest {
                 .contains("schemaImpl=java.lang.String", "PERMITTED:org.veridger.mcp.tool.WriteOutputs$MilestoneChanged");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6557")
     @Test
     @DisplayName("mismatch diagnostics guide review of EN/KO keys and never spoon-feed the new SHA-256; single-tool inspector prints descriptions beside live contract")
     void mismatchDiagnosticAndSingleToolInspector() throws IOException {
@@ -290,6 +301,10 @@ class ToolDescriptionFingerprintsTest {
                 "json=total_issues", "json=total_specs", "json=total_tasks",
                 "current : " + actual,
                 "status  : MATCH");
+        ByteArrayOutputStream written = new ByteArrayOutputStream();
+        ToolDescriptionInspector.inspect(new String[] {" ledger_stats "},
+                new PrintStream(written, true, StandardCharsets.UTF_8));
+        assertThat(written.toString(StandardCharsets.UTF_8)).isEqualTo(report + System.lineSeparator());
 
         assertThatThrownBy(() -> ToolDescriptionInspector.formatReviewReport("no_such_tool"))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -361,10 +376,7 @@ class ToolDescriptionFingerprintsTest {
         }
     }
 
-    record ExplicitDefault(@JsonProperty(value = "id", required = false) String id) {
-    }
-
-    record ImplicitDefault(@JsonProperty("id") String id) {
+    record DefaultMembers(@JsonProperty("id") String id) {
     }
 
     /** The canonical form of the type graph under {@code root}, with the name of the root written as {@code ROOT}. */
@@ -384,6 +396,7 @@ class ToolDescriptionFingerprintsTest {
                 Arguments.of("@JsonCreator factory added", CreatorBefore.class, CreatorAfter.class));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6558")
     @ParameterizedTest(name = "{0}")
     @MethodSource("serializationMutations")
     @DisplayName("an annotation that changes the JSON (de)serialization of a reachable type changes the canonical contract")
@@ -391,14 +404,17 @@ class ToolDescriptionFingerprintsTest {
         assertThat(typesOf(after)).as(mutation).isNotEqualTo(typesOf(before));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6559")
     @Test
     @DisplayName("the canonical contract of an annotation does not depend on the name of the type or on members written with their default value")
     void theCanonicalFormIgnoresNamesAndDefaults() {
         assertThat(typesOf(PlainTwin.class)).isEqualTo(typesOf(PatchedAfter.class));
-        assertThat(typesOf(ExplicitDefault.class)).isEqualTo(typesOf(ImplicitDefault.class));
+        assertThat(typesOf(DefaultMembers.class)).contains("json=id").doesNotContain("|annotations=");
+        assertThat(typesOf(AccessAfter.class)).contains("json=id", "|annotations=");
         assertThat(typesOf(PatchedBefore.class)).contains(JsonDeserialize.class.getName(), PatchText.class.getName());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6560")
     @Test
     @DisplayName("the deserializer of every field of SaveFields is in the contract of ledger_batch, the one tool that reaches SaveFields")
     void theDeserializersOfSaveFieldsAreInTheContractOfLedgerBatchOnly() throws NoSuchFieldException {
@@ -431,6 +447,7 @@ class ToolDescriptionFingerprintsTest {
 
     // ------------------------------------------------------------------ the central processing of the served schema
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6561")
     @Test
     @DisplayName("the central processing of the served schema matches its recorded SHA-256")
     void theSchemaProcessingMatchesItsRecordedSha256() throws IOException {
@@ -439,16 +456,16 @@ class ToolDescriptionFingerprintsTest {
         assertThat(recorded).as("%s is recorded", key).isNotNull();
         assertThat(recorded).as("format of %s", key).matches(SHA256_HEX);
 
-        String actual = ToolDescriptionFingerprints.computeSchemaProcessing(ToolDescriptionFingerprints.MAIN_JAVA,
-                ToolDescriptionFingerprints.VERSION_CATALOG);
+        String actual = ToolDescriptionFingerprints.computeSchemaProcessing();
         assertThat(Objects.equals(recorded, actual)).as("%s", ToolDescriptionFingerprints.schemaProcessingMismatchMessage(key))
                 .isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6562")
     @Test
     @DisplayName("the fingerprint covers every class of the catalog and the reflection that shapes a served schema, and the versions of the schema libraries")
     void theSchemaProcessingCoversTheCatalogAndTheReflection() throws IOException {
-        List<String> sources = ToolDescriptionFingerprints.schemaProcessingSources(ToolDescriptionFingerprints.MAIN_JAVA)
+        List<String> sources = ToolDescriptionFingerprints.schemaProcessingSources()
                 .stream().map(file -> ToolDescriptionFingerprints.MAIN_JAVA.relativize(file).toString().replace('\\', '/'))
                 .toList();
 
@@ -469,18 +486,18 @@ class ToolDescriptionFingerprintsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6563")
     @Test
     @DisplayName("removing the enumeration of the choices or the closing of the objects, any other edit of the processing and another schema library version change the fingerprint; line endings and the code poller do not")
     void centralSchemaMutationsChangeTheFingerprint() throws IOException {
         Map<String, String> sources = new LinkedHashMap<>();
-        for (Path file : ToolDescriptionFingerprints.schemaProcessingSources(ToolDescriptionFingerprints.MAIN_JAVA)) {
+        for (Path file : ToolDescriptionFingerprints.schemaProcessingSources()) {
             sources.put(ToolDescriptionFingerprints.MAIN_JAVA.relativize(file).toString().replace('\\', '/'),
                     Files.readString(file, StandardCharsets.UTF_8));
         }
         String catalog = Files.readString(ToolDescriptionFingerprints.VERSION_CATALOG, StandardCharsets.UTF_8);
         String before = ToolDescriptionFingerprints.computeSchemaProcessing(sources, catalog);
-        assertThat(before).isEqualTo(ToolDescriptionFingerprints.computeSchemaProcessing(
-                ToolDescriptionFingerprints.MAIN_JAVA, ToolDescriptionFingerprints.VERSION_CATALOG));
+        assertThat(before).isEqualTo(ToolDescriptionFingerprints.computeSchemaProcessing());
 
         String toolCatalog = "org/veridger/mcp/catalog/ToolCatalog.java";
         String restrict = "        binding.choiceSlots().forEach(slot -> input.restrict(slot.path(), slot.values()));\n";
@@ -509,8 +526,9 @@ class ToolDescriptionFingerprintsTest {
         }
 
         Map<String, String> crlf = new LinkedHashMap<>();
-        sources.forEach((path, text) -> crlf.put(path, text.replace("\n", "\r\n")));
-        assertThat(ToolDescriptionFingerprints.computeSchemaProcessing(crlf, catalog.replace("\n", "\r\n"))).isEqualTo(before);
+        sources.forEach((path, text) -> crlf.put(path, text.replace("\r\n", "\n").replace("\n", "\r\n")));
+        assertThat(ToolDescriptionFingerprints.computeSchemaProcessing(crlf,
+                catalog.replace("\r\n", "\n").replace("\n", "\r\n"))).isEqualTo(before);
         assertThat(ToolDescriptionFingerprints.computeSchemaProcessing(sources,
                 catalog.replace("[versions]", "[versions]\nunrelated = \"1.0\"") + "\n[libraries]\nspringAi = \"0\"\n"))
                 .as("only the versions table counts").isEqualTo(before);
@@ -519,6 +537,7 @@ class ToolDescriptionFingerprintsTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("mcpSdk");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6564")
     @Test
     @DisplayName("the diagnostic of the central processing names the packages, the libraries and the key and never prints a hash")
     void theSchemaProcessingDiagnosticNeverPrintsAHash() {

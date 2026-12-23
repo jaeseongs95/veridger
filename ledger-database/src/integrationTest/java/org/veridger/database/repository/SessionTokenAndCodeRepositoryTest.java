@@ -8,13 +8,17 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,13 +29,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ParameterizedPreparedStatementSetter;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.ReceiptCompletionRepository.FinishedReceipt;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerTestContext;
-import org.veridger.database.support.ReportingDataSource;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.CommonCode;
@@ -53,10 +58,12 @@ import org.veridger.testing.database.TestSchema;
  * Database and boundary tests for {@link SessionTokenStateRepository}, {@link CommonCodeRepository},
  * {@link SchemaHistoryRepository}, and {@link ReceiptCompletionRepository}.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class SessionTokenAndCodeRepositoryTest {
 
     private static final Instant T0 = LedgerTestContext.START;
+    private static final Pattern SCHEMA_NAME = Pattern.compile("[a-z][a-z0-9_]{0,29}");
 
     private LedgerTestContext ctx;
 
@@ -65,6 +72,7 @@ class SessionTokenAndCodeRepositoryTest {
         ctx = context;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0201")
     @Test
     @DisplayName("session token state repository queries live tokens, touches last used, and revokes once")
     void sessionTokenLifecycleQueriesTouchAndRevoke() {
@@ -137,10 +145,7 @@ class SessionTokenAndCodeRepositoryTest {
         assertThat(idxA).isLessThan(idxB);
 
         Instant usedAt = T0.plusSeconds(90);
-        ctx.tx(() -> {
-            state.touchLastUsed(idFuture, usedAt);
-            return null;
-        });
+        ctx.txVoid(() -> state.touchLastUsed(idFuture, usedAt));
         assertThat(state.findLiveByHash(hashFuture, checkAt).orElseThrow().lastUsedAt()).isEqualTo(usedAt);
 
         Instant revokedAt = T0.plusSeconds(120);
@@ -155,10 +160,7 @@ class SessionTokenAndCodeRepositoryTest {
         assertThat(state.findAllUnrevoked()).extracting(SessionToken::id).doesNotContain(idFuture);
 
         // Touching a revoked token must not overwrite last_used_at
-        ctx.tx(() -> {
-            state.touchLastUsed(idFuture, revokedAt.plusSeconds(30));
-            return null;
-        });
+        ctx.txVoid(() -> state.touchLastUsed(idFuture, revokedAt.plusSeconds(30)));
         SessionToken storedRevoked = tokens.findById(idFuture).orElseThrow();
         assertThat(storedRevoked.revokedAt()).isEqualTo(revokedAt);
         assertThat(storedRevoked.lastUsedAt()).isEqualTo(usedAt);
@@ -173,6 +175,7 @@ class SessionTokenAndCodeRepositoryTest {
         return -1;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0202")
     @Test
     @DisplayName("common code repository supports transactional reads, versioned updates, direction holds, and cache fallbacks")
     void commonCodeRepositoryHandlesTransactionsOptimisticLockingAndCacheFallbacks() {
@@ -184,14 +187,13 @@ class SessionTokenAndCodeRepositoryTest {
                 "설명", "Desc", 500, CodeState.ACTIVE, CodeDirection.GIVEN, AuthorId.of("user:owner"));
 
         try {
-            ctx.tx(() -> {
+            ctx.txVoid(() -> {
                 codes.insert(initial);
                 revisions.bump();
                 // Read-write transaction bypasses cache on both catalog() and find()
                 assertThat(codes.find(CodeGroup.RELATION_KIND, codeValue)).contains(initial);
                 assertThat(codes.find(CodeGroup.RELATION_KIND, CodeValue.of("no_such_code_xyz"))).isEmpty();
                 assertThat(codes.catalog(CodeGroup.RELATION_KIND).entries()).contains(initial);
-                return null;
             });
 
             // Non-transactional cache miss -> loadAll -> cache hit -> find()
@@ -225,11 +227,10 @@ class SessionTokenAndCodeRepositoryTest {
             })).isTrue();
             assertThat(codes.find(CodeGroup.RELATION_KIND, codeValue)).contains(updated);
         } finally {
-            ctx.tx(() -> {
+            ctx.txVoid(() -> {
                 jdbc.sql("DELETE FROM common_code WHERE code_group = 'RELATION_KIND' AND code = :c")
                         .param("c", codeValue.value()).update();
                 revisions.bump();
-                return null;
             });
         }
 
@@ -272,11 +273,12 @@ class SessionTokenAndCodeRepositoryTest {
         assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).isEmpty();
         // Subsequent stable read (2 -> 2) caches snapshot
         assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).isEmpty();
-        // Lower revision seen afterwards (1 -> 1) does not regress cache via accumulateAndGet
+        // Lower revision seen after that (1 -> 1) does not regress cache via accumulateAndGet
         when(revQuery.optional()).thenReturn(Optional.of(1L)).thenReturn(Optional.of(1L));
         assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0200")
     @Test
     @DisplayName("schema history repository folds identifiers, escapes patterns, validates schema names, and guards succeed")
     void schemaHistoryRepositoryCoversMetadataHelpersValidationAndSucceedFailure(Databases databases)
@@ -323,15 +325,10 @@ class SessionTokenAndCodeRepositoryTest {
 
         assertThatThrownBy(() -> repo.schemaExists("BadName"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> repo.createSchemaIfMissing("1_bad"))
-                .isInstanceOf(IllegalArgumentException.class);
 
         String reserved = databases.reserveSchemaName();
         assertThat(repo.schemaExists(reserved)).isFalse();
-        repo.createSchemaIfMissing(reserved);
-        assertThat(repo.schemaExists(reserved)).isTrue();
-        // Second call when schema already exists is a clean no-op
-        repo.createSchemaIfMissing(reserved);
+        createSchema(freshSchema.dataSource(), reserved);
         assertThat(repo.schemaExists(reserved)).isTrue();
 
         repo.createTable();
@@ -351,8 +348,8 @@ class SessionTokenAndCodeRepositoryTest {
 
     @NullMarked
     @Test
-    @DisplayName("receipt completion finishAll handles empty, single, fallback dialects, and short or partial batch counts")
-    void receiptCompletionFinishAllCoversAllFallbackAndBatchErrorPaths() throws SQLException {
+    @DisplayName("receipt completion finishAll handles empty, single, a missing receipt, and short or partial batch counts")
+    void receiptCompletionFinishAllCoversBatchErrorPaths() {
         ReceiptRepository receipts = ctx.bean(ReceiptRepository.class);
         ReceiptCompletionRepository completion = ctx.bean(ReceiptCompletionRepository.class);
         JdbcClient jdbc = ctx.bean(JdbcClient.class);
@@ -366,37 +363,27 @@ class SessionTokenAndCodeRepositoryTest {
         OperationKey k3 = new OperationKey("rcpt-3-" + UUID.randomUUID());
         OperationKey k4 = new OperationKey("rcpt-4-" + UUID.randomUUID());
         OperationKey kMissing = new OperationKey("rcpt-missing-" + UUID.randomUUID());
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             for (OperationKey key : List.of(k1, k2, k3, k4)) {
                 receipts.insert(Receipt.reserve(key, ReceiptOperation.SAVE, hash, author, Channel.AUTHOR, T0));
             }
-            return null;
         });
 
-        // Single-item path succeeds then fails when already finished
+        // one receipt succeeds, then fails when already finished
         FinishedReceipt r1 = new FinishedReceipt(author, k1, JsonDocument.EMPTY_OBJECT);
-        assertThat(ctx.tx(() -> completion.finishAll(List.of(r1)))).isNull();
-        assertThat(ctx.tx(() -> completion.finishAll(List.of(r1)))).isEqualTo(k1);
+        assertThat(ctx.tx(() -> Optional.ofNullable(completion.finishAll(List.of(r1))))).isEmpty();
+        assertThat(ctx.tx(() -> Optional.ofNullable(completion.finishAll(List.of(r1))))).contains(k1);
 
-        // batchJdbc == null fallback path: finishes k2 and reports kMissing on failure
-        ReceiptCompletionRepository noBatchRepo = new ReceiptCompletionRepository(jdbc, null,
-                ctx.bean(SqlBuilder.class));
+        // a batch whose second receipt does not exist reports that key
         FinishedReceipt r2 = new FinishedReceipt(author, k2, JsonDocument.EMPTY_OBJECT);
         FinishedReceipt rMissing = new FinishedReceipt(author, kMissing, JsonDocument.EMPTY_OBJECT);
-        assertThat(ctx.tx(() -> noBatchRepo.finishAll(List.of(r2, rMissing)))).isEqualTo(kMissing);
+        assertThat(ctx.tx(() -> Optional.ofNullable(completion.finishAll(List.of(r2, rMissing))))).contains(kMissing);
 
-        // sqlBuilder == null fallback path
-        ReceiptCompletionRepository noSqlBuilderRepo = new ReceiptCompletionRepository(jdbc,
-                ctx.bean(JdbcTemplate.class), null);
+        // a batch of two open receipts finishes both
         FinishedReceipt r3 = new FinishedReceipt(author, k3, JsonDocument.EMPTY_OBJECT);
         FinishedReceipt r4 = new FinishedReceipt(author, k4, JsonDocument.EMPTY_OBJECT);
-        assertThat(ctx.tx(() -> noSqlBuilderRepo.finishAll(List.of(r3, r4)))).isNull();
-
-        // Dialect without exact batch update counts (Oracle) uses individual fallback
-        DataSource oracleDs = ReportingDataSource.of("Oracle").source();
-        ReceiptCompletionRepository oracleRepo = new ReceiptCompletionRepository(jdbc,
-                ctx.bean(JdbcTemplate.class), new SqlBuilder(oracleDs));
-        assertThat(ctx.tx(() -> oracleRepo.finishAll(List.of(r3, r4)))).isEqualTo(k3);
+        assertThat(ctx.tx(() -> Optional.ofNullable(completion.finishAll(List.of(r3, r4))))).isEmpty();
+        assertThat(ctx.tx(() -> Optional.ofNullable(completion.finishAll(List.of(r3, r4))))).contains(k3);
 
         // Batch driver returning mismatched length fails closed with first key
         JdbcTemplate shortLengthBatch = new JdbcTemplate() {
@@ -406,8 +393,7 @@ class SessionTokenAndCodeRepositoryTest {
                 return new int[][] {{1}};
             }
         };
-        ReceiptCompletionRepository shortBatchRepo = new ReceiptCompletionRepository(jdbc, shortLengthBatch,
-                ctx.bean(SqlBuilder.class));
+        ReceiptCompletionRepository shortBatchRepo = new ReceiptCompletionRepository(jdbc, shortLengthBatch);
         assertThat(shortBatchRepo.finishAll(List.of(r3, r4))).isEqualTo(k3);
 
         // Batch driver returning [1, 0] reports second key
@@ -418,9 +404,44 @@ class SessionTokenAndCodeRepositoryTest {
                 return new int[][] {{1, 0}};
             }
         };
-        ReceiptCompletionRepository partialFailRepo = new ReceiptCompletionRepository(jdbc, secondFailedBatch,
-                ctx.bean(SqlBuilder.class));
+        ReceiptCompletionRepository partialFailRepo = new ReceiptCompletionRepository(jdbc, secondFailedBatch);
         assertThat(partialFailRepo.finishAll(List.of(r3, r4))).isEqualTo(k4);
+    }
+
+    private static void createSchema(DataSource dataSource, String schemaName) throws SQLException {
+        if (!SCHEMA_NAME.matcher(schemaName).matches()) {
+            throw new IllegalArgumentException("not a plain schema name: " + schemaName);
+        }
+        try (Connection connection = dataSource.getConnection()) {
+            boolean previousAutoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            try {
+                try (PreparedStatement setSchema = connection.prepareStatement(
+                        "SELECT set_config('ledger.schema', ?, true)")) {
+                    setSchema.setString(1, schemaName);
+                    setSchema.execute();
+                }
+                try (Statement create = connection.createStatement()) {
+                    create.execute("""
+                            DO $$
+                            BEGIN
+                              EXECUTE format('CREATE SCHEMA %I', current_setting('ledger.schema'));
+                            END
+                            $$
+                            """);
+                }
+                connection.commit();
+            } catch (SQLException failure) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                }
+                throw failure;
+            } finally {
+                connection.setAutoCommit(previousAutoCommit);
+            }
+        }
     }
 
     private static <T> JdbcClient.MappedQuerySpec<T> mockMappedQuerySpec() {

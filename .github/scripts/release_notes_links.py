@@ -46,6 +46,9 @@ TITLE = re.compile(r"# \S+ \d+\.\d+\.\d+ \((?P<date>\d{4}-\d{2}-\d{2})\)")
 class LinkError(ValueError):
     """A link of the note cannot be fixed to the tag: it points out of the repository."""
 
+    def __init__(self, message: str):
+        super().__init__(message)
+
 
 def absolute_link(target: str, folder: str, tag: str, repository: str) -> str:
     """The link to the same file at the tag, or the target itself when it is not a path of the repository.

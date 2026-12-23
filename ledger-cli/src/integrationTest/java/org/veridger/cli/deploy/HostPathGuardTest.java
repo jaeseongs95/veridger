@@ -12,6 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.support.CliExtension;
@@ -29,6 +31,7 @@ import org.veridger.cli.support.RecordingOutput;
  * of the two. Only {@code --check} and commands that cannot change anything are run without a root: a platform that is the
  * platform of the host would otherwise change the real folders of the host.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class HostPathGuardTest {
 
@@ -59,9 +62,10 @@ class HostPathGuardTest {
         assertThat(outcome.refusal().orElseThrow().arguments()).containsExactly(DeployOptions.PLATFORM);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9169")
     @Test
     @DisplayName("CLI-PRN-03 render-deploy --check without a root refuses the platform whose paths are not paths of this host (naming platform, no value) and accepts the platform of the host; with a root both are accepted; nothing is written")
-    void renderDeployCheck(Cli cli) throws Exception {
+    void renderDeployCheck(Cli cli) {
         String[][] platforms = { LINUX, WINDOWS };
         DeployLayout[] layouts = { DeployLayout.linux(DeployTestBeans.defaults().instanceName()),
                 DeployLayout.windows(DeployTestBeans.defaults().instanceName(), "C:/ProgramData/veridger") };
@@ -83,6 +87,7 @@ class HostPathGuardTest {
         assertThat(Files.exists(tmp.resolve("root"))).as("--check writes nothing").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9170")
     @Test
     @DisplayName("CLI-PRN-03 prepare-host without a root refuses the platform that is not the platform of the host before it reads or changes anything (the jars do not exist, so nothing could be written either)")
     void prepareHost(Cli cli) {

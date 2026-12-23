@@ -29,8 +29,11 @@ import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.RequiresPosixPermissions;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** INS-020 (and INS-032 for the files of Windows): {@code render-deploy} writes the files below a root, with no root and no Linux. */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
 class RenderDeployCommandTest {
 
@@ -48,9 +51,7 @@ class RenderDeployCommandTest {
         List<String> args = new ArrayList<>(List.of("render-deploy"));
         args.addAll(List.of(options));
         args.addAll(List.of(more));
-        if (root != null) {
-            args.add("--root=" + root);
-        }
+        args.add("--root=" + root);
         return cli.run(tmp.resolve("secrets"), null, output, args.toArray(String[]::new));
     }
 
@@ -60,6 +61,7 @@ class RenderDeployCommandTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9190")
     @Test
     @DisplayName("INS-020 a Linux server: the files are written below the root with the content the renderer gives, and the output lists them")
     void ins020_writesTheLinuxFiles(Cli cli) throws IOException {
@@ -85,6 +87,7 @@ class RenderDeployCommandTest {
         assertThat(Files.exists(tmp.resolve("secrets"))).as("no secret directory is made").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9191")
     @Test
     @RequiresPosixPermissions
     @DisplayName("INS-020 the files are readable by all (0644): the service user has to read them, and they hold no secret")
@@ -98,6 +101,7 @@ class RenderDeployCommandTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9192")
     @Test
     @DisplayName("INS-020 a second run replaces the files with the same bytes and leaves no temporary file")
     void ins020_aRerunIsIdentical(Cli cli) throws IOException {
@@ -115,6 +119,7 @@ class RenderDeployCommandTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9193")
     @Test
     @DisplayName("INS-032 a personal PC or a Windows server: the WinSW configurations and the settings are written below the root, a drive letter becomes a directory")
     void ins032_writesTheWindowsFiles(Cli cli) throws IOException {
@@ -129,6 +134,7 @@ class RenderDeployCommandTest {
         assertThat(Files.readString(home.resolve("lib").resolve("veridger.xml"))).contains("<id>veridger</id>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9194")
     @Test
     @DisplayName("INS-040 --name writes the files of that instance: the units and the settings carry the name and no file or path names the default instance")
     void ins040_aNamedInstanceIsWrittenUnderItsName(Cli cli) throws IOException {
@@ -145,6 +151,7 @@ class RenderDeployCommandTest {
                 "C/ProgramData/acme-test/lib/acme-test.xml");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9195")
     @Test
     @DisplayName("INS-040 --check validates every option and writes nothing: exit 0 for good values, the same refusal as a run for a bad one, and no value for a flag")
     void ins040_checkWritesNothing(Cli cli) {
@@ -164,6 +171,7 @@ class RenderDeployCommandTest {
 
     private static final String FOREIGN_UNIT = "[Unit]\nDescription=veridger (hand-written)\n[Service]\nEnvironmentFile=/etc/pg-ledger-mcp/env\n";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9196")
     @Test
     @DisplayName("INS-042 a file of that name that this command did not render (a hand-written unit) is kept as <file>.backup before it is replaced, once, and the output says so")
     void ins042_aForeignFileIsKept(Cli cli) throws IOException {
@@ -185,6 +193,7 @@ class RenderDeployCommandTest {
                 .hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9197")
     @Test
     @DisplayName("INS-042 a file that this command rendered is replaced without a backup, also on every later run, and the backup of the first run stays as it was")
     void ins042_ourOwnFileIsNotKept(Cli cli) throws IOException {
@@ -208,24 +217,35 @@ class RenderDeployCommandTest {
         assertThat(files(windows).stream().filter(p -> p.getFileName().toString().endsWith(".backup"))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9198")
     @Test
     @DisplayName("INS-042 a foreign file and a backup of that name both there: DEPLOY_WRITE_FAILED (exit 1), nothing of either is overwritten")
     void ins042_aBackupIsNeverOverwritten(Cli cli) throws IOException {
-        Path root = tmp.resolve("root");
-        Path unit = root.resolve("etc/systemd/system/veridger.service");
+        runAgainstAnotherBackup(cli);
+    }
+
+    /** What a run left that was refused because of a foreign unit beside a backup of other bytes. */
+    private record RefusedRun(Outcome result, Path unit, Path backup) {
+    }
+
+    /** Runs the command on a foreign unit beside a backup of other bytes: it is refused and changes neither file. */
+    private RefusedRun runAgainstAnotherBackup(Cli cli) throws IOException {
+        Path unit = tmp.resolve("root").resolve("etc/systemd/system/veridger.service");
         Files.createDirectories(unit.getParent());
         Files.writeString(unit, FOREIGN_UNIT + "# second\n", StandardCharsets.UTF_8);
         Path backup = unit.resolveSibling("veridger.service.backup");
         Files.writeString(backup, FOREIGN_UNIT, StandardCharsets.UTF_8);
 
-        Outcome result = run(cli, new RecordingOutput(), root, LINUX);
+        Outcome result = run(cli, new RecordingOutput(), tmp.resolve("root"), LINUX);
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(result.code()).contains(ErrorCode.DEPLOY_WRITE_FAILED);
         assertThat(Files.readString(unit, StandardCharsets.UTF_8)).isEqualTo(FOREIGN_UNIT + "# second\n");
         assertThat(Files.readString(backup, StandardCharsets.UTF_8)).isEqualTo(FOREIGN_UNIT);
+        return new RefusedRun(result, unit, backup);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9199")
     @Test
     @DisplayName("a foreign file and a backup of the same bytes (a rollback copied the backup back): the run goes on, the backup is as it was, the file is the rendered one and the output names the backup")
     void reh2Ins03_aBackupOfTheSameBytesIsKept(Cli cli) throws IOException {
@@ -249,24 +269,15 @@ class RenderDeployCommandTest {
         assertThat(output.info()).contains("already holds the same bytes").doesNotContain("Kept the previous file");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9200")
     @Test
     @DisplayName("a foreign file and a backup of other bytes: DEPLOY_WRITE_FAILED (exit 1, the code is unchanged) naming both files; nothing of either is changed")
     void reh2Ins04_aBackupOfOtherBytesNamesBothFiles(Cli cli) throws IOException {
-        Path root = tmp.resolve("root");
-        Path unit = root.resolve("etc/systemd/system/veridger.service");
-        Files.createDirectories(unit.getParent());
-        Files.writeString(unit, FOREIGN_UNIT + "# second\n", StandardCharsets.UTF_8);
-        Path backup = unit.resolveSibling("veridger.service.backup");
-        Files.writeString(backup, FOREIGN_UNIT, StandardCharsets.UTF_8);
+        RefusedRun refused = runAgainstAnotherBackup(cli);
 
-        Outcome result = run(cli, new RecordingOutput(), root, LINUX);
-
-        assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
-        assertThat(result.code()).contains(ErrorCode.DEPLOY_WRITE_FAILED);
-        assertThat(result.refusal().orElseThrow().arguments().getFirst()).contains(unit.toString()).contains(backup.toString());
-        assertThat(String.join(" ", result.refusal().orElseThrow().arguments())).doesNotContain("FileAlreadyExistsException");
-        assertThat(Files.readString(unit, StandardCharsets.UTF_8)).isEqualTo(FOREIGN_UNIT + "# second\n");
-        assertThat(Files.readString(backup, StandardCharsets.UTF_8)).isEqualTo(FOREIGN_UNIT);
+        List<String> arguments = refused.result().refusal().orElseThrow().arguments();
+        assertThat(arguments.getFirst()).contains(refused.unit().toString()).contains(refused.backup().toString());
+        assertThat(String.join(" ", arguments)).doesNotContain("FileAlreadyExistsException");
     }
 
     private static final String JAVA = "--java=/usr/bin/java";
@@ -282,7 +293,7 @@ class RenderDeployCommandTest {
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--mcp-port=80" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--force" }, ErrorCode.UNKNOWN_OPTION, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--schema" }, ErrorCode.MISSING_OPTION_VALUE, ExitStatus.USAGE),
-                // PCS-002: the options of the site and of the certificate do not exist any more
+                // PCS-002: the options of the site and of the certificate no longer exist
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--tls-key=/etc/ssl/k.pem" }, ErrorCode.UNKNOWN_OPTION, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--nginx-conf=/etc/nginx/x.conf" }, ErrorCode.UNKNOWN_OPTION, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--tls-acme" }, ErrorCode.UNKNOWN_OPTION, ExitStatus.USAGE),
@@ -290,11 +301,11 @@ class RenderDeployCommandTest {
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--mcp-host=a.example.org,b.example.org" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9201")
     @ParameterizedTest
     @MethodSource("refusals")
     @DisplayName("INS-020 a refused command line writes nothing and prints no value")
-    void ins020_aRefusalWritesNothing(String[] options, ErrorCode code, ExitStatus status, Cli cli, CapturedOutput captured)
-            throws IOException {
+    void ins020_aRefusalWritesNothing(String[] options, ErrorCode code, ExitStatus status, Cli cli, CapturedOutput captured) {
         Path root = tmp.resolve("root");
 
         Outcome result = run(cli, new RecordingOutput(), root, options);
@@ -305,6 +316,7 @@ class RenderDeployCommandTest {
         assertThat(captured.getAll()).doesNotContain("password=x");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9202")
     @Test
     @DisplayName("INS-020 a missing required option or a surplus operand is a usage error and writes nothing")
     void ins020_usageErrors(Cli cli) {

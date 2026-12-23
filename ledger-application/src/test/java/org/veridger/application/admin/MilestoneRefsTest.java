@@ -10,6 +10,8 @@ import static org.mockito.Mockito.when;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -18,8 +20,10 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.MilestoneStatus;
 
 /** The milestone a write names by its id, by its current name or by both. */
+@VeridgerKind("UNIT")
 class MilestoneRefsTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0990")
     @Test
     @DisplayName("MSO-23: a milestone is found by its id or by its name (blank values name none); neither is REQUIRED on milestone; an unknown id or name is NOT_FOUND naming it; an id with another name is MUST_MATCH on milestone_id with the current name, with its current name it is found")
     void aMilestoneIsNamedByIdOrName() {

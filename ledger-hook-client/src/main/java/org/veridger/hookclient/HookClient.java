@@ -3,11 +3,10 @@
 package org.veridger.hookclient;
 
 import java.io.IOException;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Carries a hook call to the resident program: finds the program that runs for the key folder, starts it if there is none
- * (or replaces it if it is of another build), asks it, and gives its answer back. There is one retry in the whole call and it
+ * (or replaces it if it is of another build), asks it, and gives its answer back. There is one retry in the whole call, and it
  * is not blind: it happens only when the program did not take the call (it was ending, or another program replaced it between
  * the look at the address file and the request), and then the address file is looked at again, a program is started if needed,
  * and the call is made once more. A failure after the program took the call is never asked again.
@@ -50,12 +49,7 @@ public final class HookClient {
 
     HookClient(ResidentJar jar, ResidentFinder finder, ResidentClient client, ResidentLauncher launcher,
             ResidentProcess processes) {
-        this(jar, finder, client, launcher, processes, CALL_BUDGET_MILLIS);
-    }
-
-    HookClient(ResidentJar jar, ResidentFinder finder, ResidentClient client, ResidentLauncher launcher,
-            ResidentProcess processes, long callBudgetMillis) {
-        this(jar, finder, client, launcher, processes, callBudgetMillis, Ticker.SYSTEM);
+        this(jar, finder, client, launcher, processes, CALL_BUDGET_MILLIS, Ticker.SYSTEM);
     }
 
     /** @param ticker the clock of the budget of a host call (the launcher has its own for the waits of a start) */
@@ -122,8 +116,8 @@ public final class HookClient {
      * Makes sure the resident program of this build runs for this key folder and waits until it is ready: nothing to do when it
      * runs already (the same build), the replacement flow of {@link ResidentLauncher} when one of another build runs, a start when
      * there is none. The installation, the update and the login services call it, so that the program is up before the first hook
-     * call; a call that finds no program starts one itself, as the recovery after a restart of the PC. It waits for the start up to
-     * {@link #START_COMMAND_DEADLINE_MILLIS}, not the deadline of a host call: a host call that comes meanwhile does not wait
+     * call; a call that finds no program starts one itself, as the recovery after a restart of the PC. The wait for the start ends
+     * after {@link #START_COMMAND_DEADLINE_MILLIS}, not the deadline of a host call: a host call that comes meanwhile does not wait
      * for it longer than its own deadline ({@link ResidentLauncher}: it does not take the startup lock that this start holds).
      */
     public void start() throws ResidentException, IOException {

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
@@ -26,12 +27,13 @@ import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 
 /** The architecture decision records. */
+@VeridgerKind("UNIT")
 class AdrTest {
 
     private static final Instant T0 = Instant.parse("2026-12-01T00:00:00Z");
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.AdrRulesTest.theIdHasOneForm()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2266")
     @DisplayName("ADR-37: the id is <CODE>-ADR- and 4 to 18 digits; the server pads the number to four digits; parse answers empty and of refuses with ADR_ID_FORMAT for any other text")
     void theIdHasOneForm() {
         AdrId id = AdrId.of(ProjectCode.of("PG_1"), 7);
@@ -44,7 +46,7 @@ class AdrTest {
     }
 
     @ParameterizedTest
-    @VeridgerCase(testRef = "org.veridger.domain.AdrRulesTest.aTextThatIsNoId(String)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2267")
     @ValueSource(strings = {"", "P-ADR-001", "p-ADR-0001", "P-adr-0001", "P-ADR-0001 ", "P-I-0001", "1P-ADR-0001",
         "P-ADR-1234567890123456789", "P-ADR-00a1"})
     @DisplayName("ADR-37: a text that is not an ADR id")
@@ -55,7 +57,7 @@ class AdrTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.AdrRulesTest.nullIsNoId()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2269")
     @DisplayName("ADR-37: no text at all is no id")
     void nullIsNoId() {
         assertThat(AdrId.parse(null)).isEmpty();
@@ -63,7 +65,7 @@ class AdrTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.AdrRulesTest.theStatusTable()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2270")
     @DisplayName("ADR-38: PROPOSED moves to ACCEPTED or REJECTED, ACCEPTED to SUPERSEDED or DEPRECATED, and nothing else moves; only PROPOSED is editable; the valid statuses are PROPOSED and ACCEPTED; a record is created under adr_create and changed under adr_update")
     void theStatusTable() {
         Map<AdrStatus, Set<AdrStatus>> moves = Map.of(
@@ -81,12 +83,7 @@ class AdrTest {
             assertThat(from.token()).isEqualTo(from.name());
         }
         assertThat(AdrStatus.VALID).containsExactlyInAnyOrder(AdrStatus.PROPOSED, AdrStatus.ACCEPTED);
-        assertThatThrownBy(() -> AdrStatus.VALID.remove(AdrStatus.PROPOSED))
-                .isInstanceOf(UnsupportedOperationException.class);
-        assertThatThrownBy(() -> AdrStatus.VALID.add(AdrStatus.REJECTED))
-                .isInstanceOf(UnsupportedOperationException.class);
-        assertThatThrownBy(AdrStatus.VALID::clear)
-                .isInstanceOf(UnsupportedOperationException.class);
+        assertThat(AdrStatus.VALID).isUnmodifiable();
         assertThat(AdrStatus.VALID).containsExactly(AdrStatus.PROPOSED, AdrStatus.ACCEPTED);
         // a record is created under adr_create; it and its links change under adr_update
         assertThat(HistoryEntity.ADR.createScope()).isEqualTo(Scope.ADR_CREATE);
@@ -96,7 +93,7 @@ class AdrTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.AdrRulesTest.theRecordKeepsItsDecision()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2268")
     @DisplayName("ADR-39: a decision records its time once (a later move keeps it), names the successor it is given, empty texts are no text, and a decided record refuses a change of its text with ADR_DECIDED")
     void theRecordKeepsItsDecision() {
         Adr proposed = new Adr(AdrId.of("P-ADR-0001"), ProjectId.of("p"), "t", AdrStatus.PROPOSED, "", "d", " ", null,

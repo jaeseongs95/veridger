@@ -3,7 +3,6 @@
 package org.veridger.admin.web;
 
 import java.util.List;
-import java.util.Objects;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
@@ -25,7 +24,7 @@ public final class RequestSizeFilter extends BoundedBodyFilter {
 
     public RequestSizeFilter(LedgerAdminProperties properties,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
-        super(Objects.requireNonNull(properties, "properties").maxRequestSize().toBytes(), errors);
+        super(properties.maxRequestSize().toBytes(), errors);
     }
 
     @Override

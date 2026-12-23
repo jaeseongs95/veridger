@@ -7,7 +7,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
-/** The JSON document the hook writes to the host, serialised by Jackson; absent fields are left out. */
+/** The JSON document the hook writes to the host, serialized by Jackson; absent fields are left out. */
 sealed interface HostDocument {
 
     /** {@code {}}: the host carries on unchanged. */

@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.security.LoginAttempts;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * LGN-010: the global budget of credential checks on a ticker the test moves: the checks inside the budget
@@ -26,6 +28,7 @@ import org.springframework.util.unit.DataSize;
  * negative or wraps around), a success gives its count back, and concurrent checks cannot overshoot the budget. There is no
  * client and nothing is ever refused.
  */
+@VeridgerKind("UNIT")
 class LoginAttemptsTest {
 
     private static final Duration WINDOW = Duration.ofSeconds(60);
@@ -53,6 +56,7 @@ class LoginAttemptsTest {
         return delays;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0144")
     @Test
     @DisplayName("LGN-010: three checks are inside the budget (no delay), every check beyond it gets the delay, and nothing is refused")
     void lgn010_theBudgetDelaysAndNeverRefuses() {
@@ -61,6 +65,7 @@ class LoginAttemptsTest {
         assertThat(admitted(attempts, 6)).containsExactly(Duration.ZERO, Duration.ZERO, Duration.ZERO, DELAY, DELAY, DELAY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0147")
     @Test
     @DisplayName("LGN-010: the window counts on the difference of the ticker: 59 s is still the window, 61 s starts a new one")
     void lgn010_theWindow() {
@@ -73,6 +78,7 @@ class LoginAttemptsTest {
         assertThat(admitted(attempts, 4)).containsExactly(Duration.ZERO, Duration.ZERO, Duration.ZERO, DELAY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0145")
     @Test
     @DisplayName("LGN-010: a success gives one count back, never below none")
     void lgn010_aSuccessGivesACountBack() {
@@ -90,6 +96,7 @@ class LoginAttemptsTest {
                 Duration.ZERO, Duration.ZERO, DELAY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0148")
     @Test
     @DisplayName("LGN-010: a negative ticker, a window that ends exactly at 0 and a ticker that wraps around are windows like any other")
     void lgn010_negativeAndWrappingTickers() {
@@ -106,6 +113,7 @@ class LoginAttemptsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0146")
     @Test
     @DisplayName("LGN-010: 64 checks at the same moment: exactly the budget of them are not delayed (the count and the decision are one atomic step)")
     void lgn010_concurrentChecksCannotOvershootTheBudget() throws Exception {

@@ -19,6 +19,7 @@ import java.util.stream.Stream;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import org.junit.jupiter.api.DisplayName;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -33,14 +34,17 @@ import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.util.PropertyPlaceholderHelper;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.w3c.dom.Document;
 import org.xml.sax.SAXException;
 
 /**
- * INS-015 .. INS-019, INS-030 and INS-032 (Windows): the files of the deployment are rendered from parameters as text, with
+ * INS-015 to INS-019, INS-030 and INS-032 (Windows): the files of the deployment are rendered from parameters as text, with
  * no root, no Linux, no Windows and no file access. The three targets (a personal PC, a Windows server, a Linux server) are
  * three sets of parameters.
  */
+@VeridgerKind("UNIT")
 class DeployRendererTest {
 
     private static final String MCP_UNIT = "/etc/systemd/system/veridger.service";
@@ -94,6 +98,7 @@ class DeployRendererTest {
 
     // ---- INS-015: the Linux units ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6283")
     @ParameterizedTest
     @MethodSource("units")
     @DisplayName("INS-015 each unit runs as the one service user, never root, with the hardening set and its own jar and settings file")
@@ -133,6 +138,7 @@ class DeployRendererTest {
         return (EnumerablePropertySource<?>) sources.getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6284")
     @Test
     @DisplayName("INS-016 the shared settings hold the JDBC URL and the one application account; each service file holds its port and hosts; no secret")
     void ins016_theSettings() throws IOException {
@@ -168,20 +174,25 @@ class DeployRendererTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6285")
     @Test
-    @DisplayName("INS-016 the schema keys are written only when they are given; the loopback hosts are the only ones without host names")
+    @DisplayName("INS-016 the default schema name ledger is always written; the loopback hosts are the only ones without host names")
     void ins016_optionalKeysAreAbsentWhenNotGiven() throws IOException {
         List<RenderedFile> files = render(values());
 
-        assertThat(List.of(yaml(file(files, "/etc/veridger/application.yaml")).getPropertyNames()))
-                .containsExactlyInAnyOrder("ledger.jdbc.url", "ledger.jdbc.username", "ledger.attachments.directory",
+        EnumerablePropertySource<?> shared = yaml(file(files, "/etc/veridger/application.yaml"));
+        assertThat(List.of(shared.getPropertyNames()))
+                .containsExactlyInAnyOrder("ledger.jdbc.url", "ledger.jdbc.username", "ledger.schema.name",
+                        "ledger.attachments.directory",
                         "ledger.attachments.key-directory");
+        assertThat(shared.getProperty("ledger.schema.name")).isEqualTo("ledger");
         assertThat(List.of(yaml(file(files, "/etc/veridger/mcp.yaml")).getPropertyNames())).containsExactlyInAnyOrder(
                 "server.port", "ledger.mcp.allowed-hosts[0]", "ledger.mcp.allowed-hosts[1]");
         assertThat(List.of(yaml(file(files, "/etc/veridger/admin.yaml")).getPropertyNames()))
                 .as("no public admin host: the admin web derives localhost for its passkeys").noneMatch(name -> name.contains("passkey"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6286")
     @Test
     @DisplayName("INS-016 (PSK-INS-01, changed by PCS-022) the admin host name gives the passkey relying party: the rp-id is the name and the one origin is https:// that name")
     void ins016_thePasskeyRelyingParty() throws IOException {
@@ -200,6 +211,7 @@ class DeployRendererTest {
 
     // ---- INS-017 (removed by PCS: no nginx site) ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6287")
     @Test
     @DisplayName("PCS-002 a Linux server renders the two units and the three settings files for every option: no proxy site is written, whatever the host names")
     void pcs002_noSiteIsRendered() {
@@ -212,6 +224,7 @@ class DeployRendererTest {
 
     // ---- INS-018 ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6288")
     @ParameterizedTest
     @MethodSource("targets")
     @DisplayName("INS-018 the rendering is deterministic: the same text every time, line feeds only, one trailing line feed, absolute paths")
@@ -258,6 +271,7 @@ class DeployRendererTest {
                 Arguments.of(DeployOptions.HOME, "/opt/x"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6289")
     @ParameterizedTest
     @MethodSource("unsafeValues")
     @DisplayName("INS-019 an unsafe value is refused with the name of the option and never the value")
@@ -281,6 +295,7 @@ class DeployRendererTest {
                 Arguments.of(DeployOptions.JAVA, "C:/a\nb/java.exe"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6290")
     @ParameterizedTest
     @MethodSource("unsafeWindowsValues")
     @DisplayName("INS-032 on Windows the home and the Java path are refused when they are not plain drive paths (a space is allowed only in the Java path)")
@@ -294,6 +309,7 @@ class DeployRendererTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6291")
     @Test
     @DisplayName("INS-019 (changed by PCS) neither host name is required; a missing required option is MISSING_ARGUMENT; Windows needs its home")
     void ins019_incompleteParametersAreRefused() {
@@ -319,7 +335,7 @@ class DeployRendererTest {
      * The properties that the post-processor supplies on a Linux host: the two parts of the settings directory around the
      * instance name, and the instance name of the seed (the one place it is written); the tool then reads /etc/<name>.
      */
-    private static String linuxHost(String placeholder) {
+    private static @Nullable String linuxHost(String placeholder) {
         if (HostDefaults.INSTANCE.equals(placeholder)) {
             return SeedBundle.packaged().installDefault(InstallDefaults.INSTANCE_NAME);
         }
@@ -327,6 +343,7 @@ class DeployRendererTest {
         return value == null ? null : value.toString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6292")
     @Test
     @DisplayName("INS-030 the command line tool imports for the installation the four sources the units import (without the file of a service), and nothing else")
     void ins030_theToolAndTheServicesReadTheSameSources() throws IOException {
@@ -344,7 +361,7 @@ class DeployRendererTest {
         assertThat(importIndex).isGreaterThanOrEqualTo(0);
         String unitImport = execStart.substring(importIndex + importFlag.length());
 
-        List<String> expected = List.of(unitImport.split(",")).stream().filter(source -> !source.endsWith("/mcp.yaml"))
+        List<String> expected = Stream.of(unitImport.split(",")).filter(source -> !source.endsWith("/mcp.yaml"))
                 .map(source -> source.startsWith("optional:") ? source : "optional:" + source).toList();
         assertThat(List.of(imported.split(","))).containsExactlyElementsOf(expected);
         // the placeholder carries the home: the Windows installation gives its own on the command line
@@ -352,7 +369,7 @@ class DeployRendererTest {
                 placeholder -> "ledger.secrets.home".equals(placeholder) ? HOME + "/etc" : linuxHost(placeholder));
         assertThat(windows).contains("optional:file:" + HOME + "/etc/application.yaml",
                 "optional:configtree:" + HOME + "/etc/secrets/common/", "optional:configtree:" + HOME + "/etc/secrets/mcp/")
-                .doesNotContain("secrets/admin", "secrets/tool");
+                .doesNotContain("secrets/admin");
     }
 
     // ---- INS-032: Windows ----
@@ -366,6 +383,7 @@ class DeployRendererTest {
         return document.getElementsByTagName(name).item(0).getTextContent();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6293")
     @ParameterizedTest
     @MethodSource("windowsServices")
     @DisplayName("INS-032 each WinSW configuration is well-formed XML with the id of its service, the Java of the parameters, the same arguments as the Linux unit, a restart after a failure and a log folder; it names no account")
@@ -397,6 +415,7 @@ class DeployRendererTest {
                 Arguments.of("veridger-admin", "ledger-admin-web.jar", "admin.yaml"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6294")
     @Test
     @DisplayName("INS-032 a personal PC renders the two WinSW configurations and the settings below its home, no unit, no proxy; its hosts are loopback only")
     void ins032_thePersonalPc() throws IOException {
@@ -413,6 +432,7 @@ class DeployRendererTest {
         assertThat(files).noneMatch(f -> f.content().contains("User=") || f.content().contains("nginx"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6295")
     @Test
     @DisplayName("INS-032 a Windows server adds its one host name per service to the allowed hosts; the reverse proxy in front of it is the operator's own")
     void ins032_theWindowsServer() throws IOException {
@@ -432,6 +452,7 @@ class DeployRendererTest {
         return values;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6296")
     @Test
     @DisplayName("INS-040 a Linux instance with a name of its own: the units, the user, the jars directory, the settings directory and the secret directory follow the name, and no file names the default instance")
     void ins040_aNamedLinuxInstance() throws IOException {
@@ -459,6 +480,7 @@ class DeployRendererTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6297")
     @Test
     @DisplayName("INS-040 a Windows instance with a name of its own: the WinSW ids, the file names and the paths follow the name")
     void ins040_aNamedWindowsInstance() throws Exception {
@@ -482,6 +504,7 @@ class DeployRendererTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6298")
     @Test
     @DisplayName("INS-040 the default name is veridger: giving it explicitly changes nothing, and the second service is <name>-admin")
     void ins040_theDefaultName() {
@@ -497,6 +520,7 @@ class DeployRendererTest {
                 "acme;rm", "a b");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6299")
     @ParameterizedTest
     @MethodSource("badNames")
     @DisplayName("INS-040 a name that is not lower-case letters, digits and single hyphens, starts with a letter, ends with a letter or digit, is at most 23 characters, ends with -admin, or holds a path, a space or a line end is refused with the name of the option")
@@ -513,6 +537,7 @@ class DeployRendererTest {
         return Stream.of("a", "ab", "acme-test", "acme-1", "a1", "pg-ledger-test", "x".repeat(23));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6300")
     @ParameterizedTest
     @MethodSource("goodNames")
     @DisplayName("INS-040 a plain instance name is accepted (up to 23 characters)")
@@ -520,6 +545,7 @@ class DeployRendererTest {
         assertThat(render(named(values(), name))).hasSize(5);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6301")
     @Test
     @DisplayName("INS-040 the CLI imports the sources of the instance it is told about: ledger.secrets.instance=<name> gives the settings directory of that instance and nothing of the default one")
     void ins040_theToolFollowsTheInstance() throws IOException {

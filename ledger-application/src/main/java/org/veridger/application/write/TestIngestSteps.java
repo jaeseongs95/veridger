@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
@@ -99,7 +100,7 @@ class TestIngestSteps {
 
     /** Where the transfer of the file stands, for its author (checking CI credential liveness when CI-owned). */
     @Transactional(readOnly = true)
-    public Progress progress(AuthorId owner, String ingestId, String ciCredentialId) {
+    public Progress progress(AuthorId owner, String ingestId, @Nullable String ciCredentialId) {
         return progress(owned(owner, ingestId, ciCredentialId));
     }
 
@@ -110,7 +111,8 @@ class TestIngestSteps {
     }
 
     @Transactional(readOnly = true)
-    public Progress plan(AuthorId owner, String ingestId, long sequence, int length, Sha256 sha, String ciCredentialId) {
+    public Progress plan(AuthorId owner, String ingestId, long sequence, int length, Sha256 sha,
+            @Nullable String ciCredentialId) {
         return planned(writable(owner, ingestId, ciCredentialId), sequence, length, sha);
     }
 
@@ -125,7 +127,7 @@ class TestIngestSteps {
     }
 
     public ChunkRecorded record(AuthorId owner, String ingestId, long sequence, int length, Sha256 sha,
-            TestIngestStore.Stored stored, String ciCredentialId) {
+            TestIngestStore.Stored stored, @Nullable String ciCredentialId) {
         rows.pinProject(ProjectId.of(owned(owner, ingestId, ciCredentialId).projectId()));
         TestIngestRepository.Ingest file = writable(owner, ingestId, ciCredentialId);
         Progress planned = planned(file, sequence, length, sha);
@@ -149,22 +151,24 @@ class TestIngestSteps {
             throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of(Integer.toString(received.chunks())));
         }
         if (received.bytes() + length > file.byteSize()) {
-            throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH, List.of());
+            throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH,
+                    List.of("size " + (received.bytes() + length) + ", declared " + file.byteSize()));
         }
         return progress(file, received);
     }
 
     /** The file of the author, still staged and not yet given up, whose run (when it is a file of results) still waits for it. */
-    private TestIngestRepository.Ingest writable(AuthorId owner, String ingestId, String ciCredentialId) {
+    private TestIngestRepository.Ingest writable(AuthorId owner, String ingestId, @Nullable String ciCredentialId) {
         TestIngestRepository.Ingest file = owned(owner, ingestId, ciCredentialId);
         if (file.state() != TestIngestState.STAGED) {
             throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_STATE, file.state().name());
         }
         requireNotDue(file);
-        if (file.runId() == null) {
+        String runId = file.runId();
+        if (runId == null) {
             return file;
         }
-        TestRunState run = runs.run(file.runId()).map(TestRunRepository.Run::state).orElseThrow();
+        TestRunState run = runs.run(runId).map(TestRunRepository.Run::state).orElseThrow();
         if (run != TestRunState.OPEN) {
             throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_STATE, run.name());
         }
@@ -175,7 +179,7 @@ class TestIngestSteps {
      * The file of the author; another author's file is answered as one that does not exist. The author still holds the grant
      * or live CI credential that staged it: {@code test_upload} for a file of results, {@code test_sync} for a manifest.
      */
-    private TestIngestRepository.Ingest owned(AuthorId owner, String ingestId, String ciCredentialId) {
+    private TestIngestRepository.Ingest owned(AuthorId owner, String ingestId, @Nullable String ciCredentialId) {
         TestIngestRepository.Ingest file = ingests.find(ingestId)
                 .filter(i -> Objects.equals(i.createdBy(), owner.value()))
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_ingest", ingestId)));
@@ -214,7 +218,7 @@ class TestIngestSteps {
      * is verified as every write verifies it, bound to the operation key of the call.
      */
     @Transactional(readOnly = true)
-    public Start start(String actor, String operationKey, ProjectId project, String ingestId) {
+    public Start start(@Nullable String actor, String operationKey, ProjectId project, String ingestId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
         gate.requireLive(author, new Target(project, Scope.TEST_UPLOAD));
         return loadStart(author, project, ingestId);
@@ -227,7 +231,7 @@ class TestIngestSteps {
         ciAuth.requireLive(caller.authorId(), caller.credentialId(), project.value(), caller.milestoneId(),
                 Scope.TEST_UPLOAD);
         Start found = loadStart(caller.authorId(), project, ingestId);
-        caller.requireMilestone(found.file().milestoneId());
+        caller.requireMilestone(Objects.requireNonNull(found.file().milestoneId()));
         return found;
     }
 
@@ -236,7 +240,7 @@ class TestIngestSteps {
                 .filter(i -> Objects.equals(i.projectId(), project.value())
                         && Objects.equals(i.createdBy(), author.value()) && i.runId() != null)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_ingest", ingestId)));
-        TestRunRepository.Run run = runs.run(file.runId()).orElseThrow();
+        TestRunRepository.Run run = runs.run(Objects.requireNonNull(file.runId())).orElseThrow();
         if (run.state() == TestRunState.PUBLISHED
                 || run.state() == TestRunState.SEALED && file.state() == TestIngestState.STAGED) {
             return new Start(author, file, run, true);
@@ -256,11 +260,11 @@ class TestIngestSteps {
 
     /**
      * The file of a manifest of {@code ingestId}, for the author {@code actor}, about to be read: staged with all its bytes, or
-     * read already (PARSED, read again to answer the revision it made), and not yet due for purging. The caller is verified as
-     * every write verifies it, bound to the operation key of the call.
+     * read already (PARSED, read again to sync the same cases again, which changes nothing), and not yet due for purging. The
+     * caller is verified as every write verifies it, bound to the operation key of the call.
      */
     @Transactional(readOnly = true)
-    public ManifestStart startManifest(String actor, String operationKey, ProjectId project, String ingestId) {
+    public ManifestStart startManifest(@Nullable String actor, String operationKey, ProjectId project, String ingestId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
         gate.requireLive(author, new Target(project, Scope.TEST_SYNC));
         return loadManifestStart(author, project, ingestId);
@@ -311,9 +315,9 @@ class TestIngestSteps {
      * every way a run is sent); a refused result is the problem of the file at its line.
      */
     @Transactional(readOnly = true)
-    public List<TestRunRepository.Result> resolve(TestRunRepository.Run run, List<TestRecord.ResultLine> lines) {
-        List<TestResultRows.Reported> reported = lines.stream().map(l -> new TestResultRows.Reported(l.caseId(),
-                l.testRef(), l.outcome(), l.flaky(), l.attempts(), l.durationMs(), l.message())).toList();
+    public List<TestRunRepository.CaseResult> resolve(TestRunRepository.Run run, List<TestRecord.ResultLine> lines) {
+        List<TestRunRepository.CaseResult> reported = lines.stream()
+                .map(line -> new TestRunRepository.CaseResult(line.caseId(), line.result())).toList();
         return switch (resultRows.resolve(run.projectId(), run.milestoneId(), reported)) {
             case TestResultRows.Resolved resolved -> resolved.rows();
             case TestResultRows.NotInPlan refused ->
@@ -346,7 +350,7 @@ class TestIngestSteps {
      * means another call wrote the run another way meanwhile: it is refused, and a new call gives the run up
      * ({@link #shardsFit}).
      */
-    public void writeShard(Start start, TestRunRepository.Shard planned, List<TestRunRepository.Result> shard) {
+    public void writeShard(Start start, TestRunRepository.Shard planned, List<TestRunRepository.CaseResult> shard) {
         String runId = start.run().id();
         rows.pinProject(ProjectId.of(start.run().projectId()));
         TestRunRepository.Run run = writableRun(runId);
@@ -358,8 +362,7 @@ class TestIngestSteps {
             }
             return;
         }
-        runs.insertShard(runId, planned.shardNo(), planned.payloadSha256(), planned.rowCount(), start.author().value(), now());
-        runs.insertResults(runId, shard);
+        runs.addShard(runId, planned, shard, start.author().value(), now());
     }
 
     /** Seals the run once its {@code shards} are written; a run that another call sealed with the same shards stays as it is. */
@@ -403,7 +406,7 @@ class TestIngestSteps {
         end(start, TestRunState.ABANDONED, null, ConflictCode.CONCURRENT_MODIFICATION.name());
     }
 
-    private void end(Start start, TestRunState state, Long line, String problem) {
+    private void end(Start start, TestRunState state, @Nullable Long line, @Nullable String problem) {
         rows.pinProject(ProjectId.of(start.run().projectId()));
         TestRunRepository.Run run = runs.run(start.run().id()).orElseThrow();
         if (run.state() == TestRunState.OPEN && runs.move(run, state, run.expectedShards())) {
@@ -432,8 +435,9 @@ class TestIngestSteps {
             return false;
         }
         if (file.state() == TestIngestState.STAGED) {
-            if (file.runId() != null) {
-                runs.run(file.runId()).filter(r -> r.state() == TestRunState.OPEN || r.state() == TestRunState.SEALED)
+            String runId = file.runId();
+            if (runId != null) {
+                runs.run(runId).filter(r -> r.state() == TestRunState.OPEN || r.state() == TestRunState.SEALED)
                         .ifPresent(run -> runs.move(run, TestRunState.ABANDONED, run.expectedShards()));
             }
             ingests.markFailed(id, IngestLimits.PARSER_VERSION, now, null, ABANDONED);

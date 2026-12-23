@@ -2,16 +2,20 @@
 
 package org.veridger.domain.model;
 
+import jakarta.validation.constraints.Positive;
 import java.text.Normalizer;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Scope;
+import org.veridger.domain.validation.Between;
 import org.veridger.domain.value.VisibleText;
 
 /**
@@ -24,10 +28,11 @@ import org.veridger.domain.value.VisibleText;
 public record GrantPreset(
         String id,
         String name,
-        String description,
+        @Nullable String description,
         List<Scope> scopes,
-        Integer defaultExpiryDays,
-        long version,
+        @Between(min = GrantPreset.EXPIRY_DAYS_MIN, max = GrantPreset.EXPIRY_DAYS_MAX, path = "defaultExpiryDays")
+        @Nullable Integer defaultExpiryDays,
+        @Positive long version,
         Instant createdAt,
         Instant updatedAt) {
 
@@ -49,52 +54,50 @@ public record GrantPreset(
 
     public GrantPreset {
         Objects.requireNonNull(id, "id");
-        Objects.requireNonNull(name, "name");
         Objects.requireNonNull(scopes, "scopes");
         Objects.requireNonNull(createdAt, "createdAt");
         Objects.requireNonNull(updatedAt, "updatedAt");
+        name = checkedName(name);
+        description = checkedDescription(description);
         // Canonicalize order to Scope.assignable() order and deduplicate
         Set<Scope> present = scopes.isEmpty() ? EnumSet.noneOf(Scope.class) : EnumSet.copyOf(scopes);
         scopes = Scope.assignable().stream().filter(present::contains).toList();
     }
 
+    /** The name of a preset as it is stored, under the one policy of human-entered text ({@link VisibleText#text}). */
+    public static String checkedName(@Nullable String raw) {
+        String name = VisibleText.text("name", raw, false, true, NAME_MAX);
+        if (name == null) {
+            throw ValidationException.invalid("name", ValidationReason.REQUIRED);
+        }
+        return name;
+    }
+
+    /** The description of a preset as it is stored, {@code null} when it has none. */
+    public static @Nullable String checkedDescription(@Nullable String raw) {
+        return VisibleText.text("description", raw, false, true, DESCRIPTION_MAX);
+    }
+
     /**
-     * Normalized lookup key for case-, Unicode-NFC-, and whitespace-insensitive name uniqueness.
-     * Applies Unicode NFC normalization, collapses all Unicode whitespace (including fullwidth and non-breaking spaces)
-     * to single ASCII spaces, trims edges, and lowercases with {@link Locale#ROOT}.
+     * Normalized lookup key for name uniqueness, insensitive to case, white space and Unicode compatibility forms.
+     * Applies Unicode NFKC normalization, so the forms of one letter (fullwidth and halfwidth letters and digits, ligatures) are
+     * one name; collapses all Unicode whitespace (including fullwidth and non-breaking spaces) to single ASCII spaces, trims
+     * edges, and lowercases with {@link Locale#ROOT}. Letters of different scripts that only look alike (the Latin and the Cyrillic
+     * small a) stay different names: they are different letters, and a name may be written in any script. The name it is given
+     * has passed the one policy of human-entered text ({@link VisibleText#text}), so it holds no control or format character.
      */
-    public static String normalizeNameKey(String rawName) {
+    public static String normalizeNameKey(@Nullable String rawName) {
         if (rawName == null) {
             return "";
         }
-        String nfc = Normalizer.normalize(rawName, Normalizer.Form.NFC);
-        String collapsed = VisibleText.collapseInvisibleRuns(nfc);
+        // the fillers go first: NFKC turns a Hangul filler into a letter that takes part in a syllable
+        String collapsed = VisibleText.collapseInvisibleRuns(
+                Normalizer.normalize(VisibleText.collapseInvisibleRuns(rawName), Normalizer.Form.NFKC));
         if (!VisibleText.hasVisibleGlyph(collapsed)) {
             return "";
         }
-        return collapsed.toLowerCase(Locale.ROOT);
-    }
-
-    /** Trims leading and trailing Unicode whitespace and blank fillers; returns empty if no visible glyph remains. */
-    public static String stripUnicodeWhitespace(String text) {
-        if (text == null || text.isEmpty()) {
-            return "";
-        }
-        String stripped = VisibleText.stripEdges(text);
-        return VisibleText.hasVisibleGlyph(stripped) ? stripped : "";
-    }
-
-    /**
-     * Returns the first disallowed Unicode code point in {@code text}, rejecting control ({@code Cc}), format
-     * ({@code Cf}, including zero-width and bidirectional controls), surrogate ({@code Cs}), private-use ({@code Co}),
-     * unassigned ({@code Cn}), and line/paragraph separator ({@code Zl}, {@code Zp}) characters.
-     */
-    public static OptionalInt firstDisallowedCodePoint(String text) {
-        if (text == null) {
-            return OptionalInt.empty();
-        }
-        int cp = VisibleText.firstDisallowed(text, false);
-        return cp < 0 ? OptionalInt.empty() : OptionalInt.of(cp);
+        // lower case may leave a sequence that has a composed form
+        return Normalizer.normalize(collapsed.toLowerCase(Locale.ROOT), Normalizer.Form.NFKC);
     }
 
     /** Assignable wire tokens in canonical display order. */

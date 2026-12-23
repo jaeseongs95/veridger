@@ -24,12 +24,14 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
 import org.veridger.application.support.OwnerOnly;
@@ -42,11 +44,12 @@ import org.veridger.files.FileKind;
 import org.veridger.files.ProcessAccount;
 
 /**
- * OCV-12 .. OCV-20: what the signing key store does when the file system fails it or is not private, with the faults put
+ * OCV-12 to OCV-20: what the signing key store does when the file system fails it or is not private, with the faults put
  * into the host's own file system ({@link FaultFileSystem}): each failure is an {@code OAUTH_KEY_STORAGE_*} refusal that
  * names the kind of failure or what is unsafe, never a stack trace or a half-written key, and nothing signs after it.
  * Where the host's kind of file system decides (POSIX modes or ACLs), the test states what each kind does.
  */
+@VeridgerKind("UNIT")
 class OAuthKeyStoreFaultTest {
 
     /** Whether the volume of the temporary folder of the tests has ACLs (else it has POSIX modes). */
@@ -99,6 +102,7 @@ class OAuthKeyStoreFaultTest {
         return keys;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0975")
     @Test
     @DisplayName("OCV-12: a key directory that is a symbolic link is OAUTH_KEY_STORAGE_UNSAFE before anything is made in it or behind it")
     void aLinkedKeyDirectoryIsUnsafe() throws IOException {
@@ -113,6 +117,7 @@ class OAuthKeyStoreFaultTest {
         nothingSigns(store);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0971")
     @Test
     @DisplayName("OCV-13: a key directory that cannot be created is OAUTH_KEY_STORAGE_IO_ERROR naming IOException, and no directory is left")
     void aKeyDirectoryThatCannotBeMadeIsAnIoError() {
@@ -126,6 +131,7 @@ class OAuthKeyStoreFaultTest {
         nothingSigns(store);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0980")
     @Test
     @DisplayName("OCV-14: a key directory that cannot be listed is OAUTH_KEY_STORAGE_IO_ERROR; the key in it stays as it was and no new key is made")
     void aKeyDirectoryThatCannotBeListedIsAnIoError() throws IOException {
@@ -141,6 +147,7 @@ class OAuthKeyStoreFaultTest {
         nothingSigns(store);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0977")
     @Test
     @DisplayName("OCV-15: a key file that is a symbolic link is OAUTH_KEY_STORAGE_UNSAFE and is not read")
     void aLinkedKeyFileIsUnsafe() {
@@ -154,6 +161,7 @@ class OAuthKeyStoreFaultTest {
         nothingSigns(store);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0976")
     @Test
     @DisplayName("OCV-16: a key file that cannot be read is OAUTH_KEY_STORAGE_IO_ERROR naming IOException, and no other key is made in its place")
     void anUnreadableKeyFileIsAnIoError() throws IOException {
@@ -167,28 +175,68 @@ class OAuthKeyStoreFaultTest {
         nothingSigns(store);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0973")
     @Test
-    @DisplayName("OCV-17: a new key whose file cannot be written, or cannot be moved into place, is OAUTH_KEY_STORAGE_IO_ERROR and leaves neither a temporary file nor a key file")
+    @DisplayName("OCV-17: a new key whose file cannot be made, looked at or moved into place is OAUTH_KEY_STORAGE_IO_ERROR and leaves neither a temporary file nor a key file")
     void aNewKeyThatCannotBeStoredLeavesNothing() throws IOException {
-        // owner-only like the folders the store makes, so that the fault and not the folder is what is refused
-        Path writeFails = OwnerOnly.directory(temp.resolve("write"));
-        // the first write makes the temporary file, the second writes the key into it
-        fs.failing(Operation.WRITE, second(named(".tmp")));
-        OAuthKeyStore store = new OAuthKeyStore();
-        refused(() -> store.prepareOnDisk(fs.wrap(writeFails)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
-                "IOException");
-        assertThat(filesIn(writeFails)).isEmpty();
-        nothingSigns(store);
+        List<Operation> faulted = new ArrayList<>(List.of(Operation.WRITE, Operation.READ_ATTRIBUTES));
+        if (!ACL_HOST) {
+            // on an ACL host the file is renamed by its open handle, which no file system of the JDK sees
+            faulted.add(Operation.MOVE);
+        }
+        for (Operation operation : faulted) {
+            // owner-only like the folders the store makes, so that the fault and not the folder is what is refused
+            Path keys = OwnerOnly.directory(temp.resolve(operation.name()));
+            FaultFileSystem failing = new FaultFileSystem(FileSystems.getDefault()).failing(operation, named(".tmp"));
+            OAuthKeyStore store = new OAuthKeyStore();
 
-        Path moveFails = OwnerOnly.directory(temp.resolve("move"));
-        FaultFileSystem moving = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.MOVE, named(".tmp"));
-        refused(() -> store.prepareOnDisk(moving.wrap(moveFails)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
-                "IOException");
-        assertThat(moving.calls()).hasSize(1).allMatch(call -> call.startsWith("MOVE oauth-key-"));
-        assertThat(filesIn(moveFails)).isEmpty();
-        nothingSigns(store);
+            refused(() -> store.prepareOnDisk(failing.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
+                    "IOException");
+            assertThat(failing.calls()).as("%s", operation).hasSize(1)
+                    .allMatch(call -> call.startsWith(operation + " "));
+            assertThat(filesIn(keys)).as("%s", operation).isEmpty();
+            nothingSigns(store);
+        }
     }
 
+    @Test
+    @DisplayName("a file of another account that takes the path of the new key file, before it is written or before it is moved, neither gets the key nor becomes the key file")
+    void anotherFileIsNeverTheKeyFile() throws IOException {
+        Path foreign = Files.writeString(temp.resolve("foreign"), "of another account");
+        Path written = OwnerOnly.directory(temp.resolve("written"));
+        Predicate<Path> secondOpen = second(named(".tmp"));
+        fs.failing(Operation.WRITE, path -> {
+            if (secondOpen.test(path)) {
+                standIn(path, foreign);
+            }
+            return false;
+        });
+        assertThat(new OAuthKeyStore().prepareOnDisk(fs.wrap(written))).hasSize(1);
+        assertThat(foreign).hasContent("of another account");
+
+        Path moved = OwnerOnly.directory(temp.resolve("moved"));
+        FaultFileSystem swapping = new FaultFileSystem(FileSystems.getDefault()).swapsBeforeMove("of another account");
+        OAuthKeyStore store = new OAuthKeyStore();
+        if (ACL_HOST) {
+            // the open handle keeps every other file out
+            assertThat(store.prepareOnDisk(swapping.wrap(moved))).hasSize(1);
+        } else {
+            refused(() -> store.prepareOnDisk(swapping.wrap(moved)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
+                    "FileSystemException");
+            nothingSigns(store);
+        }
+    }
+
+    private static void standIn(Path path, Path foreign) {
+        try {
+            Files.delete(path);
+            Files.createLink(path, foreign);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0974")
     @Test
     @DisplayName("OCV-18: a new key file that stays readable by another account after its access was set is OAUTH_KEY_STORAGE_UNSAFE, and the file is removed before the key is used")
     void aNewKeyFileThatStaysExposedIsRemoved() throws IOException {
@@ -203,6 +251,7 @@ class OAuthKeyStoreFaultTest {
         nothingSigns(store);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0981")
     @Test
     @DisplayName("OCV-19: an existing key directory that stays readable by another account is OAUTH_KEY_STORAGE_UNSAFE on every file system; on an ACL host a directory whose wider ACL can be replaced is tightened and accepted")
     void anExposedKeyDirectory() throws IOException {
@@ -226,6 +275,7 @@ class OAuthKeyStoreFaultTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0982")
     @Test
     @DisplayName("real directory links or NTFS junctions at the key directory or an ancestor are OAUTH_KEY_STORAGE_UNSAFE without touching the outside target")
     void realDirectoryLinkOrJunctionIsRefusedAtTargetAndAncestor() throws IOException {
@@ -254,6 +304,7 @@ class OAuthKeyStoreFaultTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0972")
     @Test
     @DisplayName("an existing key file with exposed permissions or a non-regular entry named *.ed25519 is OAUTH_KEY_STORAGE_UNSAFE and nothing signs")
     void exposedOrNonRegularExistingKeyFileIsRefused() throws IOException {
@@ -293,11 +344,13 @@ class OAuthKeyStoreFaultTest {
         org.veridger.testing.DirectoryLinks.createDirectoryLink(link, target);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0979")
     @Test
     @DisplayName("OCV-20: with ACLs, an account of the key ACL that the file system does not know is OAUTH_KEY_STORAGE_UNSAFE naming it (this process, the service) and a lookup that fails is OAUTH_KEY_STORAGE_IO_ERROR; on POSIX no account is looked up and a key is made")
-    void accountsOfTheKeyAcl() throws IOException {
+    void accountsOfTheKeyAcl() {
         String process = ProcessAccount.name().orElseThrow();
-        record Case(String directory, Function<String, IOException> lookup, InfrastructureCode code, String argument) {
+        record Case(String directory, Function<String, @Nullable IOException> lookup, InfrastructureCode code,
+                String argument) {
         }
         List<Case> cases = List.of(
                 new Case("process-unknown", name -> name.equals(process) ? new UserPrincipalNotFoundException(name)
@@ -332,6 +385,7 @@ class OAuthKeyStoreFaultTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0978")
     @Test
     @DisplayName("prepareOnDisk creates missing parent directories, ignores non-key files, and rejects non-directory or reparse targets and canonical mismatches")
     void prepareOnDiskCreatesMissingParentsAndRejectsNonDirectoryOtherAndCanonicalMismatches() throws IOException {

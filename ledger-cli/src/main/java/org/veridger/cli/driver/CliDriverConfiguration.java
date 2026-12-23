@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 
 /**
- * What {@code driver-register} needs whether or not a driver is registered: the connection settings (the JDBC URL the driver
+ * What {@code driver-register} needs, with a registered driver or without one: the connection settings (the JDBC URL the driver
  * has to accept), the loader that checks a jar, the registration file, which is the one bean of the database module
  * ({@link DriverRegistrationFile}, with the YAML mapper that the admin web uses for the same file), and the registrar that
  * checks a jar and a class. Only where the file is and which directory a jar comes from are settings of this tool.

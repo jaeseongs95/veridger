@@ -4,18 +4,22 @@ package org.veridger.domain.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.domain.Expect;
 
 /** DOM-003: a stored actor is an author or an imported name, and its session key keeps the client. */
+@VeridgerKind("UNIT")
 class ActorIdTest {
 
     @DisplayName("DOM-003: session key keeps the client")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.IdentityTest.dom003_sessionKeyKeepsTheClient()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2182")
     void dom003_sessionKeyKeepsTheClient() {
-        assertThat(new SessionKey("claude:1")).isEqualTo(new SessionKey("claude:1"));
+        assertThat(AuthorId.of("claude:1").sessionKey()).isEqualTo(new SessionKey("claude:1"));
         assertThat(new SessionKey("claude:1")).isNotEqualTo(new SessionKey("codex:1"));
         assertThat(ActorId.ofStored("someone")).isInstanceOf(ImportedActorId.class);
         assertThat(ActorId.ofStored("someone").sessionKey()).isNotEqualTo(AuthorId.of("claude:1").sessionKey());
@@ -24,7 +28,7 @@ class ActorIdTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValueKnowledgeTest.sessionKeyClient()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2139")
     @DisplayName("DOM-037 session key extracts vendor cleanly")
     void sessionKeyClient() {
         assertThat(new SessionKey("claude:1").vendor()).hasValue("claude");
@@ -33,5 +37,15 @@ class ActorIdTest {
         assertThat(new ImportedActorId("someone").sessionKey().vendor()).isEmpty();
         assertThat(new ImportedActorId(":x").sessionKey().vendor()).isEmpty();
         assertThat(new ImportedActorId("has space:x").sessionKey().vendor()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("an imported actor id needs a visible character; its other characters stay as they were stored")
+    void anImportedActorIsVisible() {
+        for (String blank : List.of("", "  ", "\u00A0", Character.toString(0x3164), Character.toString(0x2800), "\u0301")) {
+            Expect.assertInvalid(() -> new ImportedActorId(blank));
+        }
+        Expect.assertInvalid(() -> new ImportedActorId(null));
+        assertThat(new ImportedActorId("old\tname").value()).isEqualTo("old\tname");
     }
 }

@@ -219,8 +219,8 @@
   </section>
 
   <nav th:if="${activeTab == null}" class="oauth-sections" th:attr="aria-label=#{oauth.sections}">
-    <a class="oauth-section-pill" href="#oauth-clients-heading" th:text="#{oauth.sections.clients(${clientTotal})}">Clients (0)</a>
-    <a class="oauth-section-pill" href="#oauth-families-heading" th:text="#{oauth.sections.connections(${familyTotal})}">Connections (0)</a>
+    <a class="tab-btn oauth-section-pill" href="#oauth-clients-heading" th:text="#{oauth.sections.clients(${clientTotal})}">Clients (0)</a>
+    <a class="tab-btn oauth-section-pill" href="#oauth-families-heading" th:text="#{oauth.sections.connections(${familyTotal})}">Connections (0)</a>
   </nav>
 
   <!-- Filters for clients / connections -->
@@ -325,8 +325,8 @@
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{oauth.clients.kind}">Registration</span>
               <span>
-                <span class="badge" th:text="#{${'oauth.regKind.' + c.registrationKind().name()}}">DCR</span>
-                <span class="oauth-auth-method" th:text="#{${'oauth.authMethod.' + c.authMethod().wireValue()}}">Public (PKCE)</span>
+                <span class="badge" th:text="${@labels.oauthRegKind(c.registrationKind().name())}">DCR</span>
+                <span class="oauth-auth-method" th:text="${@labels.oauthAuthMethod(c.authMethod().wireValue())}">Public (PKCE)</span>
               </span>
             </td>
             <td class="col-p2" role="cell">
@@ -415,7 +415,7 @@
               <span class="cell-label" th:text="#{oauth.families.status}">Status</span>
               <span th:if="${live}" class="badge badge-ACTIVE" th:text="#{oauth.status.live}">Active</span>
               <span th:if="${!live and f.revocationReason() != null}" class="badge"
-                    th:text="#{${'oauth.reason.' + f.revocationReason().name()}}">Revoked</span>
+                    th:text="${@labels.oauthReason(f.revocationReason().name())}">Revoked</span>
               <span th:if="${!live and f.revocationReason() == null}" class="badge"
                     th:text="#{oauth.status.expired}">Expired</span>
             </td>
@@ -485,7 +485,7 @@
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{oauth.keys.state}">State</span>
               <span class="badge" th:classappend="${k.state().name() == 'ACTIVE'} ? ' badge-ACTIVE' : ''"
-                    th:text="#{${'oauth.keyState.' + k.state().name()}}">ACTIVE</span>
+                    th:text="${@labels.oauthKeyState(k.state().name())}">ACTIVE</span>
             </td>
             <td class="num cell-time col-p2" role="cell"><span class="cell-label" th:text="#{oauth.keys.created}">Created</span><th:block th:replace="~{fragments :: time(${k.createdAt()})}"></th:block></td>
             <td class="num cell-time col-p3" role="cell">
@@ -573,39 +573,54 @@
       <div class="form-grid">
         <div class="form-field">
           <label for="oauth-op-state" th:text="#{oauth.settings.opState}">Operational state</label>
-          <select id="oauth-op-state" name="opState">
+          <select id="oauth-op-state" name="opState"
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('opState')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('opState')} ? 'oauth-op-state-error'">
             <option value="ON" th:selected="${settingForm.opState() == 'ON'}"
                     th:disabled="${!yamlCeiling.enabled()}" th:text="#{oauth.opState.ON}">On</option>
             <option value="PAUSED" th:selected="${settingForm.opState() == 'PAUSED'}" th:text="#{oauth.opState.PAUSED}">Paused</option>
             <option value="OFF" th:selected="${settingForm.opState() == 'OFF'}" th:text="#{oauth.opState.OFF}">Off</option>
           </select>
           <p class="hint" th:text="#{oauth.settings.opStateHint}">PAUSED blocks new authorizations, DCR, and code exchanges while keeping existing tokens active; OFF returns 404 and refuses OAuth bearer tokens while preserving data.</p>
+          <p th:replace="~{fragments :: inputError('opState', 'oauth-op-state-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="oauth-dcr-enabled" th:text="#{oauth.settings.dcrEnabled}">Dynamic client registration (DCR)</label>
-          <select id="oauth-dcr-enabled" name="dcrEnabled">
+          <select id="oauth-dcr-enabled" name="dcrEnabled"
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('dcrEnabled')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('dcrEnabled')} ? 'oauth-dcr-enabled-error'">
             <option value="" th:selected="${#strings.isEmpty(settingForm.dcrEnabled())}" th:text="#{oauth.settings.useCeiling}">Use server config (local.yaml)</option>
             <option value="true" th:selected="${settingForm.dcrEnabled() == 'true'}"
                     th:disabled="${!yamlCeiling.dcrEnabled()}" th:text="#{oauth.status.on}">On</option>
             <option value="false" th:selected="${settingForm.dcrEnabled() == 'false'}" th:text="#{oauth.status.off}">Off</option>
           </select>
+          <p th:replace="~{fragments :: inputError('dcrEnabled', 'oauth-dcr-enabled-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="oauth-dcr-max" th:text="#{oauth.settings.dcrMaxClients}">Max DCR clients</label>
           <input id="oauth-dcr-max" name="dcrMaxClients" type="number" min="1"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('dcrMaxClients')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('dcrMaxClients')} ? 'oauth-dcr-max-error'"
                  th:attr="max=${yamlCeiling.dcrMaxClients()}" th:value="${settingForm.dcrMaxClients()}">
           <p class="hint" th:text="#{oauth.settings.dcrMaxHint(${yamlCeiling.dcrMaxClients()})}">Server ceiling: 100</p>
+          <p th:replace="~{fragments :: inputError('dcrMaxClients', 'oauth-dcr-max-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="oauth-prune-retention" th:text="#{oauth.settings.pruneRetention}">Prune retention</label>
-          <input id="oauth-prune-retention" name="pruneRetention" type="text" th:value="${settingForm.pruneRetention()}">
+          <input id="oauth-prune-retention" name="pruneRetention" type="text" th:value="${settingForm.pruneRetention()}"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('pruneRetention')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('pruneRetention')} ? 'oauth-prune-retention-error'">
           <p class="hint" th:text="#{oauth.settings.pruneRetentionHint(${ceilingPruneRetentionText})}">Leave blank to use server ceiling (30d).</p>
+          <p th:replace="~{fragments :: inputError('pruneRetention', 'oauth-prune-retention-error')}">Not valid.</p>
         </div>
         <div class="form-field form-field-full">
           <label for="oauth-dcr-hosts" th:text="#{oauth.settings.dcrRedirectHosts}">Allowed non-loopback DCR redirect hosts</label>
           <textarea id="oauth-dcr-hosts" name="dcrRedirectHostsText" rows="3"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('dcrRedirectHostsText')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('dcrRedirectHostsText')} ? 'oauth-dcr-hosts-error'"
                     th:text="${settingForm.dcrRedirectHostsText()}"></textarea>
           <p class="hint" th:text="#{oauth.settings.dcrRedirectHostsHint}">One exact HTTPS host per line (up to 32, no wildcards, no ports). Leave blank to allow loopback callbacks only.</p>
+          <p th:replace="~{fragments :: inputError('dcrRedirectHostsText', 'oauth-dcr-hosts-error')}">Not valid.</p>
         </div>
       </div>
       <div class="action-btn-group">
@@ -721,7 +736,7 @@
                 <input type="hidden" name="returnTo" th:value="${returnTo}">
                 <button type="submit" class="secondary danger-outline btn-sm"
                         th:attr="aria-label=#{confirm.ciToken.actionNamed(${t.label()})}"
-                        th:text="#{oauth.clients.revokeAction}">Revoke…</button>
+                        th:text="#{ci.tokens.revokeAction}">Revoke…</button>
               </form>
             </td>
           </tr>
@@ -753,7 +768,7 @@
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{oauth.clients.status}">Status</span>
               <span class="badge" th:classappend="${p.state().name() == 'ACTIVE'} ? ' badge-ACTIVE' : ''"
-                    th:text="#{${'ci.oidc.state.' + p.state().name()}}">ACTIVE</span>
+                    th:text="${@labels.ciOidcState(p.state().name())}">ACTIVE</span>
             </td>
             <td class="col-p1" role="cell"><span class="cell-label" th:text="#{col.project}">Project</span><a th:href="@{/projects/{id}/ci(id=${p.projectId()})}" th:title="${p.projectId()}" th:text="${projectNames != null ? projectNames.getOrDefault(p.projectId(), p.projectId()) : p.projectId()}">p1</a></td>
             <td class="col-p2" role="cell">
@@ -773,14 +788,16 @@
                   <input type="hidden" name="version" th:value="${p.version()}">
                   <input type="hidden" name="state" value="PAUSED">
                   <input type="hidden" name="returnTo" th:value="${returnTo}">
-                  <button type="submit" class="secondary btn-sm" th:text="#{ci.oidc.pause}">Pause</button>
+                  <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{ci.oidc.pause}: ${p.label()}|"
+                          th:text="#{ci.oidc.pause}">Pause</button>
                 </form>
                 <form th:if="${p.state().name() == 'PAUSED'}" method="post" th:action="@{/oauth/ci/trust/state}">
                   <input type="hidden" name="policyId" th:value="${p.id()}">
                   <input type="hidden" name="version" th:value="${p.version()}">
                   <input type="hidden" name="state" value="ACTIVE">
                   <input type="hidden" name="returnTo" th:value="${returnTo}">
-                  <button type="submit" class="secondary btn-sm" th:text="#{ci.oidc.activate}">Activate</button>
+                  <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{ci.oidc.activate}: ${p.label()}|"
+                          th:text="#{ci.oidc.activate}">Activate</button>
                 </form>
                 <form th:if="${p.state().name() != 'REVOKED'}" method="post" th:action="@{/oauth/ci/trust/state}"
                       th:attr="data-confirm-title=#{confirm.oidcTrust.title},data-confirm-body=#{confirm.oidcTrust.body(${p.label()})},data-confirm-submit=#{confirm.oidcTrust.submit}">
@@ -880,22 +897,23 @@
                     th:text="${manualClientForm.redirectUrisText()}"
                     th:aria-invalid="${registerForm != null and fieldErrors != null and fieldErrors.containsKey('redirectUrisText')} ? 'true'"
                     th:aria-describedby="${registerForm != null and fieldErrors != null and fieldErrors.containsKey('redirectUrisText')} ? 'oauth-redirects-hint oauth-redirects-error' : 'oauth-redirects-hint'"></textarea>
-          <p id="oauth-redirects-hint" class="hint" th:text="#{oauth.register.redirectsHint}">One URI per line: an https:// address, or http://127.0.0.1, http://[::1] or http://localhost; no fragment.</p>
+          <p id="oauth-redirects-hint" class="hint" th:text="#{oauth.register.redirectsHint}">Enter one URI per line. Use https:// addresses or the loopback addresses http://127.0.0.1, http://[::1] and http://localhost, without a fragment.</p>
           <p th:if="${registerForm != null and fieldErrors != null and fieldErrors.containsKey('redirectUrisText')}" id="oauth-redirects-error"
              class="field-error" th:text="${fieldErrors.get('redirectUrisText')}">Line 3: not an allowed redirect URI.</p>
         </div>
         <fieldset class="form-field oauth-auth-methods"
-                  th:attr="aria-invalid=${registerForm != null and fieldErrors != null and fieldErrors.containsKey('authMethod')} ? 'true'">
+                  th:with="authMethodFailed=${registerForm != null and fieldErrors != null and fieldErrors.containsKey('authMethod')}"
+                  th:attr="aria-invalid=${authMethodFailed} ? 'true',aria-describedby=${authMethodFailed} ? 'oauth-auth-method-error'">
           <legend th:text="#{oauth.register.authMethod}">Token endpoint authentication</legend>
           <label th:each="m : ${authMethods}" class="radio-option">
             <input type="radio" name="authMethod" th:value="${m.wireValue()}"
                    th:checked="${manualClientForm.authMethod() == m.wireValue()}">
             <span class="radio-option-text">
-              <span th:text="#{${'oauth.authMethod.' + m.wireValue()}}">Public client</span>
-              <span class="hint" th:text="#{${'oauth.authMethod.help.' + m.wireValue()}}">For desktop and command-line apps.</span>
+              <span th:text="${@labels.oauthAuthMethod(m.wireValue())}">Public client</span>
+              <span class="hint" th:text="${@labels.oauthAuthMethodHelp(m.wireValue())}">For desktop and command-line apps.</span>
             </span>
           </label>
-          <p th:if="${registerForm != null and fieldErrors != null and fieldErrors.containsKey('authMethod')}" class="field-error"
+          <p th:if="${authMethodFailed}" id="oauth-auth-method-error" class="field-error"
              th:text="${fieldErrors.get('authMethod')}">Choose a method.</p>
         </fieldset>
         <div class="modal-footer">
@@ -951,7 +969,7 @@
                     th:text="${editClientForm != null ? editClientForm.redirectUrisText() : ''}"
                     th:aria-invalid="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('editRedirectUrisText')} ? 'true'"
                     th:aria-describedby="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('editRedirectUrisText')} ? 'oauth-edit-redirects-hint oauth-edit-redirects-error' : 'oauth-edit-redirects-hint'"></textarea>
-          <p id="oauth-edit-redirects-hint" class="hint" th:text="#{oauth.register.redirectsHint}">One URI per line: an https:// address (trailing /* allowed after a fixed path), or http://127.0.0.1, http://[::1] or http://localhost; no fragment.</p>
+          <p id="oauth-edit-redirects-hint" class="hint" th:text="#{oauth.register.redirectsHint}">Enter one URI per line. Use https:// addresses (a trailing /* after a fixed path is allowed) or the loopback addresses http://127.0.0.1, http://[::1] and http://localhost, without a fragment.</p>
           <p th:if="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('editRedirectUrisText')}" id="oauth-edit-redirects-error"
              class="field-error" th:text="${fieldErrors.get('editRedirectUrisText')}">Line 1: not an allowed redirect URI.</p>
         </div>
@@ -1085,7 +1103,10 @@
         <div class="form-field">
           <label for="revoke-all-reason" th:text="#{oauth.confirm.revokeAllReason}">Reason (required)</label>
           <input id="revoke-all-reason" name="reason" type="text" maxlength="500" required
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('revokeAllReason')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('revokeAllReason')} ? 'revoke-all-reason-error'"
                  th:value="${revokeAllForm != null ? revokeAllForm.reason() : ''}">
+          <p th:replace="~{fragments :: inputError('revokeAllReason', 'revoke-all-reason-error')}">Not valid.</p>
         </div>
         <div class="modal-footer">
           <div class="modal-footer-actions">
@@ -1128,8 +1149,10 @@
         <div class="form-field">
           <label for="retire-key-confirm" th:text="#{oauth.keys.confirmTypeId}">Type the key ID to confirm</label>
           <input id="retire-key-confirm" name="confirmKeyId" type="text" autocomplete="off" required data-confirm-name
-                 aria-describedby="retire-key-expected"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('confirmKeyId')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('confirmKeyId')} ? 'retire-key-expected retire-key-confirm-error' : 'retire-key-expected'"
                  th:attr="data-expected=${retireKeyForm != null ? retireKeyForm.keyId() : ''}">
+          <p th:replace="~{fragments :: inputError('confirmKeyId', 'retire-key-confirm-error')}">Not valid.</p>
           <p id="retire-key-expected" class="hint">
             <span th:text="#{grants.confirm.typeNameHint}">Type exactly:</span>
             <code id="retire-key-expected-name" th:text="${retireKeyForm != null ? retireKeyForm.keyId() : ''}"></code>

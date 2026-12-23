@@ -7,12 +7,16 @@ import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
@@ -33,6 +37,7 @@ import org.veridger.testing.database.LockWaits;
  * criterion is held by a transaction that stays open, and the test waits until the database shows the batch waiting for it,
  * or until the batch has ended without waiting. No test retries a deadlock.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class MilestoneEditLockOrderTest {
 
@@ -42,6 +47,7 @@ class MilestoneEditLockOrderTest {
     private record Contention(boolean waited, List<Long> grantsHeldWhileWaiting) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8360")
     @Test
     @DisplayName("a batch edit that changes only the description of a milestone, and a rename of it, write no criterion of the milestone and so never wait for one while they hold grant rows; the criterion reads the new name through the milestone id")
     void descriptionEditHoldsNoGrantWhileACriterionOfTheMilestoneIsHeld(Scenario s) throws Exception {
@@ -73,6 +79,7 @@ class MilestoneEditLockOrderTest {
         assertThat(s.criterionMilestone(criterion.id())).isEqualTo(MILESTONE + "-2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8361")
     @Test
     @DisplayName("a batch of a criterion transition and a description edit of its milestone, against an unlink of another criterion of that milestone that pinned its criterion first, both end without a deadlock")
     void descriptionEditAndUnlinkOfAnotherCriterionDoNotDeadlock(Scenario s) throws Exception {
@@ -86,7 +93,7 @@ class MilestoneEditLockOrderTest {
         assertThat(criterionTaskLinks(s, unlinked.id())).isOne();
         BatchService batch = s.bean(BatchService.class);
 
-        // the unlink: its own first step (the lock of its criterion), held until the batch has run against it, then the unlink
+        // removing the link: first the lock of its criterion, held until the batch has run against it, then the removal itself
         CountDownLatch pinned = new CountDownLatch(1);
         CountDownLatch go = new CountDownLatch(1);
         AtomicInteger unlinkPid = new AtomicInteger();
@@ -130,7 +137,7 @@ class MilestoneEditLockOrderTest {
      * locked (from a third connection, which skips every locked row); then lets the criterion go and waits for the batch.
      */
     private static Contention whileCriterionHeld(Scenario s, String criterion, Runnable batch) throws Exception {
-        List<Long> grants = s.ctx().jdbc().sql("SELECT id FROM session_grant WHERE author_id = :author AND revoked_at IS NULL")
+        List<@Nullable Long> grants = s.ctx().jdbc().sql("SELECT id FROM session_grant WHERE author_id = :author AND revoked_at IS NULL")
                 .param("author", Scenario.AUTHOR).query(Long.class).list();
         assertThat(grants).isNotEmpty();
         HeldTransaction<String> holder = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
@@ -139,29 +146,29 @@ class MilestoneEditLockOrderTest {
         int holderPid = holder.awaitHeld();
         Future<?> running = Parallel.start(() -> {
             batch.run();
-            return null;
+            return Boolean.TRUE;
         });
         await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(10))
                 .until(() -> running.isDone() || LockWaits.waitingFor(s.ctx().jdbc(), holderPid) > 0);
         boolean waited = !running.isDone();
         List<Long> held = List.of();
         if (waited) {
-            List<Long> free = s.ctx().tx(() -> s.ctx().jdbc()
+            List<@Nullable Long> free = Objects.requireNonNull(s.ctx().tx(() -> s.ctx().jdbc()
                     .sql("SELECT id FROM session_grant WHERE id IN (:ids) FOR UPDATE SKIP LOCKED").param("ids", grants)
-                    .query(Long.class).list());
-            held = grants.stream().filter(row -> !free.contains(row)).toList();
+                    .query(Long.class).list()));
+            held = grants.stream().filter(Objects::nonNull).filter(row -> !free.contains(row)).toList();
         }
         holder.release();
         running.get(60, TimeUnit.SECONDS);
         return new Contention(waited, held);
     }
 
-    private static String description(Scenario s) {
+    private static @Nullable String description(Scenario s) {
         return s.bean(MilestoneService.class).list(s.projectId(), true).stream()
                 .filter(m -> m.name().startsWith(MILESTONE)).findFirst().orElseThrow().description();
     }
 
     private static long criterionTaskLinks(Scenario s, String criterion) {
-        return s.count("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ? AND task_id IS NOT NULL", criterion);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ? AND task_id IS NOT NULL").param(criterion).query(Long.class).single();
     }
 }

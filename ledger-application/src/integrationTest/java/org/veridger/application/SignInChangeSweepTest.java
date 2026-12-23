@@ -8,11 +8,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.ActiveSessionView;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
@@ -31,10 +35,11 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * FUP-06 .. FUP-08: the server revokes the admin session families that the configured sign-in no longer admits, when it
+ * FUP-06 to FUP-08: the server revokes the admin session families that the configured sign-in no longer admits, when it
  * starts and when one of them is restored, and records it in the owner's audit trail. The schema is shared with the other
  * service tests, so each test first revokes every live family (as the lock order tests do after each test).
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class SignInChangeSweepTest {
 
@@ -63,24 +68,31 @@ class SignInChangeSweepTest {
         return s.bean(AdminSessionRepository.class).findFamily(familyId).orElseThrow();
     }
 
-    /** The audit rows {@code operation} written after {@code afterId}, as {@code actor|subject|detail}. */
-    private static List<String> auditAfter(Scenario s, long afterId, String operation) {
-        return s.ctx().jdbc().sql("SELECT actor || '|' || subject || '|' || COALESCE(detail, '') FROM owner_audit "
+    /** The {@code SIGN_IN_CHANGED} audit rows written after {@code afterId}, as {@code actor|subject|detail}. */
+    private static List<String> auditAfter(Scenario s, long afterId) {
+        List<@Nullable String> rows = s.ctx().jdbc()
+                .sql("SELECT actor || '|' || subject || '|' || COALESCE(detail, '') FROM owner_audit "
                 + "WHERE id > :after AND operation = :operation ORDER BY id").param("after", afterId)
-                .param("operation", operation).query(String.class).list();
+                .param("operation", "SIGN_IN_CHANGED").query(String.class).list();
+        List<String> out = new ArrayList<>(rows.size());
+        for (String row : rows) {
+            out.add(Objects.requireNonNull(row));
+        }
+        return out;
     }
 
     private static long lastAuditId(Scenario s) {
         return s.ctx().jdbc().sql("SELECT COALESCE(MAX(id), 0) FROM owner_audit").query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8714")
     @Test
     @DisplayName("FUP-06: with the admin token sign-in configured, the families of an earlier token, of OpenID Connect, of a passkey and a token family without a binding are revoked as SIGN_IN_CHANGED by the server in one operation with one audit row, and leave the list of active sessions; the family of the current token, an expired family and a revoked one are left as they are; a second run revokes nothing and writes no row")
     void fup06_familiesOfAnotherSignInAreRevokedOnceWithOneAuditRow(Scenario s) {
         AdminSessionService service = sessions(s);
         service.revokeAll(OWNER);
-        // the expired family is made at the time of the test and the clock then moves past its end (a family made before
-        // the time of the test would be older than what the pruning test of the shared schema expects to find)
+        // the expired family is made at the time of the test, and the clock then moves past its end: a family made earlier
+        // would be older than what the pruning test of the shared schema expects to find
         TestClock clock = s.bean(TestClock.class);
         String expired = family(s, OwnerIdentity.of("oidc:https://idp.example#s"), OIDC).familyId();
         Instant now = clock.instant().plus(Duration.ofDays(1)).plus(Duration.ofMinutes(1));
@@ -111,7 +123,7 @@ class SignInChangeSweepTest {
         assertThat(row(s, alreadyRevoked).revocationReason()).isEqualTo(AdminSessionRevocationReason.LOGOUT);
         assertThat(service.overview(null).activeSessions()).extracting(ActiveSessionView::familyId)
                 .containsExactly(current);
-        assertThat(auditAfter(s, before, "SIGN_IN_CHANGED")).containsExactly("system|admin-session|revoked=4");
+        assertThat(auditAfter(s, before)).containsExactly("system|admin-session|revoked=4");
         assertThat(lastAuditId(s)).as("no other audit row").isEqualTo(before + 1);
 
         long afterFirst = lastAuditId(s);
@@ -120,6 +132,7 @@ class SignInChangeSweepTest {
         assertThat(row(s, current).revokedAt()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8715")
     @Test
     @DisplayName("FUP-07: the revocation of the families of another sign-in takes the audit counter first: while a second connection holds the counter it waits and holds no session family row; after the counter is let go it revokes them")
     void fup07_theSweepTakesTheAuditCounterBeforeAnyFamilyRow(Scenario s) throws Exception {
@@ -133,7 +146,7 @@ class SignInChangeSweepTest {
         int holder = counter.awaitHeld();
         Future<Integer> running = Parallel.start(() -> sessions(s).revokeFamiliesOfOtherSignIns(CURRENT_TOKEN));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
-        List<String> free = s.ctx().tx(() -> s.ctx().jdbc()
+        List<@Nullable String> free = s.ctx().tx(() -> s.ctx().jdbc()
                 .sql("SELECT family_id FROM admin_session_family WHERE family_id IN (:ids) FOR UPDATE SKIP LOCKED")
                 .param("ids", families).query(String.class).list());
         counter.release();
@@ -145,6 +158,7 @@ class SignInChangeSweepTest {
                 .isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8716")
     @Test
     @DisplayName("FUP-13: a family that another transaction signs out while the server revokes it for a changed sign-in keeps the sign-out: the revocation at the start waits for its row and then neither revokes nor counts it (the audit row names only the one it revoked), and a restore that waits for it the same way is refused without an audit row")
     void fup13_aFamilySignedOutMeanwhileIsNeitherRevokedNorRecorded(Scenario s) throws Exception {
@@ -163,7 +177,7 @@ class SignInChangeSweepTest {
         assertThat(sweep.get(60, TimeUnit.SECONDS)).isEqualTo(1);
         assertThat(row(s, signedOut).revocationReason()).isEqualTo(AdminSessionRevocationReason.LOGOUT);
         assertThat(row(s, other).revocationReason()).isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED);
-        assertThat(auditAfter(s, before, "SIGN_IN_CHANGED")).containsExactly("system|admin-session|revoked=1");
+        assertThat(auditAfter(s, before)).containsExactly("system|admin-session|revoked=1");
 
         IssuedSession earlier = family(s, OwnerIdentity.of("token:owner"), EARLIER_TOKEN);
         long beforeRestore = lastAuditId(s);
@@ -181,6 +195,7 @@ class SignInChangeSweepTest {
         assertThat(lastAuditId(s)).as("no audit row for a family the restore did not revoke").isEqualTo(beforeRestore);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8717")
     @Test
     @DisplayName("FUP-08: a family restored under a sign-in that no longer admits it is refused, revoked as SIGN_IN_CHANGED and recorded with one audit row of the server naming the family; a second restore of it writes no row")
     void fup08_aRestoreThatRevokesForAChangedSignInIsAudited(Scenario s) {
@@ -193,7 +208,7 @@ class SignInChangeSweepTest {
 
         assertThat(row(s, earlier.familyId()).revocationReason())
                 .isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED);
-        assertThat(auditAfter(s, before, "SIGN_IN_CHANGED")).containsExactly(
+        assertThat(auditAfter(s, before)).containsExactly(
                 "system|" + earlier.familyId().substring(0, 8) + "|familyId=" + earlier.familyId());
         long afterFirst = lastAuditId(s);
         assertThat(service.restoreAndRotate(earlier.rawToken(), CLIENT, CURRENT_TOKEN).status())

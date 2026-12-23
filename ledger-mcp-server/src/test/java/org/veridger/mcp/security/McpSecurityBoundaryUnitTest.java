@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -43,6 +44,8 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.support.TestMcpProperties;
@@ -52,16 +55,18 @@ import org.veridger.mcp.support.TestMcpProperties;
  * replay of a body are tested once, in {@code BoundedBodyFilterTest} of ledger-web), {@link McpHttpExceptionAdvice},
  * {@link AgentTokenProvider}, and {@link TransportOriginAuthorization}.
  */
+@VeridgerKind("UNIT")
 class McpSecurityBoundaryUnitTest {
 
     private static final String VALID_TOKEN = "0123456789abcdef";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6755")
     @Test
     @DisplayName("RequestSizeFilter rejects malformed Content-Type and unsupported charsets with HttpMediaTypeNotSupportedException")
     void requestSizeFilterRejectsBadContentTypeAndCharset() throws Exception {
         LedgerMcpProperties props = properties(DataSize.ofBytes(64));
-        AtomicReference<Exception> resolved = new AtomicReference<>();
-        HandlerExceptionResolver resolver = (req, res, handler, ex) -> {
+        AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
+        HandlerExceptionResolver resolver = (_, res, _, ex) -> {
             resolved.set(ex);
             res.setStatus(HttpStatus.UNSUPPORTED_MEDIA_TYPE.value());
             return null;
@@ -76,19 +81,20 @@ class McpSecurityBoundaryUnitTest {
             req.setContentType(contentType);
             MockHttpServletResponse res = new MockHttpServletResponse();
 
-            filter.doFilter(req, res, (r, w) -> chainCalled.set(true));
+            filter.doFilter(req, res, (_, _) -> chainCalled.set(true));
 
             assertThat(chainCalled.get()).isFalse();
             assertThat(resolved.get()).isInstanceOf(HttpMediaTypeNotSupportedException.class);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6756")
     @Test
     @DisplayName("RequestSizeFilter enforces maxBytes when uploadPolicy is absent or manifestLimitKiB is at most 1024")
     void requestSizeFilterEffectiveLimitFallbackBranches() throws Exception {
         LedgerMcpProperties props = properties(DataSize.ofMegabytes(1));
-        AtomicReference<Exception> resolved = new AtomicReference<>();
-        HandlerExceptionResolver resolver = (req, res, h, ex) -> {
+        AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
+        HandlerExceptionResolver resolver = (_, _, _, ex) -> {
             resolved.set(ex);
             return null;
         };
@@ -97,7 +103,7 @@ class McpSecurityBoundaryUnitTest {
         RequestSizeFilter withEmptyProvider = new RequestSizeFilter(props, resolver, noAttachments());
         MockHttpServletRequest overOneMiB = new MockHttpServletRequest("POST", "/mcp");
         overOneMiB.setContent(new byte[1024 * 1024 + 10]);
-        withEmptyProvider.doFilter(overOneMiB, new MockHttpServletResponse(), (req, res) -> {
+        withEmptyProvider.doFilter(overOneMiB, new MockHttpServletResponse(), (_, _) -> {
             throw new AssertionError("chain must not be called");
         });
         assertThat(resolved.get()).isInstanceOf(RequestTooLargeException.class);
@@ -110,25 +116,10 @@ class McpSecurityBoundaryUnitTest {
         factory.addBean("policy", smallPolicy);
         RequestSizeFilter withSmallPolicy = new RequestSizeFilter(props, resolver,
                 factory.getBeanProvider(AttachmentUploadPolicy.class));
-        withSmallPolicy.doFilter(overOneMiB, new MockHttpServletResponse(), (req, res) -> {
+        withSmallPolicy.doFilter(overOneMiB, new MockHttpServletResponse(), (_, _) -> {
             throw new AssertionError("chain must not be called");
         });
         assertThat(resolved.get()).isInstanceOf(RequestTooLargeException.class);
-    }
-
-    @Test
-    @DisplayName("RequestSizeFilter refuses a missing collaborator instead of running without it")
-    void requestSizeFilterRefusesAMissingCollaborator() {
-        LedgerMcpProperties props = properties(DataSize.ofMegabytes(1));
-        HandlerExceptionResolver resolver = (req, res, h, ex) -> null;
-        ObjectProvider<AttachmentUploadPolicy> uploadPolicy = noAttachments();
-
-        assertThatThrownBy(() -> new RequestSizeFilter(null, resolver, uploadPolicy))
-                .isInstanceOf(NullPointerException.class).hasMessage("properties");
-        assertThatThrownBy(() -> new RequestSizeFilter(props, null, uploadPolicy))
-                .isInstanceOf(NullPointerException.class).hasMessage("errors");
-        assertThatThrownBy(() -> new RequestSizeFilter(props, resolver, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("uploadPolicy");
     }
 
     @Test
@@ -161,7 +152,7 @@ class McpSecurityBoundaryUnitTest {
 
         ErrorResponseException withOtherHeaders = new ErrorResponseException(HttpStatus.BAD_REQUEST);
         withOtherHeaders.getHeaders().setLocation(URI.create("https://elsewhere.example/next"));
-        withOtherHeaders.getHeaders().set("X-Other", "value");
+        withOtherHeaders.getHeaders().set(HttpHeaders.RETRY_AFTER, "30");
         withOtherHeaders.getHeaders().setAllow(Set.of(HttpMethod.GET));
         ResponseEntity<Object> otherHeaders = advice.handleException(withOtherHeaders, webRequest);
         assertThat(otherHeaders).isNotNull();
@@ -173,6 +164,7 @@ class McpSecurityBoundaryUnitTest {
         assertThat(otherHeaders.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6757")
     @Test
     @DisplayName("McpHttpExceptionAdvice formats 413, MaxUploadSizeExceededException, non-ProblemDetail bodies, and 500 with traceId")
     void mcpHttpExceptionAdviceFormatsProblemsAndPreservesNonProblemBodies() {
@@ -183,7 +175,7 @@ class McpSecurityBoundaryUnitTest {
         McpHttpExceptionAdvice advice = new McpHttpExceptionAdvice(
                 new MessageSourceAccessor(ms, Locale.ENGLISH), () -> fixedId);
 
-        ResponseEntity<Object> tooLarge = advice.tooLarge(new RequestTooLargeException());
+        ResponseEntity<Object> tooLarge = advice.tooLarge();
         assertThat(tooLarge.getStatusCode()).isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
         assertThat(tooLarge.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
         ProblemDetail tooLargeBody = (ProblemDetail) tooLarge.getBody();
@@ -235,10 +227,11 @@ class McpSecurityBoundaryUnitTest {
                 .containsEntry("traceId", fixedId.toString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6758")
     @Test
     @DisplayName("AgentTokenProvider validates token length without leaking secret, supports bearer tokens only, and authenticates constant-time")
     void agentTokenProviderBoundariesAndAuthentication() {
-        for (String invalid : new String[] {null, "                ", "short-15-chars!"}) {
+        for (String invalid : new @Nullable String[] {null, "                ", "short-15-chars!"}) {
             LedgerMcpProperties bad = TestMcpProperties.of(invalid, List.of("127.0.0.1"), List.of(),
                     DataSize.ofMegabytes(1), Duration.ofSeconds(5));
             assertThatThrownBy(() -> new AgentTokenProvider(bad))
@@ -260,6 +253,7 @@ class McpSecurityBoundaryUnitTest {
                 .isInstanceOf(BadCredentialsException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6759")
     @Test
     @DisplayName("TransportOriginAuthorization permits absent or single allowed origin case-insensitively and denies disallowed or duplicate origins")
     void transportOriginAuthorizationBranches() {

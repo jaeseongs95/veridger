@@ -4,6 +4,8 @@ package org.veridger.application.tests.ingest;
 
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -12,10 +14,9 @@ import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
-import org.veridger.application.write.TestResultsOperation;
-import org.veridger.domain.error.ValidationException;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.TestOutcome;
-import org.veridger.domain.value.TestCaseKey;
+import org.veridger.domain.value.TestCaseId;
 
 /**
  * Reads the test cases of a JUnit XML file (Maven Surefire, Gradle, jest-junit, the junit reporter of Vitest, pytest
@@ -26,19 +27,29 @@ import org.veridger.domain.value.TestCaseKey;
  * output of a test ({@code system-out}, {@code system-err}) and the stack trace are never kept: of a failure only its message,
  * or the first line of its text, is.
  *
- * <p>The key of a case is {@code classname.name}, or {@code name} alone when the class name is empty or the name already
- * starts with it (jest-junit writes the suite title in both). A retry is read from the case itself: the Surefire elements
+ * <p>The name of a test is {@code classname.name}, or {@code name} alone when the class name is empty or the name already
+ * starts with it (jest-junit writes the suite title in both). The numbers of the cases it checks stand in its property
+ * {@value #CASE_ID_PROPERTY}, separated by commas. A retry is read from the case itself: the Surefire elements
  * {@code flakyFailure}, {@code flakyError}, {@code rerunFailure} and {@code rerunError} and the element {@code rerun} count
  * failed attempts before the final one.
  */
 public final class JUnitXmlReader {
 
-    /** One element {@code testcase} as read: the result of a case, which is all that JUnit XML can say reliably. */
-    public record XmlCase(TestCaseKey key, TestOutcome outcome, int failedAttempts, Long durationMs, String message,
-            long line) {
+    /** The property of a {@code testcase} that holds the numbers of the cases it checks. */
+    public static final String CASE_ID_PROPERTY = "veridger.case_id";
+
+    /** One element {@code testcase} as read: the result of a test and the numbers of the cases it checks, none without one. */
+    public record XmlCase(String name, List<String> caseIds, TestOutcome outcome, int failedAttempts,
+            @Nullable Long durationMs, @Nullable String message, long line) {
+
+        public XmlCase {
+            caseIds = List.copyOf(caseIds);
+        }
     }
 
     private static final String TESTCASE = "testcase";
+    private static final String PROPERTIES = "properties";
+    private static final String PROPERTY = "property";
 
     /** The elements of a case that stand for an attempt that failed before the final one. */
     private static final Set<String> RETRIES = Set.of("flakyFailure", "flakyError", "rerunFailure", "rerunError", "rerun");
@@ -52,7 +63,7 @@ public final class JUnitXmlReader {
         try {
             xml = factory().createXMLStreamReader(content);
         } catch (XMLStreamException unreadable) {
-            throw refusal(unreadable, IngestProblem.MALFORMED_XML, 0);
+            throw refusal(unreadable, 0);
         }
         Walk walk = new Walk(sink);
         try {
@@ -62,7 +73,7 @@ public final class JUnitXmlReader {
             xml.close();
         } catch (XMLStreamException broken) {
             long line = broken.getLocation() == null ? walk.line : broken.getLocation().getLineNumber();
-            throw refusal(broken, IngestProblem.MALFORMED_XML, line);
+            throw refusal(broken, line);
         }
         if (!walk.rooted) {
             throw new IngestFormatException(IngestProblem.NOT_JUNIT, 0);
@@ -82,7 +93,7 @@ public final class JUnitXmlReader {
     }
 
     /** A limit or a refusal of a lower layer passes as it is; anything else is the problem given, with no text of the cause. */
-    private static IngestFormatException refusal(Throwable thrown, IngestProblem problem, long line) {
+    private static IngestFormatException refusal(Throwable thrown, long line) {
         for (Throwable t = thrown; t != null; t = t.getCause()) {
             if (t instanceof IngestFormatException own) {
                 return own;
@@ -91,7 +102,7 @@ public final class JUnitXmlReader {
                 return new IngestFormatException(IngestProblem.BAD_ENCODING, line);
             }
         }
-        return new IngestFormatException(problem, line);
+        return new IngestFormatException(IngestProblem.MALFORMED_XML, line);
     }
 
     /** The state of the pass. */
@@ -102,7 +113,7 @@ public final class JUnitXmlReader {
         private boolean rooted;
         private int cases;
         private long line;
-        private Open open;
+        private @Nullable Open open;
 
         Walk(Consumer<XmlCase> sink) {
             this.sink = sink;
@@ -149,7 +160,11 @@ public final class JUnitXmlReader {
                 return;
             }
             if (depth == open.depth + 1) {
+                open.inProperties = PROPERTIES.equals(name);
                 open.child(name, attribute(xml, "message"), depth);
+            } else if (depth == open.depth + 2 && open.inProperties && PROPERTY.equals(name)
+                    && CASE_ID_PROPERTY.equals(attribute(xml, "name"))) {
+                open.caseIds(attribute(xml, "value"), line);
             }
         }
 
@@ -171,7 +186,7 @@ public final class JUnitXmlReader {
             }
         }
 
-        private static String attribute(XMLStreamReader xml, String name) {
+        private static @Nullable String attribute(XMLStreamReader xml, String name) {
             for (int i = 0; i < xml.getAttributeCount(); i++) {
                 if (Objects.equals(name, xml.getAttributeLocalName(i))) {
                     return xml.getAttributeValue(i);
@@ -186,18 +201,20 @@ public final class JUnitXmlReader {
 
         private final int depth;
         private final long line;
-        private final String classname;
-        private final String name;
-        private final String time;
+        private final @Nullable String classname;
+        private final @Nullable String name;
+        private final @Nullable String time;
+        private final List<String> caseIds = new ArrayList<>();
+        private boolean inProperties;
         private TestOutcome outcome = TestOutcome.PASS;
         private int failedAttempts;
-        private String message;
-        private String retryMessage;
+        private @Nullable String message;
+        private @Nullable String retryMessage;
         private int textDepth = -1;
         private boolean textForFinal;
-        private StringBuilder text;
+        private @Nullable StringBuilder text;
 
-        Open(int depth, long line, String classname, String name, String time) {
+        Open(int depth, long line, @Nullable String classname, @Nullable String name, @Nullable String time) {
             this.depth = depth;
             this.line = line;
             this.classname = classname;
@@ -205,17 +222,28 @@ public final class JUnitXmlReader {
             this.time = time;
         }
 
-        void child(String element, String messageAttribute, int at) {
-            boolean last;
-            if ("failure".equals(element)) {
-                last = outcome(TestOutcome.FAIL);
-            } else if ("error".equals(element)) {
-                last = outcome(TestOutcome.ERROR);
-            } else if ("skipped".equals(element)) {
-                last = outcome(TestOutcome.SKIP);
-            } else if (RETRIES.contains(element)) {
+        /** Reads the numbers of one property; a text that is no number and a number given twice are refused. */
+        void caseIds(@Nullable String value, long at) {
+            for (String part : value == null ? List.of("") : List.of(value.split(",", -1))) {
+                String caseId = part.strip();
+                if (!TestCaseId.isValid(caseId) || caseIds.contains(caseId)
+                        || caseIds.size() >= TestNdjsonReader.MAX_CASE_IDS) {
+                    throw new IngestFormatException(IngestProblem.BAD_KEY, at, CASE_ID_PROPERTY);
+                }
+                caseIds.add(caseId);
+            }
+        }
+
+        void child(String element, @Nullable String messageAttribute, int at) {
+            boolean last = !RETRIES.contains(element);
+            if (!last) {
                 failedAttempts++;
-                last = false;
+            } else if ("failure".equals(element)) {
+                outcome(TestOutcome.FAIL);
+            } else if ("error".equals(element)) {
+                outcome(TestOutcome.ERROR);
+            } else if ("skipped".equals(element)) {
+                outcome(TestOutcome.SKIP);
             } else {
                 return;
             }
@@ -229,22 +257,22 @@ public final class JUnitXmlReader {
             }
         }
 
-        private boolean outcome(TestOutcome found) {
+        private void outcome(TestOutcome found) {
             if (outcome == TestOutcome.PASS || rank(found) > rank(outcome)) {
                 outcome = found;
             }
-            return true;
         }
 
         void append(char[] chars, int start, int length) {
-            int room = IngestLimits.MAX_TEXT_CHARS - text.length();
+            StringBuilder buffer = Objects.requireNonNull(text);
+            int room = IngestLimits.MAX_TEXT_CHARS - buffer.length();
             if (room > 0) {
-                text.append(chars, start, Math.min(room, length));
+                buffer.append(chars, start, Math.min(room, length));
             }
         }
 
         void closeText() {
-            String said = firstLine(text.toString());
+            String said = firstLine(Objects.requireNonNull(text).toString());
             if (said != null) {
                 remember(textForFinal, said);
             }
@@ -266,31 +294,26 @@ public final class JUnitXmlReader {
             }
             String testName = name.strip();
             String owner = classname == null ? "" : classname.strip();
-            String keyText = owner.isEmpty() || testName.startsWith(owner + " ") || Objects.equals(testName, owner)
+            String fullName = owner.isEmpty() || testName.startsWith(owner + " ") || Objects.equals(testName, owner)
                     ? testName : owner + "." + testName;
-            TestCaseKey key;
-            try {
-                key = TestCaseKey.of(keyText, TESTCASE);
-            } catch (ValidationException | IllegalArgumentException refused) {
-                throw new IngestFormatException(IngestProblem.BAD_KEY, line);
-            }
-            return new XmlCase(key, outcome, Math.min(failedAttempts, 99), millis(time),
-                    clipped(TestCaseKey.withoutLedgerIds(message != null ? message : retryMessage),
-                            TestResultsOperation.MAX_MESSAGE), line);
+            return new XmlCase(TestNames.clean(fullName), caseIds, outcome, Math.min(failedAttempts, 99), millis(time),
+                    ResultMessage.of(message != null ? message : retryMessage), line);
         }
 
-        private static int rank(TestOutcome outcome) {
-            return switch (outcome) {
-                case ERROR -> 3;
-                case FAIL -> 2;
-                case SKIP -> 1;
-                case PASS -> 0;
-            };
-        }
+    }
+
+    /** How much an outcome weighs among what one attempt reports, and among the attempts of a test that never passed. */
+    static int rank(TestOutcome outcome) {
+        return switch (outcome) {
+            case ERROR -> 3;
+            case FAIL -> 2;
+            case SKIP -> 1;
+            case PASS -> 0;
+        };
     }
 
     /** The first line of a text that is not blank, or null. */
-    static String firstLine(String text) {
+    static @Nullable String firstLine(@Nullable String text) {
         if (text == null) {
             return null;
         }
@@ -302,18 +325,8 @@ public final class JUnitXmlReader {
         return null;
     }
 
-    /** At most {@code max} code points of a text. */
-    static String clipped(String text, int max) {
-        if (text == null || text.isBlank()) {
-            return null;
-        }
-        String value = text.strip();
-        return value.codePointCount(0, value.length()) <= max ? value
-                : value.substring(0, value.offsetByCodePoints(0, max));
-    }
-
     /** The time of a case in seconds, as JUnit XML writes it (a decimal, sometimes with group commas), in milliseconds. */
-    static Long millis(String seconds) {
+    static @Nullable Long millis(@Nullable String seconds) {
         if (seconds == null || seconds.isBlank() || seconds.length() > 40) {
             return null;
         }

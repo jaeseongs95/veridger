@@ -5,9 +5,9 @@ package org.veridger.admin.console;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ListScreens;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.servlet.ModelAndView;
 
 /** The append-only history, filtered and paged with an optional date order. */
 @Controller
@@ -35,9 +35,8 @@ public class HistoryController {
     }
 
     @GetMapping("/history")
-    String list(@ModelAttribute("filter") HistoryFilter filter, @ModelAttribute("dates") ListDateFilter dates,
-            Model model) {
-        pages.fill(model, listPages.history(filter, dates, screens.history(filter.request(), dates.query(true))));
-        return "history";
+    ModelAndView list(@ModelAttribute("filter") HistoryFilter filter, @ModelAttribute("dates") ListDateFilter dates) {
+        return pages.page("history",
+                listPages.history(filter, dates, screens.history(filter.request(), dates.query(true))));
     }
 }

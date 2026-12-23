@@ -28,6 +28,7 @@ import org.veridger.admin.support.StaticAssets;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.PasskeyCeremonies;
 import org.veridger.admin.support.Seeds;
@@ -57,15 +58,18 @@ import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.testing.SoftwarePasskey;
 import org.veridger.testing.TestOwners;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * End-to-end verification of the admin web work-rules console ({@code /projects/{id}/rules}, {@code /rule-sets},
- * {@code /rule-sets/{code}}), project enforcement settings, CHECK-mode owner completion warnings, per-sign-in-method
- * passkey re-authentication for global rule sets, and headless Chromium checks for XSS non-execution, responsive
- * layout across all 9 viewports, and sensitive rule scope warnings on grants and OAuth consent.
+ * {@code /rule-sets/{code}}), project enforcement settings, CHECK-mode owner completion warnings and per-sign-in-method
+ * passkey re-authentication for global rule sets. Headless Chromium checks that markup in a rule never runs, the
+ * responsive layout across all 9 viewports, and the warnings of sensitive rule scopes on grants and OAuth consent.
  */
+@VeridgerKind("INT")
 @AdminTest
 @TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
 class WorkRulesWebTest {
@@ -106,6 +110,7 @@ class WorkRulesWebTest {
     @TempDir
     private Path work;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7936")
     @Test
     @DisplayName("AC1 & AC2: owner adds 2 rules and publishes with RULE_PUBLISH audit; preview diff matches revision diff, NO_CHANGE disabled, VERSION_CONFLICT blocks stale publish")
     void ac1And2_addPublishPreviewConflictAndNoChange() throws Exception {
@@ -137,7 +142,8 @@ class WorkRulesWebTest {
                 "expectedDraftRev", Long.toString(previewDraftRev),
                 "reason", "Publish initial project work rules from preview"), csrf))
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-        assertThat(conflictHtml).contains("Drafts changed after the preview was opened");
+        assertThat(conflictHtml).contains("Drafts changed after the preview was opened")
+                .containsOnlyOnce("class=\"alert alert-danger\" role=\"alert\"");
         assertThat(workRulesRead.readRules(p.project(), null, null, true, null, "json", "en", null).rulesRev())
                 .isZero();
 
@@ -173,6 +179,7 @@ class WorkRulesWebTest {
                 .andExpect(status().isConflict());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7937")
     @Test
     @DisplayName("AC3 & AC4: proposal ACCEPT stages draft without bumping rev, REJECT requires reason, and XSS script payload never executes in headless browser")
     void ac3And4_proposalsAndHeadlessXssSafety() throws Exception {
@@ -225,6 +232,7 @@ class WorkRulesWebTest {
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=proposals"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7938")
     @Test
     @DisplayName("AC5, AC6, AC10: shared set lifecycle, linked projects read-only view, shared-set proposals, and passkey re-auth for global toggle/publish + RULES_LIMIT")
     void ac5_6_10_sharedSetsAndGlobalPasskeyReauth() throws Exception {
@@ -338,6 +346,7 @@ class WorkRulesWebTest {
         assertThat(workRulesRead.findSet(code).allProjects()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7939")
     @Test
     @DisplayName("AC7 & AC8: rules_enforce ACK/CHECK confirmation info + verification_required=N guard, and CHECK owner completion warns & audits without blocking")
     void ac7And8_enforcementGuardAndOwnerCheckOverride() throws Exception {
@@ -357,7 +366,8 @@ class WorkRulesWebTest {
 
         String projectsHtml = owner.perform(owner.get("/projects")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(projectsHtml).contains("data-verify-required=\"false\"", "data-min-hook=\"17.0.0\"",
+        assertThat(projectsHtml).contains("data-verify-required=\"false\"",
+                "data-min-hook=\"" + ProductVersion.current().major() + ".0.0\"",
                 "CHECK mode requires verification records to be enabled");
 
         // Create task before turning CHECK on (so author does not need an ACK yet), then set verification_required=Y + CHECK
@@ -398,6 +408,7 @@ class WorkRulesWebTest {
         assertThat(overrideAudits).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7940")
     @Test
     @DisplayName("AC11: delegated publish badge, proposal decider, Owner decision/Stale proposal badges, and revert drafts confirmation count")
     void ac11_delegatedPublishRevisionsBadgesAndRevert() throws Exception {
@@ -475,8 +486,9 @@ class WorkRulesWebTest {
         assertThat(workRulesRead.draftsOfSet(projectSet.setCode())).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7941")
     @Test
-    @DisplayName("Unauthenticated access refused, populated work-rules screens pass all 9 viewports with zero document and table-wrap overflow, Standard preset excludes verify/test_review/rule_publish/rule_propose, and OAuth consent supports scope presets and warnings")
+    @DisplayName("Unauthenticated access refused, populated work-rules screens pass all 9 viewports with zero document and table-wrap overflow, the author preset leaves out verify/test_review/rule_publish/rule_propose, and OAuth consent supports scope presets and warnings")
     void ac9And12_authzNineViewportsAndSensitiveScopeWarnings() throws Exception {
         Seeded p = seeds.project();
 
@@ -532,7 +544,7 @@ class WorkRulesWebTest {
             verifyNineViewportsPopulated(entry.getKey(), html);
         }
 
-        // Grants page: Standard preset excludes verify, test_review, rule_publish, rule_propose; sensitive warnings work
+        // Grants page: the author preset leaves out verify, test_review, rule_publish, rule_propose; sensitive warnings work
         String grantsHtml = owner.perform(owner.get("/grants")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         JsonNode grantsCheck = runInBrowser(grantsHtml, """
@@ -543,16 +555,16 @@ class WorkRulesWebTest {
                 const testReviewBox = form.querySelector('input[name="scopes"][value="test_review"]');
                 const pubBox = form.querySelector('input[name="scopes"][value="rule_publish"]');
                 const propBox = form.querySelector('input[name="scopes"][value="rule_propose"]');
-                const pubChipSensitive = pubBox.closest(".scope-chip").classList.contains("scope-chip-sensitive");
-                const propChipSensitive = propBox.closest(".scope-chip").classList.contains("scope-chip-sensitive");
+                const pubChipSensitive = pubBox.closest(".scope-chip").hasAttribute("data-sensitive");
+                const propChipSensitive = propBox.closest(".scope-chip").hasAttribute("data-sensitive");
                 const pubWarn = form.querySelector("[data-rule-publish-warning]");
                 const propWarn = form.querySelector("[data-rule-propose-warning]");
 
-                // 1) Pre-check ALL scopes first, then click Standard preset: verify, test_review, rule_publish,
+                // 1) Pre-check ALL scopes first, then click the author preset: verify, test_review, rule_publish,
                 //    and rule_propose must ALL be unchecked while read and regular write scopes stay checked
                 form.querySelector('[data-scope-preset="all"]').click();
                 const preAllChecked = verifyBox.checked && testReviewBox.checked && pubBox.checked && propBox.checked;
-                form.querySelector('[data-scope-preset="standard"]').click();
+                form.querySelector('[data-scope-preset="author"]').click();
                 const stdRead = readBox.checked;
                 const stdIssue = issueBox.checked;
                 const stdVerify = verifyBox.checked;
@@ -562,8 +574,8 @@ class WorkRulesWebTest {
                 const stdPubWarnHidden = pubWarn.hidden;
                 const stdPropWarnHidden = propWarn.hidden;
 
-                // 1b) Read-only preset checks ONLY read and clears all write/review scopes
-                form.querySelector('[data-scope-preset="readonly"]').click();
+                // 1b) The view preset checks ONLY read and clears all write/review scopes
+                form.querySelector('[data-scope-preset="view"]').click();
                 const roReadOnly = readBox.checked && !issueBox.checked && !verifyBox.checked && !testReviewBox.checked
                   && !pubBox.checked && !propBox.checked
                   && form.querySelectorAll('input[name="scopes"]:checked').length === 1;
@@ -603,7 +615,7 @@ class WorkRulesWebTest {
         assertThat(grantsCheck.get("allPubWarnShown").asBoolean()).isTrue();
         assertThat(grantsCheck.get("allPropWarnShown").asBoolean()).isTrue();
 
-        // OAuth consent screen: sensitive chip classes + scope presets (all, standard, readonly, none) + warnings
+        // OAuth consent screen: sensitive chip classes + scope presets (all, author, view, none) + warnings
         DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest("WorkRule OAuth Client",
                 List.of(CALLBACK_URI), List.of("authorization_code", "refresh_token"), List.of("code"), "none"),
                 Integer.MAX_VALUE);
@@ -631,8 +643,8 @@ class WorkRulesWebTest {
                 const chosenEl = group.querySelector("[data-oauth-chosen]");
                 const pubBox = box("rule_publish");
                 const propBox = box("rule_propose");
-                const pubSensitive = pubBox.closest(".scope-chip").classList.contains("scope-chip-sensitive");
-                const propSensitive = propBox.closest(".scope-chip").classList.contains("scope-chip-sensitive");
+                const pubSensitive = pubBox.closest(".scope-chip").hasAttribute("data-sensitive");
+                const propSensitive = propBox.closest(".scope-chip").hasAttribute("data-sensitive");
                 const pubWarn = form.querySelector("[data-rule-publish-warning]");
                 const propWarn = form.querySelector("[data-rule-propose-warning]");
                 const initialHidden = pubWarn.hidden && propWarn.hidden;
@@ -644,8 +656,8 @@ class WorkRulesWebTest {
                 const allWarningsShown = !pubWarn.hidden && !propWarn.hidden;
                 const chosenAll = chosenEl.textContent.trim();
 
-                // Standard preset unchecks verify, test_review, rule_publish, rule_propose while keeping read & issue_create
-                group.querySelector('[data-scope-preset="standard"]').click();
+                // The author preset unchecks verify, test_review, rule_publish, rule_propose while keeping read & issue_create
+                group.querySelector('[data-scope-preset="author"]').click();
                 const stdTokens = checkedTokens();
                 const stdExcludedClear = !box("verify").checked && !box("test_review").checked
                   && !pubBox.checked && !propBox.checked;
@@ -653,8 +665,8 @@ class WorkRulesWebTest {
                 const stdWarningsHidden = pubWarn.hidden && propWarn.hidden;
                 const chosenStd = chosenEl.textContent.trim();
 
-                // Read-only preset checks ONLY read
-                group.querySelector('[data-scope-preset="readonly"]').click();
+                // The view preset checks ONLY read
+                group.querySelector('[data-scope-preset="view"]').click();
                 const roTokens = checkedTokens();
                 const chosenRo = chosenEl.textContent.trim();
 

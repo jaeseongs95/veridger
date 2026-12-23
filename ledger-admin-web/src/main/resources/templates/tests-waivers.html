@@ -1,9 +1,12 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="activeMilestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
+<!--/*@thymesVar id="bulkLinkOperationKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="carryOverOperationKey" type="java.lang.String"*/-->
 <!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
 <!--/*@thymesVar id="failedWaiverForm" type="org.veridger.application.admin.TestScreens.WaiverDecisionForm"*/-->
 <!--/*@thymesVar id="failedWaiverId" type="java.lang.String"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="filter" type="org.veridger.admin.console.TestsController.WaiversFilter"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
 <!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
@@ -230,7 +233,7 @@
         </div>
         <form id="waiver-decide-form" method="post"
               th:action="${failedWaiverId != null} ? @{/tests/waivers/{id}/decision(id=${failedWaiverId})} : @{/tests/waivers}"
-              data-spa-anchor="waivers-section" class="form-wide">
+              data-spa-anchor="waivers-section" data-spa-preserve-scroll class="form-wide">
           <input type="hidden" id="waiver-decide-version" name="expectedVersion"
                  th:value="${failedWaiverForm != null} ? ${failedWaiverForm.expectedVersion()} : '0'">
           <input type="hidden" id="waiver-decide-opkey" name="operationKey"
@@ -240,7 +243,12 @@
           <div class="form-field">
             <label for="waiver-decide-reason" th:text="#{tests.review.reason}">Decision reason</label>
             <textarea id="waiver-decide-reason" name="reason" required minlength="10" maxlength="1000" rows="3"
+                      aria-describedby="waiver-decide-reason-hint"
+                      th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('reason')} ? 'true'"
+                      th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('reason')} ? 'waiver-decide-reason-hint waiver-decide-reason-error' : 'waiver-decide-reason-hint'"
                       th:text="${failedWaiverForm != null} ? ${failedWaiverForm.reason()} : ''"></textarea>
+            <p id="waiver-decide-reason-hint" class="hint" th:text="#{form.error.MUST_BE_CHARS_RANGE('10', '1000')}">Use 10 to 1000 characters.</p>
+            <p th:replace="~{fragments :: inputError('reason', 'waiver-decide-reason-error')}">Not valid.</p>
           </div>
           <div class="modal-footer">
             <div class="modal-footer-actions">
@@ -267,6 +275,7 @@
         <p class="hint" th:text="#{tests.waivers.bulkLinkConfirm}">All active test cases in this project will be linked to the selected milestone (existing links remain intact).</p>
         <form method="post" th:action="@{/tests/waivers/bulk-link}" class="form-wide">
           <input type="hidden" name="project" th:value="${choice.selected()}">
+          <input type="hidden" name="operationKey" th:value="${bulkLinkOperationKey}">
           <div class="form-field">
             <label for="bulk-link-ms" th:text="#{milestones.column}">Target milestone</label>
             <select id="bulk-link-ms" name="milestoneId" required>
@@ -298,6 +307,7 @@
         <p class="hint" th:text="#{tests.waivers.carryOverConfirm}">Active enabled cases linked to the source milestone will be linked to the destination milestone.</p>
         <form method="post" th:action="@{/tests/waivers/carry-over}" class="form-wide">
           <input type="hidden" name="project" th:value="${choice.selected()}">
+          <input type="hidden" name="operationKey" th:value="${carryOverOperationKey}">
           <div class="form-field">
             <label for="carry-from-ms" th:text="#{tests.waivers.fromMilestone}">Source milestone</label>
             <select id="carry-from-ms" name="fromMilestoneId" required>

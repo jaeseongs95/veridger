@@ -16,18 +16,21 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * every release note of {@code docs/release-notes/} (from the first release to the one that is being
  * prepared) follows the one form of docs/RELEASE_NOTES_FORMAT.md and keeps the rules of what a public note does not tell.
  * The notes are read as text; nothing is run.
  */
+@VeridgerKind("UNIT")
 class ReleaseNotesFormTest {
 
     private static final Pattern SCHEMA_MARKER = Pattern.compile("(?i)schema[- ]version\\s*[:=]\\s*V?(\\d+)");
     private static final Pattern SCHEMA_LINE = Pattern.compile("Schema-Version: V\\d+");
     private static final Pattern PLACEHOLDER = Pattern.compile(
-            "(?:There (?:is nothing|are no) .*|Nothing (?:is|was) .*|.{0,40}(?:은|는) 없습니다\\.)");
+            "There (?:is nothing|are no) .*|Nothing (?:is|was) .*|.{0,40}[은는] 없습니다\\.");
 
     /** How a former concurrency defect came about: an order of locks, a deadlock or a race, in English and in Korean. */
     private static final Pattern CONCURRENCY_MECHANISM = Pattern.compile("(?i)\\bdead ?locks?\\b|\\block(?:s|ing)? (?:order|ordering)\\b"
@@ -39,6 +42,7 @@ class ReleaseNotesFormTest {
                 .map(language -> Arguments.argumentSet(version + " " + language, version, language)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6177")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the format states the rule of what a public note does not tell (ids, rules of the build, suppressions, the way of an attack), the advisory identifiers, the schema line and the comparison link, in its own language")
@@ -49,6 +53,7 @@ class ReleaseNotesFormTest {
                 "`" + ReleaseNotes.REPOSITORY_URL + "compare/v<previous>...v<version>`");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6178")
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
     @DisplayName("the note starts with the title of its version and the date of the release in ISO form; a line Schema-Version: V<n>, for the reader, is the second line of the note")
@@ -68,6 +73,7 @@ class ReleaseNotesFormTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6179")
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
     @DisplayName("each part (English and Korean) has a summary paragraph and sections of the format in their order with Highlights first and Compatibility & Full Changelog last, and both parts have the same sections")
@@ -79,9 +85,10 @@ class ReleaseNotesFormTest {
 
         assertThat(ReleaseNotes.sectionPositions(note.part(Language.KO.partHeading()), Language.KO))
                 .isEqualTo(ReleaseNotes.sectionPositions(note.part(Language.EN.partHeading()), Language.EN));
-        assertThat(note.headings(2)).containsExactly(Language.EN.partHeading(), Language.KO.partHeading());
+        assertThat(note.headings()).containsExactly(Language.EN.partHeading(), Language.KO.partHeading());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6180")
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
     @DisplayName("the English and the Korean part of the note name the same code (the same code spans and the same code blocks)")
@@ -92,6 +99,7 @@ class ReleaseNotesFormTest {
         assertThat(note.part(Language.KO.partHeading()).fences()).isEqualTo(note.part(Language.EN.partHeading()).fences());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6181")
     @Test
     @DisplayName("the dates of the notes do not go back from one version to the next")
     void theDatesDoNotGoBack() {
@@ -104,6 +112,7 @@ class ReleaseNotesFormTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6182")
     @ParameterizedTest
     @MethodSource("versionLanguageCases")
     @DisplayName("the last section of each part names the comparison with the tag of the version before it (the first release names the list of its commits)")
@@ -117,6 +126,7 @@ class ReleaseNotesFormTest {
         assertThat(ReleaseNotes.section(part, language.sections().getLast())).containsPattern(Pattern.quote(link) + "(?![0-9A-Za-z])");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6183")
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
     @DisplayName("no note names an internal id (an id of the ledger, a test case id, an audit mark), a raw severity, a rule of SonarQube, java:S<number> or @SuppressWarnings")
@@ -126,6 +136,7 @@ class ReleaseNotesFormTest {
         assertThat(ReleaseNotes.disclosures(text)).as("what %s must not tell", version).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6184")
     @Test
     @DisplayName("the check finds ids, marks and rule names, and does not find a notation of the product (SHA-256, UTF-8, V28, <CODE>-D-0001, a header, a licence)")
     void theCheckFindsWhatItSaysAndNothingElse() {
@@ -143,6 +154,7 @@ class ReleaseNotesFormTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6185")
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
     @DisplayName("the Korean part links the Korean document when the document has one, and the English part never links a Korean one")
@@ -172,6 +184,7 @@ class ReleaseNotesFormTest {
         return path.substring(0, path.length() - ".md".length()) + ".ko.md";
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6186")
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
     @DisplayName("every line of a note has its backticks in pairs")
@@ -186,6 +199,7 @@ class ReleaseNotesFormTest {
         assertThat(odd).as("lines of %s with a backtick that is not closed", version).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6187")
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
     @DisplayName("no section of a note is a sentence that says there is nothing to report; a section without content is left out")
@@ -200,6 +214,7 @@ class ReleaseNotesFormTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6188")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("RNC-01: the rule of disclosure of the format also bars how a former concurrency defect came about (an order of locks, a deadlock, a race), in its own language")
@@ -211,6 +226,7 @@ class ReleaseNotesFormTest {
                 : "예전 동시성 결함이 생긴 경위(잠금 순서, 교착, 경합)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6189")
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
     @DisplayName("RNC-02: no note tells how a former concurrency defect came about: no order of locks, deadlock or race, in either part")
@@ -220,6 +236,7 @@ class ReleaseNotesFormTest {
         assertThat(found).as("what %s must not tell", version).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6190")
     @Test
     @DisplayName("RNC-03: the check of RNC-02 finds each wording of a lock order, a deadlock and a race, and passes words of the product that only look alike")
     void theConcurrencyCheckFindsWhatItSaysAndNothingElse() {

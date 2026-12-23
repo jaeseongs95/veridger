@@ -7,9 +7,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAccessTokenCodec;
 import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.support.LedgerServiceTest;
@@ -23,19 +26,20 @@ import org.veridger.domain.model.OAuthSigningKey;
  * and an issue time not ahead of the clock. A token that is not a compact JWS, whose header or claims are not a JSON
  * object, or whose key row holds no usable public key, is refused.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthAccessTokenClaimsTest {
 
     private static final long NOW = Instant.parse("2026-11-05T10:00:00Z").getEpochSecond();
 
-    private static String claims(String iss, String aud, String sub, String cid, String fam, String scope, long iat,
-            long exp) {
+    private static String claims(String iss, String aud, String sub, @Nullable String cid, @Nullable String fam,
+            @Nullable String scope, long iat, long exp) {
         return "{" + member("iss", iss) + member("aud", aud) + member("sub", sub) + member("cid", cid)
                 + member("fam", fam) + member("scope", scope) + "\"iat\":" + iat + ",\"exp\":" + exp
                 + ",\"jti\":\"j-1\"}";
     }
 
-    private static String member(String name, String value) {
+    private static String member(String name, @Nullable String value) {
         return value == null ? "" : "\"" + name + "\":\"" + value + "\",";
     }
 
@@ -49,6 +53,7 @@ class OAuthAccessTokenClaimsTest {
                 Instant.ofEpochSecond(NOW)).isPresent();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8386")
     @Test
     @DisplayName("OAP-15: only the claims the server writes for this issuer and resource, valid now, are accepted")
     void claimsAreChecked(Scenario s, @TempDir Path keys) {
@@ -75,6 +80,12 @@ class OAuthAccessTokenClaimsTest {
             claims(iss, aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW + 61, NOW + 600),
             "null",
             "[1]",
+            "[]",
+            "[" + claims(iss, aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW, NOW + 600) + "]",
+            "\"\"",
+            "\"text\"",
+            "7",
+            "true",
             "{\"iss\":"
         };
         for (String payload : refused) {
@@ -85,6 +96,7 @@ class OAuthAccessTokenClaimsTest {
         assertThat(accepted(s, "not-a-jws")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8387")
     @Test
     @DisplayName("OAP-15: a token whose key row holds no usable public key is refused")
     void unusableKeyRowIsRefused(Scenario s, @TempDir Path keys) {

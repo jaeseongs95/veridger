@@ -9,8 +9,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
@@ -46,12 +51,12 @@ public class TestMilestones {
     }
 
     /** The milestone of the project named by {@code id} or, when no id is given, by {@code name}. */
-    public Milestone milestone(String project, String id, String name) {
+    public Milestone milestone(String project, @Nullable String id, @Nullable String name) {
         MilestoneRepository.Stored stored = stored(project, id, name);
         return new Milestone(stored.id(), stored.name());
     }
 
-    private MilestoneRepository.Stored stored(String project, String id, String name) {
+    private MilestoneRepository.Stored stored(String project, @Nullable String id, @Nullable String name) {
         if (id != null && !id.isBlank()) {
             return milestones.findById(project, id.strip())
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", id.strip())));
@@ -64,7 +69,7 @@ public class TestMilestones {
     }
 
     /** As {@link #milestone}, refusing a milestone that no longer accepts work. */
-    public Milestone activeMilestone(String project, String id, String name) {
+    public Milestone activeMilestone(String project, @Nullable String id, @Nullable String name) {
         MilestoneRepository.Stored stored = stored(project, id, name);
         if (!stored.status().acceptsWork()) {
             throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
@@ -78,8 +83,9 @@ public class TestMilestones {
      * and/or list ({@code milestoneIds}, {@code milestones}) arguments, deduplicated and ordered by milestone id so
      * callers always lock {@code test_ms_summary} in canonical ascending order.
      */
-    public List<Milestone> activeMilestones(String project, String milestoneId, String milestone,
-            List<String> milestoneIds, List<String> milestoneNames) {
+    public List<Milestone> activeMilestones(String project, @Nullable String milestoneId, @Nullable String milestone,
+            @Nullable List<? extends @Nullable String> milestoneIds,
+            @Nullable List<? extends @Nullable String> milestoneNames) {
         Map<String, Milestone> byId = new LinkedHashMap<>();
         if (milestoneId != null && !milestoneId.isBlank()) {
             Milestone m = activeMilestone(project, milestoneId, null);
@@ -116,7 +122,8 @@ public class TestMilestones {
      * Resolves active milestones ({@code status().acceptsWork()}) matching {@code ids} in {@code project}, ignoring
      * closed or missing ids and returning them in canonical ascending milestone id order.
      */
-    public List<Milestone> activeMilestonesByIds(String project, Collection<String> ids) {
+    public List<Milestone> activeMilestonesByIds(String project,
+            @Nullable Collection<? extends @Nullable String> ids) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
@@ -134,5 +141,31 @@ public class TestMilestones {
         List<Milestone> sorted = new ArrayList<>(byId.values());
         sorted.sort(Comparator.comparing(Milestone::id));
         return List.copyOf(sorted);
+    }
+
+    /**
+     * Refuses ({@link TransitionCode#MILESTONE_NOT_ACTIVE}) when one of {@code ids} names a milestone of {@code project} that
+     * no longer takes work (closed or archived): what it holds is its record, and a change through another path (a sync, a
+     * save of a case) may not rewrite it, as an unlink or a new link may not. Missing ids are left to the caller.
+     */
+    public void requireAccepting(String project, Collection<String> ids) {
+        for (String id : new TreeSet<>(ids)) {
+            Optional<MilestoneRepository.Stored> found = milestones.findById(project, id);
+            if (found.isPresent() && !found.orElseThrow().status().acceptsWork()) {
+                MilestoneRepository.Stored ms = found.orElseThrow();
+                throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE, List.of(ms.name(), ms.status().name()));
+            }
+        }
+    }
+
+    /**
+     * The milestones whose record a change of the state or the tags of one case
+     * touches, given its {@code links}: a milestone that counts the case and, when the change brings a retired case back,
+     * one that holds it disabled too. The one rule of every path that changes a case (a save and a sync); its result goes to
+     * {@link #requireAccepting}.
+     */
+    static Set<String> recordsTouched(Collection<TestCaseRepository.CaseMilestone> links, boolean reactivated) {
+        return links.stream().filter(link -> reactivated || !link.disabled())
+                .map(TestCaseRepository.CaseMilestone::milestoneId).collect(Collectors.toUnmodifiableSet());
     }
 }

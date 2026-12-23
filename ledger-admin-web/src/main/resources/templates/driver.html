@@ -30,7 +30,7 @@
         <dd>
           <span class="cell-code">
             <code th:text="${registered.sha256()}">digest</code>
-            <button type="button" class="ghost btn-sm" th:attr="data-copy=${registered.sha256()}" th:text="#{common.copy}">Copy</button>
+            <button type="button" class="ghost btn-sm" th:attr="data-copy=${registered.sha256()},aria-label=#{driver.copyRegisteredSha256(${registered.className()})}" th:text="#{common.copy}">Copy</button>
           </span>
         </dd>
         <dt th:text="#{driver.registeredAt}">Registered at</dt><dd class="num"><time th:replace="~{fragments :: time(${registered.registeredAt()})}">t</time></dd>
@@ -49,7 +49,7 @@
         <dd>
           <span class="cell-code">
             <code th:text="${effective.sha256()}">digest</code>
-            <button type="button" class="ghost btn-sm" th:attr="data-copy=${effective.sha256()}" th:text="#{common.copy}">Copy</button>
+            <button type="button" class="ghost btn-sm" th:attr="data-copy=${effective.sha256()},aria-label=#{driver.copyEffectiveSha256(${effective.className()})}" th:text="#{common.copy}">Copy</button>
           </span>
         </dd>
       </dl>

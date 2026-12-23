@@ -97,7 +97,7 @@ public class RulesPublishCommand implements Command {
         for (AffectedProjectRev affected : published.affectedProjects()) {
             output.info(messages.get("rules-publish.affected", affected.projectId(),
                     Long.toString(affected.rulesRev()),
-                    affected.rulesSha256() == null ? "-" : affected.rulesSha256()));
+                    affected.rulesSha256()));
         }
     }
 }

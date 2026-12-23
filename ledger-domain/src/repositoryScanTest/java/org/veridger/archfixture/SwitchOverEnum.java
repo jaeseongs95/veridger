@@ -3,7 +3,7 @@
 package org.veridger.archfixture;
 
 /**
- * A hand-written type whose {@code switch} over the enum {@link Side} of another file makes javac generate the synthetic
+ * A handwritten type whose {@code switch} over the enum {@link Side} of another file makes javac generate the synthetic
  * switch map {@code SwitchOverEnum$1}.
  */
 public record SwitchOverEnum(Side side) {

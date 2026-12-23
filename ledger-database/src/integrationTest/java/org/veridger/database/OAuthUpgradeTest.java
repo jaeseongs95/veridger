@@ -5,9 +5,6 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -24,10 +21,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.veridger.database.schema.GrantApplier;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.QueryRows;
@@ -39,17 +36,18 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
- * OCV-06 .. OCV-07: the upgrade of a 14.1 database (schema V34) that holds data to V35 (the OAuth 2.1 server), on the
- * PostgreSQL of the test PC in a schema of its own. The data of the earlier versions comes through unchanged, the two
- * CHECK lists that V35 replaces accept every earlier value and the new ones, and the application account gets the
- * rights of the grant template only after the operator's grant step, with no right on an earlier table widened.
+ * OCV-06 to OCV-07: the upgrade of a 14.1 database (schema V34) that holds data to V35 (the OAuth 2.1 server), on the
+ * PostgreSQL of the test PC in a schema of its own. The data of the earlier versions comes through unchanged, and the value
+ * lists of the two CHECK constraints that V35 replaces accept every earlier value and the new ones. The application account
+ * gets the rights of the grant template only after the operator's grant step, with no right on an earlier table widened.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class OAuthUpgradeTest {
 
     private static final Instant T0 = Instant.parse("2026-11-05T10:00:00Z");
 
-    /** Every owner audit operation that V34 allows (the CHECK list before V35). */
+    /** Every owner audit operation that V34 allows (the value list of the CHECK constraint before V35). */
     private static final List<String> V34_OPERATIONS = List.of("GRANT_ISSUED", "GRANT_REVOKED", "SESSION_ALIAS_SET",
             "KEY_REGISTERED", "KEY_REPLACED", "KEY_REVOKED", "HOST_KEY_REGISTERED", "HOST_KEY_REVOKED", "TOKEN_ISSUED",
             "TOKEN_REVOKED", "CODE_SET", "PROJECT_ADDED", "PROJECT_RENAMED", "PROJECT_EDITED", "MILESTONE_CLOSED",
@@ -80,33 +78,9 @@ class OAuthUpgradeTest {
         return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
     }
 
-    private static SchemaMigrator migrator(DataSource owner, Path files) {
-        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, null),
+    private static SchemaMigrator migrator(DataSource owner, String schema, Path files) {
+        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, schema),
                 Clock.fixed(T0, java.time.ZoneOffset.UTC));
-    }
-
-    /**
-     * The grant template of 14.1: the current one without the statements on the tables V35 adds, and without those on the
-     * tables of later files, which a V34 database does not have either.
-     */
-    private static void apply141Grants(JdbcClient owner, String account) {
-        String template;
-        try {
-            template = new ClassPathResource(GrantApplier.TEMPLATE, OAuthUpgradeTest.class.getClassLoader())
-                    .getContentAsString(StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        java.util.Set<String> existing = java.util.Set.copyOf(owner.sql("SELECT table_name FROM information_schema.tables "
-                + "WHERE table_schema = current_schema()").query(String.class).list());
-        java.util.regex.Pattern onTable = java.util.regex.Pattern.compile(" ON (\\w+) TO ");
-        template.lines().filter(line -> line.startsWith("GRANT ") && !line.contains(" oauth_"))
-                .filter(line -> {
-                    java.util.regex.Matcher table = onTable.matcher(line);
-                    return table.find() && existing.contains(table.group(1));
-                })
-                .map(line -> line.replace("${dml_account}", account).replace(";", ""))
-                .forEach(statement -> owner.sql(statement).update());
     }
 
     private static List<String> rows(JdbcClient jdbc, String table, String order) {
@@ -160,6 +134,7 @@ class OAuthUpgradeTest {
                 """).param("hash", "0".repeat(64)).param("ts", ts).param("later", later).update();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9473")
     @Test
     @DisplayName("OCV-06: a V34 database with sessions, owner audit rows of every earlier operation, host keys and admin sessions migrates to V35 with every row unchanged; the owner audit and counter CHECK lists accept every earlier value and the new ones and still refuse an unknown one")
     void v34DataSurvivesTheUpgradeAndTheChecksTakeOldAndNewValues() {
@@ -169,7 +144,7 @@ class OAuthUpgradeTest {
             seedV34(jdbc);
             Map<String, List<String>> before = snapshot(jdbc);
 
-            assertThat(migrator(owner, shippedFilesUpTo(35)).migrate()).containsExactly(35);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(35)).migrate()).containsExactly(35);
 
             Map<String, List<String>> after = snapshot(jdbc);
             for (String table : List.of("ledger_session", "owner_audit", "host_key", "admin_session_family")) {
@@ -201,26 +176,26 @@ class OAuthUpgradeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9474")
     @Test
     @DisplayName("OCV-07: after the upgrade of a granted V34 database the application account has no right on the OAuth tables until the grant step runs; then it has exactly SELECT, INSERT and UPDATE on the signing keys and SELECT, INSERT, UPDATE and DELETE on the other four OAuth tables, and its rights on every earlier table are those it had before")
     void theUpgradeGrantsLeastPrivilege() {
         TestDatabase database = TestDatabase.shared();
         String account = database.settings().appUser();
         try (UpgradeSchema schema = UpgradeSchema.at(34)) {
-            schema.allowUsage(account);
+            Map<String, TreeSet<String>> before = QueryRows.grantAsInstalled(schema, account,
+                    table -> !table.startsWith("oauth_"));
+            assertThat(before).as("the 14.1 grants").containsKey("owner_audit").doesNotContainKeys("oauth_client");
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            apply141Grants(jdbc, account);
-            Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
-            assertThat(before).as("the 14.1 grants").containsKey("owner_audit").doesNotContainKeys("oauth_client");
 
-            QueryRows.assertGrantsNothing(() -> migrator(owner, shippedFilesUpTo(35)).migrate(), jdbc, schema.name(),
+            QueryRows.assertGrantsNothing(() -> migrator(owner, schema.name(), shippedFilesUpTo(35)).migrate(), jdbc, schema.name(),
                     account, before);
             // the grant template is that of the latest schema, which the operator's step runs after every file is applied;
             // the tables of the later files get their own rights, which their own tests check
-            migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
+            migrator(owner, schema.name(), shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
 
-            new GrantApplier(owner).apply(account);
+            TestSchemaServices.grants(owner).apply(account);
             Map<String, TreeSet<String>> after = rights(jdbc, schema.name(), account);
             Map<String, TreeSet<String>> expected = new LinkedHashMap<>(before);
             expected.put("oauth_signing_key", new TreeSet<>(List.of("INSERT", "SELECT", "UPDATE")));
@@ -235,6 +210,7 @@ class OAuthUpgradeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9475")
     @Test
     @DisplayName("upgrading from V39 to V40 preserves existing oauth_auth_code rows and widens client_state to 4096 characters")
     void v39ToV40UpgradePreservesAuthCodesAndWidensClientState() {
@@ -262,7 +238,7 @@ class OAuthUpgradeTest {
                     """).param("hh", "a".repeat(64)).param("state", existingState).param("ts", ts)
                     .param("later", later).update();
 
-            assertThat(migrator(owner, shippedFilesUpTo(40)).migrate()).containsExactly(40);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(40)).migrate()).containsExactly(40);
 
             assertThat(jdbc.sql("SELECT client_state FROM oauth_auth_code WHERE id = 1").query(String.class).single())
                     .isEqualTo(existingState);
@@ -293,6 +269,7 @@ class OAuthUpgradeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9476")
     @Test
     @DisplayName("upgrading from V40 to V41 preserves owner_audit rows, accepts OAUTH_CLIENT_EDITED and all earlier actions, and still refuses unknown actions")
     void v40ToV41UpgradeAllowsOAuthClientEditedAudit() {
@@ -308,7 +285,7 @@ class OAuthUpgradeTest {
                     + "VALUES (2, :ts, 'passkey:owner', 'OAUTH_CLIENT_EDITED', 'oc_1')")
                     .param("ts", ts).update()).isInstanceOf(DataIntegrityViolationException.class);
 
-            assertThat(migrator(owner, shippedFilesUpTo(41)).migrate()).containsExactly(41);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(41)).migrate()).containsExactly(41);
 
             assertThat(jdbc.sql("SELECT operation FROM owner_audit WHERE id = 1").query(String.class).single())
                     .isEqualTo("OAUTH_CLIENT_ADDED");
@@ -344,6 +321,7 @@ class OAuthUpgradeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9477")
     @Test
     @DisplayName("upgrading from V41 to V42 creates oauth_token_policy singleton row and accepts OAUTH_TTL_SET audit action")
     void v41ToV42UpgradeCreatesOAuthTokenPolicyAndAllowsAudit() {
@@ -356,7 +334,7 @@ class OAuthUpgradeTest {
                     + "VALUES (1, :ts, 'passkey:owner', 'OAUTH_TTL_SET', 'oauth-token-policy')")
                     .param("ts", ts).update()).isInstanceOf(DataIntegrityViolationException.class);
 
-            assertThat(migrator(owner, shippedFilesUpTo(42)).migrate()).containsExactly(42);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(42)).migrate()).containsExactly(42);
 
             assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_token_policy WHERE id = 1")
                     .query(Integer.class).single()).isEqualTo(1);
@@ -397,6 +375,7 @@ class OAuthUpgradeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9478")
     @Test
     @DisplayName("upgrading from V49 to V51 creates CI auth and OAuth admin tables, seeds test_ci_gate=N and oauth_setting=ON, and allows all new audit actions")
     void v49ToV51UpgradeCreatesCiAuthAndOAuthAdminTables() {
@@ -404,7 +383,7 @@ class OAuthUpgradeTest {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
 
-            assertThat(migrator(owner, shippedFilesUpTo(51)).migrate()).containsExactly(50, 51);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(51)).migrate()).containsExactly(50, 51);
 
             assertThat(jdbc.sql("SELECT default_val FROM project_attr_def WHERE attr_name = 'test_ci_gate'")
                     .query(String.class).single()).isEqualTo("N");

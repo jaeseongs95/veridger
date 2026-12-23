@@ -14,17 +14,21 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CsrfFilter;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the chain of the two transfer paths of the running server keeps Spring Security's CSRF filter for the upload path
  * (it is not told to ignore the path): a POST with no ticket is stopped by that filter itself, before the authorization of
  * the chain and before the body is read.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class AttachmentTransferCsrfChainTest {
 
     private static final String UPLOAD_PATH = "/attachments/upload-chunk";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9513")
     @Test
     @DisplayName("the transfer chain has the CSRF filter, and the filter itself answers a POST to the upload path with no ticket, a forged ticket or the ticket only in the _csrf parameter with 403, and lets a GET on it pass")
     void theCsrfFilterGuardsTheUploadPath(@Autowired @Qualifier("attachmentTransferSecurity") SecurityFilterChain chain)

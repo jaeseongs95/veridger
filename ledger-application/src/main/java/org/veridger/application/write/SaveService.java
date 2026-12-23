@@ -3,6 +3,7 @@
 package org.veridger.application.write;
 
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.write.WriteResult.SaveResult;
@@ -23,7 +24,7 @@ public class SaveService {
         this.operation = operation;
     }
 
-    public SaveResult save(String actor, SaveCommand command) {
+    public SaveResult save(@Nullable String actor, SaveCommand command) {
         return operation.run(actor, Channel.AUTHOR, command);
     }
 

@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -34,6 +35,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.fake.BaseFakeDriver;
 import org.veridger.database.fake.NoDefaultConstructorDriver;
 import org.veridger.database.schema.ApplicationAccountAccess;
@@ -47,6 +50,7 @@ import org.veridger.domain.value.Sha256;
  * {@link DriverDataSources}, {@link DriverLoader}, and {@link RegisteredDriver} covering schema folding,
  * connection cleanup on failure, pool refusal paths, and isolated class-loader instantiation failures.
  */
+@VeridgerKind("INT")
 class ApplicationAccountDriverBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-11-05T10:00:00Z");
@@ -64,6 +68,7 @@ class ApplicationAccountDriverBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0129")
     @Test
     @DisplayName("application account data source applies folded schema, skips null schema, and closes on failure")
     void applicationAccountDataSourceFoldsSchemaAndClosesOnFailure() throws SQLException {
@@ -95,14 +100,9 @@ class ApplicationAccountDriverBoundaryTest {
         verify(upperConn).setSchema("LEDGER_SCHEMA");
         verify(upperConn, never()).close();
 
-        Connection defaultSchemaConn = mock(Connection.class);
-        when(driver.connect(eq("jdbc:postgresql://localhost/default"), any(Properties.class)))
-                .thenReturn(defaultSchemaConn);
-        ApplicationAccountDataSource noSchemaDs = new ApplicationAccountDataSource(driver,
-                "jdbc:postgresql://localhost/default", "app_user", "secret", null);
-        assertThat(noSchemaDs.getConnection()).isSameAs(defaultSchemaConn);
-        verify(defaultSchemaConn, never()).setSchema(any());
-        verify(defaultSchemaConn, never()).close();
+        assertThatThrownBy(() -> new ApplicationAccountDataSource(driver,
+                "jdbc:postgresql://localhost/default", "app_user", "secret", null))
+                .isInstanceOf(NullPointerException.class);
 
         Connection failingConn = mock(Connection.class);
         DatabaseMetaData failingMeta = mock(DatabaseMetaData.class);
@@ -119,8 +119,16 @@ class ApplicationAccountDriverBoundaryTest {
                 .isInstanceOf(SQLException.class)
                 .hasMessageContaining("schema rejected");
         verify(failingConn).close();
+
+        SQLException closeFailed = new SQLException("connection lost");
+        doThrow(closeFailed).when(failingConn).close();
+        assertThatThrownBy(failingDs::getConnection).as("the refused schema is the reason, the failed close is attached")
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("schema rejected")
+                .hasSuppressedException(closeFailed);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0125")
     @Test
     @DisplayName("application account configuration builds unconfigured and configured access beans")
     void applicationAccountConfigurationHandlesBothConfiguredStates(@TempDir Path dir) throws Exception {
@@ -149,13 +157,16 @@ class ApplicationAccountDriverBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0126")
     @Test
     @DisplayName("driver data sources validates application account url and cleans up pool on connection or product failure")
     void driverDataSourcesValidatesUrlsAndHandlesCreationFailures(@TempDir Path dir) throws Exception {
         Driver driver = mock(Driver.class);
         when(driver.acceptsURL("jdbc:postgresql://127.0.0.1:5432/ledger")).thenReturn(true);
-        when(driver.acceptsURL("jdbc:mysql://127.0.0.1:3306/ledger")).thenReturn(true);
+        when(driver.acceptsURL("jdbc:postgresql://127.0.0.1:5433/ledger")).thenReturn(true);
+        when(driver.acceptsURL("jdbc:postgresql://127.0.0.1:5434/ledger")).thenReturn(true);
         when(driver.acceptsURL("jdbc:other://127.0.0.1/ledger")).thenReturn(false);
+        when(driver.acceptsURL("jdbc:mysql://127.0.0.1:3306/ledger")).thenReturn(true);
 
         try (RegisteredDriver registered = new RegisteredDriver(driver, new URLClassLoader(new URL[0]),
                 dir.resolve("copy-a.jar"))) {
@@ -169,11 +180,23 @@ class ApplicationAccountDriverBoundaryTest {
 
             LedgerJdbcProperties rejectedUrlProps = new LedgerJdbcProperties("jdbc:other://127.0.0.1/ledger", "app",
                     "pw", 1, new DriverRegistration(null, null, null, null));
-            assertThatThrownBy(() -> DriverDataSources.applicationAccountDataSource(registered, rejectedUrlProps, null))
+            assertThatThrownBy(() -> DriverDataSources.applicationAccountDataSource(registered, rejectedUrlProps, "ledger"))
                     .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                         assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
                         assertThat(e.args().getFirst()).contains("does not accept");
                     });
+
+            // a URL of another product that the driver itself accepts is refused before a connection is made
+            LedgerJdbcProperties otherProductProps = new LedgerJdbcProperties("jdbc:mysql://127.0.0.1:3306/ledger", "app",
+                    "pw", 1, new DriverRegistration(null, null, null, null));
+            assertThatThrownBy(() -> DriverDataSources.applicationAccountDataSource(registered, otherProductProps, "ledger"))
+                    .isInstanceOfSatisfying(InfrastructureException.class,
+                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED));
+            assertThatThrownBy(() -> DriverDataSources.create(registered, otherProductProps, "ledger"))
+                    .isInstanceOfSatisfying(InfrastructureException.class,
+                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED));
+            assertThat(mockingDetails(driver).getInvocations()).extracting(call -> call.getMethod().getName())
+                    .doesNotContain("connect");
 
             Connection validConn = mock(Connection.class);
             DatabaseMetaData pgMeta = mock(DatabaseMetaData.class);
@@ -194,32 +217,56 @@ class ApplicationAccountDriverBoundaryTest {
 
             // Schema folding connection failure in DriverDataSources.create wraps into DRIVER_INVALID
             when(driver.connect(eq("jdbc:postgresql://127.0.0.1:5432/ledger"), any(Properties.class)))
-                    .thenThrow(new SQLException("cannot connect"));
+                    .thenThrow(new SQLException("no login for app at 127.0.0.1"));
             assertThatThrownBy(() -> DriverDataSources.create(registered, okAppProps, "app_schema"))
                     .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                         assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
-                        assertThat(e.args().getFirst()).contains("cannot connect with the registered driver");
+                        assertThat(e.args()).as("the text of the driver stays with the cause")
+                                .containsExactly("cannot connect with the registered driver");
+                        assertThat(e).hasRootCauseMessage("no login for app at 127.0.0.1");
                     });
 
-            // Product mismatch after pool construction closes pool and throws DATABASE_PRODUCT_MISMATCH
+            // a PostgreSQL URL whose connections report another product: the pool is closed, DATABASE_PRODUCT_MISMATCH
             Connection mismatchConn = mock(Connection.class);
             DatabaseMetaData mismatchMeta = mock(DatabaseMetaData.class);
             when(mismatchConn.getMetaData()).thenReturn(mismatchMeta);
-            when(mismatchMeta.getDatabaseProductName()).thenReturn("PostgreSQL");
+            when(mismatchMeta.getDatabaseProductName()).thenReturn("MySQL");
             when(mismatchConn.isValid(anyInt())).thenReturn(true);
-            when(driver.connect(eq("jdbc:mysql://127.0.0.1:3306/ledger"), any(Properties.class)))
+            when(driver.connect(eq("jdbc:postgresql://127.0.0.1:5433/ledger"), any(Properties.class)))
                     .thenReturn(mismatchConn);
 
-            LedgerJdbcProperties mismatchProps = new LedgerJdbcProperties("jdbc:mysql://127.0.0.1:3306/ledger",
+            LedgerJdbcProperties mismatchProps = new LedgerJdbcProperties("jdbc:postgresql://127.0.0.1:5433/ledger",
                     "app", "pw", 1, new DriverRegistration(null, null, null, null));
-            assertThatThrownBy(() -> DriverDataSources.create(registered, mismatchProps, null))
+            assertThatThrownBy(() -> DriverDataSources.create(registered, mismatchProps, "ledger"))
                     .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                         assertThat(e.code()).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_MISMATCH);
-                        assertThat(e.args()).containsExactly("MYSQL", "POSTGRESQL");
+                        assertThat(e.args()).containsExactly("POSTGRESQL", "MySQL");
                     });
+
+            // a PostgreSQL server that is too old: refused before any statement is asked for, and the pool is closed
+            Connection olderConn = mock(Connection.class);
+            DatabaseMetaData olderMeta = mock(DatabaseMetaData.class);
+            when(olderConn.getMetaData()).thenReturn(olderMeta);
+            when(olderMeta.getDatabaseProductName()).thenReturn("PostgreSQL");
+            when(olderMeta.getDatabaseMajorVersion()).thenReturn(17);
+            when(olderMeta.getDatabaseProductVersion()).thenReturn("17.4");
+            when(olderConn.isValid(anyInt())).thenReturn(true);
+            when(driver.connect(eq("jdbc:postgresql://127.0.0.1:5434/ledger"), any(Properties.class)))
+                    .thenReturn(olderConn);
+
+            LedgerJdbcProperties olderProps = new LedgerJdbcProperties("jdbc:postgresql://127.0.0.1:5434/ledger",
+                    "app", "pw", 1, new DriverRegistration(null, null, null, null));
+            assertThatThrownBy(() -> DriverDataSources.create(registered, olderProps, "ledger"))
+                    .isInstanceOfSatisfying(InfrastructureException.class, e -> {
+                        assertThat(e.code()).isEqualTo(InfrastructureCode.DATABASE_VERSION_TOO_OLD);
+                        assertThat(e.args()).containsExactly("17.4", "18");
+                    });
+            assertThat(mockingDetails(olderConn).getInvocations()).extracting(call -> call.getMethod().getName())
+                    .contains("close").doesNotContain("createStatement", "prepareStatement", "prepareCall");
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0127")
     @Test
     @DisplayName("driver loader rejects bad constructors, abstract drivers, corrupt bytecode, and tolerates delete failures")
     void driverLoaderRejectsInstantiationAndLinkageFailures(@TempDir Path dir) throws IOException {
@@ -278,6 +325,7 @@ class ApplicationAccountDriverBoundaryTest {
         assertThat(nonEmptyDir).exists();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0128")
     @Test
     @DisplayName("registered driver sanitizes credentials and refuses null or unreadable urls")
     void registeredDriverHandlesNullAndSqlExceptionUrls(@TempDir Path dir) throws Exception {

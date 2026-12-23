@@ -5,9 +5,13 @@ package org.veridger.application.read;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.ListScreens;
 import org.veridger.application.admin.ListScreens.IssueRequest;
@@ -37,6 +41,7 @@ import org.veridger.domain.rule.HistoryEntity;
  * the project does not have is {@code NOT_FOUND} in each of them; the reads that list the milestones of a project give each its
  * id and its place in the order of the project.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class MilestoneReadsTest {
 
@@ -45,7 +50,7 @@ class MilestoneReadsTest {
     }
 
     /** Each read narrowed to the milestone named by {@code milestoneId} and {@code name}. */
-    private static List<Consumer<Scenario>> reads(String milestoneId, String name) {
+    private static List<Consumer<Scenario>> reads(@Nullable String milestoneId, @Nullable String name) {
         return List.of(
                 s -> s.bean(ListService.class).issues(new IssuesQuery(s.projectId(), null, null, null, null, null,
                         null, null, null, null, null, null, name, milestoneId)),
@@ -64,6 +69,7 @@ class MilestoneReadsTest {
                         milestoneId)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8871")
     @Test
     @DisplayName("MSO-17: each of the eight reads narrowed to a milestone finds it by its id after a rename, is NOT_FOUND for an unknown name and an unknown id, VALIDATION_FAILED (MUST_MATCH, the current name) for an id with another name, and REQUIRED_WHEN_SET without a project")
     void theReadsNarrowedToAMilestoneTakeItsIdAndRefuseAnUnknownOne(Scenario s) {
@@ -109,15 +115,22 @@ class MilestoneReadsTest {
         assertThat(historyNoProject.reasonArgs()).containsExactly("milestone_id");
         ValidationIssue attentionIdNoProject = Expect.firstIssue(Expect.failure(() -> s.bean(AttentionService.class)
                 .attention(new AttentionQuery(null, null, null, null, null, milestoneId)), ValidationCode.VALIDATION_FAILED));
+        assertThat(attentionIdNoProject.path()).isEqualTo("project");
+        assertThat(attentionIdNoProject.reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
         assertThat(attentionIdNoProject.reasonArgs()).containsExactly("milestone_id");
         ValidationIssue statsNoProject = Expect.firstIssue(Expect.failure(() -> s.bean(StatsService.class)
                 .stats(new StatsQuery(null, null, null, milestoneId)), ValidationCode.VALIDATION_FAILED));
+        assertThat(statsNoProject.path()).isEqualTo("project");
+        assertThat(statsNoProject.reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
         assertThat(statsNoProject.reasonArgs()).containsExactly("milestone_id");
         ValidationIssue attentionNoProject = Expect.firstIssue(Expect.failure(() -> s.bean(AttentionService.class)
                 .attention(new AttentionQuery(null, null, "r-1.0", null, null)), ValidationCode.VALIDATION_FAILED));
+        assertThat(attentionNoProject.path()).isEqualTo("project");
+        assertThat(attentionNoProject.reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
         assertThat(attentionNoProject.reasonArgs()).containsExactly("milestone");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8872")
     @Test
     @DisplayName("MSO-18: a project listing gives the milestones in their order with their ids; an issue detail gives its milestones as id and name; the console list shows the newest first and its selectors by name; a console list narrowed to a milestone the project does not have is an empty page, not an error")
     void theListingsGiveTheOrderAndTheIds(Scenario s) {
@@ -144,42 +157,44 @@ class MilestoneReadsTest {
 
         var screen = s.bean(ListScreens.class).issues(new IssueRequest(s.projectId(), null, null, null, null, null,
                 null, "gone", 50, null), DateRange.NONE);
-        assertThat(screen.page().items()).isEmpty();
-        assertThat(screen.page().matchingCount()).isZero();
+        var screenPage = Objects.requireNonNull(screen.page());
+        assertThat(screenPage.items()).isEmpty();
+        assertThat(screenPage.matchingCount()).isZero();
         assertThat(screen.data().get("milestoneListed")).isEqualTo(false);
         ListScreens lists = s.bean(ListScreens.class);
-        assertThat(lists.specs(new ListScreens.SpecRequest(s.projectId(), null, null, null, null, "gone", 50, null),
-                DateRange.NONE).page().items()).isEmpty();
-        assertThat(lists.tasks(new ListScreens.TaskRequest(s.projectId(), null, null, null, "gone", 50, null),
-                DateRange.NONE).page().items()).isEmpty();
+        assertThat(Objects.requireNonNull(lists.specs(new ListScreens.SpecRequest(s.projectId(), null, null, null, null,
+                "gone", 50, null), DateRange.NONE).page()).items()).isEmpty();
+        assertThat(Objects.requireNonNull(lists.tasks(new ListScreens.TaskRequest(s.projectId(), null, null, null,
+                "gone", 50, null), DateRange.NONE).page()).items()).isEmpty();
         var criteria = lists.criteria(new ListScreens.CriterionRequest(s.projectId(), null, "gone", 50, null, false),
                 DateRange.NONE);
-        assertThat(criteria.page().items()).isEmpty();
+        assertThat(Objects.requireNonNull(criteria.page()).items()).isEmpty();
         assertThat(criteria.data().get("customMilestone")).isEqualTo(true);
         var history = lists.history(new ListScreens.HistoryRequest(s.projectId(), null, null, null, null, "gone", 50,
                 null), DateRange.NONE);
-        assertThat(history.page().items()).isEmpty();
+        assertThat(Objects.requireNonNull(history.page()).items()).isEmpty();
         assertThat(history.data().get("milestoneListed")).isEqualTo(false);
         // the history of a known milestone lists the rows of the milestone itself
-        assertThat(lists.history(new ListScreens.HistoryRequest(s.projectId(), "milestone", null, null, null,
-                "a-second", 50, null), DateRange.NONE).page().items()).extracting(HistoryService.HistoryView::entityId)
+        assertThat(Objects.requireNonNull(lists.history(new ListScreens.HistoryRequest(s.projectId(), "milestone", null,
+                null, null, "a-second", 50, null), DateRange.NONE).page()).items())
+                .extracting(HistoryService.HistoryView::entityId)
                 .containsExactly(second);
-        // the page of the history names the project and the current name of a milestone row; a row of a milestone that is
-        // not there (written by hand) names neither
-        long row = s.history(HistoryEntity.MILESTONE, second).getFirst().id();
-        long orphan = s.count("SELECT issued_no FROM id_counter WHERE name = 'HISTORY'") + 1;
+        // the page of the history names the project of a milestone row and the name the milestone had then; a row that was
+        // written by hand without its milestone names the project alone
+        long row = Objects.requireNonNull(s.history(HistoryEntity.MILESTONE, second).getFirst().id());
+        long orphan = s.historyIssuedNo() + 1;
         s.ctx().jdbc().sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, "
                 + "changes, reason, operation_key, project_id) SELECT ?, occurred_at, author_id, login, actor_assurance, "
                 + "entity, 'no-such-milestone', op, changes, reason, ?, project_id FROM history WHERE id = ?")
                 .param(orphan).param(Scenario.uuid()).param(row).update();
         s.ctx().jdbc().sql("UPDATE id_counter SET issued_no = issued_no + 1 WHERE name = 'HISTORY'").update();
         var meta = s.bean(org.veridger.database.repository.HistoryQueryRepository.class).pageMeta(List.of(row, orphan));
-        assertThat(meta.projects()).containsExactly(java.util.Map.entry(row, s.projectId()));
+        assertThat(meta.projects()).containsOnly(java.util.Map.entry(row, s.projectId()), java.util.Map.entry(orphan, s.projectId()));
         assertThat(meta.milestones()).containsExactly(java.util.Map.entry(row, List.of("a-second")));
         // without a project, a milestone is refused as before (the filter needs the project)
-        Expect.fails(() -> lists.history(new ListScreens.HistoryRequest(null, null, null, null, null, "gone", 50,
-                null), DateRange.NONE), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> lists.history(new ListScreens.HistoryRequest(" ", null, null, null, null, "gone", 50,
-                null), DateRange.NONE), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> lists.history(new ListScreens.HistoryRequest(null, null, null, null, null, "gone", 50,
+                null), DateRange.NONE), "project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
+        Expect.refused(() -> lists.history(new ListScreens.HistoryRequest(" ", null, null, null, null, "gone", 50,
+                null), DateRange.NONE), "project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
     }
 }

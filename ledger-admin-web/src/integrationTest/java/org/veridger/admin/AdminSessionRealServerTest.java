@@ -12,6 +12,8 @@ import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilter
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ContextConfiguration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
@@ -26,6 +28,7 @@ import org.veridger.testplatform.database.ClonedDatabaseInitializer;
  * {@code SameSite=Strict}, {@code Path=/}, {@code Max-Age=86400}), transparent session restoration when
  * {@code LEDGER_ADMIN_SESSION} is discarded, token rotation, and {@code GET /login -> /} auto-redirect.
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
@@ -41,6 +44,7 @@ class AdminSessionRealServerTest {
     @LocalServerPort
     private int port;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7519")
     @Test
     @DisplayName("Real Tomcat issues hardened LEDGER_ADMIN_AUTH cookie, restores session when JSESSION cookie is discarded, and redirects GET /login to /")
     void persistentCookieRestoresSessionAcrossRestartInRealTomcat() {
@@ -74,6 +78,7 @@ class AdminSessionRealServerTest {
         assertThat(skippedLogin.header("Location")).hasValueSatisfying(loc -> assertThat(loc).endsWith("/"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7520")
     @Test
     @DisplayName("on real Tomcat a sign-in restored from LEDGER_ADMIN_AUTH lives only in a server session with a new id: the request carries an anonymous session made before, the restoring response sets a different LEDGER_ADMIN_SESSION, the new id opens /issues and the earlier id alone opens nothing")
     void restoredSignInGetsANewServerSessionId() {

@@ -3,24 +3,26 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.veridger.apptest.Refusals.refusal;
 import java.util.stream.Stream;
-import org.veridger.domain.model.HistoryEntry;
 import org.veridger.testing.TestOwners;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.GrantService;
@@ -28,6 +30,7 @@ import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
+import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.MergeFixture;
 import org.veridger.application.support.Parallel;
@@ -52,16 +55,19 @@ import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.IssueId;
 import org.veridger.testing.database.LockWaits;
 
-/** SVC-RACE-01 .. SVC-RACE-11, SVC-GRT-06: real threads and latches, committed on the PostgreSQL of the test PC. */
+/** SVC-RACE-01 to SVC-RACE-11, SVC-GRT-06: real threads and latches, committed on the PostgreSQL of the test PC. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class RaceTest {
 
@@ -73,79 +79,78 @@ class RaceTest {
         return outcomes.stream().map(RaceTest::code).toList();
     }
 
-    private <T> Future<T> holdingTransaction(Scenario s, Supplier<T> work, CountDownLatch finished,
-            CountDownLatch release) {
-        return Parallel.start(() -> s.ctx().tx(() -> {
-            try {
-                T result = work.get();
-                finished.countDown();
-                if (!release.await(60, TimeUnit.SECONDS)) {
-                    throw new IllegalStateException("the held transaction was not released within 60 seconds");
-                }
-                return result;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("interrupted while the transaction was held open", e);
-            } finally {
-                finished.countDown();
-            }
-        }));
+    /** A move of the record (at version 1) to {@code project} that is not committed yet. */
+    private static HeldTransaction<SaveResult> uncommittedMove(Scenario s, String mover, String entity, String id,
+            String project) {
+        return HeldTransaction.start(s.ctx(), () -> s.bean(SaveService.class).save(mover,
+                s.edit(entity, id, 1, Map.of("project_id", project))));
     }
 
+    /** The project of a test and a second one, in the order of their ids. */
+    private record TwoProjects(String low, String high, String second) {
+
+        static TwoProjects create(Scenario s) {
+            String first = s.projectId();
+            String second = s.otherProject();
+            return first.compareTo(second) <= 0 ? new TwoProjects(first, second, second)
+                    : new TwoProjects(second, first, second);
+        }
+
+        /** An author that may write every kind of item in both projects. */
+        String writer(Scenario s) {
+            String actor = s.actorWith("issue", "spec", "task", "deliverable");
+            s.grant(actor, second, "issue", "spec", "task", "deliverable");
+            return actor;
+        }
+    }
+
+    /** The issue whose cases a merge moves, the issue it is merged into and an author that may record a case. */
+    private record MergeAgainstCase(String source, String target, String caseAuthor) {
+
+        static MergeAgainstCase create(Scenario s) {
+            return new MergeAgainstCase(s.newIssue("source").id(), s.newIssue("target").id(), s.actorWith("issue"));
+        }
+
+        WriteResult.TransitionResult merge(Scenario s) {
+            return MergeFixture.merge(s, source, 1, target);
+        }
+
+        WriteResult.RecordCaseResult recordCase(Scenario s) {
+            return s.bean(RecordCaseService.class).recordCase(caseAuthor, new RecordCaseCommand(Scenario.uuid(), source, "seen",
+                    Scenario.REASON, null, null, null));
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8518")
     @Test
     @DisplayName("SVC-RACE-01 (a): a merge that is not committed yet makes the case wait, then the case is refused")
     void race01_mergeFirst(Scenario s) throws Exception {
-        SaveResult source = s.newIssue("source");
-        SaveResult target = s.newIssue("target");
-        String caseAuthor = s.actorWith("issue");
-        CountDownLatch merged = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger holderPid = new AtomicInteger();
-        Future<?> merge = holdingTransaction(s, () -> {
-            holderPid.set(LockWaits.backendPid(s.ctx().jdbc()));
-            return MergeFixture.merge(s, source.id(), 1, target.id());
-        }, merged, release);
-        assertThat(merged.await(60, TimeUnit.SECONDS)).isTrue();
-        Future<Optional<ErrorCode>> recording = Parallel.start(() -> Expect.outcome(() -> s.bean(
-                RecordCaseService.class).recordCase(caseAuthor, new RecordCaseCommand(Scenario.uuid(), source.id(),
-                        "seen", Scenario.REASON, null, null, null))));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid.get());
-        release.countDown();
-        merge.get(60, TimeUnit.SECONDS);
-        assertThat(recording.get(60, TimeUnit.SECONDS)).contains(TransitionCode.MERGED_ISSUE);
-        assertThat(s.bean(IssueCaseRepository.class).findByIssueIdOrderById(IssueId.of(source.id()))).isEmpty();
-        assertThat(s.issue(source.id()).status()).isEqualTo(IssueStatus.MERGED);
+        MergeAgainstCase race = MergeAgainstCase.create(s);
+        HeldTransaction<?> merge = HeldTransaction.start(s.ctx(), () -> race.merge(s));
+
+        assertThat(merge.commitBefore(() -> Expect.outcome(() -> race.recordCase(s)))).contains(TransitionCode.MERGED_ISSUE);
+        assertThat(s.bean(IssueCaseRepository.class).findByIssueIdOrderById(IssueId.of(race.source()))).isEmpty();
+        assertThat(s.issue(race.source()).status()).isEqualTo(IssueStatus.MERGED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8519")
     @Test
     @DisplayName("SVC-RACE-01 (b): a case that is not committed yet makes the merge wait, the case then belongs to the target")
     void race01_caseFirst(Scenario s) throws Exception {
-        SaveResult source = s.newIssue("source");
-        SaveResult target = s.newIssue("target");
-        String caseAuthor = s.actorWith("issue");
-        CountDownLatch recorded = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger holderPid = new AtomicInteger();
-        Future<WriteResult> recording = holdingTransaction(s, () -> {
-            holderPid.set(LockWaits.backendPid(s.ctx().jdbc()));
-            return s.bean(RecordCaseService.class).recordCase(
-                    caseAuthor, new RecordCaseCommand(Scenario.uuid(), source.id(), "seen", Scenario.REASON, null, null,
-                            null));
-        }, recorded, release);
-        assertThat(recorded.await(60, TimeUnit.SECONDS)).isTrue();
-        Future<WriteResult> merging = Parallel.start(() -> MergeFixture.merge(s, source.id(), 1, target.id()));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid.get());
-        release.countDown();
-        var caseResult = (WriteResult.RecordCaseResult) recording.get(60, TimeUnit.SECONDS);
-        var mergeResult = (WriteResult.TransitionResult) merging.get(60, TimeUnit.SECONDS);
-        assertThat(s.issue(source.id()).status()).isEqualTo(IssueStatus.MERGED);
-        assertThat(s.bean(IssueCaseRepository.class).findByIssueIdOrderById(IssueId.of(source.id()))).hasSize(1);
+        MergeAgainstCase race = MergeAgainstCase.create(s);
+        HeldTransaction<WriteResult.RecordCaseResult> recording = HeldTransaction.start(s.ctx(), () -> race.recordCase(s));
+
+        var mergeResult = recording.commitBefore(() -> race.merge(s));
+        var caseResult = recording.release();
+        assertThat(s.issue(race.source()).status()).isEqualTo(IssueStatus.MERGED);
+        assertThat(s.bean(IssueCaseRepository.class).findByIssueIdOrderById(IssueId.of(race.source()))).hasSize(1);
         assertThat(caseResult.historyId()).as("the case was recorded before the merge").isLessThan(
                 mergeResult.historyId());
-        assertThat(s.history(HistoryEntity.ISSUE, source.id()).stream().filter(h -> h.op() == HistoryOp.TRANSITION)
-                .mapToLong(HistoryEntry::id).max().orElseThrow()).isEqualTo(mergeResult.historyId());
+        assertThat(s.history(HistoryEntity.ISSUE, race.source()).stream().filter(h -> h.op() == HistoryOp.TRANSITION)
+                .mapToLong(h -> Objects.requireNonNull(h.id())).max().orElseThrow()).isEqualTo(mergeResult.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8520")
     @Test
     @DisplayName("SVC-RACE-09: 20 sequential and 20 parallel cases do not touch the version, a save still succeeds")
     void race09_caseCounterDoesNotBumpTheVersion(Scenario s) {
@@ -174,6 +179,7 @@ class RaceTest {
         assertThat(s.history(HistoryEntity.ISSUE, d.id())).hasSize((int) issueHistory + 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8521")
     @Test
     @DisplayName("SVC-RACE-02: two transitions with the same expected version: one commits, one is a version conflict")
     void race02_transitions(Scenario s) {
@@ -190,6 +196,7 @@ class RaceTest {
         assertThat(s.issue(i.id()).version()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8522")
     @Test
     @DisplayName("SVC-RACE-03: two edits with the same expected version: one commits, one is a version conflict")
     void race03_edits(Scenario s) {
@@ -204,6 +211,7 @@ class RaceTest {
                 Optional.of(ConflictCode.VERSION_CONFLICT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8523")
     @Test
     @DisplayName("SVC-RACE-04: two deliverables of one OPEN issue: one RESOLVED transition, a deliverable row for each success")
     void race04_twoDeliverables(Scenario s) {
@@ -217,10 +225,11 @@ class RaceTest {
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.RESOLVED);
         assertThat(s.history(HistoryEntity.ISSUE, i.id()).stream().filter(h -> h.op() == HistoryOp.TRANSITION
                 && "RESOLVED".equals(h.toState()) && "OPEN".equals(h.fromState()))).hasSize(1);
-        assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ?", i.id()))
+        assertThat(s.issueDeliverableCount(i.id()))
                 .isEqualTo(outcomes.stream().filter(Outcome::succeeded).count());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8524")
     @RepeatedTest(30)
     @DisplayName("SVC-RACE-11 (principle 4.4): a record_deliverable and a transition of the same OPEN issue at the same time, with no lock statement: both write the issue row before any counter, so neither waits for the other while holding one (no deadlock)")
     void race11_deliverableAgainstTransition(Scenario s) {
@@ -233,10 +242,11 @@ class RaceTest {
         assertThat(codes(outcomes)).allSatisfy(c -> assertThat(c).isIn(Optional.empty(),
                 Optional.of(ConflictCode.VERSION_CONFLICT), Optional.of(TransitionCode.TRANSITION_INVALID)));
         assertThat(outcomes.stream().filter(Outcome::succeeded)).isNotEmpty();
-        assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ?", i.id()))
+        assertThat(s.issueDeliverableCount(i.id()))
                 .isEqualTo(outcomes.getFirst().succeeded() ? 1 : 0);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8525")
     @Test
     @DisplayName("SVC-RACE-05: two reviewers verify the same issue: exactly one VERIFIED")
     void race05_twoVerifications(Scenario s) {
@@ -250,11 +260,13 @@ class RaceTest {
                         Scenario.EVIDENCE))));
         List<Outcome<WriteResult>> outcomes = Parallel.all(calls);
         assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(1);
-        assertThat(outcomes.stream().filter(o -> !o.succeeded()).map(o -> ((LedgerException) o.failure()).code()))
+        assertThat(outcomes.stream().filter(o -> !o.succeeded())
+                .map(o -> ((LedgerException) Objects.requireNonNull(o.failure())).code()))
                 .allSatisfy(c -> assertThat(c).isIn(ConflictCode.VERSION_CONFLICT, TransitionCode.TRANSITION_INVALID));
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.VERIFIED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8526")
     @Test
     @DisplayName("SVC-RACE-06: two identical links: one is made, the other changes nothing, no duplicate-key error")
     void race06_identicalLinks(Scenario s) {
@@ -268,31 +280,25 @@ class RaceTest {
         List<Outcome<WriteResult>> outcomes = Parallel.all(calls);
         assertThat(codes(outcomes)).containsExactlyInAnyOrder(Optional.empty(),
                 Optional.of(TransitionCode.NOTHING_CHANGES));
-        assertThat(s.count("SELECT COUNT(*) FROM issue_task WHERE issue_id = ?", i.id())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_task WHERE issue_id = ?").param(i.id()).query(Long.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8527")
     @Test
     @DisplayName("SVC-RACE-07: a revocation waits for a write that holds the grant, afterwards nothing is accepted")
     void race07_revokeWaitsForTheWrite(Scenario s) throws Exception {
-        String actor = s.actorWith("issue");
-        CountDownLatch written = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger holderPid = new AtomicInteger();
-        Future<SaveResult> writing = holdingTransaction(s, () -> {
-            holderPid.set(LockWaits.backendPid(s.ctx().jdbc()));
-            return s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("held")));
-        }, written, release);
-        assertThat(written.await(60, TimeUnit.SECONDS)).isTrue();
-        Future<Integer> revoking = Parallel.start(() -> s.bean(GrantService.class).revoke(new RevokeCommand(actor,
-                null, null), TestOwners.OWNER));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid.get());
-        release.countDown();
-        assertThat(writing.get(60, TimeUnit.SECONDS).version()).isEqualTo(1);
-        assertThat(revoking.get(60, TimeUnit.SECONDS)).isEqualTo(1);
+        String actor = s.actorWith("issue_create");
+        HeldTransaction<SaveResult> writing = HeldTransaction.start(s.ctx(), () -> s.bean(SaveService.class).save(actor,
+                s.create("issue", null, s.issueFields("held"))));
+        int revoked = writing.commitBefore(() -> s.bean(GrantService.class).revoke(new RevokeCommand(actor, null, null),
+                TestOwners.OWNER));
+        assertThat(writing.release().version()).isEqualTo(1);
+        assertThat(revoked).isEqualTo(1);
         Expect.fails(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("late"))),
                 TrustCode.SESSION_NOT_GRANTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8528")
     @RepeatedTest(200)
     @DisplayName("SVC-RACE-07: a write against a revocation: a refused write left nothing, none after the revoke")
     void race07_writeAgainstRevoke(Scenario s) {
@@ -303,13 +309,14 @@ class RaceTest {
         List<Outcome<Object>> outcomes = Parallel.all(calls);
         assertThat(outcomes.get(1).failure()).isNull();
         Optional<ErrorCode> write = code(outcomes.get(0));
-        long written = s.count("SELECT COUNT(*) FROM history WHERE author_id = ? AND op = 'CREATE'", actor);
+        long written = s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE author_id = ? AND op = 'CREATE'").param(actor).query(Long.class).single();
         assertThat(write.map(ErrorCode::token).orElse("written") + ":" + written)
                 .isIn("written:1", "SESSION_NOT_GRANTED:0");
         assertThat(Expect.outcome(() -> s.bean(SaveService.class).save(actor, s.create("issue", null,
                 s.issueFields("after"))))).contains(TrustCode.SESSION_NOT_GRANTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8529")
     @Test
     @DisplayName("SVC-RACE-08: a code added while saves use it: each save sees the old or the new set, nothing else")
     void race08_codeSetVersusSave(Scenario s) {
@@ -330,6 +337,7 @@ class RaceTest {
         assertThat(outcomes.getFirst().failure()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8530")
     @Test
     @DisplayName("SVC-GRT-06 (principle 4.4): two grants of the same key at the same time leave exactly one live grant")
     void grt06_parallelGrants(Scenario s) {
@@ -337,9 +345,8 @@ class RaceTest {
                 .extracting(advisor -> advisor.getAdvice().getClass().getName())
                 .noneMatch(name -> name.contains("Retry"));
         String author = "claude:grt06";
-        s.ctx().enroll(author);
         List<Callable<Object>> calls = IntStream.range(0, 2).<Callable<Object>>mapToObj(i -> () -> s.bean(
-                GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("issue"), null, "n" + i),
+                GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("issue_create"), null, "n" + i),
                         TestOwners.OWNER))
                 .toList();
         List<Outcome<Object>> outcomes = Parallel.all(calls);
@@ -347,11 +354,11 @@ class RaceTest {
                 Optional.of(ConflictCode.DUPLICATE_KEY)));
         long succeeded = outcomes.stream().filter(Outcome::succeeded).count();
         assertThat(succeeded).as("at least the call that won").isPositive();
-        assertThat(s.count("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND revoked_at IS NULL",
-                author)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM session_grant WHERE author_id = ?", author)).isEqualTo(succeeded);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND revoked_at IS NULL").param(author).query(Long.class).single()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ?").param(author).query(Long.class).single()).isEqualTo(succeeded);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8531")
     @Test
     @DisplayName("REM-001: linking a free-text task across a concurrent uncommitted move to another project re-authorizes after the move and fails SESSION_NOT_GRANTED")
     void rem001_linkWaitsAndRechecksMovedProject(Scenario s) throws Exception {
@@ -359,34 +366,22 @@ class RaceTest {
         String mover = s.actorWith("issue", "task");
         s.grant(mover, p2, "issue", "task");
         String p1Only = s.actorWith("issue", "task");
+        s.grant(p1Only, p2, "read");
         SaveResult i = s.newIssue("i1");
         SaveResult t = s.bean(SaveService.class).save(mover,
                 s.create("task", "FREE-LINK-" + Scenario.uuid().substring(0, 8), s.taskFields("t1")));
         SaveResult c = s.newCriterion("c1", "r", "code");
-        CountDownLatch moved = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger holderPid = new AtomicInteger();
-        Future<?> saving = holdingTransaction(s, () -> {
-            holderPid.set(s.ctx().jdbc().sql("SELECT pg_backend_pid()").query(Integer.class).single());
-            return s.bean(SaveService.class).save(mover, s.edit("task", t.id(), 1, Map.of("project_id", p2)));
-        }, moved, release);
-        assertThat(moved.await(60, TimeUnit.SECONDS)).isTrue();
-        Future<Optional<ErrorCode>> linking = Parallel.start(() -> Expect.outcome(() -> s.bean(LinkService.class)
-                .link(p1Only, new LinkCommand(Scenario.uuid(), "issue_task", i.id(), t.id(), Scenario.REASON, null))));
-        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15))
-                .pollInterval(java.time.Duration.ofMillis(10))
-                .until(() -> linking.isDone()
-                        || LockWaits.waitingFor(s.ctx().jdbc(), holderPid.get()) > 0);
-        release.countDown();
-        saving.get(60, TimeUnit.SECONDS);
-        assertThat(linking.get(60, TimeUnit.SECONDS)).contains(TrustCode.SESSION_NOT_GRANTED);
-        assertThat(s.count("SELECT COUNT(*) FROM issue_task WHERE issue_id = ? AND task_id = ?", i.id(), t.id()))
+        assertThat(uncommittedMove(s, mover, "task", t.id(), p2).commitAgainst(() -> s.bean(LinkService.class)
+                .link(p1Only, new LinkCommand(Scenario.uuid(), "issue_task", i.id(), t.id(), Scenario.REASON, null))))
+                .contains(TrustCode.SESSION_NOT_GRANTED);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_task WHERE issue_id = ? AND task_id = ?").param(i.id()).param(t.id()).query(Long.class).single())
                 .isZero();
         Expect.fails(() -> s.bean(LinkService.class).link(p1Only, new LinkCommand(Scenario.uuid(), "criterion_task",
                 c.id(), t.id(), Scenario.REASON, null)), TrustCode.SESSION_NOT_GRANTED);
-        assertThat(s.count("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?", c.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?").param(c.id()).query(Long.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8532")
     @RepeatedTest(5)
     @DisplayName("REM-005: concurrent mutual merges A->B and B->A never both succeed and never create a cycle")
     void rem005_mutualMergeSerializesWithoutCycle(Scenario s) {
@@ -408,34 +403,22 @@ class RaceTest {
         assertThat(rowA.status() == IssueStatus.MERGED && rowB.status() == IssueStatus.MERGED).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8533")
     @Test
     @DisplayName("REM-005: an uncommitted A->B merge holds B so a concurrent B->A waits and fails MERGE_TARGET_INVALID")
     void rem005_uncommittedMutualMergeIsSerialized(Scenario s) throws Exception {
         SaveResult a = s.newIssue("skew-a");
         SaveResult b = s.newIssue("skew-b");
-        CountDownLatch merged = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger holderPid = new AtomicInteger();
-        Future<?> first = holdingTransaction(s, () -> {
-            holderPid.set(s.ctx().jdbc().sql("SELECT pg_backend_pid()").query(Integer.class).single());
-            return MergeFixture.merge(s, a.id(), 1, b.id());
-        }, merged, release);
-        assertThat(merged.await(60, TimeUnit.SECONDS)).isTrue();
+        HeldTransaction<?> first = HeldTransaction.start(s.ctx(), () -> MergeFixture.merge(s, a.id(), 1, b.id()));
 
-        Future<Optional<ErrorCode>> second = Parallel.start(() -> Expect.outcome(() ->
-                MergeFixture.merge(s, b.id(), 1, a.id())));
-        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15))
-                .pollInterval(java.time.Duration.ofMillis(10))
-                .until(() -> second.isDone()
-                        || LockWaits.waitingFor(s.ctx().jdbc(), holderPid.get()) > 0);
-        release.countDown();
-        first.get(60, TimeUnit.SECONDS);
-        assertThat(second.get(60, TimeUnit.SECONDS)).contains(TransitionCode.MERGE_TARGET_INVALID);
+        assertThat(first.commitAgainst(() -> MergeFixture.merge(s, b.id(), 1, a.id())))
+                .contains(TransitionCode.MERGE_TARGET_INVALID);
         assertThat(s.issue(a.id()).status()).isEqualTo(IssueStatus.MERGED);
         assertThat(s.issue(b.id()).status()).isEqualTo(IssueStatus.OPEN);
         assertThat(s.issue(b.id()).mergedInto()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8534")
     @Test
     @DisplayName("REM-005: merging A into B across a concurrent B->VERIFIED transition cannot leave A merged into a VERIFIED issue without B seeing A")
     void rem005_mergeIntoConcurrentVerify(Scenario s) throws Exception {
@@ -445,28 +428,15 @@ class RaceTest {
         SaveResult b = s.resolvedIssue("target");
         String reviewer = s.actorWith("verify");
 
-        CountDownLatch pinned = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger holderPid = new AtomicInteger();
-        Future<?> verifying = holdingTransaction(s, () -> {
-            holderPid.set(s.ctx().jdbc().sql("SELECT pg_backend_pid()").query(Integer.class).single());
-            return s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer, s.move("issue", b.id(), 2L, "VERIFIED",
-                    Scenario.EVIDENCE)));
-        }, pinned, release);
-        assertThat(pinned.await(60, TimeUnit.SECONDS)).isTrue();
+        HeldTransaction<?> verifying = HeldTransaction.start(s.ctx(), () -> s.bean(ReviewService.class).review(reviewer,
+                s.withEvidence(reviewer, s.move("issue", b.id(), 2L, "VERIFIED", Scenario.EVIDENCE))));
 
-        Future<Optional<ErrorCode>> merging = Parallel.start(() -> Expect.outcome(() ->
-                MergeFixture.merge(s, a.id(), 1, b.id())));
-        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15))
-                .pollInterval(java.time.Duration.ofMillis(10))
-                .until(() -> merging.isDone()
-                        || LockWaits.waitingFor(s.ctx().jdbc(), holderPid.get()) > 0);
-        release.countDown();
-        verifying.get(60, TimeUnit.SECONDS);
-        assertThat(merging.get(60, TimeUnit.SECONDS)).contains(TransitionCode.MERGE_TARGET_INVALID);
+        assertThat(verifying.commitAgainst(() -> MergeFixture.merge(s, a.id(), 1, b.id())))
+                .contains(TransitionCode.MERGE_TARGET_INVALID);
         assertThat(s.issue(a.id()).status()).isEqualTo(IssueStatus.OPEN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8535")
     @Test
     @DisplayName("REM-009: criterion_task pins task before milestone_criterion so concurrent task move blocks without AB-BA deadlock")
     void rem009_criterionTaskPinsTaskBeforeCriterionConcurrentWithMove(Scenario s) throws Exception {
@@ -478,27 +448,13 @@ class RaceTest {
         SaveResult t = s.bean(SaveService.class).save(mover,
                 s.create("task", "FREE-RELINK-" + Scenario.uuid().substring(0, 8), s.taskFields("t1")));
 
-        CountDownLatch moved = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger holderPid = new AtomicInteger();
-        Future<?> saving = holdingTransaction(s, () -> {
-            holderPid.set(s.ctx().jdbc().sql("SELECT pg_backend_pid()").query(Integer.class).single());
-            return s.bean(SaveService.class).save(mover, s.edit("task", t.id(), 1, Map.of("project_id", p2)));
-        }, moved, release);
-        assertThat(moved.await(60, TimeUnit.SECONDS)).isTrue();
-
-        Future<Optional<ErrorCode>> linking = Parallel.start(() -> Expect.outcome(() -> s.bean(LinkService.class)
-                .link(p1Only, new LinkCommand(Scenario.uuid(), "criterion_task", c.id(), t.id(), Scenario.REASON, null))));
-        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15))
-                .pollInterval(java.time.Duration.ofMillis(10))
-                .until(() -> linking.isDone()
-                        || LockWaits.waitingFor(s.ctx().jdbc(), holderPid.get()) > 0);
-        release.countDown();
-        saving.get(60, TimeUnit.SECONDS);
-        assertThat(linking.get(60, TimeUnit.SECONDS)).contains(TrustCode.SESSION_NOT_GRANTED);
-        assertThat(s.count("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?", c.id())).isZero();
+        assertThat(uncommittedMove(s, mover, "task", t.id(), p2).commitAgainst(() -> s.bean(LinkService.class)
+                .link(p1Only, new LinkCommand(Scenario.uuid(), "criterion_task", c.id(), t.id(), Scenario.REASON, null))))
+                .contains(TrustCode.SESSION_NOT_GRANTED);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?").param(c.id()).query(Long.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8536")
     @Test
     @DisplayName("record_deliverable on a spec or task across a concurrent uncommitted move to another project re-authorizes after the move and fails SESSION_NOT_GRANTED")
     void r2Blocking3_recordDeliverableWaitsAndRechecksMovedProject(Scenario s) throws Exception {
@@ -513,51 +469,21 @@ class RaceTest {
         SaveResult task = s.bean(SaveService.class).save(mover, s.create("task",
                 "FREE-TK-" + Scenario.uuid().substring(0, 8), s.taskFields("movable task")));
 
-        CountDownLatch specMoved = new CountDownLatch(1);
-        CountDownLatch specRelease = new CountDownLatch(1);
-        AtomicInteger specHolderPid = new AtomicInteger();
-        Future<?> movingSpec = holdingTransaction(s, () -> {
-            specHolderPid.set(s.ctx().jdbc().sql("SELECT pg_backend_pid()").query(Integer.class).single());
-            return s.bean(SaveService.class).save(mover, s.edit("spec", spec.id(), 1, Map.of("project_id", p2)));
-        }, specMoved, specRelease);
-        assertThat(specMoved.await(60, TimeUnit.SECONDS)).isTrue();
-        Future<Optional<ErrorCode>> deliveringSpec = Parallel.start(() -> Expect.outcome(() -> s
-                .bean(RecordDeliverableService.class).recordDeliverable(p1Only, s.withEvidence(p1Only, new RecordDeliverableCommand(
-                        Scenario.uuid(), "spec", spec.id(), "code_change", Scenario.ref('s'), Scenario.REASON,
-                        "repo/e2e", "summary", null, null, null, true)))));
-        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15))
-                .pollInterval(java.time.Duration.ofMillis(10))
-                .until(() -> deliveringSpec.isDone()
-                        || LockWaits.waitingFor(s.ctx().jdbc(), specHolderPid.get()) > 0);
-        specRelease.countDown();
-        movingSpec.get(60, TimeUnit.SECONDS);
-        assertThat(deliveringSpec.get(60, TimeUnit.SECONDS)).contains(TrustCode.SESSION_NOT_GRANTED);
-        assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'SPEC' AND target_id = ?",
-                spec.id())).isZero();
-
-        CountDownLatch taskMoved = new CountDownLatch(1);
-        CountDownLatch taskRelease = new CountDownLatch(1);
-        AtomicInteger taskHolderPid = new AtomicInteger();
-        Future<?> movingTask = holdingTransaction(s, () -> {
-            taskHolderPid.set(s.ctx().jdbc().sql("SELECT pg_backend_pid()").query(Integer.class).single());
-            return s.bean(SaveService.class).save(mover, s.edit("task", task.id(), 1, Map.of("project_id", p2)));
-        }, taskMoved, taskRelease);
-        assertThat(taskMoved.await(60, TimeUnit.SECONDS)).isTrue();
-        Future<Optional<ErrorCode>> deliveringTask = Parallel.start(() -> Expect.outcome(() -> s
-                .bean(RecordDeliverableService.class).recordDeliverable(p1Only, s.withEvidence(p1Only, new RecordDeliverableCommand(
-                        Scenario.uuid(), "task", task.id(), "code_change", Scenario.ref('t'), Scenario.REASON,
-                        "repo/e2e", "summary", null, null, null, true)))));
-        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15))
-                .pollInterval(java.time.Duration.ofMillis(10))
-                .until(() -> deliveringTask.isDone()
-                        || LockWaits.waitingFor(s.ctx().jdbc(), taskHolderPid.get()) > 0);
-        taskRelease.countDown();
-        movingTask.get(60, TimeUnit.SECONDS);
-        assertThat(deliveringTask.get(60, TimeUnit.SECONDS)).contains(TrustCode.SESSION_NOT_GRANTED);
-        assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'TASK' AND target_id = ?",
-                task.id())).isZero();
+        for (Map.Entry<String, String> target : List.of(Map.entry("spec", spec.id()), Map.entry("task", task.id()))) {
+            String entity = target.getKey();
+            assertThat(uncommittedMove(s, mover, entity, target.getValue(), p2).commitAgainst(() -> s
+                    .bean(RecordDeliverableService.class).recordDeliverable(p1Only, s.withEvidence(p1Only,
+                            new RecordDeliverableCommand(Scenario.uuid(), entity, target.getValue(), "code_change",
+                                    Scenario.ref(entity.charAt(0)), Scenario.REASON, "repo/e2e", "summary", null, null, null,
+                                    true)))))
+                    .as(entity).contains(TrustCode.SESSION_NOT_GRANTED);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_entity = ? AND target_id = ?")
+                    .param(entity.toUpperCase(Locale.ROOT)).param(target.getValue()).query(Long.class).single())
+                    .as(entity).isZero();
+        }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8537")
     @Test
     @DisplayName("save edit on spec, task, or criterion across a concurrent uncommitted move re-authorizes after the move and fails SESSION_NOT_GRANTED")
     void saveEditWaitsAndRechecksMovedProject(Scenario s) throws Exception {
@@ -574,88 +500,37 @@ class RaceTest {
         SaveResult criterion = s.newCriterion("FREE-CR-F1-" + Scenario.uuid().substring(0, 8), "m1", "c1");
 
         // Spec move vs edit
-        CountDownLatch specMoved = new CountDownLatch(1);
-        CountDownLatch specRelease = new CountDownLatch(1);
-        AtomicInteger specHolderPid = new AtomicInteger();
-        Future<?> movingSpec = holdingTransaction(s, () -> {
-            specHolderPid.set(s.ctx().jdbc().sql("SELECT pg_backend_pid()").query(Integer.class).single());
-            return s.bean(SaveService.class).save(mover, s.edit("spec", spec.id(), 1, Map.of("project_id", p2)));
-        }, specMoved, specRelease);
-        assertThat(specMoved.await(60, TimeUnit.SECONDS)).isTrue();
-        Future<Optional<ErrorCode>> editingSpec = Parallel.start(() -> Expect.outcome(() -> s.bean(SaveService.class)
-                .save(p1Only, s.edit("spec", spec.id(), 1, Map.of("title", "unauthorized edit")))));
-        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15))
-                .pollInterval(java.time.Duration.ofMillis(10))
-                .until(() -> editingSpec.isDone()
-                        || LockWaits.waitingFor(s.ctx().jdbc(), specHolderPid.get()) > 0);
-        specRelease.countDown();
-        movingSpec.get(60, TimeUnit.SECONDS);
-        assertThat(editingSpec.get(60, TimeUnit.SECONDS)).contains(TrustCode.SESSION_NOT_GRANTED);
+        assertThat(uncommittedMove(s, mover, "spec", spec.id(), p2).commitAgainst(() -> s.bean(SaveService.class)
+                .save(p1Only, s.edit("spec", spec.id(), 1, Map.of("title", "unauthorized edit")))))
+                .contains(TrustCode.SESSION_NOT_GRANTED);
         assertThat(s.spec(spec.id()).title()).isEqualTo("movable spec");
 
         // Task move vs edit
-        CountDownLatch taskMoved = new CountDownLatch(1);
-        CountDownLatch taskRelease = new CountDownLatch(1);
-        AtomicInteger taskHolderPid = new AtomicInteger();
-        Future<?> movingTask = holdingTransaction(s, () -> {
-            taskHolderPid.set(s.ctx().jdbc().sql("SELECT pg_backend_pid()").query(Integer.class).single());
-            return s.bean(SaveService.class).save(mover, s.edit("task", task.id(), 1, Map.of("project_id", p2)));
-        }, taskMoved, taskRelease);
-        assertThat(taskMoved.await(60, TimeUnit.SECONDS)).isTrue();
-        Future<Optional<ErrorCode>> editingTask = Parallel.start(() -> Expect.outcome(() -> s.bean(SaveService.class)
-                .save(p1Only, s.edit("task", task.id(), 1, Map.of("title", "unauthorized edit")))));
-        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15))
-                .pollInterval(java.time.Duration.ofMillis(10))
-                .until(() -> editingTask.isDone()
-                        || LockWaits.waitingFor(s.ctx().jdbc(), taskHolderPid.get()) > 0);
-        taskRelease.countDown();
-        movingTask.get(60, TimeUnit.SECONDS);
-        assertThat(editingTask.get(60, TimeUnit.SECONDS)).contains(TrustCode.SESSION_NOT_GRANTED);
+        assertThat(uncommittedMove(s, mover, "task", task.id(), p2).commitAgainst(() -> s.bean(SaveService.class)
+                .save(p1Only, s.edit("task", task.id(), 1, Map.of("title", "unauthorized edit")))))
+                .contains(TrustCode.SESSION_NOT_GRANTED);
         assertThat(s.task(task.id()).title()).isEqualTo("movable task");
 
         // Criterion move vs edit
-        CountDownLatch critMoved = new CountDownLatch(1);
-        CountDownLatch critRelease = new CountDownLatch(1);
-        AtomicInteger critHolderPid = new AtomicInteger();
-        Future<?> movingCrit = holdingTransaction(s, () -> {
-            critHolderPid.set(s.ctx().jdbc().sql("SELECT pg_backend_pid()").query(Integer.class).single());
-            return s.bean(SaveService.class).save(mover, s.edit("criterion", criterion.id(), 1, Map.of("project_id", p2)));
-        }, critMoved, critRelease);
-        assertThat(critMoved.await(60, TimeUnit.SECONDS)).isTrue();
-        Future<Optional<ErrorCode>> editingCrit = Parallel.start(() -> Expect.outcome(() -> s.bean(SaveService.class)
-                .save(p1Only, s.edit("criterion", criterion.id(), 1, Map.of("criterion_text", "unauthorized edit")))));
-        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15))
-                .pollInterval(java.time.Duration.ofMillis(10))
-                .until(() -> editingCrit.isDone()
-                        || LockWaits.waitingFor(s.ctx().jdbc(), critHolderPid.get()) > 0);
-        critRelease.countDown();
-        movingCrit.get(60, TimeUnit.SECONDS);
-        assertThat(editingCrit.get(60, TimeUnit.SECONDS)).contains(TrustCode.SESSION_NOT_GRANTED);
+        assertThat(uncommittedMove(s, mover, "criterion", criterion.id(), p2).commitAgainst(() -> s.bean(SaveService.class)
+                .save(p1Only, s.edit("criterion", criterion.id(), 1, Map.of("criterion_text", "unauthorized edit")))))
+                .contains(TrustCode.SESSION_NOT_GRANTED);
         assertThat(s.criterion(criterion.id()).criterionText()).isNotEqualTo("unauthorized edit");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8538")
     @Test
     @DisplayName("(a): concurrent 2-node spec cycle A->B vs B->A serializes on project lock and never commits a cycle")
     void concurrentTwoNodeSpecCycleIsPrevented(Scenario s) throws Exception {
         // Deterministic held transaction: Tx1 sets A.parent = B (uncommitted), Tx2 sets B.parent = A -> waits and fails VALIDATION_FAILED
         SaveResult aHeld = s.newSpec("held-a");
         SaveResult bHeld = s.newSpec("held-b");
-        CountDownLatch updated = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger holderPid = new AtomicInteger();
-        Future<?> tx1 = holdingTransaction(s, () -> {
-            holderPid.set(LockWaits.backendPid(s.ctx().jdbc()));
-            return s.bean(SaveService.class).save(Scenario.AUTHOR,
-                    s.edit("spec", aHeld.id(), 1, Map.of("parent_id", bHeld.id())));
-        }, updated, release);
-        assertThat(updated.await(60, TimeUnit.SECONDS)).isTrue();
-        Future<Optional<ErrorCode>> tx2 = Parallel.start(() -> Expect.outcome(() -> s.bean(SaveService.class)
-                .save(Scenario.AUTHOR, s.edit("spec", bHeld.id(), 1, Map.of("parent_id", aHeld.id())))));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid.get());
-        release.countDown();
-        tx1.get(60, TimeUnit.SECONDS);
-        assertThat(tx2.get(60, TimeUnit.SECONDS)).contains(ValidationCode.VALIDATION_FAILED);
-        assertThat(s.spec(aHeld.id()).parentId().value()).isEqualTo(bHeld.id());
+        HeldTransaction<?> tx1 = HeldTransaction.start(s.ctx(), () -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+                s.edit("spec", aHeld.id(), 1, Map.of("parent_id", bHeld.id()))));
+        assertThat(tx1.commitBefore(() -> catchThrowable(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+                s.edit("spec", bHeld.id(), 1, Map.of("parent_id", aHeld.id()))))))
+                .satisfies(refusal("parent_id", ValidationReason.MUST_DIFFER_FROM, "id"));
+        assertThat(Objects.requireNonNull(s.spec(aHeld.id()).parentId()).value()).isEqualTo(bHeld.id());
         assertThat(s.spec(bHeld.id()).parentId()).isNull();
 
         // Barrier rounds: simultaneous A->B and B->A never both commit
@@ -668,14 +543,15 @@ class RaceTest {
                     () -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                             s.edit("spec", b.id(), 1, Map.of("parent_id", a.id())))));
             assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(1);
-            assertThat(codes(outcomes)).containsExactlyInAnyOrder(Optional.empty(),
-                    Optional.of(ValidationCode.VALIDATION_FAILED));
+            assertThat(outcomes.stream().filter(outcome -> !outcome.succeeded())).singleElement().satisfies(refused ->
+                    assertThat(refused.failure()).satisfies(refusal("parent_id", ValidationReason.MUST_DIFFER_FROM, "id")));
             var rowA = s.spec(a.id());
             var rowB = s.spec(b.id());
             assertThat(rowA.parentId() != null && rowB.parentId() != null).isFalse();
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8539")
     @Test
     @DisplayName("(b): concurrent 3-node spec cycle A->B, B->C, C->A never commits a cycle")
     void concurrentThreeNodeSpecCycleIsPrevented(Scenario s) {
@@ -691,82 +567,65 @@ class RaceTest {
                     () -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                             s.edit("spec", c.id(), 1, Map.of("parent_id", a.id())))), 3);
             assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(2);
-            assertThat(codes(outcomes)).containsExactlyInAnyOrder(Optional.empty(), Optional.empty(),
-                    Optional.of(ValidationCode.VALIDATION_FAILED));
+            assertThat(outcomes.stream().filter(outcome -> !outcome.succeeded())).singleElement().satisfies(refused ->
+                    assertThat(refused.failure()).satisfies(refusal("parent_id", ValidationReason.MUST_DIFFER_FROM, "id")));
             long withParent = Stream.of(s.spec(a.id()), s.spec(b.id()), s.spec(c.id()))
                     .filter(sp -> sp.parentId() != null).count();
             assertThat(withParent).as("at least one node remains a root (no 3-node cycle)").isEqualTo(2);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8540")
     @Test
     @DisplayName("(c): concurrent spec project move A(P1->P2) and attaching child B(P1, parent=A) serializes without cross-project parent")
     void concurrentSpecMoveAndAttachChildIsSerialized(Scenario s) throws Exception {
         String p2 = s.otherProject();
         String mover = s.actorWith("spec");
         s.grant(mover, p2, "spec");
+        s.grant(Scenario.AUTHOR, p2, "read");
 
         // Case 1: move A(P1->P2) held uncommitted while Tx2 creates child B(P1, parent=A) and Tx3 edits C(P1, parent=A)
         SaveResult a1 = s.bean(SaveService.class).save(mover, s.create("spec",
                 "FREE-M1-" + Scenario.uuid().substring(0, 8),
                 Map.of("project_id", s.projectId(), "title", "movable parent")));
         SaveResult c1 = s.newSpec("existing-c1");
-        CountDownLatch moved = new CountDownLatch(1);
-        CountDownLatch releaseMove = new CountDownLatch(1);
-        AtomicInteger movePid = new AtomicInteger();
-        Future<?> moving = holdingTransaction(s, () -> {
-            movePid.set(LockWaits.backendPid(s.ctx().jdbc()));
-            return s.bean(SaveService.class).save(mover, s.edit("spec", a1.id(), 1, Map.of("project_id", p2)));
-        }, moved, releaseMove);
-        assertThat(moved.await(60, TimeUnit.SECONDS)).isTrue();
+        HeldTransaction<SaveResult> moving = uncommittedMove(s, mover, "spec", a1.id(), p2);
+        int movePid = moving.awaitHeld();
 
-        Future<Optional<ErrorCode>> creatingChild = Parallel.start(() -> Expect.outcome(() -> s.bean(SaveService.class)
+        Future<Throwable> creatingChild = Parallel.start(() -> catchThrowable(() -> s.bean(SaveService.class)
                 .save(Scenario.AUTHOR, s.create("spec", "FREE-CH-" + Scenario.uuid().substring(0, 8),
                         Map.of("project_id", s.projectId(), "title", "child", "parent_id", a1.id())))));
-        Future<Optional<ErrorCode>> reparenting = Parallel.start(() -> Expect.outcome(() -> s.bean(SaveService.class)
+        Future<Throwable> reparenting = Parallel.start(() -> catchThrowable(() -> s.bean(SaveService.class)
                 .save(Scenario.AUTHOR, s.edit("spec", c1.id(), 1, Map.of("parent_id", a1.id())))));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), movePid.get());
-        releaseMove.countDown();
-        moving.get(60, TimeUnit.SECONDS);
-        assertThat(creatingChild.get(60, TimeUnit.SECONDS)).contains(ValidationCode.VALIDATION_FAILED);
-        assertThat(reparenting.get(60, TimeUnit.SECONDS)).contains(ValidationCode.VALIDATION_FAILED);
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), movePid);
+        moving.release();
+        assertThat(creatingChild.get(60, TimeUnit.SECONDS)).satisfies(refusal("parent_id", ValidationReason.MUST_MATCH, s.projectId()));
+        assertThat(reparenting.get(60, TimeUnit.SECONDS)).satisfies(refusal("parent_id", ValidationReason.MUST_MATCH, s.projectId()));
         assertThat(s.spec(a1.id()).projectId().value()).isEqualTo(p2);
         assertThat(s.spec(c1.id()).parentId()).isNull();
-        assertThat(s.count("SELECT COUNT(*) FROM spec WHERE parent_id = ?", a1.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM spec WHERE parent_id = ?").param(a1.id()).query(Long.class).single()).isZero();
 
         // Case 2: attach child held uncommitted while Tx2 attempts to move A(P1->P2) -> move waits and fails PROJECT_MOVE_FORBIDDEN
         SaveResult a2 = s.bean(SaveService.class).save(mover, s.create("spec",
                 "FREE-M2-" + Scenario.uuid().substring(0, 8),
                 Map.of("project_id", s.projectId(), "title", "movable parent 2")));
-        CountDownLatch attached = new CountDownLatch(1);
-        CountDownLatch releaseAttach = new CountDownLatch(1);
-        AtomicInteger attachPid = new AtomicInteger();
-        Future<?> attaching = holdingTransaction(s, () -> {
-            attachPid.set(LockWaits.backendPid(s.ctx().jdbc()));
-            return s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec",
-                    "FREE-CH2-" + Scenario.uuid().substring(0, 8),
-                    Map.of("project_id", s.projectId(), "title", "child 2", "parent_id", a2.id())));
-        }, attached, releaseAttach);
-        assertThat(attached.await(60, TimeUnit.SECONDS)).isTrue();
-
-        Future<Optional<ErrorCode>> movingAfterAttach = Parallel.start(() -> Expect.outcome(() -> s
-                .bean(SaveService.class).save(mover, s.edit("spec", a2.id(), 1, Map.of("project_id", p2)))));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), attachPid.get());
-        releaseAttach.countDown();
-        attaching.get(60, TimeUnit.SECONDS);
-        assertThat(movingAfterAttach.get(60, TimeUnit.SECONDS)).contains(TransitionCode.PROJECT_MOVE_FORBIDDEN);
+        HeldTransaction<?> attaching = HeldTransaction.start(s.ctx(), () -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+                s.create("spec", "FREE-CH2-" + Scenario.uuid().substring(0, 8),
+                        Map.of("project_id", s.projectId(), "title", "child 2", "parent_id", a2.id()))));
+        assertThat(attaching.commitBefore(() -> Expect.outcome(() -> s.bean(SaveService.class).save(mover,
+                s.edit("spec", a2.id(), 1, Map.of("project_id", p2))))))
+                .contains(TransitionCode.PROJECT_MOVE_FORBIDDEN);
         assertThat(s.spec(a2.id()).projectId().value()).isEqualTo(s.projectId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8541")
     @Test
     @DisplayName("same-author concurrent move (high->low project) and edit/link/deliverable/correct never deadlock on session_grant")
     void sameAuthorConcurrentMoveAndWriteBetweenTwoProjectsNeverDeadlocks(Scenario s) {
-        String p1 = s.projectId();
-        String p2 = s.otherProject();
-        String low = p1.compareTo(p2) <= 0 ? p1 : p2;
-        String high = p1.compareTo(p2) <= 0 ? p2 : p1;
-        String sameAuthor = s.actorWith("issue", "spec", "task", "deliverable");
-        s.grant(sameAuthor, p2, "issue", "spec", "task", "deliverable");
+        TwoProjects projects = TwoProjects.create(s);
+        String low = projects.low();
+        String high = projects.high();
+        String sameAuthor = projects.writer(s);
 
         SaveService save = s.bean(SaveService.class);
         LinkService link = s.bean(LinkService.class);
@@ -813,18 +672,16 @@ class RaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8542")
     @Test
     @DisplayName("multi-op batch (reverse project/entity/counter order) concurrent with single writes and grant revocation never deadlocks")
     void batchConcurrentWithSingleWritesAndGrantRevocationNeverDeadlocks(Scenario s) {
-        String p1 = s.projectId();
-        String p2 = s.otherProject();
-        String low = p1.compareTo(p2) <= 0 ? p1 : p2;
-        String high = p1.compareTo(p2) <= 0 ? p2 : p1;
+        TwoProjects projects = TwoProjects.create(s);
+        String low = projects.low();
+        String high = projects.high();
 
-        String batchAuthor = s.actorWith("issue", "spec", "task", "deliverable");
-        s.grant(batchAuthor, p2, "issue", "spec", "task", "deliverable");
-        String peerAuthor = s.actorWith("issue", "spec", "task", "deliverable");
-        s.grant(peerAuthor, p2, "issue", "spec", "task", "deliverable");
+        String batchAuthor = projects.writer(s);
+        String peerAuthor = projects.writer(s);
 
         BatchService batch = s.bean(BatchService.class);
         SaveService save = s.bean(SaveService.class);
@@ -835,8 +692,7 @@ class RaceTest {
 
         for (int round = 0; round < 8; round++) {
             int idx = round;
-            String revocableAuthor = s.actorWith("issue", "spec", "task", "deliverable");
-            s.grant(revocableAuthor, p2, "issue", "spec", "task", "deliverable");
+            String revocableAuthor = projects.writer(s);
 
             Map<String, String> hiFields = s.issueFields("r6-hi-" + idx);
             hiFields.put("project_id", high);
@@ -890,6 +746,9 @@ class RaceTest {
                             .as("round %d must never fail with DB deadlock (40P01) or raw exception", idx)
                             .isInstanceOf(LedgerException.class);
                     ErrorCode code = ((LedgerException) outcome.failure()).code();
+                    if (outcome == outcomes.get(1) && code == LookupCode.NOT_FOUND) {
+                        continue; // the session that lost every grant is not told that the records exist
+                    }
                     assertThat(code).isIn(ConflictCode.VERSION_CONFLICT, ConflictCode.CONCURRENT_MODIFICATION,
                             TransitionCode.NOTHING_CHANGES, TrustCode.SESSION_NOT_GRANTED);
                 }
@@ -897,6 +756,7 @@ class RaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8543")
     @Test
     @DisplayName("concurrent spec project move past hierarchy pin returns sealed CONCURRENT_MODIFICATION before stale grant check")
     void specHierarchyPinRaceReturnsSealedConcurrentModificationBeforeStaleGrantCheck(Scenario s) throws Exception {
@@ -926,27 +786,17 @@ class RaceTest {
                 Map.of("project_id", pMid, "title", "hierarchy-spec")));
 
         // Hold move pMid -> pLow uncommitted (locks project pLow then pMid, updates spec.project_id = pLow).
-        CountDownLatch moved = new CountDownLatch(1);
-        CountDownLatch releaseMove = new CountDownLatch(1);
-        AtomicInteger movePid = new AtomicInteger();
-        Future<?> moving = holdingTransaction(s, () -> {
-            movePid.set(LockWaits.backendPid(s.ctx().jdbc()));
-            return save.save(mover, s.edit("spec", spec.id(), 1, Map.of("project_id", pLow)));
-        }, moved, releaseMove);
-        assertThat(moved.await(60, TimeUnit.SECONDS)).isTrue();
+        HeldTransaction<SaveResult> moving = uncommittedMove(s, mover, "spec", spec.id(), pLow);
 
         // Editor starts hierarchy edit pMid -> pHigh: sees committed project pMid, blocks trying to pin project pMid
         // until mover commits pMid -> pLow, then pinSpecInProject(spec, pMid) fails and movedProject=pLow < maxPinned=pHigh.
-        Future<Optional<ErrorCode>> editorOutcome = Parallel.start(() -> Expect.outcome(() -> save.save(editor,
-                s.edit("spec", spec.id(), 1, Map.of("project_id", pHigh)))));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), movePid.get());
-        releaseMove.countDown();
-        moving.get(60, TimeUnit.SECONDS);
-
-        assertThat(editorOutcome.get(60, TimeUnit.SECONDS)).contains(ConflictCode.CONCURRENT_MODIFICATION);
+        assertThat(moving.commitBefore(() -> Expect.outcome(() -> save.save(editor,
+                s.edit("spec", spec.id(), 1, Map.of("project_id", pHigh))))))
+                .contains(ConflictCode.CONCURRENT_MODIFICATION);
         assertThat(s.spec(spec.id()).projectId().value()).isEqualTo(pLow);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8544")
     @Test
     @DisplayName("same-project {ISSUE, SPEC, TASK} + DELIVERABLE batch concurrent with GrantService.revoke never deadlocks")
     void sameProjectDeliverableAndWriteScopesBatchVsRevokeNeverDeadlocks(Scenario s) {
@@ -956,25 +806,24 @@ class RaceTest {
         GrantService grants = s.bean(GrantService.class);
 
         for (int round = 0; round < 12; round++) {
-            int idx = round;
             String author = s.actorWith("issue", "spec", "task", "deliverable");
-            SaveResult issue = save.save(author, s.create("issue", null, s.issueFields("batch-i-" + idx)));
+            SaveResult issue = save.save(author, s.create("issue", null, s.issueFields("batch-i-" + round)));
             SaveResult spec = save.save(author, s.create("spec",
-                    "FREE-BATCH-SP-" + idx + "-" + Scenario.uuid().substring(0, 6),
-                    Map.of("project_id", p, "title", "batch-s-" + idx)));
+                    "FREE-BATCH-SP-" + round + "-" + Scenario.uuid().substring(0, 6),
+                    Map.of("project_id", p, "title", "batch-s-" + round)));
             SaveResult task = save.save(author, s.create("task",
-                    "FREE-BATCH-TK-" + idx + "-" + Scenario.uuid().substring(0, 6),
-                    Map.of("project_id", p, "title", "batch-t-" + idx, "purpose", "p", "success_condition", "sc")));
+                    "FREE-BATCH-TK-" + round + "-" + Scenario.uuid().substring(0, 6),
+                    Map.of("project_id", p, "title", "batch-t-" + round, "purpose", "p", "success_condition", "sc")));
 
             // Batch requires ISSUE, SPEC, TASK, and DELIVERABLE on the SAME project p.
             // Stress of the one lock order (LockOrder): this round has no fixed schedule, so it can miss an inversion; the
-            // inversions are proved in order, with held rows, by GrantLockOrderTest (SVC-LOCK-01 .. 03).
+            // inversions are proved in order, with held rows, by GrantLockOrderTest (SVC-LOCK-01 to 03).
             List<BatchOpInput> ops = List.of(
-                    new BatchOpInput.Save("issue", Fields.of("title", "batch-i-ed-" + idx), Scenario.REASON, issue.id(),
+                    new BatchOpInput.Save("issue", Fields.of("title", "batch-i-ed-" + round), Scenario.REASON, issue.id(),
                             1L),
-                    new BatchOpInput.Save("spec", Fields.of("title", "batch-s-ed-" + idx), Scenario.REASON, spec.id(),
+                    new BatchOpInput.Save("spec", Fields.of("title", "batch-s-ed-" + round), Scenario.REASON, spec.id(),
                             1L),
-                    new BatchOpInput.Save("task", Fields.of("title", "batch-t-ed-" + idx), Scenario.REASON, task.id(),
+                    new BatchOpInput.Save("task", Fields.of("title", "batch-t-ed-" + round), Scenario.REASON, task.id(),
                             1L),
                     new BatchOpInput.RecordDeliverable("issue", issue.id(), "code_change", Scenario.ref('d'),
                             Scenario.REASON, "repo/r7b1", "r7b1 deliv", null, null, null, false, s.archivedAttachment(author)));
@@ -985,15 +834,18 @@ class RaceTest {
                         grants.revoke(new RevokeCommand(author, p, null), TestOwners.OWNER);
                         return "revoked";
                     },
-                    () -> grants.grant(new GrantCommand(author, p, List.of("task", "spec", "issue", "deliverable"),
+                    () -> grants.grant(new GrantCommand(author, p, List.of("task_create", "spec_create", "issue_create", "deliverable_create"),
                             null, "r7b1 re-grant"), TestOwners.OWNER)), 3);
 
             for (Outcome<Object> outcome : outcomes) {
                 if (!outcome.succeeded()) {
                     assertThat(outcome.failure())
-                            .as("round %d must never fail with DB deadlock (40P01) or raw exception", idx)
+                            .as("round %d must never fail with DB deadlock (40P01) or raw exception", round)
                             .isInstanceOf(LedgerException.class);
                     ErrorCode code = ((LedgerException) outcome.failure()).code();
+                    if (outcome == outcomes.getFirst() && code == LookupCode.NOT_FOUND) {
+                        continue; // the session that lost every grant is not told that the records exist
+                    }
                     assertThat(code).isIn(TrustCode.SESSION_NOT_GRANTED, ConflictCode.DUPLICATE_KEY,
                             ConflictCode.VERSION_CONFLICT, ConflictCode.CONCURRENT_MODIFICATION);
                 }
@@ -1001,6 +853,7 @@ class RaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8545")
     @Test
     @DisplayName("concurrent reverse-scope GrantService.grant calls on live grants never deadlock and preserve return order")
     void concurrentReverseScopeGrantsNeverDeadlock(Scenario s) {
@@ -1012,13 +865,13 @@ class RaceTest {
             String author = s.actorWith("issue", "spec", "task", "deliverable");
 
             List<Outcome<List<Long>>> outcomes = Parallel.all(List.of(
-                    () -> grants.grant(new GrantCommand(author, p, List.of("task", "spec", "issue", "deliverable"),
+                    () -> grants.grant(new GrantCommand(author, p, List.of("task_create", "spec_create", "issue_create", "deliverable_create"),
                             null, "rev-" + idx), TestOwners.OWNER),
-                    () -> grants.grant(new GrantCommand(author, p, List.of("deliverable", "issue", "spec", "task"),
+                    () -> grants.grant(new GrantCommand(author, p, List.of("deliverable_create", "issue_create", "spec_create", "task_create"),
                             null, "fwd-" + idx), TestOwners.OWNER),
-                    () -> grants.grant(new GrantCommand(author, p, List.of("task", "deliverable"),
+                    () -> grants.grant(new GrantCommand(author, p, List.of("task_create", "deliverable_create"),
                             null, "sub1-" + idx), TestOwners.OWNER),
-                    () -> grants.grant(new GrantCommand(author, p, List.of("deliverable", "issue"),
+                    () -> grants.grant(new GrantCommand(author, p, List.of("deliverable_create", "issue_create"),
                             null, "sub2-" + idx), TestOwners.OWNER)), 4);
 
             for (Outcome<List<Long>> outcome : outcomes) {
@@ -1032,7 +885,7 @@ class RaceTest {
             }
 
             // Verify caller-requested scope order is preserved in returned grant IDs
-            List<Long> orderedIds = grants.grant(new GrantCommand(author, p, List.of("task", "deliverable", "issue"),
+            List<Long> orderedIds = grants.grant(new GrantCommand(author, p, List.of("task_create", "deliverable_create", "issue_create"),
                     null, "order-" + idx), TestOwners.OWNER);
             assertThat(orderedIds).hasSize(3);
             assertThat(orderedIds.get(0)).isLessThan(orderedIds.get(1));

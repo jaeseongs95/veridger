@@ -30,7 +30,7 @@ import javax.xml.stream.XMLStreamReader;
  */
 final class TestTimes {
 
-    /** One test class of one run: its module, its suite (the folder of its results), its name, its tests and its time. */
+    /** One test class of one run: the module, suite (the folder of its results), name, tests, and time. */
     record ClassRun(String module, String suite, String className, int tests, int failed, int skipped, Instant start,
             Duration time) {
 

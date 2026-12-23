@@ -3,16 +3,20 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.HistoryService.HistoryView;
@@ -40,7 +44,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Attachment;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OperationKey;
@@ -48,13 +52,14 @@ import org.veridger.domain.value.OperationKey;
 /**
  * ATA-012 (the service side): optional {@code attachment_id} across author, reviewer, and batch write operations.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class AttachmentRecordTest {
 
     private static final Instant WHEN = Instant.parse("2026-11-05T09:00:00Z");
 
     private interface Call {
-        Object run(String attachmentId, String operationKey);
+        Object run(@Nullable String attachmentId, String operationKey);
     }
 
     private record Prepared(String issueId, Call call) {
@@ -76,17 +81,18 @@ class AttachmentRecordTest {
         return new Case(name, Scenario.REVIEWER, Scenario.AUTHOR, prepare);
     }
 
-    private static TransitionCommand dispute(String issueId, String attachmentId, String operationKey) {
+    private static TransitionCommand dispute(String issueId, @Nullable String attachmentId, String operationKey) {
         return new TransitionCommand(operationKey, "issue", issueId, 1L, "DISPUTED", Scenario.REASON,
                 Scenario.EVIDENCE, null, null, attachmentId);
     }
 
-    private static RecordDeliverableCommand deliverable(String issueId, String attachmentId, String operationKey) {
+    private static RecordDeliverableCommand deliverable(String issueId, @Nullable String attachmentId,
+            String operationKey) {
         return new RecordDeliverableCommand(operationKey, "issue", issueId, "code_change", Scenario.ref('a'),
-                Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null, null, attachmentId);
+                Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null, true, attachmentId);
     }
 
-    private static RecordCaseCommand observe(String issueId, String attachmentId, String operationKey) {
+    private static RecordCaseCommand observe(String issueId, @Nullable String attachmentId, String operationKey) {
         return new RecordCaseCommand(operationKey, issueId, "seen", Scenario.REASON, null, null, null, attachmentId);
     }
 
@@ -156,7 +162,7 @@ class AttachmentRecordTest {
         Attachment row = new Attachment(id, AuthorId.of(author), WHEN);
         s.ctx().tx(() -> {
             s.bean(AttachmentRepository.class).insert(row);
-            return null;
+            return Boolean.TRUE;
         });
         return id;
     }
@@ -167,7 +173,7 @@ class AttachmentRecordTest {
             case RecordDeliverableResult r -> r.historyId();
             case WriteResult.RecordCaseResult r -> r.historyId();
             case WriteResult.CorrectResult r -> r.historyId();
-            case WriteResult.MilestoneResult r -> throw new AssertionError("milestone changes do not attach evidence");
+            case WriteResult.MilestoneResult _ -> throw new AssertionError("milestone changes do not attach evidence");
             case BatchResult r -> historyId(r.results().getFirst());
             default -> throw new IllegalStateException("not a write result: " + result);
         };
@@ -178,31 +184,27 @@ class AttachmentRecordTest {
     }
 
     private static long receipts(Scenario s, String operationKey) {
-        return s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key IN (?, ?)", operationKey,
-                derived(operationKey));
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key IN (?, ?)").param(operationKey).param(derived(operationKey)).query(Long.class).single();
     }
 
     private static long historyRows(Scenario s, String operationKey) {
-        return s.count("SELECT COUNT(*) FROM history WHERE operation_key IN (?, ?)", operationKey,
-                derived(operationKey));
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE operation_key IN (?, ?)").param(operationKey).param(derived(operationKey)).query(Long.class).single();
     }
 
     private static long historyOf(Scenario s, String issueId) {
-        return s.count("SELECT COUNT(*) FROM history WHERE entity_id = ? OR entity_id LIKE ? OR entity_id LIKE ?",
-                issueId, "issue:" + issueId + "@%", issueId + "|%");
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id = ? OR entity_id LIKE ? OR entity_id LIKE ?").param(issueId).param("issue:" + issueId + "@%").param(issueId + "|%").query(Long.class).single();
     }
 
     private static long referencing(Scenario s, String attachmentId) {
-        return s.count("SELECT COUNT(*) FROM history WHERE attachment_id = ?", attachmentId);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE attachment_id = ?").param(attachmentId).query(Long.class).single();
     }
 
     private record State(long version, long deliverables, long cases, long history) {
 
         static State of(Scenario s, String issueId) {
             return new State(s.issue(issueId).version(),
-                    s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ?",
-                            issueId),
-                    s.count("SELECT COUNT(*) FROM issue_case WHERE issue_id = ?", issueId),
+                    s.issueDeliverableCount(issueId),
+                    s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_case WHERE issue_id = ?").param(issueId).query(Long.class).single(),
                     historyOf(s, issueId));
         }
     }
@@ -214,6 +216,7 @@ class AttachmentRecordTest {
         return rows.getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8052")
     @ParameterizedTest
     @MethodSource("cases")
     @DisplayName("ATA-012: an attachment of the writing author is stored in history.attachment_id")
@@ -229,6 +232,7 @@ class AttachmentRecordTest {
         assertThat(referencing(s, attachment)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8053")
     @Test
     @DisplayName("ATA-012: record_deliverable puts the id on the DELIVERABLE row, not on the target's TRANSITION row")
     void ata012_recordDeliverableCarriesItOnTheDeliverableRow(Scenario s) {
@@ -243,6 +247,7 @@ class AttachmentRecordTest {
         assertThat(s.historyRow(result.transitionHistoryId()).attachmentId()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8054")
     @Test
     @DisplayName("ATA-012: a record without attachment_id has none")
     void ata012_withoutAttachmentIsNull(Scenario s) {
@@ -256,6 +261,7 @@ class AttachmentRecordTest {
         assertThat(read(s, task.historyId()).attachmentId()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8055")
     @Test
     @DisplayName("ATA-012: the operations of one batch each carry their own id on their own row")
     void ata012_batchOperationsCarryIt(Scenario s) {
@@ -274,6 +280,7 @@ class AttachmentRecordTest {
         assertThat(s.historyRow(historyId(result.results().get(2))).attachmentId()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8056")
     @ParameterizedTest
     @MethodSource("cases")
     @DisplayName("ATA-012: an id that does not exist fails with ARTIFACT_NOT_FOUND and writes nothing")
@@ -292,6 +299,7 @@ class AttachmentRecordTest {
         assertThat(historyRows(s, operationKey)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8057")
     @ParameterizedTest
     @MethodSource("cases")
     @DisplayName("ATA-012: the attachment of another author fails with ARTIFACT_NOT_FOUND and writes nothing")
@@ -309,6 +317,7 @@ class AttachmentRecordTest {
         assertThat(referencing(s, foreign)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8058")
     @ParameterizedTest
     @MethodSource("cases")
     @DisplayName("ATA-012: an id that is not a UUID is a validation failure and writes nothing")
@@ -320,13 +329,13 @@ class AttachmentRecordTest {
         LedgerException failure = Expect.failure(() -> work.call().run("not-a-uuid", operationKey),
                 ValidationCode.VALIDATION_FAILED);
 
-        assertThat(failure).isInstanceOf(ValidationException.class);
-        assertThat(Expect.firstIssue(failure).path()).isEqualTo("attachment_id");
+        assertThat(failure).satisfies(refusal("attachment_id", ValidationReason.MUST_BE_UUID));
         assertThat(State.of(s, work.issueId())).isEqualTo(before);
         assertThat(receipts(s, operationKey)).isZero();
         assertThat(historyRows(s, operationKey)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8059")
     @Test
     @DisplayName("ATA-012: in a batch a bad attachment id rolls back earlier operations")
     void ata012_batchIsOneTransaction(Scenario s) {
@@ -348,6 +357,7 @@ class AttachmentRecordTest {
         assertThat(receipts(s, batchKey)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8060")
     @ParameterizedTest
     @MethodSource("cases")
     @DisplayName("ATA-012: replay returns stored response; differing attachment is OPERATION_CONFLICT")

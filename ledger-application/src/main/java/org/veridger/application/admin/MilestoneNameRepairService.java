@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
@@ -76,7 +77,7 @@ public class MilestoneNameRepairService {
         }
         Map<String, List<String>> details = new LinkedHashMap<>();
         for (Renamed rename : renamed) {
-            details.computeIfAbsent(rename.projectId(), project -> new ArrayList<>())
+            details.computeIfAbsent(rename.projectId(), _ -> new ArrayList<>())
                     .add("milestone_id=" + rename.milestoneId() + " old_name=\"" + rename.oldName() + "\" new_name=\""
                             + rename.newName() + "\"");
         }
@@ -111,7 +112,7 @@ public class MilestoneNameRepairService {
      * stripped of invisible edges and cut to the limit of the rule (stripped again after the cut), or {@value #BLANK_NAME}
      * when nothing visible is left.
      */
-    static String normalized(String name) {
+    static String normalized(@Nullable String name) {
         StringBuilder kept = new StringBuilder();
         (name == null ? "" : name).codePoints()
                 .filter(cp -> VisibleText.firstDisallowed(Character.toString(cp), false) < 0)

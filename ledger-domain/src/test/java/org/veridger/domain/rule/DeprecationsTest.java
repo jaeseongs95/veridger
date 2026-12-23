@@ -6,12 +6,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.domain.rule.Deprecation.Kind;
 
 /** The deprecations of this release. */
+@VeridgerKind("UNIT")
 class DeprecationsTest {
 
     private static final Deprecation TOOL = new Deprecation(Kind.TOOL, "ledger_old", "15.1.0", "ledger_new");
@@ -25,29 +30,30 @@ class DeprecationsTest {
 
     private static final Deprecation SETTING = new Deprecation(Kind.SETTING, "ledger.old.key", "15.1.0", "ledger.new.key");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2189")
     @Test
     @DisplayName("CMP-18 an entry names a part of its kind in the form of that kind, the release that deprecated it and a replacement; it is removed in the next major version")
     void anEntryIsChecked() {
         assertThat(List.of(TOOL, PARAMETER, COMMAND, OPTION, SETTING)).allSatisfy(entry -> assertThat(entry.removedIn())
                 .isEqualTo(16));
         assertThat(new Deprecation(Kind.TOOL, "ledger_x", "9.4.2", "y").removedIn()).isEqualTo(10);
-        assertThatThrownBy(() -> new Deprecation(null, "ledger_x", "15.1.0", "y")).isInstanceOf(NullPointerException.class);
-        for (Object[] bad : new Object[][] {{Kind.TOOL, "Ledger_X"}, {Kind.TOOL, "ledger.x"}, {Kind.TOOL, null},
+        for (@Nullable Object[] bad : new @Nullable Object[][] {{Kind.TOOL, "Ledger_X"}, {Kind.TOOL, "ledger.x"}, {Kind.TOOL, null},
                 {Kind.PARAMETER, "ledger_x"}, {Kind.PARAMETER, "ledger_x.a.b"}, {Kind.CLI_COMMAND, "--migrate"},
                 {Kind.CLI_OPTION, "migrate"}, {Kind.CLI_OPTION, "migrate -x"}, {Kind.SETTING, "ledger"},
                 {Kind.SETTING, "Ledger.X"}}) {
-            assertThatThrownBy(() -> new Deprecation((Kind) bad[0], (String) bad[1], "15.1.0", "y"))
+            assertThatThrownBy(() -> new Deprecation(Objects.requireNonNull((Kind) bad[0]), (String) bad[1], "15.1.0", "y"))
                     .as("%s %s", bad[0], bad[1]).isInstanceOf(IllegalArgumentException.class);
         }
-        for (String since : new String[] {null, "15.1", "v15.1.0", "15.1.0-rc.1"}) {
+        for (String since : new @Nullable String[] {null, "15.1", "v15.1.0", "15.1.0-rc.1"}) {
             assertThatThrownBy(() -> new Deprecation(Kind.TOOL, "ledger_x", since, "y")).isInstanceOf(IllegalArgumentException.class);
         }
-        for (String replacement : new String[] {null, "", "  "}) {
+        for (String replacement : new @Nullable String[] {null, "", "  "}) {
             assertThatThrownBy(() -> new Deprecation(Kind.TOOL, "ledger_x", "15.1.0", replacement))
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2188")
     @Test
     @DisplayName("CMP-18 the list finds an entry by its kind and name only (one name may be a tool and a command), keeps the order, and refuses the same part twice")
     void theListFindsEntries() {
@@ -69,6 +75,7 @@ class DeprecationsTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("ledger_old");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2190")
     @Test
     @DisplayName("CMP-19 every deprecation of this release names a tool of the contract, was made in this major version or before, and is gone in the major version that removes it (an entry whose removal has come fails the build)")
     void theDeprecationsOfThisReleaseKeepTheRule() {

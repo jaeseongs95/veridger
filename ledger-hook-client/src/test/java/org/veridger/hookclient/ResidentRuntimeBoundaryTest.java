@@ -16,16 +16,20 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
 import org.veridger.testing.DirectoryLinks;
 
 /** Error-path, concurrent-install race, and locked-build pruning tests for {@link ResidentRuntime}. */
+@VeridgerKind("UNIT")
 class ResidentRuntimeBoundaryTest {
 
     @TempDir
     Path home;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2377")
     @Test
     @DisplayName("Installing from a missing source jar throws IOException and leaves no temporary files behind")
     void installMissingSourceJarFailsAndCleansPartialFile() throws IOException {
@@ -44,6 +48,7 @@ class ResidentRuntimeBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2381")
     @Test
     @DisplayName("Concurrent install race where atomic move fails after another client placed the copy returns the existing copy and deletes the temporary file")
     void installRaceReturnsCopyPlacedByConcurrentClient() throws IOException {
@@ -69,6 +74,7 @@ class ResidentRuntimeBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2382")
     @Test
     @DisplayName("pruneOtherBuilds counts and retains build directories that cannot be removed while deleting removable old builds")
     void pruneOtherBuildsCountsUnremovableBuildsAndDeletesRemovableOnes() throws IOException {
@@ -94,6 +100,7 @@ class ResidentRuntimeBoundaryTest {
         assertThat(nonEmptyNested.resolve("marker")).isRegularFile();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2380")
     @Test
     @DisplayName("install refuses linked build folders and pruneOtherBuilds unlinks directory links without deleting target contents")
     void linkAndJunctionDefenseInInstallAndPrune() throws IOException {
@@ -123,6 +130,7 @@ class ResidentRuntimeBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2379")
     @Test
     @DisplayName("pruneOtherBuilds returns zero for missing, empty, non-directory, or linked roots and removes or counts non-directory entries")
     void pruneOtherBuildsHandlesNonDirectoryRootStrayFilesDeleteFailureAndDisappearingEntries() throws IOException {
@@ -203,6 +211,7 @@ class ResidentRuntimeBoundaryTest {
         assertThat(otherEntry).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2378")
     @Test
     @DisplayName("install rejects symbolic-link or reparse-point root and copy paths and refuses directory at copy target")
     void installRejectsLinkOrReparseAtRootAndCopyAndDirectoryAtCopy() throws IOException {

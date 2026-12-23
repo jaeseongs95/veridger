@@ -5,6 +5,7 @@ package org.veridger.domain.error;
 import java.io.Serial;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /** Failure of category {@link ErrorCategory#VALIDATION}; carries the issues behind the code. */
 public final class ValidationException extends LedgerException {
@@ -20,12 +21,12 @@ public final class ValidationException extends LedgerException {
     }
 
     public ValidationException(ValidationCode code, List<String> args, List<ValidationIssue> issues,
-            Map<String, List<String>> details, Throwable cause) {
+            Map<String, List<String>> details, @Nullable Throwable cause) {
         super(code, args, details, cause);
         this.issues = List.copyOf(issues);
     }
 
-    /** VALIDATION_FAILED for one path; {@code reasonArgs} fill the placeholders of the reason's pattern. */
+    /** VALIDATION_FAILED for one path; {@code reasonArgs} populate the placeholders in the reason's pattern. */
     public static ValidationException invalid(String path, ValidationReason reason, String... reasonArgs) {
         return invalid(path, reason, List.of(), reasonArgs);
     }
@@ -41,7 +42,7 @@ public final class ValidationException extends LedgerException {
     }
 
     /** VALIDATION_FAILED for one path whose input failed in a parser: {@code cause} is that failure. */
-    public static ValidationException invalid(String path, ValidationReason reason, Throwable cause,
+    public static ValidationException invalid(String path, ValidationReason reason, @Nullable Throwable cause,
             String... reasonArgs) {
         return new ValidationException(ValidationCode.VALIDATION_FAILED, List.of(path),
                 List.of(new ValidationIssue(path, reason, List.of(reasonArgs), List.of())), Map.of(), cause);

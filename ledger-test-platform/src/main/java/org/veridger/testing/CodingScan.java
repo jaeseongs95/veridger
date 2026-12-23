@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Source scan for the catch and string rules of the development principles (3.3, 3.4). Comments are dropped and
@@ -21,9 +22,9 @@ import java.util.stream.Stream;
 public final class CodingScan {
 
     /** Text block, string, char, block comment or line comment, in the order a Java lexer meets them. */
-    private static final Pattern LEXEME = Pattern.compile(
-            "\"\"\"(?s:.*?)\"\"\"|\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|/\\*(?s:.*?)\\*/|//[^\\n]*");
-    private static final Pattern CATCH = Pattern.compile("catch\\s*\\(([^)]*)\\)\\s*\\{(\\s*\\})?");
+    public static final Pattern LEXEME = Pattern.compile(
+            "\"\"\"(?s:.*?)\"\"\"|\"(?:[^\"\\\\\\n]++|\\\\.)*+\"|'(?:[^'\\\\\\n]++|\\\\.)*+'|/\\*(?s:.*?)\\*/|//[^\\n]*");
+    private static final Pattern CATCH = Pattern.compile("catch\\s*\\(([^)]*)\\)\\s*\\{(\\s*})?");
     private static final Set<String> BROAD = Set.of("Exception", "Throwable", "RuntimeException", "Error");
     private static final Pattern STRING_EQUALS_ARGUMENT = Pattern.compile(
             "[\\w)\\]](?<!\\bObjects)\\s*\\.\\s*equals(?:IgnoreCase)?\\s*\\(\\s*\"\"");
@@ -39,7 +40,7 @@ public final class CodingScan {
      * ARC-036: no empty catch, no catch of SQLException (outside a directory named {@code sqlAllowedDirectory}, the
      * driver boundary) and no catch of Exception, Throwable, RuntimeException or Error outside the named boundary files.
      */
-    public static List<String> catchProblems(Set<String> broadAllowedFiles, String sqlAllowedDirectory, Path... roots) {
+    public static List<String> catchProblems(Set<String> broadAllowedFiles, @Nullable String sqlAllowedDirectory, Path... roots) {
         List<String> problems = new ArrayList<>();
         for (Path file : javaFiles(roots)) {
             String text = strip(file);
@@ -93,7 +94,7 @@ public final class CodingScan {
         return last.substring(last.lastIndexOf('.') + 1);
     }
 
-    private static boolean inDirectory(Path file, String directory) {
+    private static boolean inDirectory(Path file, @Nullable String directory) {
         return directory != null && file.getParent() != null && file.getParent().endsWith(directory);
     }
 

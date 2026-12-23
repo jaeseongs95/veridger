@@ -6,12 +6,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -20,9 +22,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.admin.GrantService.SessionPage;
@@ -40,6 +45,7 @@ import org.veridger.application.admin.ProjectService.RenameCommand;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.write.ConsoleMilestoneHistory;
+import org.veridger.application.write.ReopenedMilestones;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -58,7 +64,6 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
-import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.LedgerSession;
@@ -69,16 +74,16 @@ import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.CodeValue;
-import org.veridger.domain.value.IssueId;
+import org.veridger.domain.value.MilestoneIds;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
 
 /**
- * Branch and boundary unit tests for {@link GrantService} and {@link ProjectVersionService}.
+ * Branch and boundary unit tests for {@link GrantService} and the other console services.
  */
+@VeridgerKind("UNIT")
 class AdminServicesBranchTest {
 
     private static final Instant NOW = Instant.parse("2026-11-05T12:00:00Z");
@@ -88,8 +93,8 @@ class AdminServicesBranchTest {
     private static final OwnerIdentity OWNER = TestOwners.OWNER;
 
     @Test
-    @DisplayName("GrantService handles session creation races, grant duplicate races, bundle splits, and outlives comparisons")
-    void grantServiceWriteAndSplitBranches() {
+    @DisplayName("GrantService handles session creation races, grant duplicate races, new terms, and concurrent revocations")
+    void grantServiceWriteBranches() {
         GrantStateRepository state = mock(GrantStateRepository.class);
         SessionGrantRepository grants = mock(SessionGrantRepository.class);
         LedgerSessionRepository sessions = mock(LedgerSessionRepository.class);
@@ -104,8 +109,7 @@ class AdminServicesBranchTest {
 
         // Null scopes rejected
         assertThatThrownBy(() -> service.grant(new GrantCommand(AUTHOR.value(), PROJECT.value(), null, null, null), OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("scopes", ValidationReason.MUST_NAME_A_SCOPE));
 
         // DuplicateKeyException on sessions.insert when latest session is disabled -> DUPLICATE_KEY
         LedgerSession disabled = new LedgerSession(AUTHOR.value(), 2L, "old-alias", LedgerSession.Flag.NO,
@@ -129,58 +133,39 @@ class AdminServicesBranchTest {
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
 
-        // Reset grants.insert mock for syncProjectScopes bundle split + outlives branches
-        GrantService fresh = new GrantService(state, mock(SessionGrantRepository.class), sessions, projects, pinner,
-                ids, audit, CLOCK);
-        Instant tShort = NOW.plusSeconds(60);
-        Instant tLong = NOW.plusSeconds(3600);
+        // A new expiry closes and issues again only the grant that has another one, with its own note and last use
+        SessionGrantRepository freshGrants = mock(SessionGrantRepository.class);
+        GrantService fresh = new GrantService(state, freshGrants, sessions, projects, pinner, ids, audit, CLOCK);
+        Instant soon = NOW.plusSeconds(60);
+        Instant later = NOW.plusSeconds(3600);
+        SessionGrant expiring = SessionGrant.issue(2L, AUTHOR, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, soon, "i", 3L);
+        SessionGrant lasting = SessionGrant.issue(3L, AUTHOR, PROJECT, Scope.ISSUE_UPDATE, AuthorId.OWNER, NOW, later, "u", 3L);
+        when(state.findLive(AUTHOR, PROJECT, NOW)).thenReturn(List.of(expiring, lasting));
+        when(state.revoke(2L, NOW)).thenReturn(true);
 
-        // Bundle ISSUE (never expires) + individual ISSUE_CREATE (expires tShort) + individual ISSUE_UPDATE (never expires)
-        // Desired: ISSUE_CREATE, ISSUE_UPDATE -> bundle revoked; ISSUE_CREATE outlives (bundle null > tShort) -> split;
-        // ISSUE_UPDATE does NOT outlive (individual null) -> kept!
-        SessionGrant bundleNever = SessionGrant.issue(1L, AUTHOR, PROJECT, Scope.ISSUE, AuthorId.OWNER, NOW, null, "b", 3L);
-        SessionGrant indShort = SessionGrant.issue(2L, AUTHOR, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, tShort, "i", 3L);
-        SessionGrant indNever = SessionGrant.issue(3L, AUTHOR, PROJECT, Scope.ISSUE_UPDATE, AuthorId.OWNER, NOW, null, "i2", 3L);
-        when(state.findLive(AUTHOR, PROJECT, NOW)).thenReturn(List.of(bundleNever, indShort, indNever));
-        when(state.revoke(1L, NOW)).thenReturn(true);
+        assertThat(fresh.syncProjectScopes(new SyncCommand(AUTHOR.value(), PROJECT.value(),
+                List.of("issue_create", "issue_update"), later.toString(), null), OWNER)).isEqualTo(new SyncResult(0, 0, 1));
 
-        SyncResult splitNever = fresh.syncProjectScopes(
-                new SyncCommand(AUTHOR.value(), PROJECT.value(), List.of("issue_create", "issue_update"), null, null), OWNER);
-        assertThat(splitNever.added()).isEqualTo(1);
-        assertThat(splitNever.revoked()).isEqualTo(2);
-
-        // Bundle ISSUE (expires tLong) + individual ISSUE_CREATE (expires tShort) -> bundle outlives -> split!
-        // Plus individual ISSUE_UPDATE (expires tLong) -> bundle does NOT outlive (equal) -> kept!
-        SessionGrant bundleLong = SessionGrant.issue(4L, AUTHOR, PROJECT, Scope.ISSUE, AuthorId.OWNER, NOW, tLong, "b", 3L);
-        SessionGrant indLong = SessionGrant.issue(5L, AUTHOR, PROJECT, Scope.ISSUE_UPDATE, AuthorId.OWNER, NOW, tLong, "u", 3L);
-        when(state.findLive(AUTHOR, PROJECT, NOW)).thenReturn(List.of(bundleLong, indShort, indLong));
-        when(state.revoke(4L, NOW)).thenReturn(true);
-        SyncResult splitLong = fresh.syncProjectScopes(
-                new SyncCommand(AUTHOR.value(), PROJECT.value(), List.of("issue_create", "issue_update"), null, null), OWNER);
-        assertThat(splitLong.added()).isEqualTo(1);
+        verify(freshGrants).insert(argThat(grant -> grant.scope() == Scope.ISSUE_CREATE && later.equals(grant.expiresAt())
+                && "i".equals(grant.note())));
+        verify(state, never()).revoke(3L, NOW);
 
         // Revoke failure during syncProjectScopes throws CONCURRENT_MODIFICATION
-        when(state.findLive(AUTHOR, PROJECT, NOW)).thenReturn(List.of(indNever));
+        when(state.findLive(AUTHOR, PROJECT, NOW)).thenReturn(List.of(lasting));
         when(state.revoke(3L, NOW)).thenReturn(false);
         assertThatThrownBy(() -> fresh.syncProjectScopes(
                 new SyncCommand(AUTHOR.value(), PROJECT.value(), List.of(), null, null), OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
 
-        // Revoking a sub-scope when a live bundle exists splits the bundle via syncProjectScopes
-        when(state.findLive(AUTHOR, PROJECT, NOW)).thenReturn(List.of(bundleNever));
-        when(state.revoke(1L, NOW)).thenReturn(true);
-        int splitRevoked = fresh.revoke(new RevokeCommand(AUTHOR.value(), PROJECT.value(), "issue_create"), OWNER);
-        assertThat(splitRevoked).isEqualTo(1);
-
-        // Revoking a sub-scope when no live bundle exists revokes directly and closes session if no grants left
-        when(state.findLive(AUTHOR, PROJECT, NOW)).thenReturn(List.of());
+        // Revoking the last scope closes the session
         when(state.revokeLive(AUTHOR, PROJECT, Scope.ISSUE_CREATE, NOW)).thenReturn(1);
         when(state.findLive(AUTHOR, NOW)).thenReturn(List.of());
         assertThat(fresh.revoke(new RevokeCommand(AUTHOR.value(), PROJECT.value(), "issue_create"), OWNER)).isEqualTo(1);
         verify(sessions).end(enabled, false);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1526")
     @Test
     @DisplayName("GrantService covers deleteSession validation, session paging, host counts, liveOf, and activeScopeCount overlaps")
     void grantServiceDeleteSessionAndReadBranches() {
@@ -250,6 +235,7 @@ class AdminServicesBranchTest {
         assertThat(service.liveOf(List.of("claude:a"))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6009")
     @Test
     @DisplayName("GrantScreens short-circuits countSessions on non-truncated page 1 and counts on truncated or cursor pages; a cursor of another order or of an earlier edition starts at the first page")
     void grantScreensMatchingCountShortCircuit() {
@@ -257,7 +243,7 @@ class AdminServicesBranchTest {
         SessionAliasService aliases = mock(SessionAliasService.class);
         ChoiceLists choices = mock(ChoiceLists.class);
         PageSessions pageSessions = mock(PageSessions.class);
-        GrantScreens screens = new GrantScreens(grants, aliases, choices, pageSessions);
+        GrantScreens screens = new GrantScreens(grants, aliases, choices, pageSessions, mock(GrantPresetService.class));
 
         LedgerSession s1 = new LedgerSession("claude:a", 1L, "A", LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0L, NOW);
         ListedSession l1 = new ListedSession(s1, null, null, "a");
@@ -301,10 +287,11 @@ class AdminServicesBranchTest {
         verify(grants, org.mockito.Mockito.times(2)).countSessions(SessionListFilter.ALL);
     }
 
-    private static GrantScreens.Narrowing narrowing(int limit, String cursor) {
+    private static GrantScreens.Narrowing narrowing(int limit, @Nullable String cursor) {
         return new GrantScreens.Narrowing(null, null, null, null, null, null, limit, cursor, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1524")
     @Test
     @DisplayName("MilestoneService covers CRUD, bulk lifecycle guards, paging, pin conflicts, item links, and authorized changes")
     void milestoneServiceBranches() {
@@ -316,7 +303,7 @@ class AdminServicesBranchTest {
         org.veridger.database.repository.TestRunRepository testRuns = mock(
                 org.veridger.database.repository.TestRunRepository.class);
         MilestoneService service = new MilestoneService(projectPinner, milestones, lookup, saves, audit,
-                mock(ConsoleMilestoneHistory.class), testRuns);
+                mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class));
 
         MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L);
 
@@ -382,28 +369,21 @@ class AdminServicesBranchTest {
 
         // Lifecycle transitions: changeStatus & changeStatuses validation, readiness guard, and bulk audit
         assertThatThrownBy(() -> service.changeStatuses("p1", null, MilestoneStatus.CLOSED, false, OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1", String.valueOf(MilestoneService.MAX_BULK_STATUS)));
         assertThatThrownBy(() -> service.changeStatuses("p1", List.of(), MilestoneStatus.CLOSED, false, OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1", String.valueOf(MilestoneService.MAX_BULK_STATUS)));
         List<String> overCap = java.util.stream.IntStream.rangeClosed(1, MilestoneService.MAX_BULK_STATUS + 1)
                 .mapToObj(i -> "mid-" + i).toList();
         assertThatThrownBy(() -> service.changeStatuses("p1", overCap, MilestoneStatus.CLOSED, false, OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1", String.valueOf(MilestoneService.MAX_BULK_STATUS)));
         assertThatThrownBy(() -> service.changeStatus("p1", null, MilestoneStatus.CLOSED, false, OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_id", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.changeStatus("p1", "x".repeat(201), MilestoneStatus.CLOSED, false, OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_id", ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(MilestoneIds.MAX_LENGTH)));
         assertThatThrownBy(() -> service.changeStatus("p1", "bad\u0007id", MilestoneStatus.CLOSED, false, OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0007"));
         assertThatThrownBy(() -> service.changeStatus("p1", "   ", MilestoneStatus.CLOSED, false, OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_id", ValidationReason.REQUIRED));
 
         // Blocked readiness rejects when force=false; summarizes when > 5 blocked
         List<String> sixIds = List.of("b-1", "b-2", "b-3", "b-4", "b-5", "b-6");
@@ -454,8 +434,9 @@ class AdminServicesBranchTest {
         when(choiceLists.project("p1")).thenReturn(new ChoiceLists.ProjectChoice(List.of(), "p1"));
         MilestoneScreens msScreens = new MilestoneScreens(choiceLists, service,
                 mock(ProjectAttributeService.class),
-                mock(org.veridger.application.tests.TestStandings.class));
-        java.util.List<String> recoveredTabs = new java.util.ArrayList<>();
+                mock(org.veridger.application.tests.TestStandings.class),
+                mock(org.veridger.application.workrule.WorkRuleReadService.class));
+        java.util.List<@Nullable String> recoveredTabs = new java.util.ArrayList<>();
         FailurePage<PageModel> captureTab = supplier -> recoveredTabs.add((String) supplier.get().attributes().get("statusTab"));
         assertThat(msScreens.changeStatus("p1", "mid-1", "ACTIVE", false, null, OWNER, captureTab).unchangedCount())
                 .isEqualTo(1);
@@ -467,8 +448,7 @@ class AdminServicesBranchTest {
 
         // changeItemLink validation, missing target, attach and detach
         assertThatThrownBy(() -> service.changeItemLink("p1", "mid-1", HistoryEntity.ISSUE, "  ", true))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("id", ValidationReason.REQUIRED));
         when(lookup.findAny(Set.of("PRJ-I-0001"))).thenReturn(List.of(new EntityLookupRepository.TypedFound(
                 HistoryEntity.ISSUE, new EntityLookupRepository.Found("PRJ-I-0001", "other-proj", "OPEN", 1L, null))));
         assertThatThrownBy(() -> service.changeItemLink("p1", "mid-1", HistoryEntity.ISSUE, "PRJ-I-0001", true))
@@ -503,8 +483,7 @@ class AdminServicesBranchTest {
                 HistoryEntity.ISSUE, new EntityLookupRepository.Found("PRJ-I-0001", "p1", "OPEN", 1L, null))));
         assertThatThrownBy(() -> service.applyAuthorizedChange(
                 new Change("p1", "mid-1", "3.0.0", true, null, null, Set.of(), Set.of())))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("milestone_id", ValidationReason.EXISTS_ONLY_FOR, "edit"));
 
         when(milestones.linkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "mid-1")).thenReturn(true);
         Outcome unchangedEdit = service.applyAuthorizedChange(
@@ -526,13 +505,15 @@ class AdminServicesBranchTest {
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1528")
     @Test
     @DisplayName("AWM-12: the length of a milestone identifier is counted in characters as the database counts them: 200 four-byte characters (400 UTF-16 units) reach the lookup, 201 are refused as too long")
     void awm12_milestoneIdLengthCountsCharacters() {
         MilestoneRepository milestones = mock(MilestoneRepository.class);
         MilestoneService service = new MilestoneService(mock(ProjectPinner.class), milestones,
                 mock(EntityLookupRepository.class), mock(SaveService.class), mock(OwnerAuditWriter.class),
-                mock(ConsoleMilestoneHistory.class), mock(org.veridger.database.repository.TestRunRepository.class));
+                mock(ConsoleMilestoneHistory.class), mock(org.veridger.database.repository.TestRunRepository.class),
+                mock(ReopenedMilestones.class));
         String grinning = Character.toString(0x1F600);
         String widest = grinning.repeat(200);
         when(milestones.findById("p1", widest)).thenReturn(Optional.empty());
@@ -546,10 +527,11 @@ class AdminServicesBranchTest {
         verify(milestones).findById("p1", widest);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1525")
     @Test
     @DisplayName("ProjectService and Project model cover duplicate add races, active toggles, no-op edits, concurrent conflicts, and listing")
     void projectServiceAndProjectModelBranches() {
-        // Project 9-arg constructor defaults active=1; out-of-range active values are rejected
+        // Project 9-arg constructor defaults active=1
         Project defaultActive = new Project(PROJECT, ProjectCode.of("PRJ"), "Title", "Display",
                 0L, 0L, 0L, 1L, AuthorId.OWNER);
         assertThat(defaultActive.active()).isEqualTo(1);
@@ -559,26 +541,18 @@ class AdminServicesBranchTest {
                 0L, 0L, 0L, 0, 2L, AuthorId.OWNER);
         assertThat(inactiveProject.isActive()).isFalse();
 
-        for (int badActive : new int[] {-1, 2}) {
-            assertThatThrownBy(() -> new Project(PROJECT, ProjectCode.of("PRJ"), "Title", "Display",
-                    0L, 0L, 0L, badActive, 1L, AuthorId.OWNER))
-                    .isInstanceOfSatisfying(ValidationException.class, e -> {
-                        assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
-                        assertThat(e.issues().getFirst().path()).isEqualTo("active");
-                        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
-                    });
-        }
-
         ProjectRepository projects = mock(ProjectRepository.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
         ProjectAttributeService attributeService = mock(ProjectAttributeService.class);
         when(attributeService.plan(any(), any(), org.mockito.ArgumentMatchers.anyBoolean()))
                 .thenReturn(new ProjectAttributeService.ValuesPlan("p1", java.util.Map.of(), java.util.List.of()));
+        org.veridger.database.repository.DefaultProjectRepository defaultProject =
+                mock(org.veridger.database.repository.DefaultProjectRepository.class);
         ProjectService service = new ProjectService(projects,
                 mock(org.veridger.application.gate.ProjectPinner.class), audit,
                 mock(org.veridger.database.repository.VerificationRepository.class), attributeService,
                 mock(org.veridger.application.workrule.WorkRuleEnforcementPolicy.class),
-                mock(org.veridger.application.workrule.WorkRuleSetService.class));
+                mock(org.veridger.application.workrule.WorkRuleSetService.class), defaultProject);
 
         // add translates DuplicateKeyException from concurrent insert into ConflictCode.DUPLICATE_KEY
         when(projects.existsById(PROJECT)).thenReturn(false);
@@ -605,6 +579,8 @@ class AdminServicesBranchTest {
         when(projects.setActive(PROJECT, 0, 1L)).thenReturn(true);
         service.setActive(new ActiveCommand("p1", false, 1L), OWNER);
         verify(audit).record(OWNER, OwnerAction.PROJECT_EDITED, "p1", "active=false");
+        // a project that is turned off stops being the default project
+        verify(defaultProject).clearIfMatches("p1");
 
         when(projects.findById(PROJECT)).thenReturn(Optional.of(inactiveProject));
         service.setActive(new ActiveCommand("p1", false, 2L), OWNER);

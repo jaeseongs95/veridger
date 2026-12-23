@@ -27,8 +27,11 @@ import org.veridger.cli.support.RequiresOwnerOnlyStorage;
 import org.veridger.cli.support.RequiresPosixPermissions;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** INS-014: {@code token-generate <name> [--print]} stores a random token once, keeps it on a re-run and shows it only when asked, once. */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
 class TokenGenerateCommandTest {
 
@@ -53,6 +56,7 @@ class TokenGenerateCommandTest {
         return cli.run(directory(), null, output, args);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9326")
     @Test
     @RequiresOwnerOnlyStorage
     @DisplayName("INS-014 a new token is stored as a secret file and is not printed; a second run keeps the stored value and says so")
@@ -75,6 +79,7 @@ class TokenGenerateCommandTest {
         assertThat(second.info()).contains("already exists").doesNotContain(token);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9327")
     @Test
     @RequiresPosixPermissions
     @DisplayName("INS-014 the file is owner-only: the directory 0700 and the file 0600, like secret-set")
@@ -87,6 +92,7 @@ class TokenGenerateCommandTest {
                 .isEqualTo(PosixFilePermissions.fromString("rw-------"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9328")
     @Test
     @RequiresOwnerOnlyStorage
     @DisplayName("INS-014 --print shows a token that this run created, once and only then; a kept token is never shown; two tokens differ")
@@ -107,6 +113,7 @@ class TokenGenerateCommandTest {
         assertThat(mcp).as("the agent token differs from the admin token").isNotEqualTo(admin);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9329")
     @Test
     @RequiresOwnerOnlyStorage
     @DisplayName("INS-047 --copy-to: the same token is stored under a second name once (the admin web has to know the token of the agents); a copy that exists is never replaced, a missing copy of a kept token is made; the value is never printed")
@@ -137,6 +144,7 @@ class TokenGenerateCommandTest {
         assertThat(captured.getAll()).doesNotContain(token);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9330")
     @Test
     @DisplayName("INS-047 --copy-to needs a name that is not the token itself, and a value: a usage error that stores nothing")
     void ins047_copyToRefusals(Cli cli) {
@@ -166,6 +174,7 @@ class TokenGenerateCommandTest {
                 Arguments.of(new String[] { "token-generate", "UPPER" }, ErrorCode.INVALID_SECRET_NAME, ExitStatus.FAILURE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9331")
     @ParameterizedTest
     @MethodSource("refusals")
     @DisplayName("INS-014 a wrong command line is refused and stores nothing")

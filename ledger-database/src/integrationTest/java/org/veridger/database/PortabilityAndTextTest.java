@@ -4,12 +4,11 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.sql.SQLException;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,11 +28,14 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.Patch;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * REPO-031, REPO-032 and REPO-033. REPO-037 (the statements are understood by a second DBMS) needs a second DBMS and nothing
  * in the repository runs it.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class PortabilityAndTextTest {
 
@@ -63,6 +65,7 @@ class PortabilityAndTextTest {
                 new IssueText("root_cause", 4000, (p, t) -> issueFields(p, "t", "b", t)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1108")
     @ParameterizedTest
     @MethodSource("longIssueTexts")
     @DisplayName("REPO-031: long Korean issue texts are stored and read back without loss")
@@ -74,7 +77,7 @@ class PortabilityAndTextTest {
         assertThat(ctx.bean(IssueRepository.class).findById(saved.id())).hasValue(saved);
     }
 
-    private record CaseParts(String observation, String evidence, String quote) {
+    private record CaseParts(String observation, @Nullable String evidence, @Nullable String quote) {
     }
 
     private record CaseText(String column, int characters, Function<String, CaseParts> parts) {
@@ -91,6 +94,7 @@ class PortabilityAndTextTest {
                 new CaseText("source_quote", 2000, t -> new CaseParts("o", null, t)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1107")
     @ParameterizedTest
     @MethodSource("longCaseTexts")
     @DisplayName("REPO-031: long Korean case texts are stored and read back without loss")
@@ -104,6 +108,7 @@ class PortabilityAndTextTest {
         assertThat(ctx.bean(IssueCaseRepository.class).findById(observed.id())).hasValue(observed);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0134")
     @Test
     @DisplayName("REPO-032: an id with a lower-case letter never reaches the database")
     void lowerCaseIdsAreRefusedBeforeAnySql() {
@@ -113,20 +118,49 @@ class PortabilityAndTextTest {
         assertThat(ctx.spy().statements()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0135")
     @Test
     @DisplayName("REPO-033: no text column of any table holds an empty string")
-    void noColumnHoldsAnEmptyString() throws SQLException {
+    void noColumnHoldsAnEmptyString() {
         Seed seed = new Seed(ctx);
         seed.issue(seed.project(), 1, "scan host", LedgerTestContext.START);
         JdbcClient jdbc = JdbcClient.create(ctx.pool());
         Set<String> textColumns = jdbc.sql("SELECT LOWER(table_name) || '.' || LOWER(column_name) FROM "
                 + "information_schema.columns WHERE LOWER(data_type) IN ('character varying', 'text', "
                 + "'character large object', 'clob', 'varchar') AND table_schema = CURRENT_SCHEMA")
-                .query(String.class).set();
+                .query((rs, _) -> rs.getString(1)).set();
         assertThat(textColumns).contains("issue.title", "issue.symptom", "spec.title", "history.reason");
-        Set<String> emptyOnes = textColumns.stream().filter(column -> jdbc.sql("SELECT COUNT(*) FROM "
-                + column.substring(0, column.indexOf('.')) + " WHERE " + column.substring(column.indexOf('.') + 1)
-                + " = ''").query(Integer.class).single() > 0).collect(Collectors.toSet());
+        String emptyList = ctx.tx(() -> {
+            jdbc.sql("""
+                    DO $$
+                    DECLARE
+                      rec RECORD;
+                      found_empty BOOLEAN;
+                      result TEXT := '';
+                    BEGIN
+                      FOR rec IN
+                        SELECT table_schema, table_name, column_name
+                        FROM information_schema.columns
+                        WHERE LOWER(data_type) IN ('character varying', 'text',
+                          'character large object', 'clob', 'varchar')
+                          AND table_schema = CURRENT_SCHEMA
+                      LOOP
+                        EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I.%I WHERE %I = %L)',
+                          rec.table_schema, rec.table_name, rec.column_name, '')
+                        INTO found_empty;
+                        IF found_empty THEN
+                          result := CASE WHEN result = '' THEN '' ELSE result || ',' END
+                            || LOWER(rec.table_name) || '.' || LOWER(rec.column_name);
+                        END IF;
+                      END LOOP;
+                      PERFORM set_config('ledger.empty_text_columns', result, true);
+                    END
+                    $$
+                    """).update();
+            return jdbc.sql("SELECT COALESCE(current_setting('ledger.empty_text_columns', true), '')")
+                    .query(String.class).single();
+        });
+        Set<String> emptyOnes = emptyList.isEmpty() ? Set.of() : Set.of(emptyList.split(","));
         assertThat(emptyOnes).isEmpty();
     }
 }

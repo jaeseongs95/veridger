@@ -7,12 +7,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the text of a GitHub Release is the release note with its relative links fixed to the tag. The script that does it is
  * tested in Python ({@code .github/scripts/test_release_notes_links.py}); here the workflow that runs it and the format that
  * names the rule are read as text.
  */
+@VeridgerKind("UNIT")
 class ReleaseNotesLinksTest {
 
     private static final String WORKFLOW = Repository.read(".github/workflows/release-publish.yml");
@@ -22,7 +25,7 @@ class ReleaseNotesLinksTest {
     private static String job(String name) {
         int from = WORKFLOW.indexOf("\n  " + name + ":\n");
         assertThat(from).as(name).isNotNegative();
-        var matcher = Pattern.compile("\n  [a-z-]+:\n").matcher(WORKFLOW);
+        var matcher = Pattern.compile("\n {2}[a-z-]+:\n").matcher(WORKFLOW);
         int to = WORKFLOW.length();
         while (matcher.find()) {
             if (matcher.start() > from + 1) {
@@ -33,6 +36,7 @@ class ReleaseNotesLinksTest {
         return WORKFLOW.substring(from, to);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6191")
     @Test
     @DisplayName("the build job, which holds no secret, turns the relative links of the note into links to the tag and hands the text over; the sign job takes it over, requires one file with no relative link left and drafts the release from it, and runs no script")
     void theReleaseTextIsMadeWithoutASecretAndUsedBySignJob() {
@@ -54,6 +58,7 @@ class ReleaseNotesLinksTest {
         assertThat(sign.indexOf("Require the release notes")).isLessThan(sign.indexOf("gh release create"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6192")
     @Test
     @DisplayName("RELEASE_NOTES_FORMAT.md states the rule in both parts: relative links in the note, the command that makes the text of the release, the tag-fixed form blob/<tag>/<path>, how a published release is fixed, and what stays as it is")
     void theFormatStatesTheLinkRule() {

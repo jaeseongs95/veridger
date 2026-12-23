@@ -40,8 +40,8 @@ function hideToastPopoverIfEmpty(region) {
 
 /**
  * Shows {@code text} in the toast region on top of the page (and of an open dialog) and removes it after a while: a short
- * notice by default, a longer one for the result of a sent form ({@code kind} "result"). Answers the toast, or null when
- * there is nothing to show.
+ * notice by default, a longer one for the result of a form that was sent ({@code kind} "result"). Answers the toast, or
+ * null when there is nothing to show.
  */
 export function showToast(text, kind = "short") {
   const region = toastRegion();
@@ -66,7 +66,7 @@ export function syncScrollLock() {
   const sidebar = document.getElementById("sidebar");
   const drawerOpen = Boolean(sidebar && sidebar.dataset.open === "true");
   const modalOpen = Boolean(document.querySelector("dialog.modal-dialog[open]"));
-  document.documentElement.classList.toggle("has-scroll-lock", drawerOpen || modalOpen);
+  document.documentElement.toggleAttribute("data-scroll-lock", drawerOpen || modalOpen);
 }
 
 /** Whether {@code href} (sent by the server) is a path of this origin: no scheme, no other host, no control character. */
@@ -81,6 +81,14 @@ export function isSafeInternalHref(href) {
     if (err instanceof TypeError) { return false; }
     throw err;
   }
+}
+
+/** The path of {@code address} (sent by the server, with or without the origin) on this origin, or null when it leads elsewhere. */
+export function internalPath(address) {
+  if (typeof address !== "string" || !URL.canParse(address, window.location.href)) { return null; }
+  const url = new URL(address, window.location.href);
+  const path = url.pathname + url.search + url.hash;
+  return url.origin === window.location.origin && isSafeInternalHref(path) ? path : null;
 }
 
 /**
@@ -124,6 +132,27 @@ export function isComposingKey(event) {
   return event.isComposing || event.keyCode === 229;
 }
 
+/**
+ * The object of a JSON data attribute {@code raw}: an absent one is empty; a text that is no JSON object is an error
+ * (logged with {@code what} it held), never an empty object, so that a save cannot replace what was stored with nothing.
+ */
+export function parseJsonObject(raw, what) {
+  if (!raw) { return { ok: true, value: {} }; }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) { throw err; }
+    console.error(`Failed to parse the JSON of ${what}`, err);
+    return { ok: false };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    console.error(`Expected a JSON object for ${what}`);
+    return { ok: false };
+  }
+  return { ok: true, value: parsed };
+}
+
 /** The ISO instant {@code days} days from now, without milliseconds. */
 export function isoDaysFromNow(days) {
   return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -131,7 +160,7 @@ export function isoDaysFromNow(days) {
 
 /**
  * Makes {@code input} call {@code apply} on each change, but not while a Korean IME composition is open: the syllable
- * being composed is no input yet, and {@code apply} runs once when it ends.
+ * being composed is no input yet, and {@code apply} runs once when it ends. Answers whether a composition is open now.
  */
 export function onSettledInput(input, apply, signal) {
   let composing = false;
@@ -139,4 +168,5 @@ export function onSettledInput(input, apply, signal) {
   input.addEventListener("compositionstart", () => { composing = true; }, options);
   input.addEventListener("compositionend", () => { composing = false; apply(); }, options);
   input.addEventListener("input", () => { if (!composing) { apply(); } }, options);
+  return () => composing;
 }

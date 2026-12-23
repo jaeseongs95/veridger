@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.HeadlessBrowser;
@@ -38,8 +40,7 @@ import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
-import org.veridger.application.write.TestSyncCommand;
-import org.veridger.application.write.TestSyncCommand.CaseInput;
+import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.testing.TestOwners;
@@ -54,6 +55,7 @@ import tools.jackson.databind.json.JsonMapper;
  * the styles and scripts of the application and opened from the disk by a headless Chrome or Edge in a frame of the size of
  * the screen ({@link AdrScreenScriptTest}); the test fails, it is not skipped, when there is no browser.
  */
+@VeridgerKind("INT")
 @AdminTest
 class TableWordWrapScriptTest {
 
@@ -184,17 +186,13 @@ class TableWordWrapScriptTest {
         decisions.save(Seeds.AUTHOR, new AdrSaveCommand(UUID.randomUUID().toString(), null, null, project.project(),
                 "Acknowledge every communications handoff", "Context", "Decision", null, null, null, null, null, null,
                 null, List.of(new AdrSaveCommand.LinkInput("spec", spec, null)), Seeds.REASON));
-        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, null,
-                null, List.of("Field drill"), false,
-                List.of(new CaseInput("UNIT", "comm::" + LONG_TOKEN,
-                        "Communications acknowledgment test", "Verify communications handoff acknowledgment.",
-                        null, null, null, "P2", "junit", null, null, false)),
-                List.of(), "commit-1", Seeds.REASON));
+        String testCase = seeds.testCase(project, "UNIT", "Communications acknowledgment test", "Field drill");
+        seeds.syncSuite(project, "drill", new TestInput("comm::" + LONG_TOKEN, "UNIT", List.of(testCase), "junit", null, false));
         testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
-                "Field drill", "run-1", "linux", List.of(new ResultInput(null, "comm::" + LONG_TOKEN, "PASS", false, 1,
-                        12L, null)), Seeds.REASON));
+                "Field drill", "run-1", "linux", List.of(new ResultInput(testCase, "PASS", false, 1, 12L, null, null)),
+                Seeds.REASON));
         batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(new BatchOpInput.TestWaiver(project.project(),
-                "request", null, "Field drill", null, "comm::" + LONG_TOKEN, "FLAKY", null, null,
+                "request", null, "Field drill", testCase, "FLAKY", null, null,
                 "Communications acknowledgment waiver request for layout verification.")));
         return project;
     }
@@ -206,6 +204,7 @@ class TableWordWrapScriptTest {
                 "/deliverables" + p, "/grants", "/projects");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7885")
     @Test
     @DisplayName("at 1440 x 900 and 1024 x 768 no word of a heading or a cell of an admin list table is cut inside, no cell content reaches out of its cell, the tables stay inside the page and at 1440 no list table scrolls sideways")
     void wordsAreWholeOnDesktopAndTablet() throws Exception {
@@ -231,6 +230,7 @@ class TableWordWrapScriptTest {
         assertThat(failures).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7886")
     @Test
     @DisplayName("at 390 x 844 the adaptive tables of the admin lists keep their words whole as stacked row cards without sideways scrolling")
     void tablesScrollOnAPhone() throws Exception {

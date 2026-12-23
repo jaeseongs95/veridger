@@ -7,9 +7,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.value.CanonicalPayload.Fields;
 
-/** DOM-028: the digest of the canonical payload of a write. */
+/** DOM-028: the digest of the canonical payload of a change. */
+@VeridgerKind("UNIT")
 class CanonicalPayloadTest {
 
     /** sha256 of {@code t4:save{k2:idt10:E2E-D-0001k1:vt1:1}}, computed independently with sha256sum. */
@@ -17,7 +19,7 @@ class CanonicalPayloadTest {
 
     @DisplayName("DOM-028: payload digest ignores order and nulls and sees every value")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValuesTest.dom028_payloadDigestIgnoresOrderAndNullsAndSeesEveryValue()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2231")
     void dom028_payloadDigestIgnoresOrderAndNullsAndSeesEveryValue() {
         Fields a = Fields.empty().text("id", "E2E-I-0001").text("reason", "because of the reason")
                 .with("fields", Fields.empty().text("title", "t").text("severity", "P1"));

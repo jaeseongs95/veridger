@@ -24,6 +24,8 @@ import org.springframework.util.unit.DataSize;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.domain.error.AdminCode;
@@ -34,6 +36,7 @@ import org.veridger.domain.error.AdminException;
  * the security chain reads, and the range of its limit. The reading, the replay and the form rules themselves are tested once, in
  * {@code BoundedBodyFilterTest} of ledger-web.
  */
+@VeridgerKind("UNIT")
 class RequestSizeFilterUnitTest {
 
     private static RequestSizeFilter filter(long maxBytes, AtomicReference<@Nullable Exception> resolved) {
@@ -52,27 +55,6 @@ class RequestSizeFilterUnitTest {
             return null;
         };
         return new RequestSizeFilter(props, resolver);
-    }
-
-    @Test
-    @DisplayName("the filter refuses to be made without its settings or without the resolver that renders its refusals")
-    void filterRefusesAMissingCollaborator() {
-        HandlerExceptionResolver resolver = (_, _, _, _) -> null;
-        LedgerAdminProperties props = new LedgerAdminProperties(
-                "admin-token-0123456789", "agent-token-0123456789", List.of("127.0.0.1"),
-                DataSize.ofBytes(64), Path.of("/tmp/d.yaml"), Path.of("/tmp/d"),
-                new LedgerAdminProperties.Lockout(Duration.ofSeconds(60), 50, Duration.ofSeconds(1)),
-                new LedgerAdminProperties.Oidc(null, null),
-                new LedgerAdminProperties.Mcp(null, Duration.ofSeconds(2)),
-                SignInMethod.TOKEN,
-                new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"),
-                new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
-                        List.of("github.com"), Path.of("/tmp/u"), Duration.ofSeconds(10), "4.3.1", null));
-
-        assertThatThrownBy(() -> new RequestSizeFilter(null, resolver))
-                .isInstanceOf(NullPointerException.class).hasMessage("properties");
-        assertThatThrownBy(() -> new RequestSizeFilter(props, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("errors");
     }
 
     private static MockHttpServletRequest chunkedRequest(@Nullable String contentType, byte[] bytes) {
@@ -116,6 +98,7 @@ class RequestSizeFilterUnitTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0134")
     @Test
     @DisplayName("ADM-RSF-01 RequestSizeFilter rejects bad charsets and oversized declared or chunked bodies")
     void rejectsInvalidCharsetAndOversizedBodies() throws Exception {

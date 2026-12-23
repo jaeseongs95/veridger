@@ -13,11 +13,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentLinks;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.workrule.WorkRuleAckGate;
@@ -95,9 +97,8 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
     }
 
     @Override
-    protected Lookup resolve(RecordVerificationCommand c) {
-        return Lookup.afterActor(() -> List.of(new Target(rows.project(ProjectId.of(c.projectId())).id(),
-                Scope.VERIFICATION_REC)));
+    protected Resolution resolve(RecordVerificationCommand c) {
+        return Resolution.of(new Target(ProjectId.of(c.projectId()), Scope.VERIFICATION_REC));
     }
 
     /** One target as validated: its kind ({@code ISSUE}, {@code SPEC}, {@code TASK}) and its id. */
@@ -112,7 +113,7 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
         List<VerificationRepository.Item> items = items(c.items());
         VerificationVerdict verdict = Tokens.parse("result", c.result(), VerificationVerdict.values());
         items.stream().filter(item -> item.outcome() == CheckOutcome.FAIL).findFirst()
-                .filter(failed -> verdict == VerificationVerdict.PASS).ifPresent(failed -> {
+                .filter(_ -> verdict == VerificationVerdict.PASS).ifPresent(failed -> {
                     throw ValidationException.invalid("result", ValidationReason.VERDICT_CONTRADICTS_ITEMS,
                             Integer.toString(failed.no()));
                 });
@@ -142,15 +143,12 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
     }
 
     private RecordVerificationResult execute(WriteContext ctx, ProjectId project, List<TargetRef> targets, String method,
-            List<VerificationRepository.Item> items, VerificationVerdict verdict, Instant performedAt, String environment,
-            List<String> evidence) {
+            List<VerificationRepository.Item> items, VerificationVerdict verdict, @Nullable Instant performedAt,
+            @Nullable String environment, List<String> evidence) {
         for (String attachment : evidence) {
             attachments.requireOwnedBy(attachment, ctx.author());
         }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        if (performedAt != null && performedAt.isAfter(now)) {
-            throw ValidationException.invalid("performed_at", ValidationReason.MUST_NOT_BE_IN_FUTURE);
-        }
         ctx.pinProject(rows, project);
         Project row = rows.project(project);
         for (TargetRef target : lockOrder(targets)) {
@@ -161,8 +159,9 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
                 default -> ctx.pinTask(rows, TaskId.of(target.id()));
             };
             if (!Objects.equals(owner, project)) {
-                throw ValidationException.invalid("targets[" + targets.indexOf(target) + "].id",
-                        ValidationReason.TARGET_IN_OTHER_PROJECT, project.value());
+                throw gate.elsewhere(ctx.session(), new Resolution.Found(owner, target.entity().token(), target.id()),
+                        ValidationException.invalid("targets[" + targets.indexOf(target) + "].id",
+                                ValidationReason.TARGET_IN_OTHER_PROJECT, project.value()));
             }
         }
         ctx.authorize(gate, List.of(new Target(project, Scope.VERIFICATION_REC)));
@@ -187,7 +186,9 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
                 .with("environment", null, environment)
                 .with("attachment_ids", null, evidence.isEmpty() ? null : String.join(", ", evidence));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.VERIFICATION, id.value(),
-                HistoryOp.CREATE, changes).withOwner(id.value()).withProject(project.value()));
+                HistoryOp.CREATE, changes).withOwner(id.value()).withProject(project.value())
+                .withMilestonesOf(targets.stream().map(t -> new EntryMilestones.Item(t.entity(), t.id()))
+                        .toArray(EntryMilestones.Item[]::new)));
         return new RecordVerificationResult(WriteStatus.COMMITTED, id.value(), project.value(), verdict.name(), targetIds,
                 historyId, ctx.author().value(), ctx.login());
     }
@@ -199,7 +200,7 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
         return ordered;
     }
 
-    private static List<TargetRef> targets(List<RecordVerificationCommand.TargetInput> input) {
+    private static List<TargetRef> targets(@Nullable List<RecordVerificationCommand.@Nullable TargetInput> input) {
         if (input == null || input.isEmpty() || input.size() > MAX_TARGETS) {
             throw ValidationException.invalid("targets", ValidationReason.MUST_HOLD_ITEMS, "1",
                     Integer.toString(MAX_TARGETS));
@@ -233,7 +234,8 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
         return List.copyOf(out);
     }
 
-    private static List<VerificationRepository.Item> items(List<RecordVerificationCommand.ItemInput> input) {
+    private static List<VerificationRepository.Item> items(
+            @Nullable List<RecordVerificationCommand.@Nullable ItemInput> input) {
         if (input == null || input.isEmpty() || input.size() > MAX_ITEMS) {
             throw ValidationException.invalid("items", ValidationReason.MUST_HOLD_ITEMS, "1", Integer.toString(MAX_ITEMS));
         }
@@ -254,7 +256,8 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
                             ruleId);
                 }
             }
-            out.add(new VerificationRepository.Item(i + 1, text(path + ".what", TextRule.CHECK_WHAT, item.what(), true),
+            out.add(new VerificationRepository.Item(i + 1,
+                    Objects.requireNonNull(text(path + ".what", TextRule.CHECK_WHAT, item.what(), true)),
                     text(path + ".how", TextRule.CHECK_DETAIL, item.how(), false),
                     text(path + ".expected", TextRule.CHECK_DETAIL, item.expected(), false),
                     actual, outcome, ruleId, null));
@@ -294,7 +297,7 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
     }
 
     /** A text of a check item by the limits of {@code rule}, refused under the path of the item. */
-    private static String text(String path, TextRule rule, String raw, boolean required) {
+    private static @Nullable String text(String path, TextRule rule, @Nullable String raw, boolean required) {
         String value = rule.normalized(raw);
         if (value == null) {
             if (required) {
@@ -308,7 +311,7 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
         return value;
     }
 
-    private static List<String> attachmentIds(List<String> input) {
+    private static List<String> attachmentIds(@Nullable List<@Nullable String> input) {
         if (input == null || input.isEmpty()) {
             return List.of();
         }

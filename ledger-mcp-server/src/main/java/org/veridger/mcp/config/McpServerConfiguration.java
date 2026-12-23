@@ -8,9 +8,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 
 /**
- * Settings of the MCP SDK server that Spring AI has no property for. The SDK validating the arguments against the
- * schema is turned off because the tool binding of this server validates them itself and answers with the error
- * token VALIDATION_FAILED and one issue per problem, which the text of the SDK cannot give.
+ * Settings of the MCP SDK server that Spring AI has no property for. The SDK does not validate the arguments against the
+ * schema here: the tool binding of this server validates them itself. It answers with the error token VALIDATION_FAILED
+ * and one issue per problem, which the text of the SDK cannot give.
  */
 @Configuration(proxyBeanMethods = false)
 public class McpServerConfiguration {

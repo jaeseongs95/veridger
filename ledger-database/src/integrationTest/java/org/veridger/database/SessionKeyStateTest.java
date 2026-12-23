@@ -19,8 +19,11 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.model.SessionPublicKey;
 import org.veridger.domain.value.AuthorId;
 import org.springframework.dao.DuplicateKeyException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
-/** REPO-050 .. REPO-053: the session key table (one live key per author, one author per live key, rows never deleted). */
+/** REPO-050 to REPO-053: the session key table (one live key per author, one author per live key, rows never deleted). */
+@VeridgerKind("INT")
 @DatabaseTest
 class SessionKeyStateTest {
 
@@ -53,6 +56,7 @@ class SessionKeyStateTest {
                 "MCow" + fingerprint.substring(0, 40), fingerprint, AuthorId.OWNER, REGISTERED, "note")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0164")
     @Test
     @DisplayName("REPO-050 a registered key is found as the live key of its author and by its fingerprint; a closed key is found by neither")
     void liveLookups() {
@@ -74,6 +78,7 @@ class SessionKeyStateTest {
         assertThat(state.findLiveByFingerprint(fingerprint)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0166")
     @Test
     @DisplayName("REPO-051 a second live key of one author, and the same key for a second author, are refused by the database")
     void uniqueLiveKeys() {
@@ -84,6 +89,7 @@ class SessionKeyStateTest {
         assertThatThrownBy(() -> register(newAuthor(), fingerprint)).isInstanceOf(DuplicateKeyException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0163")
     @Test
     @DisplayName("REPO-052 closing frees both keys: a new key for the author and the old key for another author work, closed rows pile up and are never deleted")
     void closingFreesTheKeys() {
@@ -108,6 +114,7 @@ class SessionKeyStateTest {
         assertThat(store.findById(one.id())).isPresent();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0165")
     @Test
     @DisplayName("REPO-053 the author of a key can be called revoked: and the live key text of one author never equals the closed key text of a row")
     void liveAndClosedKeysCannotCollide() {

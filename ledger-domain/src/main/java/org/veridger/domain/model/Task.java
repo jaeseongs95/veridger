@@ -4,6 +4,8 @@ package org.veridger.domain.model;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.rule.TaskState;
@@ -21,17 +23,17 @@ import org.springframework.data.relational.core.mapping.Table;
  * A work task in any domain. {@code idKey} is the upper-case unique key preserving exact case in {@code id}.
  */
 @Table("task")
-public record Task(@Id TaskId id, ProjectId projectId, String title, String purpose, String successCondition,
-        TaskState state, ActorId ownerActorId, String originRef, String originQuote, @Version long version,
-        Instant createdAt, Instant updatedAt, @CreatedBy @InsertOnlyProperty ActorId createdBy,
-        @InsertOnlyProperty String idKey) {
+public record Task(@Id TaskId id, ProjectId projectId, String title, @Nullable String purpose,
+        @Nullable String successCondition, TaskState state, @Nullable ActorId ownerActorId, @Nullable String originRef,
+        @Nullable String originQuote, @Version long version, Instant createdAt, Instant updatedAt,
+        @CreatedBy @InsertOnlyProperty @Nullable ActorId createdBy, @InsertOnlyProperty @Nullable String idKey) {
 
     public Task {
         purpose = TextRule.emptyToNull(purpose);
         successCondition = TextRule.emptyToNull(successCondition);
         originRef = TextRule.emptyToNull(originRef);
         originQuote = TextRule.emptyToNull(originQuote);
-        idKey = id == null ? null : id.key();
+        idKey = id.key();
     }
 
     /** Verified tasks cannot be edited or receive deliverables until reopened by a reviewer. */
@@ -44,13 +46,15 @@ public record Task(@Id TaskId id, ProjectId projectId, String title, String purp
     /** A new PLANNED task from complete fields. */
     public static Task plan(TaskId id, TaskFields fields, Instant now) {
         TaskFields f = fields.requireCreatable();
-        return new Task(id, f.projectId().orNull(), f.title().orNull(), f.purpose().orNull(),
-                f.successCondition().orNull(), TaskState.PLANNED, f.ownerActorId().orNull(),
-                f.originRef().orNull(), f.originQuote().orNull(), 0, now, now, null, null);
+        return new Task(id, Objects.requireNonNull(f.projectId().orNull()),
+                Objects.requireNonNull(f.title().orNull()), f.purpose().orNull(), f.successCondition().orNull(),
+                TaskState.PLANNED, f.ownerActorId().orNull(), f.originRef().orNull(), f.originQuote().orNull(), 0, now,
+                now, null, null);
     }
 
     public Task edited(TaskFields f, Instant now) {
-        return new Task(id, f.projectId().orElse(projectId), f.title().orElse(title), f.purpose().orElse(purpose),
+        return new Task(id, Objects.requireNonNull(f.projectId().orElse(projectId)),
+                Objects.requireNonNull(f.title().orElse(title)), f.purpose().orElse(purpose),
                 f.successCondition().orElse(successCondition), state, f.ownerActorId().<ActorId>map(a -> a)
                         .orElse(ownerActorId), f.originRef().orElse(originRef), f.originQuote().orElse(originQuote),
                 version, createdAt, now, createdBy, idKey);

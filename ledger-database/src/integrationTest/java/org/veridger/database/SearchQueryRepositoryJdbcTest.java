@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +35,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ContextConfiguration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * REPO-060 (F7), as a {@code @JdbcTest} slice (principle 7.2: a repository is tested with the JDBC slice, on the PostgreSQL
@@ -43,6 +46,7 @@ import org.springframework.test.context.ContextConfiguration;
  */
 // The DataSource is the one of the test database support (the shared pool, every connection in the schema of this context), so
 // Boot's own replacement of the database is switched off (Replace.NONE).
+@VeridgerKind("INT")
 @JdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ContextConfiguration(classes = SearchQueryRepositoryJdbcTest.Slice.class, initializers = ClonedDatabaseInitializer.class)
@@ -90,6 +94,7 @@ class SearchQueryRepositoryJdbcTest {
         return search.page(filter, MaxRows.DEFAULT, null).rows().stream().map(Hit::id).sorted().toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0490")
     @Test
     @DisplayName("REPO-060 excluded statuses are bind values named by position: a status that looks like SQL excludes nothing and breaks nothing")
     void anExcludedStatusNeverBecomesPartOfTheStatement() {
@@ -107,6 +112,7 @@ class SearchQueryRepositoryJdbcTest {
         assertThat(jdbc.sql("SELECT COUNT(*) FROM issue").query(Long.class).single()).isEqualTo(3L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0491")
     @Test
     @DisplayName("split multi-kind pagination walks timestamped kinds before criteria and resumes criteria at Instant.EPOCH")
     void splitMultiKindPaginationAcrossTimestampedAndCriteria() {
@@ -140,7 +146,7 @@ class SearchQueryRepositoryJdbcTest {
         // Page 2 (size 3): remaining 2 timestamped (P1-S-1, P1-T-1) + first criterion (P1-C-2)
         Hit last1 = p1.rows().getLast();
         KeysetPage<Hit> p2 = search.page(allKinds, new MaxRows(3),
-                new Position(last1.createdAt(), last1.kind(), last1.id()));
+                new Position(Objects.requireNonNull(last1.createdAt(), "last1.createdAt"), last1.kind(), last1.id()));
         assertThat(p2.truncated()).isTrue();
         assertThat(p2.rows()).extracting(Hit::id).containsExactly("P1-S-1", "P1-T-1", "P1-C-2");
         assertThat(p2.rows().getLast().createdAt()).isNull();

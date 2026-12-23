@@ -16,13 +16,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.MockedStatic;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.PosixAccess;
 
 /**
  * What {@link HostFiles} asks {@link PosixAccess} to do with a folder of a Linux host. Giving an owner and a group to a folder is
  * the privilege of root, and a Windows host has no POSIX owner at all, so {@code PosixAccess} is played and what it is asked is
- * checked; its own behaviour is tested in {@code ledger-files}.
+ * checked; what it does then is tested in {@code ledger-files}.
  */
+@VeridgerKind("UNIT")
 class HostFilesPosixTest {
 
     private static final UserPrincipal OWNER = () -> "veridger";
@@ -30,6 +33,7 @@ class HostFilesPosixTest {
 
     private final HostFiles hostFiles = new HostFiles(new DeployFiles());
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6304")
     @Test
     @DisplayName("a folder is made with its parents and given the mode, the owner and the group by PosixAccess, as install -d -m -o -g did")
     void directoryIsMadeAndGivenItsAccess(@TempDir Path temp) throws IOException {
@@ -44,6 +48,7 @@ class HostFilesPosixTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6305")
     @Test
     @DisplayName("a folder that is already there is kept and given the access again")
     void anExistingFolderIsGivenTheAccessAgain(@TempDir Path temp) throws IOException {
@@ -58,6 +63,7 @@ class HostFilesPosixTest {
         assertThat(folder.resolve("kept.jar")).hasContent("jar");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6306")
     @Test
     @DisplayName("what a run is about to change is read from PosixAccess and put back through it, and nothing is read of a folder that is not there")
     void savedStateIsReadAndPutBack(@TempDir Path temp) throws IOException {

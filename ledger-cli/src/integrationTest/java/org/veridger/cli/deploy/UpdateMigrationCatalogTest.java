@@ -23,10 +23,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.cli.support.RequiresOwnerOnlyStorage;
 import org.veridger.database.schema.GrantApplier;
 
+@VeridgerKind("INT")
 @ExtendWith(OutputCaptureExtension.class)
 class UpdateMigrationCatalogTest {
     private static final String TEMPLATE = GrantApplier.TEMPLATE;
@@ -38,6 +41,7 @@ class UpdateMigrationCatalogTest {
     @TempDir
     Path directory;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9208")
     @Test
     void distinguishesJarOnlyUpdatesFromAnAppendedMigration() throws IOException {
         Path installed = installed();
@@ -47,6 +51,7 @@ class UpdateMigrationCatalogTest {
         assertThat(UpdateMigrationCatalog.requiresMigration(installed, candidate)).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9209")
     @Test
     void refusesRewrittenMigrationsAndDifferentServiceCatalogs() throws IOException {
         Path installed = installed();
@@ -65,6 +70,7 @@ class UpdateMigrationCatalogTest {
                 .isInstanceOf(IOException.class).hasMessageContaining("remove or rewrite");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9210")
     @Test
     void refusesMissingMigrationLibrariesAndNonContiguousMigrations() throws IOException {
         Path installed = installed();
@@ -86,6 +92,7 @@ class UpdateMigrationCatalogTest {
                 .isInstanceOf(IOException.class).hasMessageContaining("contiguous from V1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9211")
     @Test
     void refusesDuplicateAndOversizedMigrations() throws IOException {
         Path installed = installed();
@@ -101,6 +108,7 @@ class UpdateMigrationCatalogTest {
                 .isInstanceOf(IOException.class).hasMessageContaining("Oversized or duplicate migration");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9212")
     @Test
     @DisplayName("the same migration files with a changed grant template plan the database step, the same template does not")
     void aChangedGrantTemplateAloneRequiresTheDatabaseStep(CapturedOutput output) throws IOException {
@@ -119,6 +127,7 @@ class UpdateMigrationCatalogTest {
         assertThat(UpdateMigrationCatalog.requiresMigration(installed, candidate)).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9213")
     @Test
     @DisplayName("an installed application without a grant template plans the database step; candidate JARs without one or disagreeing about it, and an oversized or doubled template, are refused")
     void theGrantTemplateOfTheCandidateIsRequiredAndAgreed() throws IOException {
@@ -159,6 +168,7 @@ class UpdateMigrationCatalogTest {
                 .isInstanceOf(IOException.class).hasMessageContaining("Oversized or duplicate migration " + TEMPLATE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9214")
     @Test
     void plansJarOnlyUpdatesWithoutCredentialsAndRequiresProvisioningForSchemaChanges(CapturedOutput output)
             throws IOException {
@@ -174,6 +184,7 @@ class UpdateMigrationCatalogTest {
         assertThat(output.getErr()).contains("Automatic schema migration is not configured");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9215")
     @Test
     @RequiresOwnerOnlyStorage
     void plansMigrationOnlyForTheProvisionedDatabase(CapturedOutput output) throws IOException {

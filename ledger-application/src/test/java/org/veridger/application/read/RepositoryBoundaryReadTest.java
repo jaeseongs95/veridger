@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -14,18 +15,23 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.domain.value.JsonDocument;
 
 /** The read types the callers pass and read instead of the types of the repositories, and how the services turn them. */
+@VeridgerKind("UNIT")
 class RepositoryBoundaryReadTest {
 
     private static final Instant FROM = Instant.parse("2026-11-07T00:00:00Z");
     private static final Instant UNTIL = Instant.parse("2026-11-08T00:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6026")
     @ParameterizedTest
     @EnumSource(DateRange.Column.class)
     @DisplayName("FUP-22: a date range reaches the repository as the query of the same column, bounds and order")
@@ -40,6 +46,7 @@ class RepositoryBoundaryReadTest {
                 .isEqualTo(new DateQuery(null, null, null, same, false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6027")
     @Test
     @DisplayName("FUP-22: every column of the repository has a column of the range, and no range is the empty query, so the "
             + "cursors of the lists keep their filter digest")
@@ -54,13 +61,14 @@ class RepositoryBoundaryReadTest {
                         .cursorCriteria("key")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6028")
     @Test
     @DisplayName("FUP-23: the projects and milestones of a page of history rows come back as the application record, entry for "
             + "entry")
     void fup23_pageMetaIsTheApplicationRecord() {
         HistoryQueryRepository queries = mock(HistoryQueryRepository.class);
         HistoryService history = new HistoryService(queries, mock(HistoryRepository.class), new Cursors(),
-                mock(MilestoneRepository.class));
+                mock(MilestoneRepository.class), mock(HistoryRedaction.class), Clock.systemUTC());
         when(queries.pageMeta(List.of(7L, 9L))).thenReturn(new HistoryQueryRepository.PageMeta(Map.of(7L, "p1", 9L, "p2"),
                 Map.of(7L, List.of("1.0.0", "1.1.0"))));
         List<HistoryView> page = List.of(view(7L), view(9L));
@@ -72,7 +80,8 @@ class RepositoryBoundaryReadTest {
     }
 
     private static HistoryView view(long id) {
-        return new HistoryView(id, FROM, "claude:a", "claude", null, "UNVERIFIED", "issue", "PRJ-I-0001", "CREATE", null, null,
-                null, null, null, null, null, "00000000-0000-0000-0000-000000000000", null, null, null);
+        return new HistoryView(id, FROM, "claude:a", "claude", "ledger_author", "UNVERIFIED", "issue", "PRJ-I-0001",
+                "CREATE", null, null, JsonDocument.EMPTY_OBJECT, null, "reason", null, null,
+                "00000000-0000-0000-0000-000000000000", null, null, null);
     }
 }

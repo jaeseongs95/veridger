@@ -16,6 +16,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.InfrastructureCode;
@@ -27,6 +29,7 @@ import org.veridger.testing.TestSources;
  * ATA-034: the common error table of the attachment design (section 3.2): the fifteen names, the category of each, an English
  * and a Korean message for each, no old name, and a test of the attachment services that makes each of them happen.
  */
+@VeridgerKind("UNIT")
 class AttachmentErrorTableTest {
 
     private static final String BUNDLE = "messages/ledger-errors";
@@ -55,6 +58,7 @@ class AttachmentErrorTableTest {
     private static final Pattern HANGUL = Pattern.compile("\\p{IsHangul}");
 
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1244")
     @Test
     @DisplayName("ATA-034: the table has fifteen names with the categories of the design (nine conflicts, one validation, one lookup, four infrastructure codes), and the names are the tokens the tools answer")
     void ata034_theTableOfTheDesign() {
@@ -70,6 +74,7 @@ class AttachmentErrorTableTest {
         assertThat(TABLE.stream().filter(InfrastructureCode.class::isInstance)).hasSize(4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1243")
     @Test
     @DisplayName("ATA-034: each code has an English and a Korean message, and the Korean one is written in Korean")
     void ata034_eachHasAnEnglishAndAKoreanMessage() {
@@ -86,6 +91,7 @@ class AttachmentErrorTableTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1246")
     @Test
     @DisplayName("ATA-034: none of the old names (FINISH_PENDING_CHUNK, ATTACHMENT_HASH_MISMATCH, ARTIFACT_QUOTA, ARTIFACT_SIZE_MISMATCH, ATTACHMENT_CORRUPTED, UNSUPPORTED_PURPOSE) is an error code or has a message")
     void ata034_noOldNameExists() {
@@ -105,6 +111,7 @@ class AttachmentErrorTableTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1245")
     @Test
     @DisplayName("ATA-034: each failure of the table is made to happen by a test of the attachment services (the code is named in the tests of the module with its type)")
     void ata034_eachCodeIsExercised() throws IOException {

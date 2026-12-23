@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.gradle;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Set;
+import org.gradle.api.Project;
+import org.gradle.api.Task;
+import org.gradle.api.tasks.testing.Test;
+import org.gradle.testfixtures.ProjectBuilder;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.io.TempDir;
+
+/** The convention plugins applied to a project of their own: what they add to it. No task runs and nothing is resolved. */
+class ConventionPluginsTest {
+
+    @TempDir
+    private Path folder;
+    private Project project;
+
+    @BeforeEach
+    void aProjectWithVerificationMetadata() throws IOException {
+        Files.writeString(Files.createDirectory(folder.resolve("gradle")).resolve("verification-metadata.xml"),
+                "<verification-metadata/>");
+        project = ProjectBuilder.builder().withName("sample").withProjectDir(folder.toFile()).build();
+    }
+
+    private Test testTask(String name) {
+        return project.getTasks().named(name, Test.class).get();
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("the root checks run with check, and the summary of the test times names the 15 slowest classes")
+    void theRootChecksAreWired() {
+        project.getPluginManager().apply(RootChecksPlugin.class);
+
+        Task check = project.getTasks().getByName("check");
+        assertThat(check.getTaskDependencies().getDependencies(check)).extracting(Task::getName)
+                .contains("verifyTrustedArtifactsOffClasspath");
+        TestTimeSummary summary = project.getTasks().named("testTimeSummary", TestTimeSummary.class).get();
+        assertThat(summary.getSlowest().get()).isEqualTo(15);
+        assertThat(summary.getRepositoryDirectory().get().getAsFile()).isEqualTo(project.getProjectDir());
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("the integration tests of a database module get the test database and two JVMs; the suites without a database get neither")
+    void theIntegrationTestsGetTheTestDatabase() {
+        project.getPluginManager().apply(DatabaseTestsPlugin.class);
+
+        Test integration = testTask(TestSuites.INTEGRATION);
+        assertThat(integration.getSystemProperties()).containsAllEntriesOf(DatabaseTestsPlugin.TEST_DATABASE);
+        assertThat(integration.getSystemProperties()).containsKeys(DatabaseTestsPlugin.PASSWORD_FILES.keySet().toArray(String[]::new));
+        assertThat(integration.getMaxParallelForks()).isEqualTo(DatabaseTestsPlugin.INTEGRATION_FORKS);
+        for (String suite : TestSuites.DATABASE_FREE) {
+            assertThat(testTask(suite).getSystemProperties()).as(suite)
+                    .doesNotContainKeys(DatabaseTestsPlugin.TEST_DATABASE.keySet().toArray(String[]::new));
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("a module with mutation tests is a Java module, and PIT is not applied unless the build asks for it")
+    void mutationTestingIsAppliedOnRequestOnly() {
+        project.getPluginManager().apply(MutationTestsPlugin.class);
+
+        assertThat(project.getPlugins().hasPlugin(JavaModulePlugin.class)).isTrue();
+        assertThat(project.getPluginManager().hasPlugin("info.solidsoft.pitest")).isFalse();
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("timed process tests run after every other test task, and not after a process test task")
+    void timedProcessTestsRunLast() {
+        project.getPluginManager().apply(JavaModulePlugin.class);
+        project.getPluginManager().apply(TimedProcessTestsPlugin.class);
+
+        Test process = testTask(TestSuites.PROCESS);
+        Set<? extends Task> before = process.getMustRunAfter().getDependencies(process);
+        assertThat(before).extracting(Task::getName).contains("test", TestSuites.INTEGRATION).doesNotContain(TestSuites.PROCESS);
+    }
+}

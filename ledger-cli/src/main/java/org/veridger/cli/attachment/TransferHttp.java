@@ -13,6 +13,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
@@ -21,7 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.veridger.attestation.ProductVersion;
@@ -29,6 +31,7 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.value.Sha256;
+import org.veridger.release.ResponseDeadline;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -43,7 +46,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>A signed ticket is the only credential of a chunk or a download, sent in one header to one fixed path of the server. No
  * bearer token and no browser sign-in is involved, and redirects are never followed, so a ticket is never passed on to another
  * host (for example a sign-in page of a proxy in front of the server). Every request names the version of this program
- * ({@link #CLIENT_VERSION_HEADER}, {@link #request}); a server of another major version refuses it, and the refusal is told as
+ * ({@link TransferHeader#CLIENT_VERSION}, {@link #request}); a server of another major version refuses it, and the refusal is told as
  * {@link ErrorCode#CLIENT_VERSION_UNSUPPORTED} with the major version of the server (docs/compatibility.md).
  *
  * <p>What the server answers, and so what this class has to read: a refusal of a business rule is the status of its category
@@ -60,9 +63,6 @@ final class TransferHttp {
     static final String DOWNLOAD_PATH = "/attachments/download";
     static final String UPLOAD_PATH = "/attachments/upload-chunk";
     static final String TEST_INGEST_PATH = "/tests/ingest-chunk";
-    static final String DOWNLOAD_HEADER = "X-Veridger-Download";
-    static final String UPLOAD_HEADER = "X-Veridger-Upload";
-    static final String CLIENT_VERSION_HEADER = "X-Veridger-Client-Version";
     /** The code of the refusal of a server of another major version. */
     static final String CLIENT_VERSION_UNSUPPORTED = "CLIENT_VERSION_UNSUPPORTED";
 
@@ -78,11 +78,9 @@ final class TransferHttp {
      */
     static final int MAX_ANSWER_BYTES = 65_536;
 
-    /** How long one call may take, the upload of a chunk included. */
+    /** How long one call may take, from the request to the last byte of the answer, the upload of a chunk included. */
     static final Duration CALL_TIMEOUT = Duration.ofSeconds(120);
 
-    /** The reason of a transfer failure that is a {@code 5xx} answer of the server, followed by its status. */
-    private static final String SERVER_FAILURE_PREFIX = "HTTP ";
     /**
      * The waits before a busy chunk, or one the server failed on, is sent again: three more tries, 1, 2 and 4 seconds apart.
      */
@@ -91,6 +89,10 @@ final class TransferHttp {
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(15);
     /** A code is a token of the server; anything else in the field is not put in a message. */
     private static final Pattern CODE = Pattern.compile("[A-Z0-9_]{1,64}");
+    /** The name of a field of the multipart body of a chunk. */
+    private static final Pattern FIELD_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9]{0,63}");
+    /** The value of a field of the multipart body of a chunk: an id, a number or a hexadecimal digest, never a line break. */
+    private static final Pattern FIELD_VALUE = Pattern.compile("[A-Za-z0-9._-]{1,128}");
     private static final String BUSY = ConflictCode.ARTIFACT_BUSY.token();
     private static final String UNKNOWN = "-";
 
@@ -119,8 +121,29 @@ final class TransferHttp {
         }
 
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return "Chunk[" + idField + "=" + id + ", sequence=" + sequence + ", bytes=" + data.length + "]";
+        }
+    }
+
+    /** What the server answered one request with, before an answer that is not a success is told as a failure. */
+    private sealed interface Exchange {
+    }
+
+    /** A {@code 2xx} answer, whose body is still to be read within the time of the exchange. */
+    private record Answered(InputStream body) implements Exchange {
+    }
+
+    /** A {@code 5xx} answer: the server failed, the one answer worth sending a chunk again for besides a busy refusal. */
+    private record ServerFailed(int status) implements Exchange {
+    }
+
+    /** Any other answer: a refusal, with the code the server named ({@link #UNKNOWN} when it named none) and server major when reported. */
+    private record Refused(int status, String code, String serverMajor) implements Exchange {
+
+        /** Whether the server is busy with the same file ({@code 409 ARTIFACT_BUSY}), the refusal that is asked again. */
+        boolean busy() {
+            return status == 409 && BUSY.equals(code);
         }
     }
 
@@ -144,11 +167,12 @@ final class TransferHttp {
 
     /** A request to {@code uri} that names the version of this program. */
     static HttpRequest.Builder request(URI uri) {
-        return HttpRequest.newBuilder(uri).header(CLIENT_VERSION_HEADER, ProductVersion.current().text());
+        return HttpRequest.newBuilder(uri).header(TransferHeader.CLIENT_VERSION.wireName(), ProductVersion.current().text());
     }
 
-    static boolean validTicket(String ticket) {
-        return ticket != null && ticket.length() <= MAX_TICKET_LENGTH && TICKET.matcher(ticket).matches();
+    /** Whether the text is no signed ticket: missing, too long or of another form. */
+    static boolean invalidTicket(@Nullable String ticket) {
+        return ticket == null || ticket.length() > MAX_TICKET_LENGTH || !TICKET.matcher(ticket).matches();
     }
 
     static URI at(URI base, String path) {
@@ -179,44 +203,79 @@ final class TransferHttp {
     }
 
     /**
-     * Sends the request and hands the answer on only when its status is 2xx; any other status is a refusal, with the code the
-     * server named (when it did), and a transport failure is a failed transfer. The refusal of a server of another major
-     * version is {@link ErrorCode#CLIENT_VERSION_UNSUPPORTED}. Nothing of the ticket is put in a message.
+     * Sends the request and hands the body of the answer on only when its status is 2xx; any other status is a refusal, with the
+     * code the server named (when it did), and a transport failure is a failed transfer. The refusal of a server of another major
+     * version is {@link ErrorCode#CLIENT_VERSION_UNSUPPORTED}. Nothing of the ticket is put in a message. The timeout of the
+     * request limits the whole exchange: a read of the body fails once it is over.
      */
-    HttpResponse<InputStream> send(HttpClient client, HttpRequest request, URI base) {
+    InputStream send(HttpClient client, HttpRequest request, URI base) {
+        return send(client, request, base, limit(request));
+    }
+
+    /** As {@link #send(HttpClient, HttpRequest, URI)}, for an answer whose body may take longer than the timeout of the request. */
+    InputStream send(HttpClient client, HttpRequest request, URI base, Duration wholeExchange) {
+        return switch (exchange(client, request, base, wholeExchange)) {
+            case Answered answered -> answered.body();
+            case ServerFailed failed -> throw failure(base, failed);
+            case Refused refused -> throw failure(base, refused);
+        };
+    }
+
+    private static Duration limit(HttpRequest request) {
+        return request.timeout().orElse(CALL_TIMEOUT);
+    }
+
+    /** Sends the request and sorts the answer; only a transport failure is thrown here. */
+    private Exchange exchange(HttpClient client, HttpRequest request, URI base, Duration wholeExchange) {
+        ResponseDeadline deadline = ResponseDeadline.after(wholeExchange);
         HttpResponse<InputStream> response;
         try {
             response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
         } catch (IOException failure) {
             throw failed(base, failure.getClass().getSimpleName(), failure);
+        } catch (IllegalArgumentException malformed) {
+            // the client throws this for an answer whose Content-Length is no number
+            throw failed(base, "InvalidAnswer", malformed);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw failed(base, "interrupted", interrupted);
         }
         int status = response.statusCode();
+        InputStream body = deadline.guard(response.body());
         if (status / 100 == 2) {
-            return response;
+            return new Answered(body);
         }
-        Optional<JsonNode> refusal = refusal(response.body());
+        Optional<JsonNode> refusal = refusal(body);
         if (status >= 500) {
-            throw failed(base, SERVER_FAILURE_PREFIX + status);
+            return new ServerFailed(status);
         }
-        String code = refusal.map(body -> body.get("code")).filter(JsonNode::isString).map(JsonNode::asString)
+        String code = refusal.map(answer -> answer.get("code")).filter(JsonNode::isString).map(JsonNode::asString)
                 .filter(text -> CODE.matcher(text).matches()).orElse(UNKNOWN);
-        if (CLIENT_VERSION_UNSUPPORTED.equals(code)) {
-            String serverMajor = refusal.map(body -> body.get("serverMajor")).filter(JsonNode::canConvertToInt)
-                    .filter(JsonNode::isIntegralNumber).map(node -> Integer.toString(node.asInt())).orElse(UNKNOWN);
-            throw new FailureException(ErrorCode.CLIENT_VERSION_UNSUPPORTED, base.toString(),
-                    ProductVersion.current().text(), serverMajor);
+        String serverMajor = refusal.map(answer -> answer.get("serverMajor")).filter(JsonNode::canConvertToInt)
+                .filter(JsonNode::isIntegralNumber).map(node -> Integer.toString(node.asInt())).orElse(UNKNOWN);
+        return new Refused(status, code, serverMajor);
+    }
+
+    /** The failure of a {@code 5xx} answer, naming its status. */
+    private static FailureException failure(URI base, ServerFailed failed) {
+        return failed(base, "HTTP " + failed.status());
+    }
+
+    /** The failure of a refusal: a server of another major version, or a refusal with the status and the code it named. */
+    private static FailureException failure(URI base, Refused refused) {
+        if (CLIENT_VERSION_UNSUPPORTED.equals(refused.code())) {
+            return new FailureException(ErrorCode.CLIENT_VERSION_UNSUPPORTED, base.toString(),
+                    ProductVersion.current().text(), refused.serverMajor());
         }
-        throw new FailureException(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED, base.toString(), Integer.toString(status), code);
+        return new FailureException(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED, base.toString(),
+                Integer.toString(refused.status()), refused.code());
     }
 
     /** {@code GET} of where the transfer of the staged file of {@code ticket} stands, at {@code path?idField=id}. */
     <T> T progress(HttpClient client, URI base, String path, String idField, String id, String ticket, Class<T> type) {
         URI uri = at(base, path + "?" + idField + "=" + URLEncoder.encode(id, StandardCharsets.UTF_8));
-        HttpRequest request = request(uri).timeout(CALL_TIMEOUT).header(UPLOAD_HEADER, ticket).GET().build();
-        return answer(base, send(client, request, base).body(), type);
+        HttpRequest request = request(uri).timeout(CALL_TIMEOUT).header(TransferHeader.UPLOAD.wireName(), ticket).GET().build();
+        return answer(base, send(client, request, base), type);
     }
 
     /**
@@ -229,26 +288,29 @@ final class TransferHttp {
      */
     <T> T sendChunk(HttpClient client, URI base, String path, String ticket, Chunk chunk, Class<T> type) {
         for (int retry = 0;; retry++) {
-            try {
-                return sendChunkOnce(client, base, path, ticket, chunk, type);
-            } catch (FailureException refused) {
-                boolean busy = isBusy(refused);
-                if (!busy && !isServerFailure(refused)) {
-                    throw refused;
+            boolean lastTry = retry == BUSY_WAITS.size();
+            HttpRequest request = chunkRequest(base, path, ticket, chunk);
+            switch (exchange(client, request, base, limit(request))) {
+                case Answered answered -> {
+                    return answer(base, answered.body(), type);
                 }
-                if (retry == BUSY_WAITS.size()) {
-                    if (!busy) {
-                        throw refused;
-                    }
-                    throw new FailureException(ErrorCode.ATTACHMENTS_TRANSFER_BUSY, refused, base.toString(),
-                            Integer.toString(retry + 1));
-                }
-                pause(BUSY_WAITS.get(retry), base);
+                case ServerFailed failed when lastTry -> throw failure(base, failed);
+                case ServerFailed ignored -> pause(BUSY_WAITS.get(retry), base);
+                case Refused refused when refused.busy() && lastTry -> throw new FailureException(
+                        ErrorCode.ATTACHMENTS_TRANSFER_BUSY, failure(base, refused), base.toString(),
+                        Integer.toString(retry + 1));
+                case Refused refused when refused.busy() -> pause(BUSY_WAITS.get(retry), base);
+                case Refused refused -> throw failure(base, refused);
             }
         }
     }
 
-    private <T> T sendChunkOnce(HttpClient client, URI base, String path, String ticket, Chunk chunk, Class<T> type) {
+    /** The multipart request of one chunk: its id, number and digest as fields, its bytes as the file part. */
+    private static HttpRequest chunkRequest(URI base, String path, String ticket, Chunk chunk) {
+        // the id comes from the server or from a saved answer of it; one this protocol would not send ends the transfer
+        if (!FIELD_VALUE.matcher(chunk.id()).matches()) {
+            throw failed(base, "InvalidStagedFileId");
+        }
         String boundary = UUID.randomUUID().toString();
         ByteArrayOutputStream form = new ByteArrayOutputStream(chunk.data().length + 512);
         field(form, boundary, chunk.idField(), chunk.id());
@@ -258,27 +320,27 @@ final class TransferHttp {
                 + "Content-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         form.writeBytes(chunk.data());
         form.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-        HttpRequest request = request(at(base, path)).timeout(CALL_TIMEOUT)
-                .header("Content-Type", "multipart/form-data; boundary=" + boundary).header(UPLOAD_HEADER, ticket)
+        return request(at(base, path)).timeout(CALL_TIMEOUT)
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .header(TransferHeader.UPLOAD.wireName(), ticket)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(form.toByteArray())).build();
-        return answer(base, send(client, request, base).body(), type);
     }
 
-    private static void field(ByteArrayOutputStream form, String boundary, String name, String value) {
+    /**
+     * Writes one field of the multipart body. The name and the value are written into the part as they are, so a name or a
+     * value that could end the header or the part (a quote, a line break) is refused rather than written.
+     *
+     * @throws IllegalArgumentException when the name or the value is not one this protocol sends
+     */
+    static void field(ByteArrayOutputStream form, String boundary, String name, String value) {
+        if (!FIELD_NAME.matcher(name).matches()) {
+            throw new IllegalArgumentException("not a field name of a chunk: " + name);
+        }
+        if (!FIELD_VALUE.matcher(value).matches()) {
+            throw new IllegalArgumentException("not a field value of a chunk for " + name);
+        }
         form.writeBytes(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value
                 + "\r\n").getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static boolean isServerFailure(FailureException failed) {
-        List<String> arguments = failed.arguments();
-        return failed.code() == ErrorCode.ATTACHMENTS_TRANSFER_FAILED && arguments.size() > 1
-                && arguments.get(1).startsWith(SERVER_FAILURE_PREFIX);
-    }
-
-    private static boolean isBusy(FailureException refused) {
-        List<String> arguments = refused.arguments();
-        return refused.code() == ErrorCode.ATTACHMENTS_TRANSFER_REFUSED && arguments.size() > 2
-                && "409".equals(arguments.get(1)) && BUSY.equals(arguments.get(2));
     }
 
     private void pause(Duration wait, URI base) {
@@ -294,7 +356,8 @@ final class TransferHttp {
     <T> T answer(URI base, InputStream body, Class<T> type) {
         byte[] bytes = bounded(base, body);
         try {
-            T value = json.readValue(bytes, type);
+            // the JSON text null is a well-formed answer without a value
+            T value = json.readerFor(type).readValue(bytes);
             if (value == null) {
                 throw failed(base, "EmptyAnswer");
             }
@@ -304,9 +367,18 @@ final class TransferHttp {
         }
     }
 
-    /** The answer of a success as text, read up to {@link #MAX_ANSWER_BYTES} and closed. */
+    /**
+     * The answer of a success as text, read up to {@link #MAX_ANSWER_BYTES} and closed. An answer that is not UTF-8 is a
+     * failed transfer, never text with replacement characters.
+     */
     String text(URI base, InputStream body) {
-        return StandardCharsets.UTF_8.decode(ByteBuffer.wrap(bounded(base, body))).toString().strip();
+        try {
+            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bounded(base, body)))
+                    .toString().strip();
+        } catch (CharacterCodingException notUtf8) {
+            throw failed(base, "AnswerNotUtf8", notUtf8);
+        }
     }
 
     private static byte[] bounded(URI base, InputStream body) {

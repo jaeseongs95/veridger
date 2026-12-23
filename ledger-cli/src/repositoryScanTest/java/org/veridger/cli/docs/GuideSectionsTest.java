@@ -11,13 +11,16 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Parts of the guides and of the 2.0.0 note that describe the first
- * setup, the retirement of 1.x and the attachments. The facts (commands, settings, tools) are code and are required in both
+ * setup and the attachments. The facts (commands, settings, tools) are code and are required in both
  * languages; the sentences are read in the language of the document. The rows name the READMEs; the READMEs are short now and
  * the text lives in the guides of {@code docs/} ({@link Language#guide()}).
  */
+@VeridgerKind("UNIT")
 class GuideSectionsTest {
 
     private static final String NOTE = "docs/release-notes/2.0.0.md";
@@ -29,11 +32,6 @@ class GuideSectionsTest {
 
     private static String suffix(Language language) {
         return language == Language.KO ? ".ko.md" : ".md";
-    }
-
-    /** The lines of the fenced code blocks of a text, stripped. */
-    private static List<String> fencedLines(Markdown markdown) {
-        return markdown.fences().stream().flatMap(List::stream).map(String::strip).toList();
     }
 
     /** The prose below a level-3 heading of a file. */
@@ -52,6 +50,7 @@ class GuideSectionsTest {
         return spans;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6145")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("SET-060: the first setup of the installation guide and the 2.0.0 note describe setup, the seed, the operator step for the usage privilege, exit code 3 and the install defaults with the same commands in both languages, and the architecture guide names the module ledger-seed; the License section of the README names the three license files")
@@ -79,37 +78,7 @@ class GuideSectionsTest {
         assertThat(license).contains("(LICENSE)").contains("ADDITIONAL-TERMS").contains("THIRD_PARTY_NOTICES");
     }
 
-    @ParameterizedTest
-    @EnumSource(Language.class)
-    @DisplayName("RET-017: the migration guide and the 2.0.0 note say that retire-1x of ledger-migrate-1x removes the triggers, views, tables, functions, sequences, the schema and the roles of 1.x, keep the 1.x data as the way back until 2.0 is accepted, back up with pg_dump and test the restore first, run without options then with --confirm and --backup-tested, that the command cannot check the backup, and name ledger.import.source.roles")
-    void ret017_theRetirementIsTold(Language language) {
-        boolean english = language == Language.EN;
-        Markdown guide = Markdown.of(Repository.read("docs/migration" + suffix(language)));
-        Markdown note = note(language);
-
-        for (Markdown text : List.of(guide, note)) {
-            String all = text.text();
-            assertThat(all).contains("retire-1x", "pg_dump", "--backup-tested", "ledger.import.source.roles", "SKIPPED",
-                    "ledger-migrate-1x");
-            assertThat(all).contains(english ? "triggers, views, tables, functions, sequences and the schema"
-                    : "트리거, 뷰, 표, 함수, 시퀀스, 스키마");
-            assertThat(all).contains(english ? "changes nothing" : "아무것도 바꾸지 않습니다");
-            assertThat(all).contains(english ? "cannot check" : "확인할 수 없");
-            assertThat(all).contains(english ? "nothing deletes them before" : "어느 것도 그 전에 삭제하지 않습니다");
-            // first without options, then with the digest of the list and the statement about the backup
-            List<String> commands = fencedLines(text).stream().filter(line -> line.contains("retire-1x")).toList();
-            assertThat(commands).hasSize(2);
-            assertThat(commands.get(0)).doesNotContain("--confirm");
-            assertThat(commands.get(1)).contains("--confirm=<sha256>", "--backup-tested");
-        }
-        assertThat(guide.text()).contains(english ? "test the restore" : "복원을 시험").contains("<unit>.1x-backup");
-        assertThat(note.text()).contains(english ? "test its restore" : "복원을 시험");
-        // the command table names the command and its options, the settings table names the key of the roles
-        assertThat(guide.lines())
-                .anyMatch(line -> line.startsWith("| `retire-1x` | `retire-1x [--confirm=<sha256> --backup-tested]` |"));
-        assertThat(guide.lines()).anyMatch(line -> line.startsWith("| `ledger.import.source.roles` | `retire-1x` |"));
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6146")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("ATA-024: the guides and the 2.0.0 note state the five attachment tools, the eleven attachment settings, key rotation with attachments-key-create and attachments-rekey, that the guides back up the key directory apart from the attachment directory and the database (the 2.0.0 note keeps the advice of its release), and attachments-check after a restore")

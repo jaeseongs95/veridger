@@ -5,18 +5,23 @@ package org.veridger.cli;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.veridger.cli.support.EnglishMessages;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.support.ResourceBundleMessageSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * M1X-009 (review C1): the failure analyzer asks for the translator after a failed start, possibly while a bean is still being
  * made (the password of the owner account is asked for while the data source is made). The translator must not need any command bean
  * for a refusal that is no usage error, or that start would fail a second time and the user would see a stack trace.
  */
+@VeridgerKind("UNIT")
 @ExtendWith(EnglishMessages.class)
 class CliErrorTranslatorTest {
 
@@ -34,7 +39,7 @@ class CliErrorTranslatorTest {
         int asked;
 
         @Override
-        public Command getObject(Object... args) {
+        public Command getObject(@Nullable Object... args) {
             asked++;
             throw new IllegalStateException("the commands were asked for");
         }
@@ -70,6 +75,7 @@ class CliErrorTranslatorTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6226")
     @Test
     @DisplayName("M1X-009 (C1) the translator is made, and a refusal that is no usage error is translated, without asking for any command bean")
     void aFailureIsTranslatedWithoutTheCommandBeans() {
@@ -84,6 +90,7 @@ class CliErrorTranslatorTest {
         assertThat(commands.asked).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6227")
     @Test
     @DisplayName("M1X-009 the usage text of a refused command line is made from the commands that run, the header of their program first")
     void aUsageErrorListsTheCommandsThatRun() {
@@ -99,7 +106,7 @@ class CliErrorTranslatorTest {
         };
         ObjectProvider<Command> provider = new ObjectProvider<>() {
             @Override
-            public Command getObject(Object... args) {
+            public Command getObject(@Nullable Object... args) {
                 return only;
             }
 
@@ -133,7 +140,7 @@ class CliErrorTranslatorTest {
                 .translate(new UsageException(ErrorCode.MISSING_COMMAND));
 
         assertThat(report.status()).isEqualTo(ExitStatus.USAGE);
-        assertThat(report.action().lines().toList()).hasSize(2);
+        assertThat(Objects.requireNonNull(report.action()).lines().toList()).hasSize(2);
         assertThat(report.action()).startsWith("Usage: java -jar ledger-cli.jar").contains("secret-set");
     }
 }

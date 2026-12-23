@@ -55,6 +55,11 @@ final class Json {
         return MAPPER.valueToTree(value);
     }
 
+    /** {@code value} with one more field. */
+    static JsonNode with(Object value, String field, String text) {
+        return ((ObjectNode) tree(value)).put(field, text);
+    }
+
     static byte[] bytes(Object value) {
         return MAPPER.writeValueAsBytes(value);
     }

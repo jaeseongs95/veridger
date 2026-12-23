@@ -3,14 +3,20 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.read.AdrReadService;
 import org.veridger.application.read.AdrReadService.AdrDetail;
@@ -41,7 +47,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
-import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.AdrStatus;
@@ -53,11 +59,12 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.TestOwners;
 
 /**
- * ADR-10 .. ADR-21: architecture decision records through the services, on the database: numbering, editing a proposed
+ * ADR-10 to ADR-21: architecture decision records through the services, on the database: numbering, editing a proposed
  * record, deciding it (server time), the immutability of a decided record, the moves the status allows, superseding in both
  * forms with both ends written in one call, links, grants, the decision of the owner at the console, and the reads (list,
  * detail with the chain, ledger_get, search, history).
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class AdrTest {
 
@@ -68,8 +75,8 @@ class AdrTest {
                 null, null, null, null, null, null, null, null, Scenario.REASON);
     }
 
-    private static AdrSaveCommand createAs(Scenario s, String title, String status, List<String> supersedes,
-            List<LinkInput> links) {
+    private static AdrSaveCommand createAs(Scenario s, String title, @Nullable String status,
+            @Nullable List<String> supersedes, @Nullable List<LinkInput> links) {
         return new AdrSaveCommand(Scenario.uuid(), null, null, s.projectId(), title, "the context", "the decision",
                 null, null, null, null, status, supersedes, null, links, Scenario.REASON);
     }
@@ -79,7 +86,7 @@ class AdrTest {
                 null, null, null, Scenario.REASON);
     }
 
-    private static AdrSaveCommand edit(String id, long version, String title, String context) {
+    private static AdrSaveCommand edit(String id, long version, @Nullable String title, @Nullable String context) {
         return new AdrSaveCommand(Scenario.uuid(), id, version, null, title, context, null, null, null, null, null,
                 null, null, null, null, Scenario.REASON);
     }
@@ -107,6 +114,7 @@ class AdrTest {
         return adrs(s).save(Scenario.AUTHOR, createAs(s, title, "ACCEPTED", null, null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7992")
     @Test
     @DisplayName("ADR-10: a new record gets the next number of its project and starts PROPOSED at version 1 with a CREATE row in the history of its project; the same operation key replays the answer")
     void createNumbersTheRecordAndWritesItsHistory(Scenario s) {
@@ -136,6 +144,7 @@ class AdrTest {
                 org.veridger.domain.value.ProjectId.of(s.projectId()), null, null))).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7993")
     @Test
     @DisplayName("ADR-11: a proposed record changes its title and text; an empty text clears it; a call that changes nothing, a stale version, a move to another project and an unknown record are refused")
     void aProposedRecordIsEdited(Scenario s) {
@@ -148,7 +157,7 @@ class AdrTest {
         HistoryEntry row = s.history(HistoryEntity.ADR, created.id()).getLast();
         assertThat(row.op()).isEqualTo(HistoryOp.EDIT);
         assertThat(row.beforeData()).isNotNull();
-        assertThat(s.changes(row.id()).entries()).containsOnlyKeys("title", "context");
+        assertThat(s.changes(Objects.requireNonNull(row.id())).entries()).containsOnlyKeys("title", "context");
 
         assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, edit(created.id(), 2, "Draft 2", null))))
                 .isEqualTo(TransitionCode.NOTHING_CHANGES);
@@ -163,6 +172,7 @@ class AdrTest {
         assertThat(row(s, created.id()).version()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7994")
     @Test
     @DisplayName("ADR-12: accepting records the server time as the decision; the title and each part of the text of an accepted record are refused with ADR_DECIDED and nothing changes; owner, links and milestones still change")
     void anAcceptedRecordIsImmutable(Scenario s) {
@@ -176,7 +186,7 @@ class AdrTest {
         assertThat(moved.op()).isEqualTo(HistoryOp.TRANSITION);
         assertThat(moved.fromState()).isEqualTo("PROPOSED");
         assertThat(moved.toState()).isEqualTo("ACCEPTED");
-        assertThat(s.changes(moved.id()).entries()).containsKeys("status", "decided_at");
+        assertThat(s.changes(Objects.requireNonNull(moved.id())).entries()).containsKeys("status", "decided_at");
 
         List<AdrSaveCommand> edits = List.of(
                 edit(created.id(), 2, "New title", null),
@@ -207,6 +217,7 @@ class AdrTest {
         assertThat(s.bean(AdrRepository.class).links(AdrId.of(created.id()))).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7995")
     @Test
     @DisplayName("ADR-13: the status moves PROPOSED to ACCEPTED or REJECTED and ACCEPTED to DEPRECATED; a rejected record never opens again, no record goes back to PROPOSED, and SUPERSEDED and DEPRECATED are final")
     void theStatusMovesOnlyForward(Scenario s) {
@@ -232,6 +243,7 @@ class AdrTest {
                 .as("the same status is no change").isEqualTo(TransitionCode.NOTHING_CHANGES);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7996")
     @Test
     @DisplayName("ADR-14: a new record accepted with supersedes=[A, B] moves A and B to SUPERSEDED by it in the same call, with a history row on each; a record superseded already, one not accepted, and one of another project are refused and change nothing")
     void supersedesWritesBothEnds(Scenario s) {
@@ -258,14 +270,15 @@ class AdrTest {
                 null)))).isEqualTo(TransitionCode.ADR_NOT_ACCEPTED);
         assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, createAs(s, "F", null, List.of(c.id()), null))))
                 .as("a record that stays proposed supersedes nothing").isEqualTo(TransitionCode.ADR_NOT_ACCEPTED);
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, createAs(s, "G", "REJECTED", List.of(c.id()), null))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, createAs(s, "G", "REJECTED", List.of(c.id()), null)))
+                .satisfies(refusal("supersedes", ValidationReason.EXISTS_ONLY_FOR, "status ACCEPTED"));
         String other = s.otherProject();
         s.grant(Scenario.AUTHOR, other, "spec");
         AdrResult foreign = adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), null, null, other,
                 "Foreign", null, null, null, null, null, null, "ACCEPTED", null, null, null, Scenario.REASON));
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, createAs(s, "H", "ACCEPTED", List.of(foreign.id()),
-                null)))).isEqualTo(ValidationCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, createAs(s, "H", "ACCEPTED", List.of(foreign.id()),
+                null)))
+                .satisfies(refusal("supersedes", ValidationReason.MUST_MATCH, s.projectId()));
         assertThat(row(s, foreign.id()).status()).isEqualTo(AdrStatus.ACCEPTED);
         assertThat(row(s, c.id()).status()).isEqualTo(AdrStatus.ACCEPTED);
         assertThat(s.bean(AdrRepository.class).count(new AdrRepository.Filter(
@@ -273,6 +286,7 @@ class AdrTest {
                 .as("no refused call left a record").isEqualTo(4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7997")
     @Test
     @DisplayName("ADR-15: moving A to SUPERSEDED with superseded_by=B records B on A only when B is an accepted record of the project; superseded_by without SUPERSEDED, SUPERSEDED without it, and A itself are refused")
     void supersededByNamesTheAcceptedSuccessor(Scenario s) {
@@ -282,25 +296,26 @@ class AdrTest {
         AdrSaveCommand byProposed = new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null, null, null, null, null, null,
                 null, null, "SUPERSEDED", null, proposed.id(), null, Scenario.REASON);
         assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, byProposed))).isEqualTo(TransitionCode.ADR_NOT_ACCEPTED);
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null,
-                null, null, null, null, null, null, null, "SUPERSEDED", null, null, null, Scenario.REASON))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null,
-                null, null, null, null, null, null, null, "DEPRECATED", null, b.id(), null, Scenario.REASON))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null,
-                null, null, null, null, null, null, null, "SUPERSEDED", null, a.id(), null, Scenario.REASON))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null,
+                null, null, null, null, null, null, null, "SUPERSEDED", null, null, null, Scenario.REASON)))
+                .satisfies(refusal("superseded_by", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS, "SUPERSEDED"));
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null,
+                null, null, null, null, null, null, null, "DEPRECATED", null, b.id(), null, Scenario.REASON)))
+                .satisfies(refusal("superseded_by", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS, "SUPERSEDED"));
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null,
+                null, null, null, null, null, null, null, "SUPERSEDED", null, a.id(), null, Scenario.REASON)))
+                .satisfies(refusal("superseded_by", ValidationReason.MUST_DIFFER_FROM, "id"));
 
         AdrResult superseded = adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), a.id(), 2L, null,
                 null, null, null, null, null, null, null, "SUPERSEDED", null, b.id(), null, Scenario.REASON));
         assertThat(superseded.adrStatus()).isEqualTo("SUPERSEDED");
         assertThat(row(s, a.id()).supersededBy()).isEqualTo(AdrId.of(b.id()));
         assertThat(row(s, b.id()).version()).as("the successor row is not written").isEqualTo(2);
-        assertThat(s.changes(s.history(HistoryEntity.ADR, a.id()).getLast().id()).entries())
+        assertThat(s.changes(Objects.requireNonNull(s.history(HistoryEntity.ADR, a.id()).getLast().id())).entries())
                 .containsKeys("status", "superseded_by");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7998")
     @Test
     @DisplayName("ADR-16: links to an issue, a specification and a task of the project and to an active milestone are added and removed with ADR_LINK and ADR history rows; a target of another project, a closed milestone, an unknown kind and a repeated link are refused")
     void linksChangeInAnyStatus(Scenario s) {
@@ -337,8 +352,9 @@ class AdrTest {
         s.grant(Scenario.AUTHOR, other, "issue");
         String foreignIssue = s.bean(org.veridger.application.write.SaveService.class).save(Scenario.AUTHOR,
                 s.create("issue", null, withProject(s.issueFields("foreign"), other))).id();
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
-                new LinkInput("issue", foreignIssue, null))))).isEqualTo(ValidationCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
+                new LinkInput("issue", foreignIssue, null))))
+                .satisfies(refusal("links", ValidationReason.MUST_MATCH, s.projectId()));
         s.ensureMilestone("M2");
         String m2 = s.bean(MilestoneService.class).list(s.projectId(), true).stream()
                 .filter(m -> "M2".equals(m.name())).findFirst().orElseThrow().id();
@@ -347,13 +363,14 @@ class AdrTest {
                 new LinkInput("milestone", "M2", null))))).isEqualTo(TransitionCode.MILESTONE_NOT_ACTIVE);
         assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
                 new LinkInput("milestone", "nope", null))))).isEqualTo(LookupCode.NOT_FOUND);
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
-                new LinkInput("criterion", "X", null))))).isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
-                new LinkInput("issue", issue, null), new LinkInput("issue", issue, true)))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2, new LinkInput(null, issue, null)))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
+                new LinkInput("criterion", "X", null))))
+                .satisfies(refusal("links.kind", ValidationReason.UNKNOWN_VALUE, "criterion"));
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
+                new LinkInput("issue", issue, null), new LinkInput("issue", issue, true))))
+                .satisfies(refusal("links", ValidationReason.MUST_DIFFER_FROM, "issue:" + issue));
+        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2, new LinkInput(null, issue, null))))
+                .satisfies(refusal("links", ValidationReason.REQUIRED));
     }
 
     private static Map<String, String> withProject(Map<String, String> fields, String project) {
@@ -362,6 +379,7 @@ class AdrTest {
         return copy;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7999")
     @Test
     @DisplayName("ADR-17: adr_create alone writes a proposed record; deciding at creation, superseding, linking and every change of a record need adr_update; a session without grants writes nothing")
     void approvalNeedsTheUpdateGrant(Scenario s) {
@@ -385,6 +403,7 @@ class AdrTest {
         assertThat(decided.author()).isEqualTo(updater);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8000")
     @Test
     @DisplayName("ADR-18: the owner accepts, rejects and deprecates at the console with a reason as the reviewer; superseding, a reason or target that is missing and a stale version are refused there")
     void theOwnerDecidesAtTheConsole(Scenario s) {
@@ -404,18 +423,19 @@ class AdrTest {
         assertThat(row.reason()).isEqualTo("the owner decided it");
         service.change(OWNER, Scenario.uuid(), two.id(), 1L, "REJECTED", "the owner refused it");
         assertThat(row(s, two.id()).status()).isEqualTo(AdrStatus.REJECTED);
-        assertThat(refused(() -> service.change(OWNER, Scenario.uuid(), one.id(), 2L, "SUPERSEDED", "replace it now")))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> service.change(OWNER, Scenario.uuid(), one.id(), 2L, null, "no target given")))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> service.change(OWNER, Scenario.uuid(), one.id(), 2L, "DEPRECATED", " ")))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> service.change(OWNER, Scenario.uuid(), one.id(), 2L, "SUPERSEDED", "replace it now"))
+                .satisfies(refusal("superseded_by", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS, "SUPERSEDED"));
+        assertThatThrownBy(() -> service.change(OWNER, Scenario.uuid(), one.id(), 2L, null, "no target given"))
+                .satisfies(refusal("to", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> service.change(OWNER, Scenario.uuid(), one.id(), 2L, "DEPRECATED", " "))
+                .satisfies(refusal("reason", ValidationReason.REQUIRED));
         assertThat(refused(() -> service.change(OWNER, Scenario.uuid(), one.id(), 1L, "DEPRECATED",
                 "a stale version of it"))).isEqualTo(ConflictCode.VERSION_CONFLICT);
         service.change(OWNER, Scenario.uuid(), one.id(), 2L, "DEPRECATED", "the owner retired it");
         assertThat(row(s, one.id()).status()).isEqualTo(AdrStatus.DEPRECATED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8001")
     @Test
     @DisplayName("ADR-19: the list shows the records in force or proposed by default, newest number first, pages with a cursor, and narrows by status and text; a bad status and a missing project are refused")
     void theListFiltersAndPages(Scenario s) {
@@ -443,16 +463,17 @@ class AdrTest {
         });
         assertThat(reads.list(new ListQuery(s.projectId(), "all", "  gamma ", 10, null)).items())
                 .extracting(AdrReadService.AdrItem::id).containsExactly(c.id());
-        assertThat(refused(() -> reads.list(new ListQuery(s.projectId(), "open", null, 10, null))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> reads.list(new ListQuery(" ", null, null, 10, null))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> reads.list(new ListQuery(s.projectId(), null, "x".repeat(301), 10, null))))
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
-        assertThat(refused(() -> reads.list(new ListQuery(s.projectId(), "all", null, 1, valid.nextCursor()))))
-                .as("a cursor of another filter").isEqualTo(ValidationCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> reads.list(new ListQuery(s.projectId(), "open", null, 10, null)))
+                .satisfies(refusal("status", ValidationReason.UNKNOWN_VALUE, "OPEN"));
+        assertThatThrownBy(() -> reads.list(new ListQuery(" ", null, null, 10, null)))
+                .satisfies(refusal("project", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> reads.list(new ListQuery(s.projectId(), null, "x".repeat(301), 10, null)))
+                .satisfies(refusal("query", ValidationReason.MUST_BE_AT_MOST_CHARS, "300"));
+        assertThatThrownBy(() -> reads.list(new ListQuery(s.projectId(), "all", null, 1, valid.nextCursor())))
+                .as("a cursor of another filter").satisfies(refusal("cursor", ValidationReason.CURSOR_OTHER_FILTERS));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8002")
     @Test
     @DisplayName("ADR-20: the detail of a record in the middle of a chain shows the records it replaced before it and the ones that replaced it after it, with the last accepted record as the decision in force; a record that supersedes two shows both; an unknown id is NOT_FOUND and find answers empty for a text that is no id")
     void theDetailShowsTheChain(Scenario s) {
@@ -483,6 +504,7 @@ class AdrTest {
         assertThat(reads.find(a.id())).isPresent();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8003")
     @Test
     @DisplayName("ADR-21: ledger_get finds records with their state and version and details them, search finds them by keyword with kind adr, and the history of the project and of a milestone holds their rows")
     void theReadsOfTheLedgerSeeRecords(Scenario s) {
@@ -522,6 +544,7 @@ class AdrTest {
                 null, null, 50, null, "M-ADR")).items()).extracting(HistoryService.HistoryView::entityId)
                 .contains(adr.id()).doesNotContain(issue);
     }
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8004")
     @Test
     @DisplayName("ADR-49: ledger_correct, alone or in a batch, marks a history row of a decision record or of its link as erroneous only for a session that holds adr_update in the project of the record, as for the rows of the other records; the record itself is unchanged")
     void correctingARowOfARecordNeedsTheUpdateGrant(Scenario s) {
@@ -539,7 +562,8 @@ class AdrTest {
                     .isEqualTo(TrustCode.SESSION_NOT_GRANTED);
             assertThat(refused(() -> corrections.correct(Scenario.NOGRANT,
                     new CorrectCommand(Scenario.uuid(), row.id(), Scenario.REASON))))
-                    .isEqualTo(TrustCode.SESSION_NOT_GRANTED);
+                    .as("a session without any permission in the project is not told that the row exists")
+                    .isEqualTo(LookupCode.NOT_FOUND);
         }
         assertThat(s.history(HistoryEntity.ADR, created.id())).extracting(HistoryEntry::op)
                 .doesNotContain(HistoryOp.CORRECT);
@@ -557,7 +581,8 @@ class AdrTest {
         assertThat(row(s, created.id()).version()).isEqualTo(created.version());
 
         // in a batch the correction pins the project of the record and needs the same grant
-        List<BatchOpInput> batched = List.of(new BatchOpInput.Correct(createRow.id(), Scenario.REASON, null));
+        List<BatchOpInput> batched = List.of(
+                new BatchOpInput.Correct(Objects.requireNonNull(createRow.id()), Scenario.REASON, null));
         BatchService batches = s.bean(BatchService.class);
         assertThat(refused(() -> batches.batch(Scenario.ISSUE_ONLY, Scenario.uuid(), batched)))
                 .isEqualTo(TrustCode.SESSION_NOT_GRANTED);
@@ -565,6 +590,7 @@ class AdrTest {
         assertThat(s.history(HistoryEntity.ADR, created.id()).getLast().correctsId()).isEqualTo(createRow.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8005")
     @Test
     @DisplayName("ADR-50: COMMITTED ADR updates that only change links or only supersede an older ADR return the positive history_id of the first written history row instead of -1")
     void linkOnlyAndSupersedesOnlyUpdatesReturnPositiveHistoryId(Scenario s) {
@@ -605,6 +631,7 @@ class AdrTest {
         assertThat(moved.toState()).isEqualTo("SUPERSEDED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8006")
     @Test
     @DisplayName("ADR-51: ADR milestone links accept milestone_id across milestone renames (including synthetic IDs over 100 chars) as well as backward-compatible milestone names")
     void milestoneLinksAcceptMilestoneIdAcrossRename(Scenario s) {

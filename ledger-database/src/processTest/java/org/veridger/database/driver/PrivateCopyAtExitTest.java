@@ -22,15 +22,20 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * What is left of the private copy of a driver jar when the JVM ends. The copy is deleted when the driver is closed, and only
  * then: nothing of it may stay on the list of files that the JDK deletes when the JVM ends ({@link java.io.File#deleteOnExit}),
  * a list that only grows while the process runs. That list is not visible from inside the JVM, but what it does is: a path on it
  * is deleted when the JVM ends, whatever file is there by then. So a child JVM loads and closes a driver, puts a file of its own
- * at the path of the closed copy, and ends; the file must still be there afterwards.
+ * at the path of the closed copy, and ends; the file must still be there after that.
  */
+@VeridgerKind("CLI")
 class PrivateCopyAtExitTest {
+
+    /** The file in which the child JVM leaves the path of the copy that it closed. */
+    private static final String PATH_OF_THE_COPY = "path-of-the-copy.txt";
 
     /** What the child JVM runs: a check and a load of the driver, as a program does, then a file at the path of the copy. */
     public static final class LoadAndCloseThenEnd {
@@ -56,7 +61,7 @@ class PrivateCopyAtExitTest {
                 throw new IllegalStateException("closing the driver left its copy " + copy);
             }
             Files.writeString(copy, "a file of the program, made after the driver was closed", StandardCharsets.UTF_8);
-            System.out.println(copy);
+            Files.writeString(directory.resolve(PATH_OF_THE_COPY), copy.toString(), StandardCharsets.UTF_8);
         }
     }
 
@@ -76,7 +81,7 @@ class PrivateCopyAtExitTest {
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(output).isTrue();
         assertThat(process.exitValue()).as(output).isZero();
 
-        Path fileAtTheCopy = Path.of(output.lines().toList().getLast());
+        Path fileAtTheCopy = Path.of(Files.readString(temp.resolve(PATH_OF_THE_COPY), StandardCharsets.UTF_8));
         assertThat(fileAtTheCopy.getParent()).isEqualTo(temp.resolve("copies"));
         assertThat(fileAtTheCopy).as("the JVM ended without deleting a path of a copy that was closed before").exists()
                 .hasContent("a file of the program, made after the driver was closed");

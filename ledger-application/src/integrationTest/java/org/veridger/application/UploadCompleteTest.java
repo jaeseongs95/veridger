@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.failedWith;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -12,6 +13,8 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
@@ -32,7 +35,7 @@ import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.UploadStagingRepository;
-import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.rule.UploadState;
 
@@ -41,6 +44,7 @@ import org.veridger.domain.rule.UploadState;
  * reaper after the plan) ends it with an error and a rollback. The transaction must not take its own earlier writes (the first row of
  * the bundle, completed a moment before) for a finish that somebody else committed.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class UploadCompleteTest {
 
@@ -58,6 +62,7 @@ class UploadCompleteTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8785")
     @Test
     @DisplayName("a row of the bundle that is gone while the bundle is completed fails the completion and rolls it back: no Finished without files, no half completed bundle")
     void aGoneRowFailsTheCompletion(Scenario s) {
@@ -89,7 +94,7 @@ class UploadCompleteTest {
 
         assertThatThrownBy(() -> ctx.tx(() -> completing.completeUpload(actor, attachmentId, List.copyOf(closed))))
                 .as("the completion fails with an error; it never answers Finished with no files")
-                .isInstanceOf(LedgerException.class);
+                .satisfies(failedWith(LookupCode.ARTIFACT_NOT_FOUND, attachmentId));
 
         assertThat(ctx.bean(AttachmentRepository.class).findById(attachmentId)).as("no attachment row").isEmpty();
         assertThat(ctx.bean(AttachmentFileRepository.class).ofAttachment(attachmentId)).isEmpty();

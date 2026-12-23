@@ -3,716 +3,383 @@
 package org.veridger.adapter.junit5;
 
 import java.nio.charset.StandardCharsets;
-import java.text.Normalizer;
-import java.util.Collections;
-import java.util.LinkedHashMap;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeSet;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
- * Pure-JDK implementation of the Veridger test manifest v2 (NDJSON) wire format, test reference normalization,
- * QA prose sanitization, ledger-ID hygiene, and retry folding. Matches the server and CLI reader contracts without
- * external dependencies or network access.
+ * The Veridger test manifest of format version 3 as this module writes it: the checks of test case numbers, kinds and suites,
+ * the cleaning of names, paths and messages, and the lines themselves. It uses the JDK alone and no network. The file
+ * {@code adapters/contract/manifest-vectors.json} holds every rule by example, and every producer and reader is tested with it.
  */
 public final class ManifestFormat {
 
-    /** The Veridger test manifest format version emitted on every line. */
-    public static final int FORMAT_VERSION = 2;
+    /** The format version on every line. */
+    public static final int FORMAT_VERSION = 3;
 
-    /** Default tool version reported in the header line when none is configured. */
-    public static final String DEFAULT_TOOL_VERSION = "17.0.2";
+    /** The tool version in the header when none is configured. */
+    public static final String DEFAULT_TOOL_VERSION = "18.0.0";
 
-    /** Maximum UTF-8 bytes allowed for a normalized test reference. */
-    public static final int MAX_KEY_BYTES = 512;
+    /** The most bytes of the name of a test or a part in UTF-8. */
+    public static final int MAX_NAME_BYTES = 512;
 
-    /** Maximum code points allowed for tool and tool_version fields. */
+    /** The most characters of the fields {@code tool} and {@code tool_version}. */
     public static final int MAX_TOOL_CHARS = 100;
 
-    /** Maximum code points allowed for the framework field. */
+    /** The most characters of a framework name. */
     public static final int MAX_FRAMEWORK_CHARS = 32;
 
-    /** Maximum code points allowed for the QA title field. */
-    public static final int MAX_TITLE_CHARS = 300;
+    /** The most characters of the name of a suite or a variant. */
+    public static final int MAX_SUITE_CHARS = 64;
 
-    /** Maximum code points allowed for the QA purpose field. */
-    public static final int MAX_PURPOSE_CHARS = 2000;
-
-    /** Maximum code points allowed for the QA preconditions field. */
-    public static final int MAX_PRECONDITIONS_CHARS = 2000;
-
-    /** Maximum code points allowed for the QA steps field. */
-    public static final int MAX_STEPS_CHARS = 4000;
-
-    /** Maximum code points allowed for the QA expected_result field. */
-    public static final int MAX_EXPECTED_RESULT_CHARS = 2000;
-
-    /** Maximum code points allowed for the source path field. */
+    /** The most characters of a source path; a longer one is left out. */
     public static final int MAX_PATH_CHARS = 1000;
 
-    /** Maximum tags allowed on one test case. */
-    public static final int MAX_TAG_COUNT = 100;
+    /** The most test case numbers of one test. */
+    public static final int MAX_CASE_IDS = 100;
 
-    /** Maximum characters of the comma-joined tag list. */
-    public static final int MAX_TAGS_JOINED_CHARS = 1000;
-
-    /** Maximum code points allowed for the failure/skip message field. */
+    /** The most characters of the message of a result. */
     public static final int MAX_MESSAGE_CHARS = 2000;
 
-    /** Maximum attempts recorded for a single case in one run. */
+    /**
+     * The most characters of the message of a part. With at most {@link #MAX_PARTS} parts, whose names are at most
+     * {@link #MAX_NAME_BYTES} long, a result line stays below the 1 MiB that the server reads.
+     */
+    public static final int MAX_PART_MESSAGE_CHARS = 500;
+
+    /** The most parts that a result line lists. */
+    public static final int MAX_PARTS = 200;
+
+    /** The most attempts that are counted for one result. */
     public static final int MAX_ATTEMPTS = 100;
 
-    /** Maximum case or result lines in a single file. */
-    public static final int MAX_CASES = 100_000;
+    /** The most test lines or result lines of one file, as the server reads them. */
+    public static final int MAX_TESTS = 100_000;
+
+    /** The name of a test or a part whose own name has no visible character. */
+    static final String UNNAMED_TEST = "(unnamed test)";
+
+    private static final String EXAMPLE = "such as \"SHOP-TC-UNIT-0001\"";
 
     private static final Pattern LEDGER_ID = Pattern.compile(
             "(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])");
 
-    private static final Pattern CASE_KIND_PATTERN = Pattern.compile("^[A-Z][A-Z0-9_]{0,31}$");
+    /** The number of a test case, as the server issues it; the group is its kind. */
+    private static final Pattern CASE_ID = Pattern.compile("[A-Z][A-Z0-9_]{0,31}-TC-([A-Z][A-Z0-9_]{0,31})-[0-9]{4,18}");
 
-    private static final Pattern ANSI_ESCAPE = Pattern.compile("\u001B\\[[0-?]{0,32}[ -/]{0,8}[@-~]");
+    private static final Pattern KIND = Pattern.compile("[A-Z][A-Z0-9_]{0,31}");
 
     private static final Pattern FRAMEWORK_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,31}");
+
+    private static final Pattern SUITE_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
+
+    private static final Pattern ANSI_ESCAPE = Pattern.compile("\u001B\\[[0-?]{0,32}[ -/]{0,8}[@-~]");
 
     private ManifestFormat() {
     }
 
-    /** Test execution outcome tokens matching Veridger TestOutcome. */
-    public enum Outcome {
-        PASS,
-        FAIL,
-        ERROR,
-        SKIP
+    /**
+     * The numbers of the test cases that a test declares, checked: at least one, each exactly as the server issued it, and none
+     * twice.
+     *
+     * @throws IllegalArgumentException saying what is wrong with them
+     */
+    public static List<String> checkCaseIds(List<String> raw) {
+        if (raw.isEmpty()) {
+            throw new IllegalArgumentException("@VeridgerCase needs at least one test case number, " + EXAMPLE);
+        }
+        if (raw.size() > MAX_CASE_IDS) {
+            throw new IllegalArgumentException("@VeridgerCase takes at most " + MAX_CASE_IDS + " test case numbers");
+        }
+        Set<String> seen = new HashSet<>();
+        for (String caseId : raw) {
+            if (!CASE_ID.matcher(caseId).matches()) {
+                throw new IllegalArgumentException(quoted(caseId) + " is no test case number, " + EXAMPLE);
+            }
+            if (!seen.add(caseId)) {
+                throw new IllegalArgumentException("the number " + caseId + " is written twice");
+            }
+        }
+        return List.copyOf(raw);
     }
 
-    /** Normalized manifest v2 case entry. */
-    public record CaseEntry(String caseKind, String testRef, String title, String purpose, String preconditions, String steps,
-            String expectedResult, String priority, String framework, String path, List<String> tags, boolean disabled) {
-
-        public CaseEntry {
-            caseKind = normalizeCaseKind(caseKind);
-            testRef = normalizeTestRef(testRef);
-            String cleanTitle = sanitizeQaSingleLine(title, MAX_TITLE_CHARS);
-            title = cleanTitle != null ? cleanTitle : sanitizeQaSingleLine(testRef, MAX_TITLE_CHARS);
-            String cleanPurpose = sanitizeQaMultiLine(purpose, MAX_PURPOSE_CHARS);
-            purpose = cleanPurpose != null ? cleanPurpose : title;
-            preconditions = sanitizeQaMultiLine(preconditions, MAX_PRECONDITIONS_CHARS);
-            steps = sanitizeQaMultiLine(steps, MAX_STEPS_CHARS);
-            expectedResult = sanitizeQaMultiLine(expectedResult, MAX_EXPECTED_RESULT_CHARS);
-            priority = normalizePriority(priority);
-            framework = sanitizeFramework(framework);
-            path = sanitizePath(path);
-            tags = normalizeTags(tags);
+    /** The kind in a checked test case number. */
+    public static String kindOfCaseId(String caseId) {
+        Matcher matcher = CASE_ID.matcher(caseId);
+        if (!matcher.matches()) {
+            throw new IllegalArgumentException(quoted(caseId) + " is no test case number, " + EXAMPLE);
         }
-
-        public CaseEntry(String caseKind, String testRef, String title, String purpose, String framework,
-                String path, List<String> tags, boolean disabled) {
-            this(caseKind, testRef, title, purpose, null, null, null, null, framework, path, tags, disabled);
-        }
-    }
-
-    /** Normalized test result entry (v2). */
-    public record ResultEntry(String testRef, Outcome outcome, boolean flaky, int attempts, Long durationMs, String message) {
-
-        public ResultEntry {
-            testRef = normalizeTestRef(testRef);
-            if (outcome == null) {
-                throw new IllegalArgumentException("outcome is required");
-            }
-            if (flaky && outcome != Outcome.PASS) {
-                throw new IllegalArgumentException("flaky requires PASS outcome");
-            }
-            int minAttempts = flaky ? 2 : 1;
-            if (attempts < minAttempts || attempts > MAX_ATTEMPTS) {
-                throw new IllegalArgumentException("attempts out of range: " + attempts);
-            }
-            if (durationMs != null && durationMs < 0L) {
-                throw new IllegalArgumentException("duration_ms must not be negative");
-            }
-            message = sanitizeMessage(message);
-        }
+        return matcher.group(1);
     }
 
     /**
-     * Folds multiple attempts of the same normalized test reference into one deterministic {@link ResultEntry},
-     * matching Veridger's {@code XmlCaseMerger} semantics.
+     * The kind that a test class states, checked and taken exactly as written.
+     *
+     * @throws IllegalArgumentException when it is no code of a kind
      */
-    public static final class ResultFold {
-        private final String testRef;
-        private int attempts;
-        private boolean passed;
-        private boolean failed;
-        private Outcome worst;
-        private String worstMessage;
-        private String failMessage;
-        private Long durationMs;
-        private Map<String, ResultFold> subFolds;
-
-        public ResultFold(String normalizedTestRef) {
-            this.testRef = normalizeTestRef(normalizedTestRef);
+    public static String checkKind(String raw) {
+        if (!KIND.matcher(raw).matches()) {
+            throw new IllegalArgumentException(quoted(raw) + " is no code of a test case kind, such as \"UNIT\"");
         }
-
-        public void addAttempt(Outcome outcome, Long attemptDurationMs, String rawMessage) {
-            addAggregated(outcome, false, 1, attemptDurationMs, rawMessage);
-        }
-
-        /**
-         * Records an attempt scoped to a distinct invocation bucket (for example parameterized, repeated, or dynamic
-         * test invocations under one method-level {@code test_ref}). Empty or null bucket names fold retries together
-         * (fail-then-pass becomes flaky PASS), whereas distinct non-empty buckets must all succeed (any failing bucket
-         * produces FAIL/ERROR, never flaky PASS).
-         */
-        public void addInvocationAttempt(String invocationBucket, Outcome outcome, Long attemptDurationMs,
-                String rawMessage) {
-            if (invocationBucket == null || invocationBucket.isEmpty()) {
-                addAttempt(outcome, attemptDurationMs, rawMessage);
-                return;
-            }
-            if (subFolds == null) {
-                subFolds = new LinkedHashMap<>();
-            }
-            ResultFold bucket = subFolds.computeIfAbsent(invocationBucket, ignored -> new ResultFold(testRef));
-            bucket.addAttempt(outcome, attemptDurationMs, rawMessage);
-        }
-
-        public void addAggregated(Outcome outcome, boolean wasFlaky, int attemptCount, Long attemptDurationMs,
-                String rawMessage) {
-            if (outcome == null) {
-                throw new IllegalArgumentException("outcome is required");
-            }
-            int count = Math.clamp(attemptCount, 1, MAX_ATTEMPTS);
-            attempts = Math.min(MAX_ATTEMPTS, attempts + count);
-            String msg = sanitizeMessage(rawMessage);
-            if (wasFlaky) {
-                recordFailure(msg);
-            }
-            if (outcome == Outcome.PASS) {
-                passed = true;
-            } else {
-                recordNonPass(outcome, msg);
-            }
-            accumulateDuration(attemptDurationMs);
-        }
-
-        private void recordFailure(String msg) {
-            failed = true;
-            if (failMessage == null && msg != null) {
-                failMessage = msg;
-            }
-        }
-
-        private void recordNonPass(Outcome outcome, String msg) {
-            if (outcome != Outcome.SKIP) {
-                recordFailure(msg);
-            }
-            if (worst == null || rank(outcome) > rank(worst)) {
-                worst = outcome;
-                worstMessage = msg;
-            } else if (worstMessage == null && msg != null) {
-                worstMessage = msg;
-            }
-        }
-
-        private void accumulateDuration(Long attemptDurationMs) {
-            if (attemptDurationMs == null || attemptDurationMs < 0L) {
-                return;
-            }
-            if (durationMs == null) {
-                durationMs = attemptDurationMs;
-                return;
-            }
-            long sum = durationMs + attemptDurationMs;
-            durationMs = sum < 0L ? Long.MAX_VALUE : sum;
-        }
-
-        public ResultEntry toResult() {
-            if (subFolds != null && !subFolds.isEmpty()) {
-                return foldSubInvocations();
-            }
-            int tries = Math.clamp(attempts, 1, MAX_ATTEMPTS);
-            if (passed) {
-                boolean flaky = failed;
-                int finalTries = flaky ? Math.max(2, tries) : tries;
-                return new ResultEntry(testRef, Outcome.PASS, flaky, finalTries, durationMs, flaky ? failMessage : null);
-            }
-            Outcome finalOutcome = worst == null ? Outcome.SKIP : worst;
-            return new ResultEntry(testRef, finalOutcome, false, tries, durationMs, worstMessage);
-        }
-
-        private ResultEntry foldSubInvocations() {
-            int totalAttempts = attempts;
-            Long totalDuration = durationMs;
-            Outcome worstBucket = null;
-            String worstBucketMsg = null;
-            boolean anyPassed = false;
-            boolean anyFlaky = false;
-            String firstFlakyMsg = null;
-            String firstSkipMsg = null;
-
-            for (ResultFold sub : subFolds.values()) {
-                ResultEntry r = sub.toResult();
-                totalAttempts = Math.min(MAX_ATTEMPTS, totalAttempts + r.attempts());
-                if (r.durationMs() != null) {
-                    if (totalDuration == null) {
-                        totalDuration = r.durationMs();
-                    } else {
-                        long sum = totalDuration + r.durationMs();
-                        totalDuration = sum < 0L ? Long.MAX_VALUE : sum;
-                    }
-                }
-                if (r.outcome() == Outcome.PASS) {
-                    anyPassed = true;
-                    if (r.flaky()) {
-                        anyFlaky = true;
-                        if (firstFlakyMsg == null) {
-                            firstFlakyMsg = r.message();
-                        }
-                    }
-                } else if (r.outcome() == Outcome.SKIP) {
-                    if (firstSkipMsg == null) {
-                        firstSkipMsg = r.message();
-                    }
-                } else {
-                    if (worstBucket == null || rank(r.outcome()) > rank(worstBucket)) {
-                        worstBucket = r.outcome();
-                        worstBucketMsg = r.message();
-                    } else if (worstBucketMsg == null) {
-                        worstBucketMsg = r.message();
-                    }
-                }
-            }
-            if (attempts > 0) {
-                ResultEntry rootEntry = toRootResult();
-                if (rootEntry.outcome() == Outcome.ERROR || rootEntry.outcome() == Outcome.FAIL) {
-                    if (worstBucket == null || rank(rootEntry.outcome()) > rank(worstBucket)) {
-                        worstBucket = rootEntry.outcome();
-                        worstBucketMsg = rootEntry.message();
-                    }
-                }
-            }
-            int tries = Math.clamp(totalAttempts, 1, MAX_ATTEMPTS);
-            if (worstBucket != null) {
-                return new ResultEntry(testRef, worstBucket, false, tries, totalDuration, worstBucketMsg);
-            }
-            if (anyPassed) {
-                int finalTries = anyFlaky ? Math.max(2, tries) : tries;
-                return new ResultEntry(testRef, Outcome.PASS, anyFlaky, finalTries, totalDuration,
-                        anyFlaky ? firstFlakyMsg : null);
-            }
-            return new ResultEntry(testRef, Outcome.SKIP, false, tries, totalDuration, firstSkipMsg);
-        }
-
-        private ResultEntry toRootResult() {
-            int tries = Math.clamp(attempts, 1, MAX_ATTEMPTS);
-            if (passed) {
-                boolean flaky = failed;
-                int finalTries = flaky ? Math.max(2, tries) : tries;
-                return new ResultEntry(testRef, Outcome.PASS, flaky, finalTries, durationMs, flaky ? failMessage : null);
-            }
-            Outcome finalOutcome = worst == null ? Outcome.SKIP : worst;
-            return new ResultEntry(testRef, finalOutcome, false, tries, durationMs, worstMessage);
-        }
-
-        private static int rank(Outcome outcome) {
-            return switch (outcome) {
-                case ERROR -> 3;
-                case FAIL -> 2;
-                case SKIP -> 1;
-                case PASS -> 0;
-            };
-        }
+        return raw;
     }
 
     /**
-     * Validates an uppercase {@code case_kind} code ({@code ^[A-Z][A-Z0-9_]{0,31}$}); a case always has one (declared, or
-     * from {@link TestKindMap}), so a missing kind is refused.
+     * The name of a suite or a variant that a person set, or null for a blank one.
+     *
+     * @param what {@code suite} or {@code variant}, for the refusal
+     * @throws IllegalArgumentException when the name has another form
      */
-    public static String normalizeCaseKind(String raw) {
-        String trimmed = raw == null ? "" : raw.strip();
-        if (trimmed.isEmpty()) {
-            throw new IllegalArgumentException("case_kind is required");
-        }
-        if (!CASE_KIND_PATTERN.matcher(trimmed).matches()) {
-            throw new IllegalArgumentException("invalid case_kind: " + trimmed);
-        }
-        return trimmed;
-    }
-
-    /** Validates an optional QA priority token ({@code P1}, {@code P2}, or {@code P3}), returning null when blank. */
-    public static String normalizePriority(String raw) {
-        if (raw == null) {
-            return null;
-        }
-        String trimmed = raw.strip();
-        if (trimmed.isEmpty()) {
-            return null;
-        }
-        if ("P1".equals(trimmed) || "P2".equals(trimmed) || "P3".equals(trimmed)) {
-            return trimmed;
-        }
-        throw new IllegalArgumentException("invalid priority: " + trimmed);
-    }
-
-    /**
-     * Normalizes a test reference: strips Unicode whitespace, applies NFC normalization, enforces the 512-byte UTF-8
-     * limit, rejects control/bidirectional/unassigned characters, and rejects any ledger ID.
-     */
-    public static String normalizeTestRef(String raw) {
-        String checked = checkIdentifierText(raw, "test_ref");
-        if (checked.getBytes(StandardCharsets.UTF_8).length > MAX_KEY_BYTES) {
-            throw new IllegalArgumentException("test_ref exceeds " + MAX_KEY_BYTES + " UTF-8 bytes");
-        }
-        return checked;
-    }
-
-    /** Alias for {@link #normalizeTestRef(String)}. */
-    public static String normalizeKey(String raw) {
-        return normalizeTestRef(raw);
-    }
-
-    /** Validates an identifier text (test_ref or tag) using the same rules as Veridger's {@code TestCaseKey.check}. */
-    public static String checkIdentifierText(String raw, String field) {
-        if (raw == null) {
-            throw new IllegalArgumentException(field + " is required");
-        }
-        String text = Normalizer.normalize(raw.strip(), Normalizer.Form.NFC);
+    public static @Nullable String settingName(@Nullable String raw, String what) {
+        String text = raw == null ? "" : raw.strip();
         if (text.isEmpty()) {
-            throw new IllegalArgumentException(field + " must not be blank");
+            return null;
         }
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            if (isControlling(cp)) {
-                throw new IllegalArgumentException(
-                        field + " contains forbidden control or format code point U+" + Integer.toHexString(cp));
-            }
-            i += Character.charCount(cp);
-        }
-        if (LEDGER_ID.matcher(text).find()) {
-            throw new IllegalArgumentException(field + " must not contain a ledger ID");
+        if (!SUITE_NAME.matcher(text).matches()) {
+            throw new IllegalArgumentException("invalid " + what + " name " + quoted(text)
+                    + ": letters, digits, '.', '_' and '-', at most " + MAX_SUITE_CHARS + ", starting with a letter or a digit");
         }
         return text;
     }
 
-    /** Returns true when {@code text} contains a Veridger ledger record identifier. */
-    public static boolean containsLedgerId(String text) {
-        return text != null && LEDGER_ID.matcher(text).find();
-    }
-
-    /** Replaces every ledger ID in free text with {@code [id]}. */
-    public static String maskLedgerIds(String text) {
-        return text == null ? null : LEDGER_ID.matcher(text).replaceAll("[id]");
-    }
-
-    /**
-     * Sanitizes single-line QA prose ({@code title}): collapses newlines/tabs to spaces, applies Unicode NFC,
-     * preserves ledger IDs for requirement traceability, strips disallowed control/Bidi characters, and clips to
-     * {@code maxCodePoints}.
-     */
-    public static String sanitizeQaSingleLine(String raw, int maxCodePoints) {
-        if (raw == null) {
+    /** The framework name that a build sets, checked; null when it is blank. */
+    public static @Nullable String sanitizeFramework(@Nullable String raw) {
+        String text = raw == null ? "" : raw.strip();
+        if (text.isEmpty()) {
             return null;
         }
-        String collapsed = Normalizer.normalize(
-                raw.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ').replace('\t', ' '),
-                Normalizer.Form.NFC).strip();
-        if (collapsed.isEmpty()) {
-            return null;
-        }
-        String cleaned = stripControlChars(collapsed, false);
-        if (cleaned.isEmpty()) {
-            return null;
-        }
-        String clipped = clipCodePoints(cleaned, maxCodePoints).strip();
-        return clipped.isEmpty() ? null : clipped;
-    }
-
-    /**
-     * Sanitizes multi-line QA prose ({@code purpose}, {@code preconditions}, {@code steps}, {@code expected_result}):
-     * normalizes line endings to LF, applies Unicode NFC, preserves ledger IDs and LF/TAB, strips disallowed
-     * control/Bidi characters, and clips to {@code maxCodePoints}.
-     */
-    public static String sanitizeQaMultiLine(String raw, int maxCodePoints) {
-        if (raw == null) {
-            return null;
-        }
-        String normalized = Normalizer.normalize(
-                raw.replace("\r\n", "\n").replace('\r', '\n'),
-                Normalizer.Form.NFC).strip();
-        if (normalized.isEmpty()) {
-            return null;
-        }
-        String cleaned = stripControlChars(normalized, true);
-        if (cleaned.isEmpty()) {
-            return null;
-        }
-        String clipped = clipCodePoints(cleaned, maxCodePoints).strip();
-        return clipped.isEmpty() ? null : clipped;
-    }
-
-    /** Validates and normalizes an optional framework name, returning null when blank. */
-    public static String sanitizeFramework(String raw) {
-        if (raw == null) {
-            return null;
-        }
-        String stripped = raw.strip();
-        if (stripped.isEmpty()) {
-            return null;
-        }
-        String masked = maskLedgerIds(stripped);
+        String masked = maskLedgerIds(text);
         if (!FRAMEWORK_NAME.matcher(masked).matches()) {
             throw new IllegalArgumentException("invalid framework name");
         }
         return masked;
     }
 
-    /** Masks ledger IDs, strips whitespace and control chars, and clips free text to {@code maxCodePoints}. */
-    public static String sanitizeFreeText(String raw, int maxCodePoints) {
-        if (raw == null) {
+    /**
+     * The framework of a test as the server takes it: any text of one line, with ledger IDs masked; a control character or more
+     * than {@value #MAX_FRAMEWORK_CHARS} characters are refused.
+     */
+    static @Nullable String frameworkLabel(@Nullable String raw) {
+        String text = ManifestText.strict("framework", raw);
+        if (text == null) {
             return null;
         }
-        String stripped = raw.strip();
-        if (stripped.isEmpty()) {
-            return null;
-        }
-        String cleaned = stripControlChars(maskLedgerIds(stripped), false);
-        if (cleaned.isEmpty()) {
-            return null;
-        }
-        return clipCodePoints(cleaned, maxCodePoints);
-    }
-
-    /** Normalizes a relative source path to forward slashes, masks ledger IDs, and drops overly long paths. */
-    public static String sanitizePath(String raw) {
-        if (raw == null) {
-            return null;
-        }
-        String normalized = raw.strip().replace('\\', '/');
-        while (normalized.startsWith("./")) {
-            normalized = normalized.substring(2);
-        }
-        if (normalized.isEmpty()) {
-            return null;
-        }
-        String masked = stripControlChars(maskLedgerIds(normalized), false);
-        if (masked.isEmpty() || masked.codePointCount(0, masked.length()) > MAX_PATH_CHARS) {
-            return null;
+        String masked = maskLedgerIds(text);
+        if (ManifestText.length(masked) > MAX_FRAMEWORK_CHARS) {
+            throw new IllegalArgumentException("framework is longer than " + MAX_FRAMEWORK_CHARS + " characters");
         }
         return masked;
     }
 
     /**
-     * Extracts the first non-blank line of a failure or skip message (never stack traces or output), strips ANSI
-     * escape codes, masks ledger IDs, and clips to {@value #MAX_MESSAGE_CHARS} code points.
+     * The name of a test or a part as the manifest holds it. A name is there to be read and to tell two tests apart, so whatever
+     * it holds, it never costs the file of the whole run: line breaks and tabs become spaces, characters that a name may not
+     * hold are dropped, and a name of more than {@value #MAX_NAME_BYTES} bytes keeps its start and ends with {@code ~} and the
+     * first 16 hexadecimal digits of the SHA-256 of the whole, so that two long names stay two.
      */
-    public static String sanitizeMessage(String raw) {
-        if (raw == null) {
+    public static String displayName(@Nullable String raw) {
+        String name = Objects.requireNonNullElse(ManifestText.cleaned(raw), UNNAMED_TEST);
+        if (ManifestText.utf8Length(name) <= MAX_NAME_BYTES) {
+            return name;
+        }
+        String digest = "~" + HexFormat.of().formatHex(sha256(name), 0, 8);
+        return ManifestText.stripEdges(ManifestText.clipUtf8(name, MAX_NAME_BYTES - digest.length())) + digest;
+    }
+
+    private static byte[] sha256(String text) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException missing) {
+            throw new IllegalStateException("every Java platform has SHA-256", missing);
+        }
+    }
+
+    /** The path of a source file with {@code /}, without a leading {@code ./} and with ledger IDs masked; null when too long. */
+    public static @Nullable String sanitizePath(@Nullable String raw) {
+        String cleaned = ManifestText.cleaned(raw);
+        if (cleaned == null) {
             return null;
         }
-        String noAnsi = ANSI_ESCAPE.matcher(raw).replaceAll("");
-        String first = firstNonBlankLine(noAnsi);
-        if (first == null) {
-            return null;
+        String normalized = cleaned.replace('\\', '/');
+        while (normalized.startsWith("./")) {
+            normalized = normalized.substring(2);
         }
-        String masked = stripControlChars(maskLedgerIds(first), false);
-        if (masked.isEmpty()) {
-            return null;
-        }
-        return clipCodePoints(masked, MAX_MESSAGE_CHARS);
+        String masked = maskLedgerIds(ManifestText.stripEdges(normalized));
+        return masked.isEmpty() || ManifestText.length(masked) > MAX_PATH_CHARS ? null : masked;
     }
 
     /**
-     * Normalizes, deduplicates, and sorts tags. Rejects tags containing commas, control characters, or ledger IDs,
-     * and enforces Veridger's tag count and comma-joined character limits.
+     * The message of a result: the first line that is not blank (never a stack trace), without terminal escape sequences and
+     * characters that a message may not hold, with ledger IDs masked and clipped to {@value #MAX_MESSAGE_CHARS} characters.
      */
-    public static List<String> normalizeTags(List<String> rawTags) {
-        if (rawTags == null || rawTags.isEmpty()) {
-            return Collections.emptyList();
+    static @Nullable String sanitizeMessage(@Nullable String raw) {
+        if (raw == null) {
+            return null;
         }
-        Set<String> sorted = new TreeSet<>();
-        for (String raw : rawTags) {
-            if (raw == null || raw.isBlank()) {
-                continue;
-            }
-            String checked = checkIdentifierText(raw, "tags");
-            if (checked.indexOf(',') >= 0) {
-                throw new IllegalArgumentException("tag must not contain a comma");
-            }
-            sorted.add(checked);
-        }
-        if (sorted.size() > MAX_TAG_COUNT) {
-            throw new IllegalArgumentException("more than " + MAX_TAG_COUNT + " tags on one case");
-        }
-        int joinedLength = 0;
-        for (String tag : sorted) {
-            if (joinedLength > 0) {
-                joinedLength++;
-            }
-            joinedLength += tag.length();
-        }
-        if (joinedLength > MAX_TAGS_JOINED_CHARS) {
-            throw new IllegalArgumentException("joined tags exceed " + MAX_TAGS_JOINED_CHARS + " characters");
-        }
-        return List.copyOf(sorted);
+        String first = firstNonBlankLine(ANSI_ESCAPE.matcher(raw).replaceAll(""));
+        return first == null ? null : sanitizeFreeText(first, MAX_MESSAGE_CHARS);
     }
 
-    /** Formats a Veridger test manifest v2 header line matching {@code TestNdjsonWriter} field order. */
-    public static String formatHeader(String tool, String toolVersion) {
-        StringBuilder sb = new StringBuilder(96);
-        sb.append("{\"format_version\":").append(FORMAT_VERSION).append(",\"kind\":\"header\"");
-        String safeTool = sanitizeFreeText(tool, MAX_TOOL_CHARS);
-        String safeVersion = sanitizeFreeText(toolVersion, MAX_TOOL_CHARS);
-        appendStringField(sb, "tool", safeTool);
-        appendStringField(sb, "tool_version", safeVersion);
-        sb.append('}');
-        return sb.toString();
+    private static @Nullable String sanitizeFreeText(@Nullable String raw, int maxCodePoints) {
+        if (raw == null) {
+            return null;
+        }
+        String cleaned = ManifestText.stripEdges(ManifestText.withoutDisallowed(maskLedgerIds(raw)));
+        return cleaned.isEmpty() ? null : ManifestText.clip(cleaned, maxCodePoints);
     }
 
-    /** Formats a Veridger test manifest v2 case line matching {@code TestNdjsonWriter} field order. */
-    public static String formatCase(CaseEntry entry) {
-        Objects.requireNonNull(entry, "entry is required");
-        StringBuilder sb = new StringBuilder(224);
-        sb.append("{\"format_version\":").append(FORMAT_VERSION).append(",\"kind\":\"case\"");
-        appendStringField(sb, "case_kind", entry.caseKind());
-        appendStringField(sb, "test_ref", entry.testRef());
-        appendStringField(sb, "title", entry.title());
-        appendStringField(sb, "purpose", entry.purpose());
-        appendStringField(sb, "preconditions", entry.preconditions());
-        appendStringField(sb, "steps", entry.steps());
-        appendStringField(sb, "expected_result", entry.expectedResult());
-        appendStringField(sb, "priority", entry.priority());
-        appendStringField(sb, "framework", entry.framework());
-        appendStringField(sb, "path", entry.path());
-        if (!entry.tags().isEmpty()) {
-            sb.append(",\"tags\":[");
-            for (int i = 0; i < entry.tags().size(); i++) {
-                if (i > 0) {
-                    sb.append(',');
-                }
-                appendJsonString(sb, entry.tags().get(i));
+    private static @Nullable String firstNonBlankLine(String text) {
+        // a message starts within a few lines: the lines of a long output are not all looked at
+        return text.lines().limit(64).map(String::strip).filter(line -> !line.isEmpty()).findFirst().orElse(null);
+    }
+
+    /** The text with every ledger ID replaced by {@code [id]}. */
+    static String maskLedgerIds(String text) {
+        return LEDGER_ID.matcher(text).replaceAll("[id]");
+    }
+
+    /** The first line of every file: the tool, the suite and, when one is set, the variant of the run. */
+    public static String formatHeader(@Nullable String tool, @Nullable String toolVersion, String suite,
+            @Nullable String variant) {
+        StringBuilder line = startOfLine("header");
+        appendText(line, "tool", sanitizeFreeText(tool, MAX_TOOL_CHARS));
+        appendText(line, "tool_version", sanitizeFreeText(toolVersion, MAX_TOOL_CHARS));
+        appendText(line, "suite", suite);
+        appendText(line, "variant", variant);
+        return line.append('}').toString();
+    }
+
+    /**
+     * The line of a test.
+     *
+     * @throws IllegalArgumentException when the test has no kind; {@link TestCollection} tells it before
+     */
+    public static String formatTest(TestEntry test) {
+        String kind = test.caseKind();
+        if (kind == null) {
+            throw new IllegalArgumentException(test.name() + " has no kind");
+        }
+        StringBuilder line = startOfLine("test");
+        appendText(line, "name", test.name());
+        appendText(line, "case_kind", kind);
+        line.append(",\"case_ids\":[");
+        for (int i = 0; i < test.caseIds().size(); i++) {
+            line.append(i == 0 ? "" : ",");
+            appendJsonString(line, test.caseIds().get(i));
+        }
+        line.append(']');
+        appendText(line, "framework", test.framework());
+        appendText(line, "path", test.path());
+        if (test.disabled()) {
+            line.append(",\"disabled\":true");
+        }
+        return line.append('}').toString();
+    }
+
+    /** The lines of a file: the header, then the others. */
+    static List<String> file(String header, List<String> lines) {
+        List<String> all = new ArrayList<>(lines.size() + 1);
+        all.add(header);
+        all.addAll(lines);
+        return all;
+    }
+
+    /**
+     * The line of the result of one test case. The parts are listed when there are several, or when the only one is of another
+     * environment than {@code headerVariant}, the one that the header of the file names.
+     */
+    static String formatResult(String caseId, CaseResult result, @Nullable String headerVariant) {
+        StringBuilder line = startOfLine("result");
+        appendText(line, "case_id", caseId);
+        appendText(line, "outcome", result.total().outcome().name());
+        if (result.total().flaky()) {
+            line.append(",\"flaky\":true");
+        }
+        if (result.total().attempts() != 1) {
+            line.append(",\"attempts\":").append(result.total().attempts());
+        }
+        appendMeasures(line, result.total(), MAX_MESSAGE_CHARS);
+        if (result.partCount() > 1 || !Objects.equals(result.parts().getFirst().variant(), headerVariant)) {
+            line.append(",\"part_count\":").append(result.partCount()).append(",\"parts\":[");
+            for (int i = 0; i < result.parts().size(); i++) {
+                line.append(i == 0 ? "" : ",");
+                appendPart(line, result.parts().get(i), headerVariant);
             }
-            sb.append(']');
+            line.append(']');
         }
-        if (entry.disabled()) {
-            sb.append(",\"disabled\":true");
-        }
-        sb.append('}');
-        return sb.toString();
+        return line.append('}').toString();
     }
 
-    /** Formats a Veridger test manifest v2 result line matching {@code TestNdjsonWriter} field order. */
-    public static String formatResult(ResultEntry entry) {
-        Objects.requireNonNull(entry, "entry is required");
-        StringBuilder sb = new StringBuilder(160);
-        sb.append("{\"format_version\":").append(FORMAT_VERSION).append(",\"kind\":\"result\"");
-        appendStringField(sb, "test_ref", entry.testRef());
-        appendStringField(sb, "outcome", entry.outcome().name());
-        if (entry.flaky()) {
-            sb.append(",\"flaky\":true");
+    private static void appendPart(StringBuilder line, CaseResult.Part part, @Nullable String headerVariant) {
+        int start = line.length();
+        appendText(line, "variant", Objects.equals(part.variant(), headerVariant) ? null : part.variant());
+        appendText(line, "name", part.name());
+        appendText(line, "outcome", part.result().outcome().name());
+        // each field starts with a comma, and the first one of an object starts with the brace instead
+        line.setCharAt(start, '{');
+        if (part.result().flaky()) {
+            line.append(",\"flaky\":true");
         }
-        if (entry.attempts() != 1) {
-            sb.append(",\"attempts\":").append(entry.attempts());
-        }
-        if (entry.durationMs() != null) {
-            sb.append(",\"duration_ms\":").append(entry.durationMs().longValue());
-        }
-        appendStringField(sb, "message", entry.message());
-        sb.append('}');
-        return sb.toString();
+        appendMeasures(line, part.result(), MAX_PART_MESSAGE_CHARS);
+        line.append('}');
     }
 
-    private static void appendStringField(StringBuilder sb, String field, String value) {
+    private static void appendMeasures(StringBuilder line, RunResult result, int maxMessageChars) {
+        if (result.durationMs() != null) {
+            line.append(",\"duration_ms\":").append(result.durationMs().longValue());
+        }
+        String message = result.message();
+        appendText(line, "message", message == null ? null : ManifestText.clip(message, maxMessageChars));
+    }
+
+    private static StringBuilder startOfLine(String kind) {
+        return new StringBuilder(160).append("{\"format_version\":").append(FORMAT_VERSION).append(",\"kind\":\"").append(kind)
+                .append('"');
+    }
+
+    private static void appendText(StringBuilder line, String field, @Nullable String value) {
         if (value != null) {
-            sb.append(",\"").append(field).append("\":");
-            appendJsonString(sb, value);
+            line.append(",\"").append(field).append("\":");
+            appendJsonString(line, value);
         }
     }
 
-    /** RFC 8259 JSON string escaping. */
-    static void appendJsonString(StringBuilder sb, String value) {
-        sb.append('"');
+    private static String quoted(String text) {
+        StringBuilder out = new StringBuilder();
+        appendJsonString(out, text);
+        return out.toString();
+    }
+
+    /** A JSON string (RFC 8259). */
+    static void appendJsonString(StringBuilder out, String value) {
+        out.append('"');
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);
             switch (c) {
-                case '"':
-                    sb.append("\\\"");
-                    break;
-                case '\\':
-                    sb.append("\\\\");
-                    break;
-                case '\b':
-                    sb.append("\\b");
-                    break;
-                case '\f':
-                    sb.append("\\f");
-                    break;
-                case '\n':
-                    sb.append("\\n");
-                    break;
-                case '\r':
-                    sb.append("\\r");
-                    break;
-                case '\t':
-                    sb.append("\\t");
-                    break;
-                default:
+                case '"' -> out.append("\\\"");
+                case '\\' -> out.append("\\\\");
+                case '\b' -> out.append("\\b");
+                case '\f' -> out.append("\\f");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                default -> {
                     if (c < 0x20) {
-                        sb.append(String.format("\\u%04x", (int) c));
+                        out.append("\\u").append(HexFormat.of().toHexDigits(c));
                     } else {
-                        sb.append(c);
+                        out.append(c);
                     }
-                    break;
+                }
             }
         }
-        sb.append('"');
-    }
-
-    private static String firstNonBlankLine(String text) {
-        int start = 0;
-        int linesSeen = 0;
-        int len = text.length();
-        while (start <= len && linesSeen < 64) {
-            int nl = text.indexOf('\n', start);
-            int end = nl < 0 ? len : nl;
-            int lineEnd = end > start && text.charAt(end - 1) == '\r' ? end - 1 : end;
-            String candidate = text.substring(start, lineEnd).strip();
-            if (!candidate.isEmpty()) {
-                return candidate;
-            }
-            linesSeen++;
-            if (nl < 0) {
-                break;
-            }
-            start = nl + 1;
-        }
-        return null;
-    }
-
-    private static String stripControlChars(String text, boolean allowLfTab) {
-        StringBuilder sb = new StringBuilder(text.length());
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            if ((allowLfTab && (cp == '\n' || cp == '\t')) || !isControlling(cp)) {
-                sb.appendCodePoint(cp);
-            }
-            i += Character.charCount(cp);
-        }
-        return sb.toString().strip();
-    }
-
-    private static String clipCodePoints(String value, int maxCodePoints) {
-        if (value.codePointCount(0, value.length()) <= maxCodePoints) {
-            return value;
-        }
-        return value.substring(0, value.offsetByCodePoints(0, maxCodePoints));
-    }
-
-    private static boolean isControlling(int cp) {
-        int type = Character.getType(cp);
-        return type == Character.CONTROL || type == Character.FORMAT || type == Character.SURROGATE
-                || type == Character.UNASSIGNED || type == Character.PRIVATE_USE
-                || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
+        out.append('"');
     }
 }

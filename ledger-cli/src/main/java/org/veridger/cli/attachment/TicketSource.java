@@ -63,7 +63,7 @@ class TicketSource {
             length--;
         }
         String ticket = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(line, 0, length)).toString().strip();
-        if (!TransferHttp.validTicket(ticket)) {
+        if (TransferHttp.invalidTicket(ticket)) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
         return ticket;

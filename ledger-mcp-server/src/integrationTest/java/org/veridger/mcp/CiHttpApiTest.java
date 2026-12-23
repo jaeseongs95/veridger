@@ -9,23 +9,35 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.ci.CiOidcExchangeService;
 import org.veridger.application.ci.CiTokenService;
+import org.veridger.application.ci.OidcJwtVerifier;
+import org.veridger.application.ci.OidcKeySource;
+import org.veridger.application.ci.OidcTrustService;
 import org.veridger.application.json.LedgerJson;
-import org.veridger.attestation.ProductVersion;
+import org.veridger.domain.model.OidcClaimRule;
 import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.rule.OidcClaimMatch;
+import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.value.Sha256;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
@@ -33,7 +45,10 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.Scenario;
-import org.veridger.mcp.tool.WriteOutputs;
+import org.veridger.mcp.support.TestCaseCalls;
+import org.veridger.mcp.support.TransferHttp;
+import org.veridger.mcp.support.TransferHttp.Chunk;
+import org.veridger.mcp.tool.TestOutputs;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -41,12 +56,17 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * End-to-end HTTP verification of {@code /api/ci/**} endpoints: file staging, chunked transfer via
  * {@code /tests/ingest-chunk}, publish via {@code /api/ci/tests/results}, immediate mid-upload revocation enforcement,
- * and cross-surface isolation rejecting CI credentials on {@code /mcp} and {@code /api/ci/tests/sync}.
+ * cross-surface isolation rejecting CI credentials on {@code /mcp} and {@code /api/ci/tests/sync}, and the sync of an
+ * OIDC credential that a protected trust policy allows to sync.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class CiHttpApiTest {
 
-    private static HttpClient http;
+    private static final String OIDC_ISSUER = "https://oidc.example.test";
+    private static final String OIDC_AUDIENCE = "veridger:test-server";
+
+    private final HttpClient http = HttpClient.newHttpClient();
 
     @Autowired
     private Environment environment;
@@ -66,15 +86,14 @@ class CiHttpApiTest {
     @Autowired
     private CiTokenService ciTokens;
 
-    @BeforeAll
-    static void openClient() {
-        http = HttpClient.newHttpClient();
-    }
+    @Autowired
+    private OidcTrustService trusts;
 
-    @AfterAll
-    static void closeClient() {
-        http.close();
-    }
+    @Autowired
+    private CiOidcExchangeService exchanges;
+
+    @Autowired
+    private Clock clock;
 
     private URI url(String path) {
         return URI.create("http://localhost:" + environment.getRequiredProperty("local.server.port") + path);
@@ -82,23 +101,15 @@ class CiHttpApiTest {
 
     @Test
     @DisplayName("CI upload token stages file, uploads chunks via /tests/ingest-chunk, publishes via /api/ci/tests/results, fails mid-upload when revoked, and is rejected on /mcp and /api/ci/tests/sync")
-    void ciTokenChunkUploadMidRevokeAndIsolation(McpSession session, Scenario scenario, RawHttp rawHttp)
-            throws Exception {
+    void ciTokenChunkUploadMidRevokeAndIsolation(McpSession session, Scenario scenario, RawHttp rawHttp,
+            TransferHttp transfer) throws Exception {
         attrs.set(scenario.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)),
                 null, TestOwners.OWNER);
         milestones.add(scenario.projectId(), "ci-http-m1", null);
         String msId = milestones.list(scenario.projectId(), true).stream()
                 .filter(m -> "ci-http-m1".equals(m.name())).findFirst().orElseThrow().id();
-        String alice = scenario.actorWith("ci-setup", "read", "test_sync", "test_upload");
-        Map<String, Object> syncArgs = new LinkedHashMap<>();
-        syncArgs.put("project_id", scenario.projectId());
-        syncArgs.put("milestone_id", msId);
-        syncArgs.put("cases", List.of(Map.of("kind", "UNIT", "test_ref", "ci.http-case-1", "title", "CI HTTP case 1",
-                "purpose", "Verify CI HTTP upload flow", "framework", "junit")));
-        syncArgs.put("reason", Scenario.REASON);
-        syncArgs.put("operationKey", Calls.freshKey());
-        syncArgs.put("_hostAttestation", alice);
-        session.ok("ledger_test_sync", syncArgs, WriteOutputs.TestSynced.class);
+        String caseId = TestCaseCalls.create(session, scenario.projectId(), "UNIT", "CI HTTP case", "milestone_ids",
+                List.of(msId));
 
         // 1. Issue CI upload token
         CiTokenService.IssuedToken issued = ciTokens.issue(
@@ -114,14 +125,13 @@ class CiHttpApiTest {
                 "operation_key", "ci-http-op-1",
                 "project_id", scenario.projectId(),
                 "milestone_id", msId,
-                "cases", List.of(Map.of("kind", "UNIT", "test_ref", "ci::new-case", "title", "CI new case",
-                        "purpose", "Verify sync scope refusal", "framework", "junit"))));
+                "suite", "backend",
+                "tests", List.of(TestCaseCalls.test("ci.http()", "UNIT", caseId))));
         assertThat(syncRefused.statusCode()).isEqualTo(403);
         assertThat(syncRefused.body()).contains("CI_SCOPE_FORBIDDEN");
 
         // 4. Stage JUnit XML results file via /api/ci/tests/ingest
-        byte[] junitXml = ("<testsuite name=\"ci\"><testcase classname=\"ci\" name=\"http-case-1\"/></testsuite>")
-                .getBytes(StandardCharsets.UTF_8);
+        byte[] junitXml = junitXml(caseId);
         String sha256 = Sha256.ofBytes(junitXml).hex();
         HttpResponse<String> staged = postJson("/api/ci/tests/ingest", bearer, Map.of(
                 "operation_key", "ci-http-op-2",
@@ -140,7 +150,7 @@ class CiHttpApiTest {
         assertThat(ticket).isNotBlank();
 
         // 5. Upload chunk via /tests/ingest-chunk using signed ticket
-        HttpResponse<String> chunkResp = postChunk(ticket, ingestId, 0, sha256, junitXml);
+        HttpResponse<String> chunkResp = transfer.post(ticket, Chunk.ofTestFile(ingestId, 0, junitXml));
         assertThat(chunkResp.statusCode()).isEqualTo(200);
 
         // 6. Publish via /api/ci/tests/results
@@ -171,7 +181,7 @@ class CiHttpApiTest {
 
         ciTokens.revoke(issued.token().id(), TestOwners.OWNER);
 
-        HttpResponse<String> chunkAfterRevoke = postChunk(ticket2, ingestId2, 0, sha256, junitXml);
+        HttpResponse<String> chunkAfterRevoke = transfer.post(ticket2, Chunk.ofTestFile(ingestId2, 0, junitXml));
         assertThat(chunkAfterRevoke.statusCode()).isEqualTo(401);
         assertThat(chunkAfterRevoke.body()).contains("CI_CREDENTIAL_INVALID");
 
@@ -185,23 +195,16 @@ class CiHttpApiTest {
     }
 
     @Test
-    @DisplayName("CI HTTP endpoints return 400 VALIDATION_FAILED on null elements in results/cases/renames and on unknown ingest kind")
-    void ciEndpointsRejectNullArrayElementsAndUnknownIngestKind(McpSession session, Scenario scenario) throws Exception {
+    @DisplayName("CI HTTP endpoints return 400 VALIDATION_FAILED on null elements in results, their parts and tests, and on unknown ingest kind")
+    void ciEndpointsRejectNullArrayElementsAndUnknownIngestKind(McpSession session, Scenario scenario,
+            TransferHttp transfer) throws Exception {
         attrs.set(scenario.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)),
                 null, TestOwners.OWNER);
         milestones.add(scenario.projectId(), "ci-http-val-m1", null);
         String msId = milestones.list(scenario.projectId(), true).stream()
                 .filter(m -> "ci-http-val-m1".equals(m.name())).findFirst().orElseThrow().id();
-        String alice = scenario.actorWith("ci-val-setup", "read", "test_sync", "test_upload");
-        Map<String, Object> syncArgs = new LinkedHashMap<>();
-        syncArgs.put("project_id", scenario.projectId());
-        syncArgs.put("milestone_id", msId);
-        syncArgs.put("cases", List.of(Map.of("kind", "UNIT", "test_ref", "ci.val-case-1", "title", "CI validation case 1",
-                "purpose", "Verify CI validation flow", "framework", "junit")));
-        syncArgs.put("reason", Scenario.REASON);
-        syncArgs.put("operationKey", Calls.freshKey());
-        syncArgs.put("_hostAttestation", alice);
-        session.ok("ledger_test_sync", syncArgs, WriteOutputs.TestSynced.class);
+        String caseId = TestCaseCalls.create(session, scenario.projectId(), "UNIT", "CI validation case", "milestone_ids",
+                List.of(msId));
 
         CiTokenService.IssuedToken issued = ciTokens.issue(
                 new CiTokenService.IssueCommand(scenario.projectId(), msId, "val-runner", 14), TestOwners.OWNER);
@@ -215,22 +218,21 @@ class CiHttpApiTest {
         assertThat(nullResult.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(nullResult.body()).contains("VALIDATION_FAILED");
 
-        HttpResponse<String> nullCase = postRawJson("/api/ci/tests/sync", bearer,
-                "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId + "\",\"cases\":[null]}");
-        assertThat(nullCase.statusCode()).isEqualTo(400);
-        assertThat(nullCase.headers().firstValue("Cache-Control")).contains("no-store");
-        assertThat(nullCase.body()).contains("VALIDATION_FAILED");
+        HttpResponse<String> nullTest = postRawJson("/api/ci/tests/sync", bearer,
+                "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId + "\",\"suite\":\"backend\",\"tests\":[null]}");
+        assertThat(nullTest.statusCode()).isEqualTo(400);
+        assertThat(nullTest.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(nullTest.body()).contains("VALIDATION_FAILED");
 
-        HttpResponse<String> nullRename = postRawJson("/api/ci/tests/sync", bearer,
+        HttpResponse<String> nullPart = postRawJson("/api/ci/tests/results", bearer,
                 "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId
-                        + "\",\"cases\":[{\"kind\":\"UNIT\",\"test_ref\":\"ci.val-case-1\",\"title\":\"CI validation case 1\",\"purpose\":\"Verify CI validation flow\",\"framework\":\"junit\"}],\"renames\":[null]}");
-        assertThat(nullRename.statusCode()).isEqualTo(400);
-        assertThat(nullRename.headers().firstValue("Cache-Control")).contains("no-store");
-        assertThat(nullRename.body()).contains("VALIDATION_FAILED");
+                        + "\",\"results\":[{\"case_id\":\"" + caseId + "\",\"outcome\":\"PASS\",\"parts\":[null]}]}");
+        assertThat(nullPart.statusCode()).isEqualTo(400);
+        assertThat(nullPart.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(nullPart.body()).contains("VALIDATION_FAILED");
 
         // Unknown / typo ingest kinds -> HTTP 400 VALIDATION_FAILED (no silent fallback to results)
-        byte[] junitXml = ("<testsuite name=\"ci\"><testcase classname=\"ci\" name=\"val-case-1\"/></testsuite>")
-                .getBytes(StandardCharsets.UTF_8);
+        byte[] junitXml = junitXml(caseId);
         String sha256 = Sha256.ofBytes(junitXml).hex();
         for (String badKind : List.of("bogus_kind", "manfiest")) {
             HttpResponse<String> badIngest = postJson("/api/ci/tests/ingest", bearer, Map.of(
@@ -260,8 +262,8 @@ class CiHttpApiTest {
         assertThat(explicitResults.statusCode()).isEqualTo(200);
         JsonNode explicitJson = mapper.readTree(explicitResults.body());
         String explicitIngestId = explicitJson.get("ingest_id").asString();
-        assertThat(postChunk(explicitJson.get("upload_ticket").asString(), explicitIngestId, 0, sha256, junitXml)
-                .statusCode()).isEqualTo(200);
+        assertThat(transfer.post(explicitJson.get("upload_ticket").asString(),
+                Chunk.ofTestFile(explicitIngestId, 0, junitXml)).statusCode()).isEqualTo(200);
         assertThat(postJson("/api/ci/tests/results", bearer, Map.of(
                 "operation_key", "ci-http-op-8",
                 "project_id", projectId,
@@ -291,20 +293,11 @@ class CiHttpApiTest {
         milestones.add(scenario.projectId(), "ci-http-key-m1", null);
         String msId = milestones.list(scenario.projectId(), true).stream()
                 .filter(m -> "ci-http-key-m1".equals(m.name())).findFirst().orElseThrow().id();
-        String alice = scenario.actorWith("ci-key-setup", "read", "test_sync", "test_upload");
-        Map<String, Object> syncArgs = new LinkedHashMap<>();
-        syncArgs.put("project_id", scenario.projectId());
-        syncArgs.put("milestone_id", msId);
-        syncArgs.put("cases", List.of(Map.of("kind", "UNIT", "test_ref", "ci.key-case-1", "title", "CI key case 1",
-                "purpose", "Verify the CI operation key", "framework", "junit")));
-        syncArgs.put("reason", Scenario.REASON);
-        syncArgs.put("operationKey", Calls.freshKey());
-        syncArgs.put("_hostAttestation", alice);
-        session.ok("ledger_test_sync", syncArgs, WriteOutputs.TestSynced.class);
+        String caseId = TestCaseCalls.create(session, scenario.projectId(), "UNIT", "CI key case", "milestone_ids",
+                List.of(msId));
         String bearer = "Bearer " + ciTokens.issue(
                 new CiTokenService.IssueCommand(scenario.projectId(), msId, "key-runner", 14), TestOwners.OWNER).rawToken();
-        byte[] junitXml = "<testsuite name=\"ci\"><testcase classname=\"ci\" name=\"key-case-1\"/></testsuite>"
-                .getBytes(StandardCharsets.UTF_8);
+        byte[] junitXml = junitXml(caseId);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("project_id", scenario.projectId());
         body.put("milestone_id", msId);
@@ -326,29 +319,120 @@ class CiHttpApiTest {
                 .isEqualTo(mapper.readTree(first.body()).get("ingest_id").asString());
     }
 
-    private HttpResponse<String> postChunk(String ticket, String ingestId, long sequence, String sha256, byte[] chunk)
-            throws Exception {
-        String boundary = UUID.randomUUID().toString();
-        String form = field(boundary, "ingestId", ingestId)
-                + field(boundary, "sequence", Long.toString(sequence))
-                + field(boundary, "chunkSha256", sha256)
-                + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"results.xml\"\r\n"
-                + "Content-Type: application/octet-stream\r\n\r\n";
-        HttpRequest req = HttpRequest.newBuilder(url("/tests/ingest-chunk"))
-                .timeout(Duration.ofSeconds(10))
-                .header("X-Veridger-Upload", ticket)
-                .header("X-Veridger-Client-Version", ProductVersion.current().text())
-                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .POST(HttpRequest.BodyPublishers.concat(
-                        HttpRequest.BodyPublishers.ofString(form),
-                        HttpRequest.BodyPublishers.ofByteArray(chunk),
-                        HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n")))
-                .build();
-        return http.send(req, HttpResponse.BodyHandlers.ofString());
+    @Test
+    @DisplayName("an OIDC credential allowed to sync posts to /api/ci/tests/sync: every field of a test is stored as sent, "
+            + "the cases link to the union of milestone_id, milestone, milestone_ids and milestones, a disabled test counts "
+            + "its disabled links, and /api/ci/tests/ingest stages a manifest for the same kind of union")
+    void anOidcSyncStoresEveryFieldAndLinksEveryMilestone(McpSession session, Scenario scenario) throws Exception {
+        String project = scenario.projectId();
+        attrs.set(project, List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
+        Map<String, String> ids = new LinkedHashMap<>();
+        for (String name : List.of("ci-sync-a", "ci-sync-b", "ci-sync-c", "ci-sync-d")) {
+            milestones.add(project, name, null);
+            ids.put(name, milestones.list(project, true).stream().filter(m -> name.equals(m.name())).findFirst()
+                    .orElseThrow().id());
+        }
+        String bearer = "Bearer " + oidcSyncToken(project);
+        String caseId = TestCaseCalls.create(session, project, "SEC", "CI title");
+        String offId = TestCaseCalls.create(session, project, "UNIT", "CI off title");
+
+        Map<String, Object> full = TestCaseCalls.test("ci.sync.full()", "SEC", caseId);
+        full.put("framework", "ci-fw");
+        full.put("path", "src/CiSyncTest.java");
+        full.put("disabled", false);
+        Map<String, Object> off = TestCaseCalls.test("ci.sync.off()", "UNIT", offId);
+        off.put("disabled", true);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("operation_key", "ci-sync-" + UUID.randomUUID());
+        body.put("project_id", project);
+        body.put("milestone_id", ids.get("ci-sync-a"));
+        body.put("milestone", "ci-sync-b");
+        body.put("milestone_ids", List.of(ids.get("ci-sync-c")));
+        body.put("milestones", List.of("ci-sync-d"));
+        body.put("source_ref", "refs/heads/main");
+        body.put("suite", "backend");
+        body.put("tests", List.of(full, off, TestCaseCalls.test("ci.sync.listed()", "UNIT")));
+
+        HttpResponse<String> synced = postJson("/api/ci/tests/sync", bearer, body);
+
+        assertThat(synced.statusCode()).as(synced.body()).isEqualTo(200);
+        assertThat(synced.headers().firstValue("Cache-Control")).contains("no-store");
+        JsonNode answer = mapper.readTree(synced.body());
+        assertThat(answer.get("project_id").asString()).isEqualTo(project);
+        assertThat(answer.get("milestone_ids").valueStream().map(JsonNode::asString).toList())
+                .containsExactlyInAnyOrderElementsOf(ids.values());
+        assertThat(answer.get("suite").asString()).isEqualTo("backend");
+        assertThat(answer.get("tests").asInt()).isEqualTo(3);
+        assertThat(answer.get("linked_cases").asInt()).isEqualTo(2);
+        assertThat(answer.get("unnumbered").asInt()).isEqualTo(1);
+        assertThat(answer.get("unnumbered_tests").path(0).path("name").asString()).isEqualTo("ci.sync.listed()");
+        assertThat(answer.get("unnumbered_tests").path(0).path("kind").asString()).isEqualTo("UNIT");
+        assertThat(answer.get("unlinked_cases").asInt()).isZero();
+        assertThat(answer.get("cases_without_test").isEmpty()).isTrue();
+        assertThat(answer.get("milestone_linked").asInt()).as("two cases in each of four milestones").isEqualTo(8);
+        assertThat(answer.get("milestone_disabled").asInt()).as("the four links of the disabled test").isEqualTo(4);
+        assertThat(answer.get("author").asString()).startsWith("ci-oidc:");
+
+        TestOutputs.Case stored = TestCaseCalls.read(session, project, caseId);
+        assertThat(stored.title()).as("a sync leaves the case as its author wrote it").isEqualTo("CI title");
+        assertThat(stored.version()).isZero();
+        assertThat(stored.test()).isEqualTo(new TestOutputs.Test("ci.sync.full()", "backend", "ci-fw",
+                "src/CiSyncTest.java", false));
+        assertThat(stored.milestoneIds()).containsExactlyInAnyOrderElementsOf(ids.values());
+
+        // a manifest file is staged for the union of the milestone keys as well
+        Map<String, Object> manifest = new LinkedHashMap<>();
+        manifest.put("operation_key", "ci-manifest-" + UUID.randomUUID());
+        manifest.put("project_id", project);
+        manifest.put("kind", "manifest");
+        manifest.put("milestone_id", ids.get("ci-sync-a"));
+        manifest.put("milestone_ids", List.of(ids.get("ci-sync-c")));
+        manifest.put("milestones", List.of("ci-sync-d"));
+        manifest.put("size", 64);
+        manifest.put("sha256", "b".repeat(64));
+        HttpResponse<String> staged = postJson("/api/ci/tests/ingest", bearer, manifest);
+        assertThat(staged.statusCode()).as(staged.body()).isEqualTo(200);
+        JsonNode stagedJson = mapper.readTree(staged.body());
+        assertThat(stagedJson.get("ingest_id").asString()).isNotBlank();
+        assertThat(stagedJson.get("milestone_ids").valueStream().map(JsonNode::asString).toList())
+                .containsExactlyInAnyOrder(ids.get("ci-sync-a"), ids.get("ci-sync-c"), ids.get("ci-sync-d"));
     }
 
-    private static String field(String boundary, String name, String value) {
-        return "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n";
+    /** A credential of an OIDC trust policy of the project that allows test_sync (a protected exact claim rule). */
+    private String oidcSyncToken(String project) throws Exception {
+        trusts.create(new OidcTrustService.SavePolicyCommand(project, "ci sync", OIDC_ISSUER, OIDC_AUDIENCE,
+                "job:release-*", List.of(new OidcClaimRule("branch", OidcClaimMatch.EXACT, "main", 1)), true, false,
+                "branch", "sha", OidcTrustState.ACTIVE), TestOwners.OWNER);
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        KeyPair pair = generator.generateKeyPair();
+        OidcKeySource keys = (_, _, _) -> List.of(
+                new OidcKeySource.VerificationKey("rsa-1", "RS256", pair.getPublic()));
+        Instant now = clock.instant();
+        Map<String, Object> claims = new LinkedHashMap<>();
+        claims.put("iss", OIDC_ISSUER);
+        claims.put("aud", OIDC_AUDIENCE);
+        claims.put("sub", "job:release-1");
+        claims.put("branch", "main");
+        claims.put("sha", "deadbeef");
+        claims.put("iat", now.getEpochSecond());
+        claims.put("exp", now.plusSeconds(300).getEpochSecond());
+        claims.put("jti", "ci-http-" + UUID.randomUUID());
+        String header = b64Url(ledgerJson.write(Map.of("alg", "RS256", "kid", "rsa-1", "typ", "JWT")).text()
+                .getBytes(StandardCharsets.UTF_8));
+        String payload = b64Url(ledgerJson.write(claims).text().getBytes(StandardCharsets.UTF_8));
+        Signature signature = Signature.getInstance("SHA256withRSA");
+        signature.initSign(pair.getPrivate());
+        signature.update((header + "." + payload).getBytes(StandardCharsets.US_ASCII));
+        String jwt = header + "." + payload + "." + b64Url(signature.sign());
+        CiOidcExchangeService.ExchangeResult exchanged = exchanges.withVerifier(
+                new OidcJwtVerifier(keys, ledgerJson, clock)).exchange(project, jwt, null);
+        assertThat(exchanged.scopes()).contains("test_sync");
+        return exchanged.accessToken();
+    }
+
+    private static String b64Url(byte[] bytes) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     private HttpResponse<String> postJson(String path, String authorization, Map<String, Object> body)
@@ -365,5 +449,81 @@ class CiHttpApiTest {
                 .POST(HttpRequest.BodyPublishers.ofString(payload))
                 .build();
         return http.send(req, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    @DisplayName("a CI run sends the manifest v3 of its suite and then a results file v3: each case gets its test, and in a project "
+            + "that counts the results of CI (test_ci_gate) one goes from NOT_RUN to met and the one with a failing part to FAIL; "
+            + "without that attribute both stay NOT_RUN; a manifest with an unknown number is refused and links no test")
+    void aManifestAndAResultsFileMoveTheStandingOfACase(McpSession session, Scenario scenario, TransferHttp transfer)
+            throws Exception {
+        String project = scenario.projectId();
+        TestCaseCalls.enable(scenario);
+        String msId = TestCaseCalls.milestone(scenario, "ci-run-m1");
+        String passing = TestCaseCalls.create(session, project, "UNIT", "passing case");
+        String failing = TestCaseCalls.create(session, project, "UNIT", "failing case");
+        String bearer = "Bearer " + oidcSyncToken(project);
+        String header = "{\"format_version\":3,\"kind\":\"header\",\"tool\":\"ci\",\"suite\":\"backend\",\"variant\":\"linux\"}\n";
+
+        String manifestTests = "{\"format_version\":3,\"kind\":\"test\",\"name\":\"demo.A.passes()\",\"case_kind\":\"UNIT\",\"case_ids\":[\""
+                + passing + "\"]}\n{\"format_version\":3,\"kind\":\"test\",\"name\":\"demo.A.fails()\",\"case_kind\":\"UNIT\",\"case_ids\":[\"";
+        HttpResponse<String> unknown = sendAndApply(transfer, bearer, project, msId, "manifest", "MANIFEST_NDJSON",
+                "/api/ci/tests/sync", header + manifestTests + scenario.code() + "-TC-UNIT-9999\"]}\n");
+        assertThat(unknown.statusCode()).isEqualTo(400);
+        assertThat(mapper.readTree(unknown.body()).path("code").asString()).isEqualTo("VALIDATION_FAILED");
+        assertThat(TestCaseCalls.read(session, project, passing).test()).isNull();
+
+        HttpResponse<String> synced = sendAndApply(transfer, bearer, project, msId, "manifest", "MANIFEST_NDJSON",
+                "/api/ci/tests/sync", header + manifestTests + failing + "\"]}\n");
+        assertThat(synced.statusCode()).as(synced.body()).isEqualTo(200);
+        assertThat(mapper.readTree(synced.body()).path("linked_cases").asInt()).isEqualTo(2);
+        assertThat(Objects.requireNonNull(TestCaseCalls.read(session, project, passing).test()).name())
+                .isEqualTo("demo.A.passes()");
+        assertThat(gaps(session, project, msId)).containsOnly(Map.entry(passing, "NOT_RUN"), Map.entry(failing, "NOT_RUN"));
+
+        HttpResponse<String> published = sendAndApply(transfer, bearer, project, msId, "results", "TEST_NDJSON",
+                "/api/ci/tests/results", header + "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"" + passing
+                        + "\",\"outcome\":\"PASS\"}\n{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"" + failing
+                        + "\",\"outcome\":\"FAIL\",\"part_count\":2,\"parts\":[{\"name\":\"[1] a\",\"outcome\":\"PASS\"},"
+                        + "{\"name\":\"[2] b\",\"outcome\":\"FAIL\",\"message\":\"expected b\"}]}\n");
+        assertThat(published.statusCode()).as(published.body()).isEqualTo(200);
+        assertThat(gaps(session, project, msId)).as("results of CI do not count unless the project says so")
+                .containsOnly(Map.entry(passing, "NOT_RUN"), Map.entry(failing, "NOT_RUN"));
+        TestCaseCalls.attribute(scenario, "test_ci_gate", true);
+        assertThat(gaps(session, project, msId)).containsOnly(Map.entry(failing, "FAIL"));
+        assertThat(session.ok("ledger_tests", Map.of("project", project, "unmet_only", true, "id",
+                mapper.readTree(published.body()).path("run_id").asString()), TestOutputs.Tests.class).results())
+                .singleElement().satisfies(result -> assertThat(result.unmetParts()).containsExactly(
+                        new TestOutputs.Part("linux", "[2] b", "FAIL", false, null, "expected b")));
+    }
+
+    /** Stages the file, sends its bytes with the ticket and applies it at {@code path}; the answer to the last call. */
+    private HttpResponse<String> sendAndApply(TransferHttp transfer, String bearer, String project, String milestoneId,
+            String kind, String format, String path, String text) throws Exception {
+        byte[] file = text.getBytes(StandardCharsets.UTF_8);
+        HttpResponse<String> staged = postJson("/api/ci/tests/ingest", bearer, Map.of("operation_key", Calls.freshKey(),
+                "project_id", project, "milestone_id", milestoneId, "kind", kind, "format", format, "size", file.length,
+                "sha256", Sha256.ofBytes(file).hex()));
+        assertThat(staged.statusCode()).as(staged.body()).isEqualTo(200);
+        JsonNode answer = mapper.readTree(staged.body());
+        String ingestId = answer.get("ingest_id").asString();
+        assertThat(transfer.post(answer.get("upload_ticket").asString(), Chunk.ofTestFile(ingestId, 0, file)).statusCode())
+                .isEqualTo(200);
+        return postJson(path, bearer, Map.of("operation_key", Calls.freshKey(), "project_id", project, "milestone_id",
+                milestoneId, "ingest_id", ingestId));
+    }
+
+    /** The unmet cases of the milestone, each with where it stands. */
+    private static Map<String, String> gaps(McpSession session, String project, String milestoneId) {
+        Map<String, String> standings = new LinkedHashMap<>();
+        Objects.requireNonNull(session.ok("ledger_tests", Map.of("project", project, "view", "gaps", "milestone_id",
+                milestoneId), TestOutputs.Tests.class).gaps()).forEach(gap -> standings.put(gap.caseId(), gap.standing()));
+        return standings;
+    }
+
+    /** A JUnit XML file with the passing test of one case, whose number stands in the property that the server reads. */
+    private static byte[] junitXml(String caseId) {
+        return ("<testsuite name=\"ci\"><testcase classname=\"ci\" name=\"http\"><properties><property name=\"veridger.case_id\""
+                + " value=\"" + caseId + "\"/></properties></testcase></testsuite>").getBytes(StandardCharsets.UTF_8);
     }
 }

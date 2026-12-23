@@ -4,6 +4,7 @@ package org.veridger.database.repository;
 
 import java.sql.Types;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -30,7 +31,7 @@ public class DefaultProjectRepository {
     }
 
     /** Updates the singleton default project pointer ({@code null} clears it). */
-    public void setDefaultProjectId(String projectId) {
+    public void setDefaultProjectId(@Nullable String projectId) {
         jdbc.sql("UPDATE default_project SET project_id = :projectId WHERE id = 1")
                 .param("projectId", projectId, Types.VARCHAR)
                 .update();

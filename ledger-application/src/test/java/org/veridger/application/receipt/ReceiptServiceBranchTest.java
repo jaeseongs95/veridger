@@ -20,6 +20,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.receipt.ReceiptService.Finished;
 import org.veridger.application.receipt.ReceiptService.LoadedReceipt;
@@ -44,6 +46,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Exhaustive unit tests for {@link ReceiptService} covering reservation, case-sensitive filtering,
  * conflict detection, missing-response integrity checks, answered lookups, and batch completion.
  */
+@VeridgerKind("UNIT")
 class ReceiptServiceBranchTest {
 
     private static final Instant NOW = Instant.parse("2026-11-05T12:00:00Z");
@@ -72,6 +75,7 @@ class ReceiptServiceBranchTest {
         service = new ReceiptService(receipts, reservations, completion, json, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1287")
     @Test
     @DisplayName("reserve and find enforce exact author and key equality")
     void reserveAndFindBranches() {
@@ -133,6 +137,7 @@ class ReceiptServiceBranchTest {
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1288")
     @Test
     @DisplayName("reserveWithLoaded rejects every mismatched receipt field and missing stored response")
     void storedResponseConflictAndIntegrityBranches() {
@@ -160,6 +165,7 @@ class ReceiptServiceBranchTest {
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.INTEGRITY_VIOLATION));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1286")
     @Test
     @DisplayName("answered, finish, and finishAll cover absent, incomplete, mismatched, empty, and failure branches")
     void answeredAndFinishBranches() {

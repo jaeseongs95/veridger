@@ -18,10 +18,13 @@ import org.veridger.mcp.support.RawHttp.Reply;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.WriteOutputs.Whoami;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The request size limit (4 KB in this context).
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = "ledger.mcp.max-request-size=4KB")
 class PayloadLimitTest {
@@ -32,20 +35,49 @@ class PayloadLimitTest {
         return Calls.IssueSave.create(scenario.projectId(), "x".repeat(OVERSIZE), Scenario.AUTHOR);
     }
 
+    private static void assertTooLarge(McpSession session, Reply reply) {
+        assertThat(reply.status()).isEqualTo(413);
+        assertThat(session.mapper().readValue(reply.body(), ProblemBody.class))
+                .isEqualTo(new ProblemBody(413, "The request body is too large.", "PAYLOAD_TOO_LARGE"));
+    }
+
+    private static void assertNothingWrittenAndStillServing(McpSession session, Scenario scenario) {
+        assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
+        assertThat(session.ok("ledger_whoami", Calls.Whoami.as(Scenario.AUTHOR), Whoami.class).author())
+                .isEqualTo(Scenario.AUTHOR);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0941")
     @Test
     @DisplayName("MCW-022: a body above the configured limit is HTTP 413 PAYLOAD_TOO_LARGE, nothing is written, the server keeps serving")
     void anOversizeBodyIsRefused(RawHttp http, McpSession session, Scenario scenario) {
         Reply reply = http.callToolWithoutSession("ledger_issue_save", oversizeSave(scenario),
                 Header.bearer(McpTestSettings.TOKEN));
 
-        assertThat(reply.status()).isEqualTo(413);
-        assertThat(session.mapper().readValue(reply.body(), ProblemBody.class))
-                .isEqualTo(new ProblemBody(413, "The request body is too large.", "PAYLOAD_TOO_LARGE"));
-        assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
-        assertThat(session.ok("ledger_whoami", Calls.Whoami.as(Scenario.AUTHOR), Whoami.class).author())
-                .isEqualTo(Scenario.AUTHOR);
+        assertTooLarge(session, reply);
+        assertNothingWrittenAndStillServing(session, scenario);
     }
 
+    @Test
+    @DisplayName("MCW-022: a body above the limit on the CI API is HTTP 413 PAYLOAD_TOO_LARGE before the body is read, in "
+            + "plain and chunked form; a body within it reaches the endpoint, which refuses the unknown credential")
+    void anOversizeCiBodyIsRefusedBeforeItIsRead(RawHttp http, McpSession session) {
+        String oversize = "{\"operation_key\":\"ci-oversize\",\"reason\":\"" + "x".repeat(OVERSIZE) + "\"}";
+        Header bearer = Header.bearer("vdc_" + "u".repeat(43));
+
+        for (String path : java.util.List.of("/api/ci/tests/sync", "/api/ci/tests/results", "/api/ci/tests/ingest",
+                "/api/ci/oidc/exchange")) {
+            Reply plain = http.postText(path, oversize, bearer);
+            Reply chunked = http.postChunkedText(path, oversize, bearer);
+            assertThat(plain.status()).as("%s plain", path).isEqualTo(413);
+            assertThat(chunked.status()).as("%s chunked", path).isEqualTo(413);
+            assertTooLarge(session, plain);
+        }
+        assertThat(http.postText("/api/ci/tests/sync", "{\"operation_key\":\"ci-small\"}", bearer).status())
+                .isEqualTo(401);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0939")
     @Test
     @DisplayName("MCW-026: a chunked body above the limit (no Content-Length) is HTTP 413 PAYLOAD_TOO_LARGE, nothing is written, the server keeps serving")
     void anOversizeChunkedBodyIsRefused(RawHttp http, McpSession session, Scenario scenario) {
@@ -53,14 +85,11 @@ class PayloadLimitTest {
 
         Reply reply = http.postChunkedText("/mcp", body, Header.bearer(McpTestSettings.TOKEN));
 
-        assertThat(reply.status()).isEqualTo(413);
-        assertThat(session.mapper().readValue(reply.body(), ProblemBody.class))
-                .isEqualTo(new ProblemBody(413, "The request body is too large.", "PAYLOAD_TOO_LARGE"));
-        assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
-        assertThat(session.ok("ledger_whoami", Calls.Whoami.as(Scenario.AUTHOR), Whoami.class).author())
-                .isEqualTo(Scenario.AUTHOR);
+        assertTooLarge(session, reply);
+        assertNothingWrittenAndStillServing(session, scenario);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0940")
     @Test
     @DisplayName("MCW-026: a chunked body of exactly the limit is accepted and one byte more is refused")
     void theChunkedLimitIsInclusive(RawHttp http) {
@@ -75,6 +104,7 @@ class PayloadLimitTest {
         assertThat(http.postChunkedText("/mcp", overLimit, bearer).status()).isEqualTo(413);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0938")
     @Test
     @DisplayName("MCC-019: an oversize frame inside a session is a client error, writes nothing and the session keeps serving")
     void anOversizeFrameInASessionIsAnError(RawHttp http, McpSession session, Scenario scenario) {

@@ -34,12 +34,15 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestDatabaseSettings;
 import tools.jackson.databind.JsonNode;
@@ -53,6 +56,7 @@ import org.veridger.testing.Waits;
  * handoff, PKCE S256 token exchange, hook-free MCP writes/attachments/independent review, refresh rotation, and
  * immediate revocation across read and write tools.
  */
+@VeridgerKind("E2E")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class OAuthSystemTest {
 
@@ -62,36 +66,33 @@ class OAuthSystemTest {
     private static final Pattern CONSENT_ID = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
     private static final Pattern CONSENT_LINK = Pattern.compile("id=\"oauth-entry-continue\"[^>]*href=\"([^\"]+)\"");
 
-    @TempDir
-    static Path work;
-
+    private final Path work;
     private final JsonMapper mapper = JsonMapper.builder().build();
-    private TestDatabaseSettings database;
-    private OwnerDatabase owner;
-    private InstalledInstance instance;
-    private Path etc;
-    private Path runs;
-    private Path cliJar;
-    private String schema;
-    private int mcpPort;
-    private int adminPort;
-    private String adminToken;
-    private Process mcpServer;
-    private Process adminServer;
+    private final TestDatabaseSettings database = TestDatabaseSettings.fromSystemProperties();
+    private final OwnerDatabase owner = new OwnerDatabase(database);
+    private final InstalledInstance instance;
+    private final Path etc;
+    private final Path runs;
+    private final Path cliJar = Path.of(System.getProperty("ledger.cli.jar"));
+    private final String schema = TestDatabase.shared().reserveSchemaName();
+    private final int mcpPort = freePort();
+    private final int adminPort = freePort();
+    private final StepFact<String> adminToken = new StepFact<>("the preparation");
+    /** The server processes in the order of their start. */
+    private final List<Process> servers = new ArrayList<>();
 
-    @BeforeAll
-    void prepareAndStartProcesses() throws Exception {
+    /** The one instance of the class (its lifecycle is that of the class), over one directory. */
+    OAuthSystemTest(@TempDir Path work) throws IOException {
+        this.work = work;
         instance = InstalledInstance.on(work);
         etc = instance.etc();
         runs = Files.createDirectories(work.resolve("runs"));
-        database = TestDatabaseSettings.fromSystemProperties();
-        owner = new OwnerDatabase(database);
-        cliJar = Path.of(System.getProperty("ledger.cli.jar"));
+    }
+
+    @BeforeAll
+    void prepareAndStartProcesses() throws Exception {
         Path mcpJar = Path.of(System.getProperty("ledger.mcp.jar"));
         Path adminJar = Path.of(System.getProperty("ledger.admin.jar"));
-        schema = TestDatabase.shared().reserveSchemaName();
-        mcpPort = freePort();
-        adminPort = freePort();
 
         // 1. Render deployment, register JDBC driver, generate secrets, and run setup
         List<String> renderCmd = new ArrayList<>(List.of("render-deploy"));
@@ -108,13 +109,9 @@ class OAuthSystemTest {
         assertZero(cli(false, null, "token-generate", "ledger.mcp.token", "--copy-to=ledger.admin.agent-token"));
         JavaProcess.Result adminTokenGen = cli(false, null, "token-generate", "ledger.admin.token", "--print");
         assertZero(adminTokenGen);
-        adminToken = extractPrintedToken(adminTokenGen.out());
+        adminToken.set(extractPrintedToken(adminTokenGen.out()));
 
         String ownerPw = database.ownerPassword().orElseThrow();
-        JavaProcess.Result firstSetup = cli(true, ownerPw + "\n", "setup", "--owner-account=" + database.user(),
-                "--stdin", "--app-account=" + database.appUser());
-        assertThat(firstSetup.exit()).isEqualTo(3);
-        owner.execute("GRANT USAGE ON SCHEMA " + schema + " TO " + database.appUser());
         assertZero(cli(true, ownerPw + "\n", "setup", "--owner-account=" + database.user(), "--stdin",
                 "--app-account=" + database.appUser()));
         assertZero(cli(true, null, "project-add", "oauthproj", "OAP", "OAuth E2E Project"));
@@ -134,7 +131,8 @@ class OAuthSystemTest {
         mcpArgs.add("--ledger.mcp.oauth.authorization-url=" + adminAuthUrl);
         mcpArgs.add("--ledger.mcp.oauth.key-directory=" + InstalledInstance.slash(oauthKeyDir));
         Path mcpLog = work.resolve("mcp-oauth.log");
-        mcpServer = JavaProcess.start(runs, appEnvironment(), mcpLog, mcpArgs);
+        Process mcpServer = JavaProcess.start(runs, appEnvironment(), mcpLog, mcpArgs);
+        servers.add(mcpServer);
 
         // 3. Start packaged ledger-admin-web.jar pointing at mcpPublicUrl
         List<String> adminArgs = mappedUnitArgs(true, adminJar);
@@ -146,7 +144,8 @@ class OAuthSystemTest {
         adminArgs.add("--ledger.jdbc.pool-size=2");
         adminArgs.addAll(instance.attachmentArguments());
         Path adminLog = work.resolve("admin-oauth.log");
-        adminServer = JavaProcess.start(runs, appEnvironment(), adminLog, adminArgs);
+        Process adminServer = JavaProcess.start(runs, appEnvironment(), adminLog, adminArgs);
+        servers.add(adminServer);
 
         awaitHealthy(mcpServer, mcpPort, mcpLog);
         awaitHealthy(adminServer, adminPort, adminLog);
@@ -154,13 +153,11 @@ class OAuthSystemTest {
 
     @AfterAll
     void cleanUp() {
-        JavaProcess.stop(adminServer);
-        JavaProcess.stop(mcpServer);
-        if (owner != null && schema != null) {
-            owner.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
-        }
+        servers.reversed().forEach(JavaProcess::stop);
+        owner.dropSchemaIfExists(schema);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0010")
     @Test
     @DisplayName("OAUTH-SYS-01: packaged MCP server, Admin Web, and CLI complete full RFC 9728/8414/7591/7636/8707/7009 OAuth 2.1 lifecycle without a client hook")
     void fullMultiProcessOAuthLifecycle() throws Exception {
@@ -212,12 +209,12 @@ class OAuthSystemTest {
                 HttpResponse.BodyHandlers.ofString());
         assertThat(dcrResp.statusCode()).isEqualTo(201);
         String client1Id = mapper.readTree(dcrResp.body()).path("client_id").asString();
+        assertThat(owner.oauthClientIdByName(schema, "Cloud Agent 1")).as("the client that registered itself").isEqualTo(client1Id);
 
         JavaProcess.Result cliAdded = cli(true, null, "oauth-client-add", "Cloud Reviewer 2", callbackUri,
                 "--auth-method=client_secret_basic");
         assertZero(cliAdded);
-        String client2Id = owner.value("SELECT client_id FROM " + schema
-                + ".oauth_client WHERE client_name = 'Cloud Reviewer 2'");
+        String client2Id = owner.oauthClientIdByName(schema, "Cloud Reviewer 2");
         String client2Secret = extractSecret(cliAdded.out());
         JavaProcess.Result cliListed = cli(true, null, "oauth-client-list");
         assertZero(cliListed);
@@ -243,7 +240,7 @@ class OAuthSystemTest {
                 "oauth:sys-rev", List.of("oauthproj:verify"), false);
 
         // Verify zero plaintext codes exist in PostgreSQL
-        assertThat(owner.value("SELECT COUNT(*) FROM " + schema + ".oauth_auth_code WHERE code_hash = '" + code1 + "'"))
+        assertThat(owner.countOAuthAuthCodesByHash(schema, code1))
                 .isEqualTo("0");
 
         // 5. Exchange PKCE codes at /oauth/token (public client + confidential client Basic auth)
@@ -327,6 +324,7 @@ class OAuthSystemTest {
                     "kind", "document",
                     "deliverable_ref", "oauth-e2e-ref-1",
                     "summary", "Remote evidence archived",
+                    "mark_done", true,
                     "attachment_id", attachmentId,
                     "reason", "Deliverable attached over OAuth"));
 
@@ -442,7 +440,7 @@ class OAuthSystemTest {
                             .header("Accept", "text/html")
                             .POST(HttpRequest.BodyPublishers.ofString(formBody(Map.of(
                                     "username", "owner",
-                                    "token", adminToken,
+                                    "token", adminToken.get(),
                                     "_csrf", loginCsrf))))
                             .build(),
                     HttpResponse.BodyHandlers.ofString());
@@ -529,7 +527,7 @@ class OAuthSystemTest {
         return mapper.readTree(resp.body());
     }
 
-    private JsonNode postTokenForm(HttpClient http, String url, Map<String, String> fields, String authHeader)
+    private JsonNode postTokenForm(HttpClient http, String url, Map<String, String> fields, @Nullable String authHeader)
             throws Exception {
         HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(url))
                 .header("Content-Type", "application/x-www-form-urlencoded")
@@ -551,7 +549,7 @@ class OAuthSystemTest {
         return mapped;
     }
 
-    private JavaProcess.Result cli(boolean asApplication, String stdin, String... arguments) throws IOException {
+    private JavaProcess.Result cli(boolean asApplication, @Nullable String stdin, String... arguments) throws IOException {
         List<String> all = new ArrayList<>(List.of(arguments));
         all.add("--ledger.secrets.home=" + InstalledInstance.slash(etc));
         all.add("--ledger.jdbc.pool-size=2");
@@ -633,9 +631,6 @@ class OAuthSystemTest {
     private static String formPairsBody(List<String[]> pairs) {
         StringBuilder sb = new StringBuilder();
         for (String[] pair : pairs) {
-            if (pair[1] == null) {
-                continue;
-            }
             if (!sb.isEmpty()) {
                 sb.append('&');
             }
@@ -646,7 +641,7 @@ class OAuthSystemTest {
         return sb.toString();
     }
 
-    private static Map<String, String> parseQuery(String rawQuery) {
+    private static Map<String, String> parseQuery(@Nullable String rawQuery) {
         Map<String, String> out = new LinkedHashMap<>();
         if (rawQuery == null || rawQuery.isBlank()) {
             return out;

@@ -3,17 +3,21 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.apptest.Refusals.refusal;
 import org.veridger.testing.TestOwners;
 
-import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.history.Change;
@@ -34,15 +38,17 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryOp;
 
-/** SVC-LNK-01 .. SVC-LNK-11: links and unlinks across issues, specs, tasks, criteria and relations. */
+/** SVC-LNK-01 to SVC-LNK-11: links and unlinks across issues, specs, tasks, criteria and relations. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class LinkTest {
 
-    private LinkResult link(Scenario s, String kind, String a, String b, Boolean remove) {
+    private LinkResult link(Scenario s, String kind, String a, String b, @Nullable Boolean remove) {
         return s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), kind, a, b,
                 Scenario.REASON, remove));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8343")
     @Test
     @DisplayName("SVC-LNK-01: a relation is one link whatever the order of its two issues")
     void lnk01_relationOrder(Scenario s) {
@@ -55,9 +61,11 @@ class LinkTest {
         HistoryEntry row = s.historyRow(first.historyId());
         assertThat(row.op()).isEqualTo(HistoryOp.LINK);
         assertThat(row.beforeData()).isNull();
-        assertThat(s.changes(row.id()).entries()).containsExactly(Map.entry("kind", new Change(null, "same_family")));
+        assertThat(s.changes(Objects.requireNonNull(row.id())).entries())
+                .containsExactly(Map.entry("kind", new Change(null, "same_family")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8344")
     @Test
     @DisplayName("LDIR-04: a directed relation (caused_by, blocks) keeps the ends in the order of the caller, and the other order is another relation")
     void ldir04_directedRelationKeepsTheCallersOrder(Scenario s) {
@@ -65,18 +73,17 @@ class LinkTest {
         SaveResult i2 = s.newIssue("two");
         LinkResult first = link(s, "caused_by", i2.id(), i1.id(), null);
         assertThat(first.id()).isEqualTo(i2.id() + "|" + i1.id() + "|caused_by");
-        assertThat(s.count("SELECT COUNT(*) FROM issue_relation WHERE a = ? AND b = ? AND kind = 'caused_by'",
-                i2.id(), i1.id())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE a = ? AND b = ? AND kind = 'caused_by'").param(i2.id()).param(i1.id()).query(Long.class).single()).isEqualTo(1);
         LinkResult other = link(s, "caused_by", i1.id(), i2.id(), null);
         assertThat(other.id()).isEqualTo(i1.id() + "|" + i2.id() + "|caused_by");
-        assertThat(s.count("SELECT COUNT(*) FROM issue_relation WHERE kind = 'caused_by' AND a IN (?, ?)", i1.id(),
-                i2.id())).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE kind = 'caused_by' AND a IN (?, ?)").param(i1.id()).param(i2.id()).query(Long.class).single()).isEqualTo(2);
         Expect.fails(() -> link(s, "caused_by", i2.id(), i1.id(), null), TransitionCode.NOTHING_CHANGES);
         assertThat(s.historyRow(first.historyId()).entityId()).isEqualTo(first.id());
         LinkResult blocks = link(s, "blocks", i2.id(), i1.id(), null);
         assertThat(blocks.id()).isEqualTo(i2.id() + "|" + i1.id() + "|blocks");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8345")
     @Test
     @DisplayName("LDIR-05: an unlink finds a directed relation with the same rule that stored it, and keeps the removed row")
     void ldir05_unlinkOfADirectedRelation(Scenario s) {
@@ -84,18 +91,17 @@ class LinkTest {
         SaveResult i2 = s.newIssue("two");
         link(s, "caused_by", i2.id(), i1.id(), null);
         Expect.fails(() -> link(s, "caused_by", i1.id(), i2.id(), true), TransitionCode.NOTHING_CHANGES);
-        assertThat(s.count("SELECT COUNT(*) FROM issue_relation WHERE kind = 'caused_by' AND a IN (?, ?)", i1.id(),
-                i2.id())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE kind = 'caused_by' AND a IN (?, ?)").param(i1.id()).param(i2.id()).query(Long.class).single()).isEqualTo(1);
         LinkResult removed = link(s, "caused_by", i2.id(), i1.id(), true);
         assertThat(removed.removed()).isTrue();
         assertThat(removed.id()).isEqualTo(i2.id() + "|" + i1.id() + "|caused_by");
         HistoryEntry row = s.historyRow(removed.historyId());
         assertThat(row.op()).isEqualTo(HistoryOp.UNLINK);
         assertThat(row.beforeData()).isNotNull();
-        assertThat(s.count("SELECT COUNT(*) FROM issue_relation WHERE kind = 'caused_by' AND a IN (?, ?)", i1.id(),
-                i2.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE kind = 'caused_by' AND a IN (?, ?)").param(i1.id()).param(i2.id()).query(Long.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8346")
     @ParameterizedTest
     @ValueSource(strings = {"same_site", "same_family", "same_work_unit", "regression_of"})
     @DisplayName("LDIR-06: a relation kind without a direction (same_site, same_family, same_work_unit, regression_of) is one relation in either order and is stored in canonical order")
@@ -105,13 +111,12 @@ class LinkTest {
         LinkResult first = link(s, kind, i2.id(), i1.id(), null);
         assertThat(first.id()).isEqualTo(i1.id() + "|" + i2.id() + "|" + kind);
         Expect.fails(() -> link(s, kind, i1.id(), i2.id(), null), TransitionCode.NOTHING_CHANGES);
-        assertThat(s.count("SELECT COUNT(*) FROM issue_relation WHERE a = ? AND b = ? AND kind = ?", i1.id(), i2.id(),
-                kind)).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE a = ? AND b = ? AND kind = ?").param(i1.id()).param(i2.id()).param(kind).query(Long.class).single()).isEqualTo(1);
         assertThat(link(s, kind, i2.id(), i1.id(), true).removed()).isTrue();
-        assertThat(s.count("SELECT COUNT(*) FROM issue_relation WHERE kind = ? AND a IN (?, ?)", kind, i1.id(),
-                i2.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE kind = ? AND a IN (?, ?)").param(kind).param(i1.id()).param(i2.id()).query(Long.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8347")
     @Test
     @DisplayName("LDIR-07: a relation kind added later declares its direction, and a retired directed kind is still unlinked in the stored order")
     void ldir07_newDirectedKind(Scenario s) {
@@ -132,6 +137,7 @@ class LinkTest {
         assertThat(link(s, plain, i2.id(), i1.id(), null).id()).isEqualTo(i1.id() + "|" + i2.id() + "|" + plain);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8348")
     @Test
     @DisplayName("LDIR-09: the direction of a relation kind cannot change while relations of it are stored")
     void ldir09_directionInUse(Scenario s) {
@@ -151,12 +157,13 @@ class LinkTest {
                 TestOwners.OWNER);
         codes.set(new CodeCommand("RELATION_KIND", kind, "사용 중", "In use", null, null, 63, "INACTIVE"),
                 TestOwners.OWNER);
-        Expect.fails(() -> codes.set(new CodeCommand("RELATION_KIND", kind, "사용 중", "In use", null, null, 63, null,
-                "SIDEWAYS"), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> codes.set(new CodeCommand("ISSUE_CATEGORY", "DIR_" + s.code(), "방향", "Dir", null, null, 64,
-                null, "GIVEN"), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> codes.set(new CodeCommand("RELATION_KIND", kind, "사용 중", "In use", null, null, 63, null,
+                "SIDEWAYS"), TestOwners.OWNER), "direction", ValidationReason.UNKNOWN_VALUE, "SIDEWAYS");
+        Expect.refused(() -> codes.set(new CodeCommand("ISSUE_CATEGORY", "DIR_" + s.code(), "방향", "Dir", null, null, 64,
+                null, "GIVEN"), TestOwners.OWNER), "direction", ValidationReason.EXISTS_ONLY_FOR, "RELATION_KIND");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8349")
     @Test
     @DisplayName("SVC-LNK-02: issue_task, issue_spec and spec_task links and unlinks")
     void lnk02_workLinks(Scenario s) {
@@ -178,6 +185,7 @@ class LinkTest {
         return Stream.of("criterion_task", "criterion_issue", "criterion_spec");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8350")
     @ParameterizedTest
     @MethodSource("criterionKinds")
     @DisplayName("SVC-LNK-03: a criterion is linked to a task, an issue or a spec")
@@ -190,16 +198,19 @@ class LinkTest {
         assertThat(result.id()).isEqualTo(c.id() + "|" + target.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8351")
     @Test
     @DisplayName("SVC-LNK-04: an unknown kind lists the kinds that exist")
     void lnk04_unknownKind(Scenario s) {
         SaveResult i = s.newIssue("i");
         ValidationException e = (ValidationException) Expect.failure(() -> link(s, "related", i.id(), i.id(), null),
                 ValidationCode.VALIDATION_FAILED);
+        assertThat(e).satisfies(refusal("kind", ValidationReason.UNKNOWN_VALUE, "related"));
         assertThat(e.issues().getFirst().allowed()).startsWith("issue_task", "issue_spec", "spec_task", "criterion_task",
                 "criterion_issue", "criterion_spec");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8352")
     @Test
     @DisplayName("SVC-LNK-05: an inactive relation kind is refused for a new link")
     void lnk05_inactiveKind(Scenario s) {
@@ -210,6 +221,7 @@ class LinkTest {
         Expect.fails(() -> link(s, "old_kind", i1.id(), i2.id(), null), ValidationCode.CODE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8353")
     @Test
     @DisplayName("SVC-LNK-06: removing a link records an UNLINK and keeps the removed row")
     void lnk06_remove(Scenario s) {
@@ -221,7 +233,7 @@ class LinkTest {
         HistoryEntry row = s.historyRow(removed.historyId());
         assertThat(row.op()).isEqualTo(HistoryOp.UNLINK);
         assertThat(row.beforeData()).isNotNull();
-        assertThat(s.count("SELECT COUNT(*) FROM issue_task WHERE issue_id = ?", i.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_task WHERE issue_id = ?").param(i.id()).query(Long.class).single()).isZero();
         Expect.fails(() -> link(s, "issue_task", i.id(), t.id(), true), TransitionCode.NOTHING_CHANGES);
     }
 
@@ -247,6 +259,7 @@ class LinkTest {
                         s.issueId(9), Scenario.REASON, null)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8354")
     @ParameterizedTest
     @MethodSource("missing")
     @DisplayName("SVC-LNK-07: a link to an unknown issue, spec, task or criterion")
@@ -258,13 +271,15 @@ class LinkTest {
                 LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8355")
     @Test
     @DisplayName("SVC-LNK-08: a relation between an issue and itself")
     void lnk08_self(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.fails(() -> link(s, "blocks", i.id(), i.id(), null), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> link(s, "blocks", i.id(), i.id(), null), "b", ValidationReason.MUST_DIFFER_FROM, "a");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8356")
     @ParameterizedTest
     @ValueSource(strings = {"same_site", "caused_by", "blocks", "same_family", "same_work_unit", "regression_of"})
     @DisplayName("SVC-LNK-09: every seeded relation kind is accepted")
@@ -274,6 +289,7 @@ class LinkTest {
         assertThat(link(s, kind, i1.id(), i2.id(), null).id()).endsWith("|" + kind);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8357")
     @Test
     @DisplayName("SVC-LNK-10: a code added with code-set is usable at once, without a restart")
     void lnk10_newKind(Scenario s) {
@@ -284,6 +300,7 @@ class LinkTest {
         assertThat(link(s, "test_relation", i1.id(), i2.id(), null).id()).endsWith("|test_relation");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8358")
     @Test
     @DisplayName("SVC-LNK-11: ids that contain the separator do not collide")
     void lnk11_pipeInIds(Scenario s) {
@@ -295,6 +312,7 @@ class LinkTest {
         assertThat(link(s, "issue_task", i.id(), pipeTask, true).removed()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8359")
     @Test
     @DisplayName("SVC-LNK-11: two criterion links whose ids split differently are both stored")
     void lnk11_aliasingPairs(Scenario s) {
@@ -309,6 +327,6 @@ class LinkTest {
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", t2, s.taskFields("two")));
         link(s, "criterion_task", c1, t1, null);
         link(s, "criterion_task", c2, t2, null);
-        assertThat(s.count("SELECT COUNT(*) FROM criterion_link WHERE criterion_id IN (?, ?)", c1, c2)).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id IN (?, ?)").param(c1).param(c2).query(Long.class).single()).isEqualTo(2);
     }
 }

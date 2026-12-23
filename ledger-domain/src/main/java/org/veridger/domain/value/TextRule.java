@@ -4,18 +4,20 @@ package org.veridger.domain.value;
 
 import java.util.Locale;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
 /**
- * Length and normalisation rule of a text field. Lengths count characters (code points), not bytes. An optional
+ * Length and normalization rule of a text field. Lengths count characters (code points), not bytes. An optional
  * field that is blank becomes {@code null}; a required field that is blank is rejected. A column never holds
  * an empty string. Fields marked trimmed are stored stripped.
  *
- * <p>The characters follow the one policy of human-entered text, {@link VisibleText}: a value without a visible glyph (white space,
- * Hangul fillers, combining marks only) is blank, and a control, format (bidirectional), surrogate, unassigned or private-use
- * character is refused with {@link ValidationReason#CONTAINS_CONTROL_CHAR}. A field of one line also refuses line breaks and tabs;
- * a field of many lines keeps LF and TAB and stores CR LF and CR as LF.
+ * <p>The characters follow the one policy of human-entered text, {@link VisibleText#text}: the value is put in Unicode NFC, a
+ * control, format (bidirectional), surrogate, unassigned or private-use character is refused with
+ * {@link ValidationReason#CONTAINS_CONTROL_CHAR} before anything is stripped, and a value without a visible glyph (white space,
+ * Hangul fillers, combining marks only) is blank. A field of one line also refuses line breaks and tabs; a field of many lines
+ * keeps LF and TAB and stores CR LF and CR as LF.
  */
 public enum TextRule {
     TITLE(300, false, Lines.ONE),
@@ -53,7 +55,7 @@ public enum TextRule {
     PROJECT_NAME(200, true, Lines.ONE),
     CODE_NAME(200, true, Lines.ONE),
     CODE_DESCRIPTION(500, false, Lines.MANY),
-    /** 200: one attribute of a common code ({@code atrb01} .. {@code atrb10}), a value that describes the code itself. */
+    /** 200: one attribute of a common code ({@code atrb01}–{@code atrb10}), a value that describes the code itself. */
     CODE_ATTRIBUTE(200, true, Lines.ONE),
     /** 200: the names of a project attribute definition and its default value. */
     ATTRIBUTE_NAME(200, true, Lines.ONE),
@@ -100,12 +102,12 @@ public enum TextRule {
     }
 
     /** The value, or a validation failure when it is blank or too long. */
-    public String required(String raw) {
+    public String required(@Nullable String raw) {
         return required(path(), raw);
     }
 
     /** As {@link #required(String)} reporting {@code fieldPath} on validation failure. */
-    public String required(String fieldPath, String raw) {
+    public String required(String fieldPath, @Nullable String raw) {
         String value = optional(fieldPath, raw);
         if (value == null) {
             throw ValidationException.invalid(fieldPath, ValidationReason.REQUIRED);
@@ -118,7 +120,7 @@ public enum TextRule {
      * summary, acceptance criteria, criterion text): {@code null} fails with REQUIRED; blank becomes {@code ""},
      * which the row stores as NULL via {@link #emptyToNull}.
      */
-    public String givenOrEmpty(String raw) {
+    public String givenOrEmpty(@Nullable String raw) {
         if (raw == null) {
             throw ValidationException.invalid(path(), ValidationReason.REQUIRED);
         }
@@ -127,53 +129,45 @@ public enum TextRule {
     }
 
     /** Stores NULL for an empty string (portability across DBMSes that distinguish '' vs NULL). */
-    public static String emptyToNull(String text) {
+    public static @Nullable String emptyToNull(@Nullable String text) {
         return text == null || text.isEmpty() ? null : text;
     }
 
     /**
      * Whether a stored value is exactly what {@link #required} would store for it: not blank, stripped when the rule trims, and at
-     * most {@link #max()} characters. A value that fails this cannot be found again by a lookup that normalises its input with
+     * most {@link #max()} characters. A value that fails this cannot be found again by a lookup that normalizes its input with
      * this rule.
      */
-    public boolean isNormalized(String value) {
+    public boolean isNormalized(@Nullable String value) {
         return value != null && Objects.equals(normalized(value), value) && VisibleText.firstDisallowed(value, multiLine()) < 0
                 && value.codePointCount(0, value.length()) <= max;
     }
 
     /** The value, or {@code null} when it is absent or blank; too long fails validation. */
-    public String optional(String raw) {
+    public @Nullable String optional(@Nullable String raw) {
         return optional(path(), raw);
     }
 
     /** As {@link #optional(String)} reporting {@code fieldPath} when too long. */
-    public String optional(String fieldPath, String raw) {
-        String value = normalized(raw);
-        if (value == null) {
-            return null;
-        }
-        int bad = VisibleText.firstDisallowed(value, multiLine());
-        if (bad >= 0) {
-            throw ValidationException.invalid(fieldPath, ValidationReason.CONTAINS_CONTROL_CHAR, VisibleText.codePointName(bad));
-        }
-        if (value.codePointCount(0, value.length()) > max) {
-            throw ValidationException.invalid(fieldPath, ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(max));
-        }
-        return value;
+    public @Nullable String optional(String fieldPath, @Nullable String raw) {
+        return VisibleText.text(fieldPath, raw, multiLine(), trimmed, max);
     }
 
     /**
      * The value as {@link #optional} stores it, without the checks of its characters and length: {@code null} when it is absent or
-     * has no visible glyph ({@link VisibleText#hasVisibleGlyph}), else with CR LF and CR as LF in a field of many lines, and
-     * stripped of invisible edge characters ({@link VisibleText#stripEdges}: white space such as U+3000, Hangul fillers) when the
-     * field is trimmed.
+     * has no visible glyph ({@link VisibleText#hasVisibleGlyph}), else in Unicode NFC with CR LF and CR as LF in a field of many
+     * lines, and stripped of invisible edge characters ({@link VisibleText#stripEdges}: white space such as U+3000, Hangul
+     * fillers) when the field is trimmed.
      * For a caller that only looks a stored value up by it; a value that is too long matches no stored value.
      */
-    public String normalized(String raw) {
-        if (!VisibleText.hasVisibleGlyph(raw)) {
+    public @Nullable String normalized(@Nullable String raw) {
+        if (raw == null) {
             return null;
         }
-        String value = multiLine() ? raw.replace("\r\n", "\n").replace('\r', '\n') : raw;
+        String value = VisibleText.normalize(raw, multiLine());
+        if (!VisibleText.hasVisibleGlyph(value)) {
+            return null;
+        }
         return trimmed ? VisibleText.stripEdges(value) : value;
     }
 

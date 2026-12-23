@@ -14,8 +14,11 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.PasskeyService.IssuedCode;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
@@ -31,13 +34,14 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- *, PSK-RACE-01 and PSK-RACE-02: two owner operations on the passkeys that run at the same time (two revocations, two codes, two
+ * PSK-RACE-01 and PSK-RACE-02: two owner operations on the passkeys that run at the same time (two revocations, two codes, two
  * registrations). The two meet deterministically, with
  * the lock of the database and not the clock: a second connection holds the row of the counter {@code OWNER_AUDIT}, which
  * every one of these operations needs (for its audit row), the two operations are started and waited for in
  * {@code pg_stat_activity}, and the second connection commits. An operation that checked first and locked later has then
  * done its check on the state that the other one has not yet committed.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class PasskeyRaceTest {
 
@@ -67,17 +71,17 @@ class PasskeyRaceTest {
     }
 
     /** Runs the two calls while a second connection holds the audit counter, and returns what each of them ended with. */
-    private static List<Throwable> runTogether(Scenario s, Runnable first, Runnable second) throws Exception {
+    private static List<@Nullable Throwable> runTogether(Scenario s, Runnable first, Runnable second) throws Exception {
         HeldTransaction<Integer> holder = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
                 .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'OWNER_AUDIT'").update());
         holder.awaitHeld();
-        Future<?> one = Parallel.start(() -> {
+        Future<Boolean> one = Parallel.start(() -> {
             first.run();
-            return null;
+            return Boolean.TRUE;
         });
-        Future<?> two = Parallel.start(() -> {
+        Future<Boolean> two = Parallel.start(() -> {
             second.run();
-            return null;
+            return Boolean.TRUE;
         });
         await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(10)).until(() -> s.ctx().jdbc()
                 .sql("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() "
@@ -87,7 +91,7 @@ class PasskeyRaceTest {
     }
 
     /** The failure of a finished call, or null. */
-    private static Throwable failure(Future<?> call) throws Exception {
+    private static @Nullable Throwable failure(Future<?> call) throws Exception {
         try {
             call.get(60, TimeUnit.SECONDS);
             return null;
@@ -96,13 +100,14 @@ class PasskeyRaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8471")
     @Test
     @DisplayName("two passkeys revoked at the same time leave one live; the other revocation is PASSKEY_LAST_KEY")
     void theLastPasskeyIsKeptWhenTwoAreRevokedTogether(Scenario s) throws Exception {
         PasskeyService service = s.bean(PasskeyService.class);
         List<String> keys = livePasskeys(s, 2);
 
-        List<Throwable> ended = runTogether(s, () -> service.revoke(keys.getFirst(), null, WEB),
+        List<@Nullable Throwable> ended = runTogether(s, () -> service.revoke(keys.getFirst(), null, WEB),
                 () -> service.revoke(keys.get(1), null, WEB));
 
         assertThat(service.live()).as("the last live passkey is never closed").hasSize(1);
@@ -111,13 +116,14 @@ class PasskeyRaceTest {
                 AdminException.class, e -> assertThat(e.code()).isEqualTo(AdminCode.PASSKEY_LAST_KEY));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8472")
     @Test
     @DisplayName("one passkey revoked twice at the same time is revoked once; the other call is NOT_FOUND, not a duplicate key")
     void theSamePasskeyRevokedTwiceIsRevokedOnce(Scenario s) throws Exception {
         PasskeyService service = s.bean(PasskeyService.class);
         List<String> keys = livePasskeys(s, 3);
 
-        List<Throwable> ended = runTogether(s, () -> service.revoke(keys.getFirst(), null, WEB),
+        List<@Nullable Throwable> ended = runTogether(s, () -> service.revoke(keys.getFirst(), null, WEB),
                 () -> service.revoke(keys.getFirst(), null, WEB));
 
         assertThat(service.live()).hasSize(2);
@@ -126,6 +132,7 @@ class PasskeyRaceTest {
                 LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8473")
     @Test
     @DisplayName("two codes asked for at the same time leave one code that can be spent: the later one ends the earlier")
     void aNewCodeEndsTheEarlierOneWhenTwoAreAskedForTogether(Scenario s) throws Exception {
@@ -146,6 +153,7 @@ class PasskeyRaceTest {
         assertThat(spendable).as("one code is open at a time").isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8474")
     @Test
     @DisplayName("PSK-RACE-01 / PSK-RACE-02: two passkeys registered at the same time leave one live: the other registration is PASSKEY_ALREADY_REGISTERED and leaves no row of its own")
     void onlyOnePasskeyIsLiveWhenTwoAreRegisteredTogether(Scenario s) throws Exception {
@@ -156,7 +164,7 @@ class PasskeyRaceTest {
         int audits = s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'PASSKEY_REGISTERED'")
                 .query(Integer.class).single();
 
-        List<Throwable> ended = runTogether(s, () -> service.save(a, WEB), () -> service.save(b, WEB));
+        List<@Nullable Throwable> ended = runTogether(s, () -> service.save(a, WEB), () -> service.save(b, WEB));
 
         assertThat(service.live()).as("one passkey is live, never two").hasSize(1);
         assertThat(ended).filteredOn(Objects::isNull).hasSize(1);

@@ -4,7 +4,6 @@ package org.veridger.admin;
 
 import java.nio.file.Path;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -13,6 +12,7 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.session.SessionSignIn;
@@ -34,10 +36,11 @@ import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.Sha256;
 
 /**
- *, ASB-KDF-01, ASB-KDF-02: the binding of a persistent session family to the configured sign-in and the digest of
+ * ASB-KDF-01 and ASB-KDF-02: the binding of a persistent session family to the configured sign-in and the digest of
  * its credential, without a database: what each setting gives, that the digest is one-way, slow to derive and salted per
  * installation, that it changes exactly when the credential does, and that it is derived once.
  */
+@VeridgerKind("UNIT")
 class SessionSignInTest {
 
     private static final String TOKEN = "a-token-of-sixteen-chars";
@@ -71,6 +74,7 @@ class SessionSignInTest {
                 Path.of("update"), Duration.ofSeconds(10), "0.0.0", null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0087")
     @Test
     @DisplayName("a passkey sign-in has no digest; a token sign-in has a digest that holds neither the token nor its plain SHA-256 and changes with the token; an OpenID Connect sign-in has a digest that ignores the case and the surrounding blanks of the address and changes with the address or the issuer; a missing credential gives no digest; a family of another sign-in gets no digest")
     void bindingFollowsTheConfiguredCredential() {
@@ -106,10 +110,12 @@ class SessionSignInTest {
         assertThat(SessionSignIn.bindingOf(SignInMethod.OIDC, TOKEN, null, EMAIL, SALT).credential()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0086")
     @Test
     @DisplayName("ASB-KDF-01: the token digest names its algorithm and is PBKDF2-HMAC-SHA-256 of the admin token with at least 600000 iterations over the label and the salt of the installation, which it carries; another salt (another installation) gives another digest, no salt gives none")
     void tokenDigestIsASlowDerivationSaltedPerInstallation() throws Exception {
-        String digest = SessionSignIn.bindingOf(SignInMethod.TOKEN, TOKEN, null, null, SALT).credential();
+        String digest = Objects.requireNonNull(
+                SessionSignIn.bindingOf(SignInMethod.TOKEN, TOKEN, null, null, SALT).credential());
         Matcher parts = Pattern.compile("pbkdf2-sha256\\$(\\d+)\\$([0-9a-f]{32})\\$([0-9a-f]{64})").matcher(digest);
         assertThat(parts.matches()).as("the form of %s", digest).isTrue();
         int iterations = Integer.parseInt(parts.group(1));
@@ -125,8 +131,8 @@ class SessionSignInTest {
                 .generateSecret(new PBEKeySpec(TOKEN.toCharArray(), kdfSalt, iterations, 256)).getEncoded();
         assertThat(parts.group(3)).isEqualTo(HexFormat.of().formatHex(expected));
 
-        String otherInstallation = SessionSignIn.bindingOf(SignInMethod.TOKEN, TOKEN, null, null, "ab".repeat(16))
-                .credential();
+        String otherInstallation = Objects.requireNonNull(
+                SessionSignIn.bindingOf(SignInMethod.TOKEN, TOKEN, null, null, "ab".repeat(16)).credential());
         assertThat(otherInstallation).startsWith("pbkdf2-sha256$" + iterations + "$" + "ab".repeat(16) + "$");
         assertThat(otherInstallation.substring(otherInstallation.lastIndexOf('$')))
                 .isNotEqualTo(digest.substring(digest.lastIndexOf('$')));
@@ -134,6 +140,7 @@ class SessionSignInTest {
         assertThat(SessionSignIn.bindingOf(SignInMethod.TOKEN, TOKEN, null, null, " ").credential()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0088")
     @Test
     @DisplayName("ASB-KDF-02: the salt of the installation is asked for once, by the first use of a token sign-in, and the digest is kept; a passkey or OpenID Connect sign-in and a token sign-in without a token never ask for it")
     void theSaltIsAskedForOnceAndOnlyByATokenSignIn() {
@@ -156,18 +163,6 @@ class SessionSignInTest {
         }
         assertThat(new SessionSignIn(properties(SignInMethod.TOKEN, null, null, null), sessions(NO_SALT)).configured())
                 .isEqualTo(new SignInBinding(AdminSignInMethod.TOKEN, null));
-    }
-
-    @Test
-    @DisplayName("the sign-in refuses to be made without its settings or without the provider of the session service")
-    void theSignInRefusesAMissingCollaborator() {
-        ObjectProvider<AdminSessionService> sessions = sessions(NO_SALT);
-        LedgerAdminProperties properties = properties(SignInMethod.TOKEN, null, null);
-
-        assertThatThrownBy(() -> new SessionSignIn(null, sessions))
-                .isInstanceOf(NullPointerException.class).hasMessage("properties");
-        assertThatThrownBy(() -> new SessionSignIn(properties, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("sessions");
     }
 
     @Test

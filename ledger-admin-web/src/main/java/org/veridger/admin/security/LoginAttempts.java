@@ -30,7 +30,7 @@ import org.springframework.stereotype.Component;
  * is all the limit has to do: it makes guessing slower and costs the owner nothing but the same delay. (A token that the
  * owner chose by hand may be weaker, which is why the installer makes the admin token with {@code token-generate}.)
  *
- * <p>Why a delay of each check and no queue: a check beyond the budget waits by itself and is made after its delay. Serialising
+ * <p>Why a delay of each check and no queue: a check beyond the budget waits by itself and is made after its delay. Serializing
  * the checks beyond the budget would let a caller that keeps the queue full keep the owner's check waiting behind it for as long
  * as it sends, which is the denial of service that a lock was; so the limit stays a plain delay and the owner's check is never
  * behind another one.

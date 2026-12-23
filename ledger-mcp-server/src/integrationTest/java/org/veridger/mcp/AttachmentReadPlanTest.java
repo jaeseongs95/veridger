@@ -6,18 +6,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
+import org.veridger.mcp.support.AttachmentCalls;
 import org.veridger.mcp.support.AttachmentCalls.Read;
 import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;
@@ -31,20 +31,14 @@ import org.veridger.mcp.tool.AttachmentOutputs;
  * a page stays where the pages are read, {@code artifact_download_chunk} ({@code AttachmentDownloadChunkTest} ATA-055 holds the
  * bounds one by one).
  */
+@VeridgerKind("INT")
 @McpServerTest
 class AttachmentReadPlanTest {
 
     private static final String EVIDENCE = "Integration test evidence";
     private static final int PAGE_LIMIT = 262_144;
 
-    private static String sha256(String text) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0749")
     @Test
     @DisplayName("artifact_read of a sealed attachment emits a plan for the local client (attachment, file name, media type, size, sha256, download ticket, expiry) and no content, no path and no storage key")
     void r2Blocking2_theReadIsAPlanWithoutContent(McpSession session, Scenario scenario) {
@@ -60,7 +54,7 @@ class AttachmentReadPlanTest {
         assertThat(plan.fileName()).isEqualTo("evidence.txt");
         assertThat(plan.mediaType()).isEqualTo("text/plain");
         assertThat(plan.size()).isEqualTo(EVIDENCE.length());
-        assertThat(plan.sha256()).isEqualTo(sha256(EVIDENCE));
+        assertThat(plan.sha256()).isEqualTo(AttachmentCalls.sha256(EVIDENCE.getBytes(StandardCharsets.UTF_8)));
         assertThat(plan.downloadTicket()).isNotBlank();
         assertThat(plan.expiresAt()).isAfter(Instant.now().minusSeconds(60));
 
@@ -74,6 +68,7 @@ class AttachmentReadPlanTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0748")
     @Test
     @DisplayName("the fields of the old paging and of an inline read (maxBytes, offsetBytes, fields) are refused by artifact_read at that field, and nothing of the file is in the refusal")
     void r2Blocking2_theOldPagingFieldsAreRefused(McpSession session, Scenario scenario) {
@@ -94,6 +89,7 @@ class AttachmentReadPlanTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0747")
     @Test
     @DisplayName("the size guard stays on the page reads: with the ticket of the plan, artifact_download_chunk gives a page of at most 262144 bytes and refuses 262145 at maxBytes")
     void r2Blocking2_theGuardIsOnThePageRead(McpSession session, Scenario scenario) {

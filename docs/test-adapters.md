@@ -2,79 +2,235 @@
 
 [한국어](test-adapters.ko.md) · [Guide index](guide.md)
 
-Veridger provides file-only test client adapters and lightweight test-case SDKs for Java (JUnit 5, Maven, Gradle), JavaScript/TypeScript (Jest, Vitest, `node:test`), and Python (pytest, `unittest`), plus a zero-compile static source scanner (`ledger-cli tests-scan`).
-Every adapter and SDK writes only Veridger test manifest v2 NDJSON files (`kind: "case"` for a manifest and `kind: "result"` for an execution run) to local disk without making any network call.
-All adapter sources are licensed under `AGPL-3.0-or-later`.
+The test client adapters connect the automated tests of a project with its test cases in Veridger. A test case and its number, such as `SHOP-TC-UNIT-0001`, live on the server. The source of a test states only the kind of the test and the numbers of the test cases it checks.
 
-To sync a manifest or upload results to a Veridger server, pass the generated files to `ledger-cli tests-sync` and `ledger-cli tests-upload` as described in [Test result files](administration.md#test-result-files).
+There are adapters for Java (JUnit 5, Maven, Gradle), JavaScript/TypeScript (Jest, Vitest, `node:test`), and Python (pytest, `unittest`), and a scanner that reads the sources of all three without compiling or running them (`ledger-cli tests-scan`). Each of them writes files to the local disk and makes no network call. All adapter sources are licensed under `AGPL-3.0-or-later`.
 
-## Format and hygiene rules
+## From a test to a result
 
-Every adapter and `ledger-cli tests-scan` emit the same Veridger test manifest v2 NDJSON schema:
+### 1. Get a number for each test case
 
-- Every line is one compact UTF-8 JSON object with `"format_version":2` and `"kind"` (`header`, `case`, or `result`).
-- No adapter emits a `project`, `project_id`, `projectId`, or `projectID` field; the target project is selected when calling `ledger_test_sync` or `ledger_test_results`.
-- `case` lines require `case_kind` (an active uppercase `TEST_CASE_KIND` code, see [Test case kind](#test-case-kind)), `test_ref`, `title` (1..300 chars), and `purpose` (1..2000 chars), with optional `preconditions`, `steps`, `expected_result`, `priority` (`P1`/`P2`/`P3`), `framework`, `path`, `tags`, and `disabled`. On re-sync, omitting optional fields preserves existing stored values (use `ledger_test_case_save` with `""` or `[]` to clear them).
-- `test_ref` values are trimmed, normalized to Unicode NFC, bounded to 512 UTF-8 bytes, and refused if they contain control/format characters or a ledger record ID. `result` lines identify each case by `test_ref` (or `case_id` for manual/direct cases).
-- Free-text fields (`path`, `message`, `tool`, `tool_version`) mask any ledger record ID as `[id]`. Only the first non-blank line of a failure or skip message is kept (at most 2,000 code points); stack traces and test standard output are never written.
-- Tests turned off in source (`@Disabled`, `@Ignore`, `skip`, `xit`, `xtest`, `todo`, `@pytest.mark.skip`, `@pytest.mark.skipif(True, ...)`) carry `"disabled":true` on their `case` line. Runtime aborts and dynamic skips stay active in the manifest and record `"outcome":"SKIP"` in results.
-- A `test_ref` names a test, not one run of it: the parametrized, repeated, and dynamic invocations of a test fold into one case and one `result` line, whose title is the display name. A failing invocation makes the result `FAIL` or `ERROR`; it never becomes a flaky `PASS`. A test whose source is a class or a file is named by the class or by the file path.
-- Tests that fail and pass on a later attempt fold into one `result` line with `"outcome":"PASS"`, `"flaky":true`, and `"attempts"` between `2` and `100`.
-- All output files are written atomically via a temporary sibling file, refusing UNC paths, Windows device names, and symbolic links or junctions.
+Create the test cases on the server; each answer holds the number. Use `ledger_test_case_save` for one test case, or `ledger_batch` with `op=test_case_save` for up to 200 at once. The title, the purpose, the steps and every other field are kept there and are never written in the source.
 
-## Test case kind
+A number holds the kind of its test case for good, so create the test case with the kind of the class that will check it: `UNIT` for a unit test class, `INT` for an integration test class.
 
-Every producer gives a case the kind its test declares (`@VeridgerCase(kind)`, `veridgerCase({ kind })`, `@veridger_case(kind=)`, also inherited from an enclosing class). A case without a declared kind takes the kind that `veridger-test-kinds.txt` at the project root gives the source path of the case. The file is required: a producer that writes a manifest or results refuses to run when the file is missing, is not a regular file, is larger than 64 KiB, is not UTF-8, or has a line it cannot read.
+To see which tests have no number yet, with their kinds and paths:
 
-The file holds one `<glob> = <KIND>` rule per line; blank lines and lines starting with `#` are ignored:
-
-```text
-**/src/integrationTest/** = INT
-**/src/processTest/** = CLI
-**/src/test/** = UNIT
+```sh
+java -jar ledger-cli.jar tests-scan src/test --root=. --unnumbered
 ```
 
-- A glob matches the path relative to the project root, with `/` between folders: `**` matches any number of folders, `*` any characters inside one folder, and `?` one character. Matching is case-sensitive.
-- The first rule that matches wins. A path that no rule matches is `UNIT`.
-- A kind is an uppercase code (`A`-`Z`, then up to 31 of `A`-`Z`, `0`-`9`, `_`) and must be an active `TEST_CASE_KIND` code on the server.
-- The project root is `veridger.project.root` (JUnit 5, Gradle, Maven), the reporter `projectRoot` or `VERIDGER_PROJECT_ROOT` (JS), `--veridger-project-root` (pytest), or `--root` (`tests-scan`).
+### 2. State the kind and the numbers in the source
 
-## JUnit 5 adapter
+The kind stands once, on the class or at the top of the file. The numbers stand on the test.
 
-The JUnit 5 adapter lives in the `ledger-test-adapter` module (`ledger-test-adapter.jar`, built for Java 25, with zero runtime dependencies).
-It registers `org.veridger.adapter.junit5.VeridgerTestExecutionListener` through `META-INF/services/org.junit.platform.launcher.TestExecutionListener` and stays dormant unless an output path is set.
+| | Kind (required) | Numbers |
+|---|---|---|
+| Java | `@VeridgerKind("UNIT")` on the top-level test class | `@VeridgerCase("SHOP-TC-UNIT-0001")` on the test method |
+| JavaScript/TypeScript | `veridgerKind('UNIT');` once at the top of the file | `test('adds', veridgerCase('SHOP-TC-UNIT-0001', () => { }))` |
+| Python | `@veridger_kind("UNIT")` on the class, or `pytestmark = veridger_kind("UNIT")` in the module | `@veridger_case("SHOP-TC-UNIT-0001")` on the test function |
 
-### Configuration properties and environment variables
+The rules for all languages are in [Kinds and numbers](#kinds-and-numbers), and the ones of each language in [Java](#java), [JavaScript and TypeScript](#javascript-and-typescript), and [Python](#python).
+
+### 3. Run the tests with the adapter
+
+The run writes two files: the manifest, which lists the tests, and the results of the test cases. For a Gradle project:
+
+```sh
+./gradlew --init-script adapters/gradle/veridger-init.gradle test \
+  -Pveridger.adapter.jar=path/to/ledger-test-adapter.jar \
+  -Pveridger.manifest.out=build/veridger/manifest.ndjson \
+  -Pveridger.results.out=build/veridger/results.ndjson
+```
+
+Check both files as the server will before you send them:
+
+```sh
+java -jar ledger-cli.jar tests-sync plan build/veridger/manifest.ndjson
+java -jar ledger-cli.jar tests-upload plan build/veridger/results.ndjson
+```
+
+### 4. Sync the manifest
+
+The sync tells the server which test checks which test case. Send the manifest with `ledger_test_sync` and `ledger-cli tests-sync`, as described in [Syncing a large catalog](administration.md#syncing-a-large-catalog). A sync replaces the list of the tests of one suite and leaves the other suites of the project alone. It creates no test case and changes none.
+
+### 5. Upload the results
+
+Send the results with `ledger_test_results` and `ledger-cli tests-upload`, as described in [Sending a large run](administration.md#sending-a-large-run). A CI job can do steps 4 and 5 with `tests-scan --ci` and `tests-upload --ci`.
+
+Only a test with a number has a result. The adapters say how many tests had none.
+
+## Kinds and numbers
+
+These rules are the same in every language. The adapters and `tests-scan` name every problem of a run at once and then write no file.
+
+Kinds:
+
+- Every test class (in JavaScript every file) needs a kind, also when none of its tests has a number. Only a run that writes results and no manifest does without it.
+- A kind is the code of a `TEST_CASE_KIND` that is active on the server: `A`-`Z`, then up to 31 of `A`-`Z`, `0`-`9`, and `_`. The adapters check the form, the server checks that the code is in use.
+- A class has one kind. A method, a nested class, or a `describe` block cannot change it. Put tests of two kinds in two classes or files.
+- No kind is ever guessed from a name or a path.
+
+Numbers:
+
+- A number is written exactly as the server issued it, `<PROJECT_CODE>-TC-<KIND>-<NNNN>`, and its kind must be the kind of the class.
+- A test may check several test cases, at most 100, and names each once.
+- A test case belongs to one test. Two tests with the same number are refused with both names.
+- A test is counted where it is declared. The rows of a parameterized test, its repetitions, and the subclasses that inherit it are parts of the result of that one test.
+- A number belongs on a test, never on a class or a `describe`.
+- A test without a number is allowed and listed. A project can require numbers with its setting `test_case_id_required`.
+- Kinds and numbers are read from the source without running it, so write them as text, not as a value that is computed.
+
+## The files
+
+Both files are the Veridger test manifest v3: UTF-8, one JSON object on each line, the first line a header. [Test result files](administration.md#test-result-files) describes the format; version 2 is not accepted any more.
+
+```
+{"format_version":3,"kind":"header","tool":"veridger-junit5-adapter","tool_version":"18.0.0","suite":"backend","variant":"ubuntu"}
+{"format_version":3,"kind":"test","name":"org.shop.CartTest.adds(int)","case_kind":"UNIT","case_ids":["SHOP-TC-UNIT-0001"],"framework":"junit5","path":"src/test/java/org/shop/CartTest.java"}
+{"format_version":3,"kind":"result","case_id":"SHOP-TC-UNIT-0001","outcome":"FAIL","part_count":2,"parts":[{"name":"[2] qty=2","outcome":"FAIL","message":"expected 2 but was 1"},{"name":"[1] qty=1","outcome":"PASS"}]}
+```
+
+- **Suite.** The name that keeps the manifests of one project apart. Without a setting it is the name of the framework. Give each manifest a suite of its own when a project has several, such as one of the back end and one of the browser tests; otherwise each sync replaces the tests of the other.
+- **Variant.** The name of the environment, when the same tests run in several, such as `ubuntu` and `windows`. It is optional and matters for results.
+- Names of suites and variants have at most 64 ASCII letters, digits, `.`, `_`, and `-`, and start with a letter or a digit.
+- **Name.** The name of a test is shown to people and tells two tests with one number apart. No test case is found by it, so a test may be renamed freely.
+- **Disabled.** A test that the source turns off has `"disabled":true`. A test that decides to skip while it runs stays active and has the outcome `SKIP`.
+- **Outcome.** The result of a test case is the worst of its parts: `ERROR`, then `FAIL`, then `PASS`; it is `SKIP` when every part was skipped. At most 200 parts are listed, failed ones first, and `part_count` is the number of all.
+- **Retries.** A test that failed and passed when it was tried again is `PASS` with `"flaky":true` and its `attempts`. A failed row of a parameterized test is no retry and stays a failure.
+- **Failures outside a test.** A failure of a hook, a class, or a file is an `ERROR` of every test with a number that it surrounds, as the part `(outside the test)`. When there is none, the adapter warns.
+- **Text.** Only the first line with text of a message is kept, at most 2,000 characters (500 in a part). Stack traces and the output of tests are never written, and a ledger ID in a message becomes `[id]`.
+- **No project.** The files never name the project. You name it when you sync or upload.
+- **Writing.** A file is written beside its target first and then replaces it, so there is never half a file. Links, UNC paths, and Windows device names are refused as targets.
+
+The rules that all producers share are written once, as data, in `adapters/contract/manifest-vectors.json`. Every producer and the server are tested against it.
+
+## Java
+
+The adapter is `ledger-test-adapter.jar`. It is built for Java 25 and has no dependencies of its own. It must be on the class path when the tests are compiled, because the annotations are in it, and when they run. JUnit loads it by itself, and it does nothing until an output file is set.
+
+```java
+import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+
+@VeridgerKind("UNIT")
+class CartTest {
+    @Test
+    @VeridgerCase("SHOP-TC-UNIT-0001")
+    void addsItem() { }
+
+    @Test
+    @VeridgerCase({"SHOP-TC-UNIT-0002", "SHOP-TC-UNIT-0007"})
+    void refusesAGuest() { }
+}
+```
+
+- `@VeridgerKind` belongs on the top-level class. A `@Nested` class has the kind of the class around it and cannot state another one.
+- A subclass inherits the kind of its superclass unless it states its own.
+- The tests of an abstract class or an interface have the kind of the class that runs them, so an abstract class needs no kind. When classes of different kinds run the same method, it is refused: a test has one kind.
+- `@VeridgerCase` belongs on methods only. A number on an inherited method counts once, whichever subclasses run it.
+- Write numbers and kinds as string literals or as `static final String` constants of the same file. The compiler takes other constants too, but `tests-scan` cannot read them.
+- A test is named by the class that declares it, the method, and its parameter types: `org.shop.CartTest$WhenEmpty.adds(int)`. Dynamic tests belong to their `@TestFactory` method.
+- A test is `disabled` when `@Disabled` or `@Ignore` turns it off in every class that runs it.
+
+### Settings
 
 | System property | Environment variable | Purpose |
 |---|---|---|
-| `veridger.manifest.out` | `VERIDGER_MANIFEST_OUT` | Output path for manifest v2 (`case`) NDJSON |
-| `veridger.results.out` | `VERIDGER_RESULTS_OUT` | Output path for results v2 (`result`) NDJSON |
-| `veridger.project.root` | `VERIDGER_PROJECT_ROOT` | Project root used to relativize source paths; holds `veridger-test-kinds.txt` |
-| `veridger.framework` | `VERIDGER_FRAMEWORK` | Framework label on `case` lines (default `junit5`) |
-| `veridger.tool.name` | `VERIDGER_TOOL_NAME` | Header `tool` value (default `veridger-junit5-adapter`) |
-| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | Header `tool_version` value (default `17.0.2`) |
-| `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | Comma-separated test source roots for path lookup, relative to the project root |
+| `veridger.manifest.out` | `VERIDGER_MANIFEST_OUT` | Output file for the manifest |
+| `veridger.results.out` | `VERIDGER_RESULTS_OUT` | Output file for the results |
+| `veridger.project.root` | `VERIDGER_PROJECT_ROOT` | Project root that the paths of the sources are relative to (default: the working directory) |
+| `veridger.suite` | `VERIDGER_SUITE` | Suite of the files (default: the framework) |
+| `veridger.variant` | `VERIDGER_VARIANT` | Environment of the run (default: none) |
+| `veridger.framework` | `VERIDGER_FRAMEWORK` | Framework on the test lines (default `junit5`) |
+| `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | Comma-separated test source folders in which the paths are found, relative to the project root |
+| `veridger.tool.name` | `VERIDGER_TOOL_NAME` | `tool` of the header (default `veridger-junit5-adapter`) |
+| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | `tool_version` of the header (default `18.0.0`) |
 
-### Discovery without executing tests
+When a kind is missing or a number is wrong, the adapter prints every problem to the standard error stream and writes neither file. The tests keep their results. The Gradle scripts then warn that the file is missing (run the task with `--info` to read the problems), and the Maven wrapper scripts fail.
 
-Run `org.veridger.adapter.junit5.VeridgerJUnitDiscovery` against the compiled test classpath to collect active and `@Disabled` test cases without invoking any test body:
+### Gradle
+
+Two Groovy scripts in `adapters/gradle/` connect the adapter:
+
+- `adapters/gradle/veridger-init.gradle` is given with `--init-script` and leaves the build scripts as they are.
+- `adapters/gradle/veridger-tests.gradle` is applied in a build script (`apply from:`) and set with the extension `veridgerTests`.
+
+Both put the adapter on the class path of the test tasks. The annotations must also be there when the tests are compiled, so add the jar to the test dependencies of the build, for example `testImplementation(files("path/to/ledger-test-adapter.jar"))`.
+
+[Step 3](#3-run-the-tests-with-the-adapter) shows a run. To write the manifest without running the tests:
+
+```sh
+./gradlew --init-script adapters/gradle/veridger-init.gradle veridgerDiscoverTests \
+  -Pveridger.adapter.jar=path/to/ledger-test-adapter.jar \
+  -Pveridger.manifest.out=build/veridger/manifest.ndjson
+```
+
+| Init script | `veridgerTests` | Purpose |
+|---|---|---|
+| `-Pveridger.adapter.jar` | `adapterJar` | The adapter; required, and the build fails when it is no file |
+| `-Pveridger.suite` | `suite` | Suite of the files |
+| `-Pveridger.variant` | `variant` | Environment of the run |
+| `-Pveridger.source.roots` | `sourceRoots` | Test source folders, relative to the root project (default: those of every source set) |
+| `-Pveridger.include.tags` | `includeTags` | Comma-separated JUnit tags that the discovery includes, besides those of the task |
+| `-Pveridger.exclude.tags` | `excludeTags` | Comma-separated JUnit tags that the discovery leaves out, besides those of the task |
+
+- The project root is the folder of the root project.
+- `veridgerDiscoverTests` covers every test task, each with its own classes, class path, and tags (`veridgerDiscover<Task>Cases`), and joins them into one manifest.
+- Each test task writes files of its own. The task `test` writes the named files. Every other task writes beside them, `<project>-<task>-<name>` with the init script and `<task>-<name>` with `veridger-tests.gradle`.
+- In a build of several projects the init script names the files of `test` in the same way, and `veridgerDiscoverTests` writes `<project>-<name>`. `<project>` is `root` for the root project, and `:app:core` becomes `_app_core`.
+- In these names, a character other than an ASCII letter, a digit, or `.` is written as `~` and four hexadecimal digits (`a_b` is `a~005Fb`). Of two names that differ only in the case of letters, the second ends in `~2`.
+- A test task that is created after all projects are evaluated fails the build, because it would be left out.
+
+### Maven
+
+`adapters/maven/veridger-profile.xml` holds two profiles to copy into the project: `veridger-tests` for the run and `veridger-discover` for the discovery. Install the adapter in the local repository first:
+
+```sh
+mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
+  -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
+  -Dversion=18.0.0 -Dpackaging=jar
+
+mvn test -Pveridger-tests
+mvn test-compile exec:java@veridger-discover -Pveridger-tests,veridger-discover
+```
+
+- The profile adds the adapter as a test dependency. When the sources use the annotations, a build without the profile needs that dependency too.
+- Set the suite and the variant with `-Dveridger.suite=<name>` and `-Dveridger.variant=<name>`.
+- Filter by tag with `-Dgroups=<tags>` and `-DexcludedGroups=<tags>`. The profiles give both to Surefire and to the discovery, so the two agree. They replace `groups` and `excludedGroups` of your own Surefire configuration, also in the execution `default-test`. An execution with another id keeps its own; run the discovery once more with the same values for it.
+- `veridger-discover` adds `junit-platform-launcher` without a version. Import the JUnit BOM (`org.junit:junit-bom`), or manage the version of that artifact.
+- The profile runs the tests in one reused JVM, so that the retries of `rerunFailingTestsCount` count as attempts of one test.
+
+The wrapper scripts `adapters/maven/veridger-maven.sh` and `adapters/maven/veridger-maven.ps1` run Maven with the settings. They delete the named files first and fail when Maven ends without writing them, so a file of an earlier run never passes for this one. They do not add the adapter; name the profile after `--`:
+
+```sh
+sh adapters/maven/veridger-maven.sh \
+  --manifest-out=target/veridger/manifest.ndjson \
+  --results-out=target/veridger/results.ndjson \
+  --suite=backend \
+  -- -Pveridger-tests
+```
+
+### Discovery without a build tool
+
+`VeridgerJUnitDiscovery` finds the tests of compiled classes without running them:
 
 ```sh
 java -cp "build/classes/java/test:path/to/test-runtime/*:path/to/ledger-test-adapter.jar" \
   org.veridger.adapter.junit5.VeridgerJUnitDiscovery \
   --out=build/veridger/manifest.ndjson \
   --root=. \
+  --suite=backend \
   --classpath-root=build/classes/java/test \
-  --include-tag=smoke \
   --exclude-tag=slow
 ```
 
-Pass repeatable `--include-tag=<tag>` and `--exclude-tag=<tag>` options to filter discovered cases with JUnit Platform tag expressions before writing the manifest.
+`--include-tag` and `--exclude-tag` take one JUnit tag expression each and may be repeated. `--include-tags` and `--exclude-tags` take a comma-separated list. `--select-package` and `--select-class` choose tests by name.
 
-### Merging multi-fork outputs
+### Joining several files
 
-When a build runs tests across multiple forked JVMs, merge per-fork files with `org.veridger.adapter.junit5.VeridgerNdjsonMerger`:
+`VeridgerNdjsonMerger` joins the files of several JVMs or tasks into one:
 
 ```sh
 java -cp path/to/ledger-test-adapter.jar \
@@ -85,101 +241,56 @@ java -cp path/to/ledger-test-adapter.jar \
   build/veridger/fork-2-results.ndjson
 ```
 
-### Java annotation SDK (`@VeridgerCase`)
+- `--mode=manifest` joins manifests. A test in several files is one test and is disabled only when every file says so. Files that contradict each other are refused.
+- `--mode=results` treats each file as a run of its own. A test case that failed in one file and passed in another has failed; it is not flaky.
+- Files of different suites need `--suite` for the output.
+- Files of different variants may be joined: each part then names its variant, and the header names none.
 
-Annotate test classes or methods with `org.veridger.adapter.junit5.VeridgerCase` (included in `ledger-test-adapter.jar`, zero runtime dependencies) to declare stable `testRef`, `kind`, `title`, `purpose`, `priority`, or `tags` without embedding ledger record IDs:
+## JavaScript and TypeScript
 
-```java
-import org.junit.jupiter.api.Test;
-import org.veridger.adapter.junit5.VeridgerCase;
+The files are in `adapters/js/` and have no dependencies. Keep them together in one folder, because they load each other.
 
-@VeridgerCase(kind = "UNIT", tags = {"billing"})
-class CartTest {
-    @Test
-    @VeridgerCase(
-            testRef = "cart::adds-item",
-            title = "Adds item to cart",
-            purpose = "Verify cart increments item count",
-            priority = "P1",
-            tags = {"smoke"})
-    void addsItem() { }
-}
+```js
+const { veridgerCase, veridgerKind } = require('./adapters/js/veridger-sdk.js');
+
+veridgerKind('UNIT');
+
+test('adds an item', veridgerCase('SHOP-TC-UNIT-0001', () => {
+  // test body
+}));
+
+test('refuses a guest', veridgerCase(['SHOP-TC-UNIT-0002', 'SHOP-TC-UNIT-0007'], async () => {
+  // test body
+}));
 ```
 
-Both the JUnit 5 runtime adapter (`VeridgerTestExecutionListener`, `VeridgerJUnitDiscovery`) and `ledger-cli tests-scan` read `@VeridgerCase` identically. A `testRef` containing a ledger record ID is refused.
+The reporters, the discovery, and `tests-scan` read these calls in the source of the test file:
 
-## Gradle wrapper
+- `veridgerKind` is a statement of its own at the top level of the file, before the first test, and stands there once.
+- `veridgerCase` takes two arguments: a number or an array of numbers, written as text, and the callback. It must be the whole callback argument of a test; parentheses around it are fine.
+- Import both by these names. A renamed import is refused; the name of the module may stand before them, as in `sdk.veridgerCase`.
+- A test with a number needs a title written as text. Two tests with the same title in the same `describe` cannot have a number, because a run could not tell them apart.
+- The title of a numbered `.each` test needs some text besides its placeholders, such as `adds %d items`. When a title of the run fits several tests, the run is refused.
+- A test and its subtests (`t.test`) cannot both have numbers. The subtests of a numbered test are parts of its result.
+- A test is named by the path of its file, the titles of the `describe` blocks around it, and its own title: `src/cart.test.js > Cart > adds an item`.
+- `skip`, `todo`, `xit`, `xtest`, and `xdescribe` turn a test off. In the options of `node:test`, any value written for `skip` or `todo` other than `false`, `undefined`, and an empty text does so too.
 
-Two Groovy Gradle scripts in `adapters/gradle/` wire the JUnit 5 adapter into Gradle builds:
+### Settings
 
-- `adapters/gradle/veridger-init.gradle`: pass with `--init-script` without modifying the target project build script.
-- `adapters/gradle/veridger-tests.gradle`: apply directly in a project build script (`apply from:`) and configure the `veridgerTests` extension.
+| Reporter option | Environment variable | Purpose |
+|---|---|---|
+| `manifestOut` | `VERIDGER_MANIFEST_OUT` | Output file for the manifest |
+| `resultsOut` | `VERIDGER_RESULTS_OUT` | Output file for the results |
+| `projectRoot` | `VERIDGER_PROJECT_ROOT` | Project root that the paths are relative to |
+| `suite` | `VERIDGER_SUITE` | Suite of the files (default: the framework) |
+| `variant` | `VERIDGER_VARIANT` | Environment of the run (default: none) |
+| `framework` | `VERIDGER_FRAMEWORK` | Framework on the test lines (default: the one of the reporter) |
 
-Run tests and emit both files with the init script:
+An option goes before its variable. When the files cannot be written, the reporter says why and the process ends with a failure; the results of the tests stay as they are.
 
-```sh
-./gradlew --init-script adapters/gradle/veridger-init.gradle test \
-  -Pveridger.adapter.jar=path/to/ledger-test-adapter.jar \
-  -Pveridger.manifest.out=build/veridger/manifest.ndjson \
-  -Pveridger.results.out=build/veridger/results.ndjson
-```
+### Jest
 
-Collect a manifest without running tests:
-
-```sh
-./gradlew --init-script adapters/gradle/veridger-init.gradle veridgerDiscoverTests \
-  -Pveridger.adapter.jar=path/to/ledger-test-adapter.jar \
-  -Pveridger.manifest.out=build/veridger/manifest.ndjson \
-  -Pveridger.include.tags=smoke \
-  -Pveridger.exclude.tags=slow
-```
-
-Both scripts use the root project folder as the project root and pass the source folders of every source set of the project as the source roots, so the path of a case in `src/integrationTest/java` is found and gets its kind from `veridger-test-kinds.txt`. Set `-Pveridger.source.roots` (or `veridgerTests.sourceRoots`) to name the roots yourself, relative to the root project.
-
-`veridgerDiscoverTests` covers every test task of the project, not only `test`: for each one, `veridgerDiscover<Task>Cases` discovers the classes of that task (`testClassesDirs`) on its class path with the `includeTags` and `excludeTags` of its `useJUnitPlatform`, plus any comma-separated tags given via `-Pveridger.include.tags` / `-Pveridger.exclude.tags` (or `veridgerTests.includeTags` / `veridgerTests.excludeTags` in `veridger-tests.gradle`). `veridgerDiscoverTests` merges the parts into one manifest.
-
-Both scripts put the adapter on the class path of every test task. Each task that runs writes files of its own: `test` writes the named files, and every other task writes next to them under a name of its own (`<project>-<task>-<name>` with the init script, `<task>-<name>` with `veridger-tests.gradle`). In a multi-project build the init script names the files of `test` the same way.
-
-## Maven wrapper
-
-Maven integration files live in `adapters/maven/`:
-
-- `adapters/maven/veridger-profile.xml`: drop-in `veridger-tests` profile configuring `maven-surefire-plugin` (with single-JVM fork reuse so `rerunFailingTestsCount` folds into `flaky` results) and `exec-maven-plugin` (`veridger-discover`).
-- `adapters/maven/veridger-maven.sh` and `adapters/maven/veridger-maven.ps1`: file-only CLI wrappers passing Veridger properties safely to `mvn test`.
-
-Install `ledger-test-adapter.jar` locally, then run tests or discovery:
-
-```sh
-mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
-  -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
-  -Dversion=17.0.2 -Dpackaging=jar
-
-mvn test -Pveridger-tests
-mvn test-compile exec:java@veridger-discover -Pveridger-tests
-```
-
-Or invoke the shell wrapper directly:
-
-```sh
-sh adapters/maven/veridger-maven.sh \
-  --manifest-out=target/veridger/manifest.ndjson \
-  --results-out=target/veridger/results.ndjson
-```
-
-## Jest and Vitest adapters
-
-CommonJS `.js` reporters and static discovery utilities live in `adapters/js/` with zero external package dependencies:
-
-- `adapters/js/veridger-manifest.js`: shared NDJSON serializer, key normalization, retry folding, and atomic file writer.
-- `adapters/js/veridger-sdk.js` and `adapters/js/veridger-sdk.d.ts`: lightweight `veridgerCase({ kind, testRef, title, purpose, priority, tags }, fn)` wrapper (zero network calls) recognized consistently by `veridger-js-discover.js`, all three JS runtime reporters (`veridger-jest-reporter.js`, `veridger-vitest-reporter.js`, and `veridger-node-reporter.js`), and `ledger-cli tests-scan`. Legacy v16 fields (`key`, `name`) and unknown fields are rejected with explicit migration errors.
-- `adapters/js/veridger-jest-reporter.js`: Jest custom reporter (`VeridgerJestReporter`).
-- `adapters/js/veridger-vitest-reporter.js`: Vitest reporter (`VeridgerVitestReporter`, supporting both `onFinished` and `onTestRunEnd`).
-- `adapters/js/veridger-node-reporter.js`: built-in `node:test` reporter writing manifest and results NDJSON via `VERIDGER_MANIFEST_OUT` / `VERIDGER_RESULTS_OUT`; aligns nested `t.test()` subtest keys with `veridger-js-discover.js` and `ledger-cli tests-scan`, and reports hook (`before`/`after`) and unexplained suite or file failures as `ERROR`/`FAIL` results.
-- `adapters/js/veridger-jest-discover.js` and `adapters/js/veridger-vitest-discover.js`: static source discovery scripts that collect test cases (including `skip`, `xit`, `xtest`, `todo`, `describe.skip`, `xdescribe`, `node:test` `{ skip: true }` / `{ todo: true }`, and `veridgerCase`) without executing user code.
-
-### Jest configuration
-
-Add the reporter to `jest.config.js`:
+Add the reporter in `jest.config.js`:
 
 ```js
 module.exports = {
@@ -189,68 +300,37 @@ module.exports = {
       './adapters/js/veridger-jest-reporter.js',
       {
         manifestOut: 'veridger/jest-manifest.ndjson',
-        resultsOut: 'veridger/jest-results.ndjson'
+        resultsOut: 'veridger/jest-results.ndjson',
+        suite: 'frontend'
       }
     ]
   ]
 };
 ```
 
-Collect a Jest manifest without running tests:
+### Vitest
 
-```sh
-./adapters/js/veridger-jest-discover.js \
-  --out=veridger/jest-manifest.ndjson \
-  --root=. \
-  src
-```
-
-### Vitest configuration
-
-Register the reporter in `vitest.config.ts` (or `vitest.config.js`):
+Name the reporter by its path in `vitest.config.js` or `vitest.config.ts`. Do not import it: Vitest 3 bundles what the configuration imports, and the bundled reporter does not load.
 
 ```js
-const VeridgerVitestReporter = require('./adapters/js/veridger-vitest-reporter.js');
-
-module.exports = {
+export default {
   test: {
     reporters: [
       'default',
-      new VeridgerVitestReporter({
-        manifestOut: 'veridger/vitest-manifest.ndjson',
-        resultsOut: 'veridger/vitest-results.ndjson'
-      })
+      [
+        './adapters/js/veridger-vitest-reporter.js',
+        {
+          manifestOut: 'veridger/vitest-manifest.ndjson',
+          resultsOut: 'veridger/vitest-results.ndjson',
+          suite: 'frontend'
+        }
+      ]
     ]
   }
 };
 ```
 
-Collect a Vitest manifest without running tests:
-
-```sh
-./adapters/js/veridger-vitest-discover.js \
-  --out=veridger/vitest-manifest.ndjson \
-  --root=. \
-  src
-```
-
-### JS/TS SDK (`veridgerCase`) and `node:test` reporter
-
-Wrap a test callback with `veridgerCase` to bind a stable `testRef`, `kind`, `title`, `purpose`, and `tags`, or run the built-in `node:test` reporter directly:
-
-```js
-const { veridgerCase } = require('./adapters/js/veridger-sdk.js');
-
-test('adds item', veridgerCase({
-  kind: 'UNIT',
-  testRef: 'cart::adds-item',
-  title: 'Adds item to cart',
-  purpose: 'Verify cart increments item count cleanly',
-  tags: ['smoke']
-}, () => {
-  // test body
-}));
-```
+### `node:test`
 
 ```sh
 VERIDGER_MANIFEST_OUT=veridger/node-manifest.ndjson \
@@ -258,22 +338,74 @@ VERIDGER_RESULTS_OUT=veridger/node-results.ndjson \
 node --test --test-reporter=./adapters/js/veridger-node-reporter.js
 ```
 
-## pytest plugin
+### Discovery without a run
 
-The pytest plugin lives in `adapters/pytest/` (`veridger_pytest.py`, the `veridger_sdk.py` it imports, and `pyproject.toml`) and uses only the Python standard library plus pytest hooks.
+`veridger-jest-discover.js` and `veridger-vitest-discover.js` read the test files below the named folders and run none of them:
 
-### Options and environment variables
+```sh
+./adapters/js/veridger-jest-discover.js \
+  --out=veridger/jest-manifest.ndjson \
+  --root=. \
+  --suite=frontend \
+  src
+```
+
+## Python
+
+The plugin is in `adapters/pytest/` and uses the standard library and pytest only.
+
+```python
+import pytest
+from veridger_sdk import veridger_case, veridger_kind
+
+pytestmark = veridger_kind("UNIT")
+
+
+@veridger_case("SHOP-TC-UNIT-0001")
+def test_adds_item():
+    assert True
+
+
+@veridger_case("SHOP-TC-UNIT-0002", "SHOP-TC-UNIT-0007")
+@pytest.mark.parametrize("guest", ["a", "b"])
+def test_refuses_a_guest(guest):
+    assert guest
+
+
+class TestStore:
+    @veridger_case("SHOP-TC-UNIT-0003")
+    def test_saves(self):
+        assert True
+```
+
+- `veridger_kind` belongs in the `pytestmark` of a module, for all its functions and classes, or on each class of a module without test functions. A class cannot state another kind than its module: put tests of another kind in another module. It does not belong on a function or in the `pytestmark` of a class.
+- To keep other marks, write a list: `pytestmark = [veridger_kind("UNIT"), pytest.mark.slow]`.
+- A class inside another one has the kind of the outer class. A subclass inherits the kind of its base class.
+- `veridger_case` belongs on functions and methods. It takes the numbers as text, one after the other, and no named arguments, and stands once on a function.
+- Import both by these names, or use them as `veridger_sdk.veridger_case`.
+- A test is named by its module, the class that declares it, and the function: `pkg.test_cart.TestStore.test_saves`.
+
+The plugin sees the classes as Python does. `tests-scan` reads one file at a time and never runs it, which leaves two limits:
+
+- It does not see a base class in another module. State the kind again on a class that has it from there.
+- It reads `pytestmark` only where it is set directly in a module or a class, with `=`, `+=`, or `del`, to marks that are written there. Lists and tuples may be joined with `+` and unpacked with `*`. An assignment under a condition or a value from a call is refused with the file and the line.
+
+Sources must be UTF-8.
+
+### Settings
 
 | Option | Environment variable | Purpose |
 |---|---|---|
-| `--veridger-manifest=<file>` | `VERIDGER_MANIFEST_OUT` | Output path for manifest v2 (`case`) NDJSON |
-| `--veridger-results=<file>` | `VERIDGER_RESULTS_OUT` | Output path for results v2 (`result`) NDJSON |
-| `--veridger-project-root=<dir>` | `VERIDGER_PROJECT_ROOT` | Project root used to relativize paths; holds `veridger-test-kinds.txt` (defaults to the pytest root path) |
-| `--veridger-framework=<name>` | `VERIDGER_FRAMEWORK` | Framework label on `case` lines (default `pytest`) |
+| `--veridger-manifest=<file>` | `VERIDGER_MANIFEST_OUT` | Output file for the manifest |
+| `--veridger-results=<file>` | `VERIDGER_RESULTS_OUT` | Output file for the results |
+| `--veridger-project-root=<dir>` | `VERIDGER_PROJECT_ROOT` | Project root that the paths are relative to (default: the root path of pytest) |
+| `--veridger-suite=<name>` | `VERIDGER_SUITE` | Suite of the files (default: the framework given, else `pytest`) |
+| `--veridger-variant=<name>` | `VERIDGER_VARIANT` | Environment of the run (default: none) |
+| `--veridger-framework=<name>` | `VERIDGER_FRAMEWORK` | Framework on the test lines (default: `unittest` for a `unittest.TestCase`, else `pytest`) |
 
-### Usage
+### Running
 
-When installed via `pip install -e adapters/pytest` (or from a wheel), pytest loads the `veridger` entry point automatically — do **not** pass `-p veridger_pytest` (which would register the module a second time):
+Install the package with `pip install -e adapters/pytest`. pytest then loads the plugin by itself; `-p no:veridger_pytest` turns it off.
 
 ```sh
 pytest \
@@ -282,7 +414,7 @@ pytest \
   pkg/test_cart.py
 ```
 
-When running directly from the repository checkout without installing the package, use `PYTHONPATH` with `-p veridger_pytest`:
+Without installing it, name the folder and the plugin:
 
 ```sh
 PYTHONPATH=adapters/pytest pytest -p veridger_pytest \
@@ -291,55 +423,64 @@ PYTHONPATH=adapters/pytest pytest -p veridger_pytest \
   pkg/test_cart.py
 ```
 
-Collect a manifest without executing tests by adding `--collect-only`:
+Add `--collect-only` to write the manifest without running the tests.
+
+## Scanning the sources (`ledger-cli tests-scan`)
+
+`tests-scan` reads the tests of Java, JavaScript/TypeScript, and Python sources without compiling or running them. Use it when there is no build at hand, or for one manifest of tests in several languages:
 
 ```sh
-pytest --collect-only \
-  --veridger-manifest=veridger/pytest-manifest.ndjson \
-  pkg
-```
-
-### Python decorator SDK (`@veridger_case`)
-
-Decorate test functions or classes with `veridger_sdk.veridger_case` (packaged in `adapters/pytest/veridger_sdk.py`, standard library only) so both `veridger_pytest` and `ledger-cli tests-scan` use the same `kind`, `test_ref`, `title`, `purpose`, `priority`, and `tags`:
-
-```python
-from veridger_sdk import veridger_case
-
-@veridger_case(
-    kind="UNIT",
-    test_ref="cart::adds-item",
-    title="Adds item to cart",
-    purpose="Verify cart increments item count",
-    priority="P1",
-    tags=["smoke"],
-)
-def test_adds_item():
-    assert True
-```
-
-## Static source scanner (`ledger-cli tests-scan`)
-
-When a repository has no build environment available or mixes Java, JS/TS, and Python test suites, `ledger-cli tests-scan` extracts test cases statically from source files without compiling or executing any user code:
-
-```sh
-java -jar ledger-cli.jar tests-scan src/test adapters/pytest/tests \
+java -jar ledger-cli.jar tests-scan src/test adapters/pytest \
   --root=. \
-  --lang=java,js,python \
-  --out=veridger/scanned-manifest.ndjson
+  --suite=shop \
+  --out=veridger/manifest.ndjson
 ```
 
-Java sources are read by the scanner itself. JS/TS and Python sources are read by the parsers of their own languages: the scanner carries `adapters/js/veridger-js-discover.js` and `adapters/pytest/veridger_discover.py` (which parses with the Python `ast` module and imports nothing it reads) and runs them with `node` (18 or later) and `python3` or `python` (3.9 or later), without a shell and without the `NODE_*` and `PYTHON*` variables. The cases they write are the ones the runtime adapters write. A language with files to scan and no runtime is refused with the commands tried; leave its files out with `--lang`. A source that its language cannot parse is refused with the file and the line.
+- It finds the same tests, names, kinds, and numbers as the adapters.
+- Name the files of the superclasses too when tests are inherited; a class whose superclass is not among the files cannot get its tests or its kind from it.
+- `--suite` is required when the tests belong to several frameworks. `--framework` gives all tests one framework.
+- `--unnumbered` writes no file and lists the tests without a number. Without `--out` and `--unnumbered` the command prints the counts and the first tests.
+- JUnit 5, JUnit 4, and TestNG are told apart by the imports of a Java file.
+- JavaScript and Python files are read by their own languages: the scanner runs its copies of `veridger-js-discover.js` with `node` (18 or later) and of `veridger_discover.py` with `python3` or `python` (3.9 or later). When a runtime is missing, the command says what it tried; leave that language out with `--lang`.
+- It skips folders of tools and builds, such as `.git`, `node_modules`, `build`, `target`, and `.venv`, and files larger than 2 MiB, and follows no links.
+- `--ci --project=<id> --operation-key=<key>` syncs the manifest with CI credentials. Choose one key for each run, such as the id of the CI job. The same command with the same key, run again after a failure, does not sync twice.
 
-The kind of each case follows [Test case kind](#test-case-kind) with `veridger-test-kinds.txt` at `--root` (the current folder when `--root` is not given). Omit `--out` to preview file counts, language breakdowns, and the first extracted keys without writing any file. Pass `--ci --project=<id> --operation-key=<key> [--milestone=<name>|--milestone-id=<id>]` to stage and sync the scanned manifest directly through CI credentials (`VERIDGER_CI_TOKEN` or `--oidc`). The operation key is yours to choose, one per run (for example the id of the CI job, at most 128 characters); the CLI never makes one up, so running the same command again with the same key after a failure replays what the server did instead of syncing twice. The scanner skips `.git`, `node_modules`, `build`, `target`, `dist`, `out`, `coverage`, `.venv`, `venv`, `__pycache__`, `.tox`, `.pytest_cache`, `.gradle`, `.idea`, `.next`, `.nuxt`, `.mypy_cache`, and source files larger than `2 MiB`. It enforces a maximum directory walk depth of `64` and the merged tag limit when combining duplicate keys. It refuses symbolic links and junctions on input, output, `--root`, `--oidc-token-file`, and all ancestor directories as well as UNC paths, drive-relative paths, and Windows reserved device names. It emits keys aligned with the language adapters above.
+[Administration](administration.md) lists all options.
 
-## Verification
+## Moving from version 17
 
-Validate any adapter output locally with `ledger-cli` before syncing or uploading to a Veridger server:
+Version 17 found a test case by the name of its test (`testRef`), and its markers held a kind, a title, and other fields. Version 18 refuses those markers and files of format 2. `ledger-cli tests-migrate` changes the sources for you. It exists in 18.x only.
 
-```sh
-java -jar ledger-cli.jar tests-sync plan veridger/manifest.ndjson
-java -jar ledger-cli.jar tests-upload plan veridger/results.ndjson
-```
+1. Get the file with the test cases of the project from the owner of the server, who writes it with `tests-migrate export` ([Moving test cases from version 17](administration.md#moving-test-cases-from-version-17)). It holds each number with the test name that version 17 stored.
+2. Make a plan. This changes no source:
 
-Both commands parse the NDJSON file using the same reader and limits as the server and print `size`, `sha256`, and case/result counts on success.
+   ```sh
+   java -jar ledger-cli.jar tests-migrate plan . --root=. \
+     --cases=cases.json \
+     --kind='**/src/test/**=UNIT' \
+     --kind='**/src/integrationTest/**=INT' \
+     --out=plan.json
+   ```
+
+3. Read `report` in `plan.json`. It lists every test class without a certain kind, every test without a test case, every test case without a test, and every pair that is not certain. None of these is changed.
+4. Apply the plan, review the changed sources, and commit them:
+
+   ```sh
+   java -jar ledger-cli.jar tests-migrate apply plan.json --root=.
+   ```
+
+5. Sync the manifest. Get numbers for the tests that have none, as in [step 1](#1-get-a-number-for-each-test-case).
+
+What decides:
+
+- **Kind.** The kind that the old markers of the tests declare, else the first rule that matches the path: those of `veridger-test-kinds.txt` in the project root when it exists, then those of `--kind`. In a rule, `**` matches any number of folders, `*` any characters in one folder, and `?` one character.
+- **Number.** A test gets a number when the stored name is its own, no other test claims that test case, and the number has the kind of the class.
+- **Other kind.** When a number has another kind than its class, `plan` also writes `plan-renumber.json`, the test cases that need a new number from the server. Make a new plan once they have one. The other changes need not wait for it.
+
+Good to know:
+
+- Without `--cases` only the kinds are planned, and the old markers stay until a later plan has the test cases.
+- JavaScript files that do not import the SDK yet need `--js-sdk=<file>`, the path of `veridger-sdk.js` below the root.
+- `apply` changes nothing when a file was edited after the plan was made. After an interruption, run it again and it goes on where it stopped.
+- Line breaks, encoding, and all other text stay as they are. The title, the purpose, and the other fields of the old markers are removed from the source, and the server keeps the ones it has. Constants that only the old markers used are left; remove them yourself.
+- `veridger-test-kinds.txt` is not read by anything else and can be deleted afterwards.

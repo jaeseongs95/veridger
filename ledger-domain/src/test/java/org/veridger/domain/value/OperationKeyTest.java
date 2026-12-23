@@ -9,25 +9,45 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
-/** OPK-014, DOM-007: the operation key of a write and the keys derived from it. */
+/** OPK-014, DOM-007: the operation key of a change and the keys derived from it. */
+@VeridgerKind("UNIT")
 class OperationKeyTest {
 
     private static ValidationIssue onlyIssue(LedgerException e) {
         assertThat(e).isInstanceOf(ValidationException.class);
         List<ValidationIssue> issues = ((ValidationException) e).issues();
         assertThat(issues).hasSize(1);
-        return issues.get(0);
+        return issues.getFirst();
+    }
+
+    @Test
+    @DisplayName("a key of invisible characters is blank and a key with a control or format character is refused; the key of a stored row is read as it is")
+    void keysFollowTheVisibleTextPolicy() {
+        for (String blank : List.of("\u00A0", Character.toString(0x3164), Character.toString(0x2800), "\u0301")) {
+            assertThat(onlyIssue(Expect.invalid(() -> OperationKey.parse(blank))).reason()).as(blank)
+                    .isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
+            assertThat(OperationKey.find(blank)).isEmpty();
+        }
+        for (String bad : List.of("key\u0000", "\tkey", "key\u200B", "\u202Ekey", "\uFEFFkey", "ke\ny")) {
+            ValidationIssue issue = onlyIssue(Expect.invalid(() -> OperationKey.parse(bad)));
+            assertThat(issue.path()).isEqualTo("operationKey");
+            assertThat(issue.reason()).as(bad).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+            assertThat(OperationKey.find(bad)).isEmpty();
+            assertThat(new OperationKey(bad).value()).isEqualTo(bad);
+        }
+        assertThat(OperationKey.parse(" key ").value()).isEqualTo(" key ");
     }
 
     @DisplayName("OPK-014 / DOM-007: operation key rules and derived keys: a derived key is deterministic, differs per index and per batch key, and is a UUID text of 36 characters")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.IdentityTest.dom007_opk014_operationKeyRulesAndDerivedKeys()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2184")
     void dom007_opk014_operationKeyRulesAndDerivedKeys() {
         ValidationIssue required = onlyIssue(Expect.invalid(() -> OperationKey.parse(null)));
         assertThat(required.path()).isEqualTo("operationKey");
@@ -37,7 +57,7 @@ class OperationKeyTest {
             assertThat(issue.path()).as("path of '%s'", bad).isEqualTo("operationKey");
             assertThat(issue.reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
             assertThat(issue.reasonArgs()).containsExactly("1", "128");
-            Expect.invalid(() -> new OperationKey(bad));
+            Expect.assertInvalid(() -> new OperationKey(bad));
             assertThat(OperationKey.find(bad)).as("find of '%s' throws nothing and finds nothing", bad).isEmpty();
         }
         assertThat(OperationKey.find(null)).isEmpty();

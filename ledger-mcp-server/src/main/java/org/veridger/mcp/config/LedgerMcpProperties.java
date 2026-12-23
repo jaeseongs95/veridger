@@ -8,8 +8,7 @@ import jakarta.validation.constraints.NotNull;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import java.util.Objects;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -37,7 +36,7 @@ import org.veridger.web.RequestBodyLimit;
  */
 @Validated
 @ConfigurationProperties(prefix = "ledger.mcp")
-public record LedgerMcpProperties(String token,
+public record LedgerMcpProperties(@Nullable String token,
         @DefaultValue({"127.0.0.1", "localhost"}) @NotEmpty List<String> allowedHosts,
         @DefaultValue List<String> allowedOrigins, @DefaultValue("1MB") @NotNull DataSize maxRequestSize,
         @DefaultValue("5s") @NotNull Duration codePollInterval,
@@ -64,9 +63,9 @@ public record LedgerMcpProperties(String token,
      */
     public record OAuth(
             @DefaultValue("false") boolean enabled,
-            String publicUrl,
-            String authorizationUrl,
-            Path keyDirectory,
+            @Nullable String publicUrl,
+            @Nullable String authorizationUrl,
+            @Nullable Path keyDirectory,
             @DefaultValue("false") boolean dcrEnabled,
             @DefaultValue("" + DEFAULT_DCR_MAX_CLIENTS) int dcrMaxClients,
             @DefaultValue("15m") @NotNull Duration accessTokenTtl,
@@ -84,7 +83,6 @@ public record LedgerMcpProperties(String token,
     public LedgerMcpProperties {
         allowedHosts = List.copyOf(allowedHosts);
         allowedOrigins = List.copyOf(allowedOrigins);
-        Objects.requireNonNull(oauth, "oauth");
     }
 
     /**
@@ -94,19 +92,19 @@ public record LedgerMcpProperties(String token,
     @AssertTrue(message = "ledger.mcp.max-request-size must be between " + RequestBodyLimit.MIN_BYTES + "B and "
             + RequestBodyLimit.MAX_BYTES + "B")
     public boolean isMaxRequestSizeUsable() {
-        return maxRequestSize != null && RequestBodyLimit.isUsable(maxRequestSize.toBytes());
+        return RequestBodyLimit.isUsable(maxRequestSize.toBytes());
     }
 
     /** The common-code poll interval must be strictly positive. */
     @AssertTrue(message = "ledger.mcp.code-poll-interval must be positive")
     public boolean isCodePollIntervalUsable() {
-        return codePollInterval != null && !codePollInterval.isNegative() && !codePollInterval.isZero();
+        return isPositive(codePollInterval);
     }
 
     /** The Streamable HTTP session idle timeout must be strictly positive so abandoned sessions are evicted. */
     @AssertTrue(message = "ledger.mcp.session-idle-timeout must be positive")
     public boolean isSessionIdleTimeoutUsable() {
-        return sessionIdleTimeout != null && !sessionIdleTimeout.isNegative() && !sessionIdleTimeout.isZero();
+        return isPositive(sessionIdleTimeout);
     }
 
     /** The Streamable HTTP session cap must be at least 1 and bounded to prevent unbounded heap retention. */
@@ -118,7 +116,7 @@ public record LedgerMcpProperties(String token,
     /** The Streamable HTTP keep-alive interval must be zero (disabled) or strictly positive. */
     @AssertTrue(message = "ledger.mcp.keep-alive-interval must be zero (disabled) or positive")
     public boolean isKeepAliveIntervalUsable() {
-        return keepAliveInterval != null && !keepAliveInterval.isNegative();
+        return !keepAliveInterval.isNegative();
     }
 
     /**
@@ -127,8 +125,7 @@ public record LedgerMcpProperties(String token,
      */
     @AssertTrue(message = "ledger.mcp.session-idle-timeout must be greater than ledger.mcp.keep-alive-interval")
     public boolean isSessionIdleTimeoutLongerThanKeepAlive() {
-        return sessionIdleTimeout != null && keepAliveInterval != null
-                && (keepAliveInterval.isZero() || sessionIdleTimeout.compareTo(keepAliveInterval) > 0);
+        return keepAliveInterval.isZero() || sessionIdleTimeout.compareTo(keepAliveInterval) > 0;
     }
 
     /** When OAuth 2.1 is enabled, public URL, authorization URL, and key directory must all be configured and valid. */
@@ -166,17 +163,16 @@ public record LedgerMcpProperties(String token,
                 && isPositive(oauth.refreshTokenTtl())
                 && oauth.refreshTokenTtl().compareTo(oauth.accessTokenTtl()) > 0
                 && isPositive(oauth.pruneInterval())
-                && oauth.pruneRetention() != null
                 && oauth.pruneRetention().compareTo(OAuthPruneService.MIN_RETENTION) >= 0;
     }
 
     private static boolean isPositive(Duration value) {
-        return value != null && !value.isNegative() && !value.isZero();
+        return !value.isNegative() && !value.isZero();
     }
 
     /** The token is a secret: it never appears in a log line or a failure text made from this record. */
     @Override
-    public @NonNull String toString() {
+    public String toString() {
         return "LedgerMcpProperties[token=<hidden>, allowedHosts=" + allowedHosts + ", allowedOrigins="
                 + allowedOrigins + ", maxRequestSize=" + maxRequestSize + ", codePollInterval=" + codePollInterval
                 + ", sessionIdleTimeout=" + sessionIdleTimeout + ", maxSessions=" + maxSessions

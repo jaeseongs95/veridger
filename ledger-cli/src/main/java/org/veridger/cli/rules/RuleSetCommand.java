@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -158,7 +159,7 @@ public class RuleSetCommand implements Command {
         output.info(messages.get("rule-set.retired", retired.setCode()));
     }
 
-    private void runLink(CliLedger target, String code, String projectId, Integer order) {
+    private void runLink(CliLedger target, String code, String projectId, @Nullable Integer order) {
         Optional<AffectedProjectRev> affected = target.call(
                 () -> target.workRuleSets().linkSharedSet(projectId, code, order, target.actor()));
         output.info(messages.get("rule-set.linked", code, projectId,
@@ -172,7 +173,7 @@ public class RuleSetCommand implements Command {
                 affected.map(a -> Long.toString(a.rulesRev())).orElse("-")));
     }
 
-    private void runAllProjects(CliLedger target, String code, boolean on, String reason) {
+    private void runAllProjects(CliLedger target, String code, boolean on, @Nullable String reason) {
         List<AffectedProjectRev> affected = target.call(
                 () -> target.workRuleSets().setAllProjects(code, on, reason, target.actor()));
         output.info(messages.get("rule-set.all-projects", code, on ? "ON" : "OFF",

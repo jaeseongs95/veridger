@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.veridger.cli.support.RequiresPosixPermissions;
@@ -19,19 +20,24 @@ import org.veridger.files.FileModes;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 
 /**
  * Regression tests ensuring {@link DeployFiles} always produces {@code rw-r--r--} (0644) files on POSIX file systems even
  * when the invoking process runs under a restrictive {@code umask} such as {@code 077}.
  */
+@VeridgerKind("CLI")
 class DeployFilesUmaskTest {
 
-    private static final HostPaths RELATIVE_POSIX = (root, path) -> root.resolve(path.replaceFirst("^/", ""));
+    private static final HostPaths RELATIVE_POSIX = (root, path) ->
+            Objects.requireNonNull(root, "root").resolve(path.replaceFirst("^/", ""));
 
     @TempDir
     Path tmp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-0476")
     @Test
     @RequiresPosixPermissions
     @DisplayName("3.0.1 POSIX umask 077: raw createTempFile is masked to 0600, while DeployFiles copy/write/writeIntoHost still produce 0644")
@@ -42,8 +48,10 @@ class DeployFilesUmaskTest {
 
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         Path probeLog = tmp.resolve("probe.log");
+        Path umaskWrapper = Files.writeString(tmp.resolve("run-umask.sh"),
+                "#!/bin/sh\numask 077\nexec \"$@\"\n", StandardCharsets.UTF_8);
         ProcessBuilder builder = new ProcessBuilder(
-                "/bin/sh", "-c", "umask 077 && exec \"$@\"", "--",
+                "/bin/sh", umaskWrapper.toString(),
                 java.toString(), "-Duser.timezone=UTC", UmaskProbe.class.getName(), work.toString())
                 .redirectErrorStream(true)
                 .redirectOutput(probeLog.toFile());
@@ -77,6 +85,7 @@ class DeployFilesUmaskTest {
         assertNoTemporaryFiles(work);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-0475")
     @Test
     @DisplayName("3.0.1 cross-platform: DeployFiles copy, write, and writeIntoHost write expected bytes and leave no temporary files")
     void copyAndWriteLeaveNoTemporaryFiles() throws IOException {
@@ -90,12 +99,12 @@ class DeployFilesUmaskTest {
         Path root = tmp.resolve("root");
         files.write(RELATIVE_POSIX, root,
                 List.of(new RenderedFile("/etc/veridger/mcp.yaml", "server:\n  port: 8765\n")),
-                (backup, how) -> {});
+                (_, _) -> {});
 
         Path hostRoot = tmp.resolve("host-root");
         files.writeIntoHost(RELATIVE_POSIX, hostRoot,
                 List.of(new RenderedFile("/etc/veridger/admin.yaml", "server:\n  port: 8865\n")),
-                (backup, how) -> {});
+                (_, _) -> {});
 
         assertThat(Files.readString(copied, StandardCharsets.UTF_8)).isEqualTo("jar-bytes");
         assertThat(Files.readString(root.resolve("etc/veridger/mcp.yaml"), StandardCharsets.UTF_8))
@@ -117,7 +126,7 @@ class DeployFilesUmaskTest {
     private static void assertNoTemporaryFiles(Path directory) throws IOException {
         try (Stream<Path> walk = Files.walk(directory)) {
             assertThat(walk.filter(Files::isRegularFile).map(p -> p.getFileName().toString()))
-                    .noneMatch(name -> name.startsWith("..render-"));
+                    .noneMatch(name -> name.startsWith("..pinned-"));
         }
     }
 
@@ -127,7 +136,7 @@ class DeployFilesUmaskTest {
         private UmaskProbe() {
         }
 
-        public static void main(String[] args) throws IOException {
+        static void main(String[] args) throws IOException {
             Path work = Path.of(args[0]);
             Path control = Files.createTempFile(work, "control-", ".tmp",
                     FileModes.creation(work, FileModes.WORLD_READABLE));
@@ -138,10 +147,10 @@ class DeployFilesUmaskTest {
             files.copy(work.resolve("source.jar"), work.resolve("copied.jar"));
             files.write(RELATIVE_POSIX, work.resolve("root"),
                     List.of(new RenderedFile("/etc/veridger/mcp.yaml", "server:\n  port: 8765\n")),
-                    (backup, how) -> {});
+                    (_, _) -> {});
             files.writeIntoHost(RELATIVE_POSIX, work.resolve("host-root"),
                     List.of(new RenderedFile("/etc/veridger/admin.yaml", "server:\n  port: 8865\n")),
-                    (backup, how) -> {});
+                    (_, _) -> {});
         }
     }
 }

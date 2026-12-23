@@ -10,6 +10,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -17,6 +18,7 @@ import tools.jackson.databind.json.JsonMapper;
  * The hook installers write the same tool matchers as the hook files of the clients: a tool that the hook files name and
  * the installers leave out would be called without the hook, so its call carries no attestation.
  */
+@VeridgerKind("UNIT")
 class InstallHookMatchersTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -40,41 +42,37 @@ class InstallHookMatchersTest {
         }
     }
 
-    /** The one literal assigned to {@code name} in an installer, between the quotes it uses. */
-    private static String assigned(String script, String name, char quote) {
-        Matcher assignment = Pattern.compile("(?m)^\\s*" + Pattern.quote(name) + "\\s*=\\s*" + quote + "([^" + quote + "]*)"
-                + quote).matcher(Repository.read(script));
-        assertThat(assignment.find()).as("%s assigns %s", script, name).isTrue();
-        String value = assignment.group(1);
-        assertThat(assignment.find()).as("%s assigns %s once", script, name).isFalse();
-        return value;
+    /** Extracts a concatenated Java string constant from {@code HookConfigMerger.java}. */
+    private static String javaConstant(String name) {
+        String source = Repository.read(
+                "ledger-client-hook/src/main/java/org/veridger/hook/install/HookConfigMerger.java");
+        Matcher decl = Pattern.compile(
+                "(?s)public static final String " + Pattern.quote(name) + "\\s*=\\s*(.*?);")
+                .matcher(source);
+        assertThat(decl.find()).as("HookConfigMerger defines %s", name).isTrue();
+        String expr = decl.group(1);
+        Matcher literal = Pattern.compile("\"((?:\\\\.|[^\"\\\\])*)\"").matcher(expr);
+        StringBuilder value = new StringBuilder();
+        while (literal.find()) {
+            value.append(literal.group(1).replace("\\\\", "\\").replace("\\\"", "\""));
+        }
+        assertThat(value.toString()).as("non-empty %s constant", name).isNotEmpty();
+        return value.toString();
     }
 
     @Test
-    @DisplayName("ADR-47 the POSIX hook installer writes for Claude and Codex exactly the matcher of their hook files, and for "
-            + "Antigravity exactly the matcher of its hook file")
-    void theShellInstallerWritesTheMatchersOfTheHookFiles() {
-        String flat = assigned("deploy/install-hook.sh", "flat_matcher", '"');
+    @DisplayName("HookConfigMerger writes for Claude and Codex the exact matcher of their hook files, and for Antigravity the exact matcher of its hook file")
+    void theHookConfigMergerWritesTheMatchersOfTheHookFiles() {
+        String flat = javaConstant("FLAT_MATCHER");
         assertThat(clientMatchers("clients/claude/hooks/hooks.json")).containsOnly(flat);
         assertThat(clientMatchers("clients/codex/hooks/hooks.json")).containsOnly(flat);
         assertThat(clientMatchers("clients/antigravity/hooks.json"))
-                .containsOnly(assigned("deploy/install-hook.sh", "agy_matcher", '"'));
+                .containsOnly(javaConstant("ANTIGRAVITY_MATCHER"));
     }
 
     @Test
-    @DisplayName("ADR-48 the Windows hook installer writes for Claude and Codex exactly the matcher of their hook files, and "
-            + "for Antigravity exactly the matcher of its hook file")
-    void theWindowsInstallerWritesTheMatchersOfTheHookFiles() {
-        String flat = assigned("deploy/install-hook.cmd", "$flatMatcher", '\'');
-        assertThat(clientMatchers("clients/claude/hooks/hooks.json")).containsOnly(flat);
-        assertThat(clientMatchers("clients/codex/hooks/hooks.json")).containsOnly(flat);
-        assertThat(clientMatchers("clients/antigravity/hooks.json"))
-                .containsOnly(assigned("deploy/install-hook.cmd", "$agyMatcher", '\''));
-    }
-
-    @Test
-    @DisplayName("All seven hook matchers select every attested write, read, and attachment tool from write-tool-vectors.json including ledger_test_case_save")
-    void allSevenMatchersCoverEveryContractTool() {
+    @DisplayName("All five hook matchers select every attested write, read, and attachment tool from write-tool-vectors.json including ledger_test_case_save")
+    void allFiveMatchersCoverEveryContractTool() {
         JsonNode vectors = JSON.readTree(Repository.read("ledger-attestation/src/testFixtures/resources/contract/write-tool-vectors.json"));
         List<String> expectedTools = new ArrayList<>();
         for (String group : List.of("write", "read", "attachment")) {
@@ -89,12 +87,10 @@ class InstallHookMatchersTest {
         List<Pattern> flatMatchers = List.of(
                 Pattern.compile(clientMatchers("clients/claude/hooks/hooks.json").getFirst()),
                 Pattern.compile(clientMatchers("clients/codex/hooks/hooks.json").getFirst()),
-                Pattern.compile(assigned("deploy/install-hook.sh", "flat_matcher", '"')),
-                Pattern.compile(assigned("deploy/install-hook.cmd", "$flatMatcher", '\'')));
+                Pattern.compile(javaConstant("FLAT_MATCHER")));
         List<Pattern> agyMatchers = List.of(
                 Pattern.compile(clientMatchers("clients/antigravity/hooks.json").getFirst()),
-                Pattern.compile(assigned("deploy/install-hook.sh", "agy_matcher", '"')),
-                Pattern.compile(assigned("deploy/install-hook.cmd", "$agyMatcher", '\'')));
+                Pattern.compile(javaConstant("ANTIGRAVITY_MATCHER")));
 
         for (String tool : expectedTools) {
             String flatName = "mcp__veridger__" + tool;

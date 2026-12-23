@@ -7,14 +7,17 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdrScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.application.admin.PageModel;
@@ -41,18 +44,21 @@ import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 
 /**
- * ADR-41 .. ADR-43: the input of a decision record write that is refused before anything is written (each refusal names its
+ * ADR-41 to ADR-43: the input of a decision record write that is refused before anything is written (each refusal names its
  * path and reason), a number the counter would issue twice (an integrity failure), the inputs of the reads that fall back to
  * a default, and the inputs of the console.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class AdrInputTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("token:owner");
+    private static final String ACCEPTED_TITLE = "A";
 
     /** A command with every field null but the key and the reason. */
-    private record Cmd(String id, Long version, String project, String title, String owner, String status,
-            List<String> supersedes, String supersededBy, List<LinkInput> links) {
+    private record Cmd(@Nullable String id, @Nullable Long version, @Nullable String project, @Nullable String title,
+            @Nullable String owner, @Nullable String status, @Nullable List<@Nullable String> supersedes,
+            @Nullable String supersededBy, @Nullable List<@Nullable LinkInput> links) {
 
         AdrSaveCommand command() {
             return new AdrSaveCommand(Scenario.uuid(), id, version, project, title, null, null, null, null, owner, null,
@@ -73,19 +79,20 @@ class AdrInputTest {
         assertThat(thrown.issues().getFirst().reason()).isEqualTo(reason);
     }
 
-    private static AdrResult accepted(Scenario s, String title) {
+    private static AdrResult accepted(Scenario s) {
         return s.bean(AdrService.class).save(Scenario.AUTHOR,
-                new Cmd(null, null, s.projectId(), title, null, "ACCEPTED", null, null, null).command());
+                new Cmd(null, null, s.projectId(), ACCEPTED_TITLE, null, "ACCEPTED", null, null, null).command());
     }
 
-    private static List<String> repeat(String value, int times) {
-        return new ArrayList<>(Collections.nCopies(times, value));
+    private static List<String> tooManySupersedes(String value) {
+        return new ArrayList<>(Collections.nCopies(AdrSaveCommand.MAX_SUPERSEDES + 1, value));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7986")
     @Test
     @DisplayName("ADR-41: a create without a project, a version without an id, a change without or with a negative version, too many or repeated records to supersede, the record itself, a malformed or missing entry, too many links and a link without kind, id or entry are refused with the path and reason, and nothing is written")
     void theInputIsCheckedFirst(Scenario s) {
-        AdrResult a = accepted(s, "A");
+        AdrResult a = accepted(s);
         String self = a.id();
         long before = s.bean(AdrRepository.class).count(new AdrRepository.Filter(ProjectId.of(s.projectId()), Set.of(),
                 null));
@@ -101,14 +108,14 @@ class AdrInputTest {
         assertInvalid(s, new Cmd(self, -1L, null, null, null, "DEPRECATED", null, null, null), "expected_version",
                 ValidationReason.MUST_NOT_BE_NEGATIVE);
         assertInvalid(s, new Cmd(null, null, s.projectId(), "T", null, "ACCEPTED",
-                repeat(self, AdrSaveCommand.MAX_SUPERSEDES + 1), null, null), "supersedes", ValidationReason.MUST_HOLD_ITEMS);
+                tooManySupersedes(self), null, null), "supersedes", ValidationReason.MUST_HOLD_ITEMS);
         assertInvalid(s, new Cmd(null, null, s.projectId(), "T", null, "ACCEPTED", List.of(self, self), null, null),
                 "supersedes", ValidationReason.MUST_DIFFER_FROM);
         assertInvalid(s, new Cmd(self, 2L, null, null, null, null, List.of(self), null, null), "supersedes",
                 ValidationReason.MUST_DIFFER_FROM);
         assertInvalid(s, new Cmd(null, null, s.projectId(), "T", null, "ACCEPTED", List.of("nope"), null, null),
                 "adr_id", ValidationReason.ADR_ID_FORMAT);
-        assertInvalid(s, new Cmd(null, null, s.projectId(), "T", null, "ACCEPTED", Arrays.asList((String) null), null,
+        assertInvalid(s, new Cmd(null, null, s.projectId(), "T", null, "ACCEPTED", Collections.singletonList(null), null,
                 null), "adr_id", ValidationReason.ADR_ID_FORMAT);
         List<LinkInput> tooMany = new ArrayList<>();
         for (int i = 0; i <= AdrSaveCommand.MAX_LINKS; i++) {
@@ -116,7 +123,7 @@ class AdrInputTest {
         }
         assertInvalid(s, new Cmd(self, 2L, null, null, null, null, null, null, tooMany), "links",
                 ValidationReason.MUST_HOLD_ITEMS);
-        for (List<LinkInput> bad : List.of(Arrays.asList((LinkInput) null), List.of(new LinkInput(null, "M", null)),
+        for (List<LinkInput> bad : List.of(Collections.singletonList((LinkInput) null), List.of(new LinkInput(null, "M", null)),
                 List.of(new LinkInput("milestone", null, null)), List.of(new LinkInput("milestone", " ", null)))) {
             assertInvalid(s, new Cmd(self, 2L, null, null, null, null, null, null, bad), "links", ValidationReason.REQUIRED);
         }
@@ -126,6 +133,7 @@ class AdrInputTest {
         assertThat(s.bean(AdrRepository.class).findById(AdrId.of(self)).orElseThrow().version()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7987")
     @Test
     @DisplayName("ADR-41: a blank project on a change, a blank superseded_by and an empty owner are no value: the change of the owner alone writes, and clears it; a record to supersede that does not exist is NOT_FOUND")
     void blankValuesAreNoValue(Scenario s) {
@@ -147,13 +155,12 @@ class AdrInputTest {
     void aTakenNumberIsAnIntegrityFailure(Scenario s) {
         AdrRepository rows = s.bean(AdrRepository.class);
         Instant now = Instant.parse("2026-12-01T00:00:00Z");
-        s.ctx().tx(() -> {
-            rows.insert(new Adr(AdrId.of(ProjectCode.of(s.code()), 1), ProjectId.of(s.projectId()), "Taken",
-                    AdrStatus.PROPOSED, null, null, null, null, null, null, null, null, 1, now, now, Scenario.AUTHOR));
-            return null;
-        });
+        s.bean(TransactionTemplate.class).executeWithoutResult(_ -> rows.insert(
+                new Adr(AdrId.of(ProjectCode.of(s.code()), 1), ProjectId.of(s.projectId()), "Taken",
+                        AdrStatus.PROPOSED, null, null, null, null, null, null, null, null, 1, now, now,
+                        Scenario.AUTHOR)));
 
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long history = s.historyCount();
 
         LedgerException behind = catchThrowableOfType(LedgerException.class, () -> s.bean(AdrService.class).save(
                 Scenario.AUTHOR, new Cmd(null, null, s.projectId(), "Next", null, null, null, null, null).command()));
@@ -161,21 +168,22 @@ class AdrInputTest {
         assertThat(behind).as("the create is refused").isNotNull();
         assertThat(behind.code()).isEqualTo(InfrastructureCode.INTEGRITY_VIOLATION);
         assertThat(behind.args().getFirst()).contains("adr " + s.code() + "-ADR-0001", "counter of project " + s.code());
-        assertThat(s.count("SELECT COUNT(*) FROM adr WHERE project_id = ?", s.projectId())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM adr WHERE project_id = ?").param(s.projectId()).query(Long.class).single()).isEqualTo(1);
         assertThat(rows.findById(AdrId.of(ProjectCode.of(s.code()), 1)).orElseThrow().title()).isEqualTo("Taken");
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
-        assertThat(s.count("SELECT next_adr_no FROM project WHERE id = ?", s.projectId())).as("the number is given back")
+        assertThat(s.historyCount()).isEqualTo(history);
+        assertThat(s.ctx().jdbc().sql("SELECT next_adr_no FROM project WHERE id = ?").param(s.projectId()).query(Long.class).single()).as("the number is given back")
                 .isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7988")
     @Test
     @DisplayName("ADR-43: the list takes 'valid' in any case as the default, refuses no project and a text over the limit; the console refuses a blank target; the operation key a decision sent is kept for the decision and for the page of its refusal")
     void readsAndConsoleDefaults(Scenario s) {
-        AdrResult a = accepted(s, "A");
+        AdrResult a = accepted(s);
         AdrReadService reads = s.bean(AdrReadService.class);
         assertThat(reads.list(new ListQuery(s.projectId(), " Valid ", null, null, null)).items())
                 .extracting(AdrReadService.AdrItem::id).contains(a.id());
-        assertThat(reads.list(new ListQuery(s.projectId(), " ", "A", null, null)).items())
+        assertThat(reads.list(new ListQuery(s.projectId(), " ", ACCEPTED_TITLE, null, null)).items())
                 .extracting(AdrReadService.AdrItem::id).contains(a.id());
         assertThat(catchThrowableOfType(ValidationException.class,
                 () -> reads.list(new ListQuery(null, null, null, null, null))).issues().getFirst().path()).isEqualTo("project");
@@ -185,20 +193,20 @@ class AdrInputTest {
                 "x".repeat(301), null, null))).issues().getFirst().path()).isEqualTo("query");
 
         AdrService adrs = s.bean(AdrService.class);
-        for (String to : new String[] {null, " "}) {
+        for (@Nullable String to : new @Nullable String[] {null, " "}) {
             assertThat(catchThrowableOfType(ValidationException.class, () -> adrs.change(OWNER, Scenario.uuid(), a.id(), 2L,
                     to, Scenario.REASON)).issues().getFirst().path()).isEqualTo("to");
         }
 
         AdrScreens screens = s.bean(AdrScreens.class);
-        AtomicReference<Supplier<PageModel>> shown = new AtomicReference<>();
+        AtomicReference<@Nullable Supplier<PageModel>> shown = new AtomicReference<>();
         // a key the page sent is kept, for the decision and for the page of its refusal
         String key = Scenario.uuid();
         screens.changeStatus(OWNER, new StatusForm(HistoryEntity.ADR, a.id(), 2L, "DEPRECATED", Scenario.REASON, key),
                 shown::set);
         assertThat(s.bean(AdrRepository.class).findById(AdrId.of(a.id())).orElseThrow().status())
                 .isEqualTo(AdrStatus.DEPRECATED);
-        PageModel refused = shown.get().get();
+        PageModel refused = java.util.Objects.requireNonNull(shown.get()).get();
         assertThat(refused.attributes()).containsEntry("statusFormFailed", true)
                 .containsEntry("statusOperationKey", key);
     }

@@ -6,8 +6,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
@@ -22,6 +25,7 @@ import tools.jackson.databind.JsonNode;
  * one by its id, {@code ledger_projects} lists them in their order with their ids, {@code ledger_history} names the milestone
  * rows by {@code entity=milestone}, and a list narrowed to a milestone the project does not have is {@code NOT_FOUND}.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class MilestoneOrderContractTest {
 
@@ -36,11 +40,12 @@ class MilestoneOrderContractTest {
     }
 
     private static List<ReadOutputs.MilestoneSummary> milestones(McpSession session, String project) {
-        return session.readItems(session.call("ledger_projects", Args.of().with("project", project)
+        return Objects.requireNonNull(session.readItems(session.call("ledger_projects", Args.of().with("project", project)
                 .with("include_milestones", true).with("include_inactive", true)), ReadOutputs.ProjectRow.class)
-                .items().getFirst().milestones();
+                .items().getFirst().milestones());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0891")
     @Test
     @DisplayName("MSO-19: ledger_batch creates milestones last (sort_order in the answer) and moves one by milestone_id; ledger_projects lists them by sort_order with milestone_id; ledger_history lists the milestone rows with entity=milestone, oldest first; a list filter by an unknown name or id is NOT_FOUND and one by the id finds the item; move_to with create and two move arguments are VALIDATION_FAILED")
     void anAgentOrdersTheMilestonesOfAProject(McpSession session, Scenario scenario) {

@@ -17,12 +17,15 @@ import java.nio.file.attribute.UserPrincipal;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.RequiresPosixPermissions;
 
 /**
  * ARC-BND-06: {@link HostFiles} inspects directories with {@link LinkOption#NOFOLLOW_LINKS} and refuses symbolic links before
  * changing ownership or delegating POSIX mode changes to {@link org.veridger.files.FileModes}.
  */
+@VeridgerKind("UNIT")
 @RequiresPosixPermissions
 class HostFilesTest {
 
@@ -31,6 +34,7 @@ class HostFilesTest {
 
     private final HostFiles host = new HostFiles(new DeployFiles());
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6307")
     @Test
     @DisplayName("ARC-BND-06 directory refuses a symbolic link with FileSystemException and keeps the target directory mode unchanged")
     void directoryRefusesSymbolicLink() throws IOException {
@@ -46,6 +50,7 @@ class HostFilesTest {
                 .isEqualTo("rwxr-xr-x");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6308")
     @Test
     @DisplayName("ARC-BND-06 restore refuses a symbolic link with FileSystemException and keeps the target directory mode unchanged")
     void restoreRefusesSymbolicLink() throws IOException {

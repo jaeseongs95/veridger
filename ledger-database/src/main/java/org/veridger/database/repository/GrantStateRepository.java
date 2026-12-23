@@ -4,11 +4,12 @@ package org.veridger.database.repository;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.LockOrder;
@@ -64,7 +65,7 @@ public class GrantStateRepository {
                 + "WHERE active_key = :activeKey AND (expires_at IS NULL OR expires_at > :now)")
                 .param("activeKey", activeKey)
                 .param("now", UtcTime.toDb(now))
-                .query((rs, n) -> new MatchedKey(rs.getLong("id"), rs.getString("active_key")))
+                .query((rs, _) -> new MatchedKey(rs.getLong("id"), rs.getString("active_key")))
                 .optional()
                 .map(MatchedKey::id);
         if (exactId.isEmpty()) {
@@ -83,7 +84,9 @@ public class GrantStateRepository {
 
     /** Revokes one live grant; false when it is already revoked or does not exist. */
     public boolean revoke(long id, Instant now) {
-        return jdbc.sql("UPDATE session_grant SET revoked_at = :now, active_key = :key "
+        // the end is never before the beginning: the clock may have been set back in between
+        return jdbc.sql("UPDATE session_grant SET revoked_at = CASE WHEN granted_at > :now THEN granted_at ELSE :now END, "
+                + "active_key = :key "
                 + "WHERE id = :id AND revoked_at IS NULL")
                 .param("now", UtcTime.toDb(now))
                 .param("key", SessionGrant.revokedKey(id))
@@ -98,11 +101,11 @@ public class GrantStateRepository {
     /**
      * Revokes the live grants of an author, optionally narrowed to a project and a scope, and returns how many.
      * Grants that were revoked meanwhile by someone else are not counted. The rows are read without a lock, filtered by
-     * exact case in Java, sorted in Java by {@link LockOrder} (the order in which the write gate locks the same rows,
-     * which no collation of the database changes) and updated one by one in that order, so a revocation and a write of
-     * the same author never wait for each other.
+     * exact case in Java and sorted in Java by {@link LockOrder}: the order in which the write gate locks the same rows,
+     * which no collation of the database changes. They are updated one by one in that order, so a revocation and another
+     * transaction of the same author never wait for each other.
      */
-    public int revokeLive(AuthorId author, ProjectId project, Scope scope, Instant now) {
+    public int revokeLive(AuthorId author, @Nullable ProjectId project, @Nullable Scope scope, Instant now) {
         // a read of the live grants and then a conditional update of each, in the transaction of the calling service method
         String sql = "SELECT id, author_id, project_id, grant_scope FROM session_grant WHERE author_id = :author AND revoked_at IS NULL";
         if (project != null) {
@@ -119,7 +122,7 @@ public class GrantStateRepository {
             spec = spec.param("scope", scope.name());
         }
         int revoked = 0;
-        List<LiveRow> rows = new ArrayList<>(spec.query((rs, n) -> new LiveRow(rs.getLong("id"),
+        List<LiveRow> rows = new ArrayList<>(spec.query((rs, _) -> new LiveRow(rs.getLong("id"),
                 rs.getString("author_id"), ProjectId.of(rs.getString("project_id")),
                 Scope.valueOf(rs.getString("grant_scope")))).list());
         rows.sort(LockOrder.grant(LiveRow::project, LiveRow::scope).thenComparingLong(LiveRow::id));
@@ -137,11 +140,11 @@ public class GrantStateRepository {
     public Set<ProjectId> liveReadProjectIds(AuthorId author, Instant now) {
         List<ReadGrantRow> rows = jdbc.sql(
                 "SELECT author_id, project_id FROM session_grant "
-                        + "WHERE author_id = :author AND grant_scope = 'READ' AND revoked_at IS NULL "
+                        + "WHERE author_id = :author AND grant_scope = :scope AND revoked_at IS NULL "
                         + "AND (expires_at IS NULL OR expires_at > :now) ORDER BY project_id")
-                .param("author", author.value())
+                .param("author", author.value()).param("scope", Scope.READ.name())
                 .param("now", UtcTime.toDb(now))
-                .query((rs, n) -> new ReadGrantRow(rs.getString("author_id"), ProjectId.of(rs.getString("project_id"))))
+                .query((rs, _) -> new ReadGrantRow(rs.getString("author_id"), ProjectId.of(rs.getString("project_id"))))
                 .list();
         Set<ProjectId> out = new LinkedHashSet<>();
         for (ReadGrantRow row : rows) {
@@ -161,7 +164,7 @@ public class GrantStateRepository {
                 + "WHERE project_id = :project AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > :now)")
                 .param("project", project.value())
                 .param("now", UtcTime.toDb(now))
-                .query((rs, n) -> new ReadGrantRow(rs.getString("author_id"), ProjectId.of(rs.getString("project_id"))))
+                .query((rs, _) -> new ReadGrantRow(rs.getString("author_id"), ProjectId.of(rs.getString("project_id"))))
                 .list();
         Set<String> out = new LinkedHashSet<>();
         for (ReadGrantRow row : rows) {
@@ -172,15 +175,14 @@ public class GrantStateRepository {
 
     /** Whether any author holds a live grant for {@code scope} on {@code project} at {@code now}. */
     public boolean hasLiveScopeOnProject(ProjectId project, Scope scope, Instant now) {
-        return !jdbc.sql("SELECT project_id FROM session_grant "
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM session_grant "
                 + "WHERE project_id = :project AND grant_scope = :scope AND revoked_at IS NULL "
-                + "AND (expires_at IS NULL OR expires_at > :now)")
+                + "AND (expires_at IS NULL OR expires_at > :now))")
                 .param("project", project.value())
                 .param("scope", scope.name())
                 .param("now", UtcTime.toDb(now))
-                .query(String.class)
-                .list()
-                .isEmpty();
+                .query(Boolean.class)
+                .single();
     }
 
     /** The live grants of an author at {@code now}, ordered by project and scope. */
@@ -189,7 +191,7 @@ public class GrantStateRepository {
     }
 
     /** Narrows the read to the target project when supplied. */
-    public List<SessionGrant> findLive(AuthorId author, ProjectId project, Instant now) {
+    public List<SessionGrant> findLive(AuthorId author, @Nullable ProjectId project, Instant now) {
         JdbcClient.StatementSpec query = project == null
                 ? jdbc.sql(LIVE_BY_AUTHOR + LIVE_EXPIRY_AND_ORDER)
                 : jdbc.sql(LIVE_BY_AUTHOR + "AND project_id = :project " + LIVE_EXPIRY_AND_ORDER)
@@ -211,7 +213,6 @@ public class GrantStateRepository {
 
     /** The live grants of the given authors at {@code now}, ordered by author, project and scope (the grants of one page of the admin list). */
     public List<SessionGrant> findLiveOf(List<String> authors, Instant now) {
-        Set<String> wanted = new HashSet<>(authors);
         List<SessionGrant> found = new ArrayList<>();
         for (List<String> batch : InLists.chunks(authors)) {
             found.addAll(jdbc.sql(LIVE_COLUMNS + "WHERE author_id IN (:authors) AND revoked_at IS NULL "
@@ -219,9 +220,7 @@ public class GrantStateRepository {
                     .param("authors", batch)
                     .param("now", UtcTime.toDb(now))
                     .query(GRANT_ROW)
-                    .list().stream()
-                    .filter(grant -> wanted.contains(grant.authorId().value()))
-                    .toList());
+                    .list());
         }
         return found;
     }
@@ -234,10 +233,11 @@ public class GrantStateRepository {
     private static final String LIVE_EXPIRY_AND_ORDER = "AND (expires_at IS NULL OR expires_at > :now) "
             + "ORDER BY project_id, grant_scope";
 
-    private static final RowMapper<SessionGrant> GRANT_ROW = (rs, n) -> new SessionGrant(rs.getLong("id"),
+    private static final RowMapper<SessionGrant> GRANT_ROW = (rs, _) -> new SessionGrant(rs.getLong("id"),
             AuthorId.of(rs.getString("author_id")), ProjectId.of(rs.getString("project_id")),
             Scope.valueOf(rs.getString("grant_scope")), AuthorId.of(rs.getString("granted_by")),
-            UtcTime.read(rs, "granted_at"), UtcTime.read(rs, "expires_at"), UtcTime.read(rs, "revoked_at"),
+            Objects.requireNonNull(UtcTime.read(rs, "granted_at")), UtcTime.read(rs, "expires_at"),
+            UtcTime.read(rs, "revoked_at"),
             UtcTime.read(rs, "last_used_at"), rs.getString("note"), rs.getString("active_key"),
             rs.getLong("session_no"));
 }

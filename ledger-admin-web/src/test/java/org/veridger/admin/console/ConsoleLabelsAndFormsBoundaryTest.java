@@ -3,8 +3,8 @@
 package org.veridger.admin.console;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Locale;
@@ -14,9 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
-import org.veridger.admin.web.FormErrors;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
-import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
@@ -33,6 +32,7 @@ import org.veridger.domain.rule.TestWaiverState;
  * Boundary tests for {@link Labels} test-domain localization helpers, {@link CodesController.CodeForm}, {@link Links},
  * and {@link FlashKeys}.
  */
+@VeridgerKind("UNIT")
 class ConsoleLabelsAndFormsBoundaryTest {
 
     @AfterEach
@@ -53,12 +53,8 @@ class ConsoleLabelsAndFormsBoundaryTest {
         messages.addMessage("tests.waiverKind." + TestWaiverKind.SKIP.name(), Locale.ENGLISH, "Skip");
         messages.addMessage("tests.waiverState." + TestWaiverState.REQUESTED.name(), Locale.ENGLISH, "Requested");
 
-        ChoiceLists choices = new ChoiceLists(null, null) {
-            @Override
-            public List<org.veridger.application.read.CatalogService.CodeView> allCodes() {
-                return List.of();
-            }
-        };
+        ChoiceLists choices = mock(ChoiceLists.class);
+        when(choices.allCodes()).thenReturn(List.of());
         return new Labels(messages, choices);
     }
 
@@ -111,43 +107,24 @@ class ConsoleLabelsAndFormsBoundaryTest {
     }
 
     @Test
-    @DisplayName("CodesController refuses to be made without its screen service, its pages or its form errors")
-    void codesControllerRefusesAMissingCollaborator() {
-        CodeScreens screens = mock(CodeScreens.class);
-        Pages pages = new Pages(mock(SessionNames.class), new SafeMarkdown());
-        FormErrors forms = new FormErrors();
-
-        assertThatThrownBy(() -> new CodesController(null, pages, forms))
-                .isInstanceOf(NullPointerException.class).hasMessage("screens");
-        assertThatThrownBy(() -> new CodesController(screens, null, forms))
-                .isInstanceOf(NullPointerException.class).hasMessage("pages");
-        assertThatThrownBy(() -> new CodesController(screens, pages, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("forms");
-    }
-
-    @Test
     @DisplayName("CodesController.CodeForm without attribute columns keeps the attributes as they are, and FlashKeys handles null/empty/non-empty unchecked rules")
     void codeFormAndFlashKeysBoundaries() {
         CodesController.CodeForm form = new CodesController.CodeForm(
                 CodeGroup.PROJECT_KIND, "WEB", "웹", "Web", null, null, 10,
                 CodeState.ACTIVE, CodeDirection.CANONICAL, null, null, null);
-        assertThat(form.atrb()).isNull();
         assertThat(form.attribute(1)).isNull();
         assertThat(form.command().attributes()).isNull();
         assertThat(form.confirmsImpact()).isFalse();
 
         RedirectAttributesModelMap flashNone = new RedirectAttributesModelMap();
-        FlashKeys.afterOwnerStatusChange(flashNone, List.of());
+        assertThat(FlashKeys.afterOwnerStatusChange(flashNone, List.of(), "/issues/{id}"))
+                .isEqualTo("redirect:/issues/{id}");
         assertThat(flashNone.getFlashAttributes().get("flashKey")).isEqualTo("status.changed");
         assertThat(flashNone.getFlashAttributes()).doesNotContainKey("flashWarningKey");
 
-        RedirectAttributesModelMap flashEmpty = new RedirectAttributesModelMap();
-        FlashKeys.afterOwnerStatusChange(flashEmpty, List.of());
-        assertThat(flashEmpty.getFlashAttributes().get("flashKey")).isEqualTo("status.changed");
-        assertThat(flashEmpty.getFlashAttributes()).doesNotContainKey("flashWarningKey");
-
         RedirectAttributesModelMap flashWarn = new RedirectAttributesModelMap();
-        FlashKeys.afterOwnerStatusChange(flashWarn, List.of(new MissingRule("R-1", 2L, "Verify docs")));
+        assertThat(FlashKeys.afterOwnerStatusChange(flashWarn, List.of(new MissingRule("R-1", 2L, "Verify docs")),
+                "/tasks/detail")).isEqualTo("redirect:/tasks/detail");
         assertThat(flashWarn.getFlashAttributes().get("flashKey")).isEqualTo("status.changed");
         assertThat(flashWarn.getFlashAttributes().get("flashWarningKey")).isEqualTo("status.rulesUncheckedWarning");
     }

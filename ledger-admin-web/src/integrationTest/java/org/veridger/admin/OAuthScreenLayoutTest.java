@@ -26,6 +26,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.springframework.util.StreamUtils;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -37,10 +39,11 @@ import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.domain.rule.Scope;
 
 /**
- * ODX-02 .. ODX-05: the layout of the consent page with many projects (a closed group per project, the decision always
+ * ODX-02 to ODX-05: the layout of the consent page with many projects (a closed group per project, the decision always
  * within reach and the first submit button the approval) and of the {@code /oauth} console tables (long IDs shortened,
  * kept whole for copying and reading), and the redirect URI rule the console states.
  */
+@VeridgerKind("INT")
 @AdminTest
 @TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
 class OAuthScreenLayoutTest {
@@ -66,6 +69,7 @@ class OAuthScreenLayoutTest {
     @Autowired
     private JdbcClient jdbc;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7797")
     @Test
     @DisplayName("ODX-02: with six projects the consent page puts each project in a fieldset with its legend and a closed "
             + "group whose summary counts the chosen permissions (0 of 13); the note is asked before the projects; the "
@@ -125,6 +129,7 @@ class OAuthScreenLayoutTest {
                 "deny");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7798")
     @Test
     @DisplayName("ODX-03: after a refused submission the group of each project that holds a kept choice is open and counts "
             + "it, its boxes stay checked, and the groups without a choice stay closed")
@@ -161,6 +166,7 @@ class OAuthScreenLayoutTest {
                 .containsPattern("value=\"" + chosen.project() + ":verify\"\\s+checked=\"checked\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7799")
     @Test
     @DisplayName("ODX-04: the client and token family tables of /oauth use the fitted OAuth table, each client ID and family "
             + "ID is shortened in a box whose title is the whole ID beside a copy button that names it, and the style "
@@ -203,6 +209,7 @@ class OAuthScreenLayoutTest {
         assertThat(rule(css, ".oauth-consent-actions")).contains("position: sticky").contains("bottom: 0");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7800")
     @Test
     @DisplayName("ODX-05: the redirect URI hint of the console states the rule of the code (https, or http on 127.0.0.1, "
             + "[::1] or localhost, without a fragment) and names no custom URI scheme, in English and Korean")

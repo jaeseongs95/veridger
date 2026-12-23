@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -16,8 +17,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.tests.SpecCases;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.write.VerificationGate;
 import org.veridger.database.repository.DefaultProjectRepository;
@@ -42,6 +47,7 @@ import org.veridger.database.repository.VerificationQueryRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.AdrRepository;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.model.CodeCatalog;
 import org.veridger.domain.model.Criterion;
@@ -76,12 +82,14 @@ import org.veridger.domain.value.TaskId;
  * {@link CatalogService}, {@link StatsService}, {@link AdrReadService}, and {@link VerifiedDetailService}) focusing on
  * project-scoped read filtering and convenience overloads.
  */
+@VeridgerKind("UNIT")
 class DetailAndReadServicesBoundaryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-13T10:00:00Z");
     private static final ProjectId P1 = ProjectId.of("P1");
     private static final ProjectId P2 = ProjectId.of("P2");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0887")
     @Test
     @DisplayName("DetailService masks cross-project mergedInto, relations, child specs, criterion links, task summaries, and merge chains")
     void detailServiceFiltersCrossProjectReferences() {
@@ -99,7 +107,7 @@ class DetailAndReadServicesBoundaryTest {
         CriterionVersionArchiveRepository versionArchive = mock(CriterionVersionArchiveRepository.class);
 
         DetailService service = new DetailService(issues, specs, tasks, criteria, deliverables, cases, links,
-                mergeChain, historyQueries, entityLookup, milestones, versionArchive);
+                mergeChain, historyQueries, entityLookup, milestones, versionArchive, mock(SpecCases.class));
 
         // 1. Issue with mergedInto in disallowed project P2, relations in both directions (one allowed, one disallowed),
         //    task summary with null projectId + disallowed projectId, empty specs map, and merge chain with disallowed & missing issues
@@ -197,6 +205,7 @@ class DetailAndReadServicesBoundaryTest {
         assertThat(critDetail.tasks()).containsExactly("P1-T-1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0888")
     @Test
     @DisplayName("VerificationReadService convenience constructors and allowedProjects target filtering")
     void verificationReadServiceConstructorsAndTargetFiltering() {
@@ -256,7 +265,7 @@ class DetailAndReadServicesBoundaryTest {
 
         assertThat(listed.rows()).hasSize(2);
         // Verification row fails closed when allowedProjects != null: retains only P1-I-1, dropping GHOST-S-1, NULLPROJ-T-1, and P2-I-9
-        assertThat(listed.rows().get(0).targets()).extracting(VerificationReadService.TargetView::id)
+        assertThat(listed.rows().getFirst().targets()).extracting(VerificationReadService.TargetView::id)
                 .containsExactly("P1-I-1");
         // Waiver row with disallowed P2 target yields empty targets list
         assertThat(listed.rows().get(1).targets()).isEmpty();
@@ -264,9 +273,9 @@ class DetailAndReadServicesBoundaryTest {
         // Unrestricted (admin console, allowedProjects == null) keeps all targets including missing GHOST-S-1
         VerificationReadService.ListPage unrestricted = service.list(
                 new VerificationReadService.Query(null, null, null, null, null, null, null, null, null, false));
-        assertThat(unrestricted.rows().get(0).targets()).extracting(VerificationReadService.TargetView::id)
+        assertThat(unrestricted.rows().getFirst().targets()).extracting(VerificationReadService.TargetView::id)
                 .containsExactly("P1-I-1", "GHOST-S-1", "NULLPROJ-T-1", "P2-I-9");
-        assertThat(unrestricted.rows().get(0).targets().get(1).found()).isFalse();
+        assertThat(unrestricted.rows().getFirst().targets().get(1).found()).isFalse();
 
         // VerificationReadService damaged cursors preserve NumberFormatException cause and reject out-of-range timestamps
         when(cursors.decode(eq("c-nfe"), any(), any()))
@@ -280,9 +289,10 @@ class DetailAndReadServicesBoundaryTest {
                 .thenReturn(Optional.of(new Cursors.Position("9223372036854775807V", "V-1")));
         assertThatThrownBy(() -> service.list(
                 new VerificationReadService.Query(null, null, null, null, null, null, null, null, "c-range", false)))
-                .isInstanceOf(org.veridger.domain.error.ValidationException.class);
+                .satisfies(refusal("cursor", ValidationReason.CURSOR_DAMAGED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0889")
     @Test
     @DisplayName("CatalogService, StatsService, AdrReadService, and VerifiedDetailService cover remaining overloads and scope filters")
     void catalogStatsAdrAndVerifiedDetailBoundaries() {
@@ -331,7 +341,7 @@ class DetailAndReadServicesBoundaryTest {
         when(statsQueries.tasksCreatedPerDay(null, null, Set.of(P1))).thenReturn(Map.of());
 
         when(codes.catalog(CodeGroup.PROJECT_KIND)).thenReturn(new CodeCatalog(CodeGroup.PROJECT_KIND, List.of()));
-        Map<String, Long> withoutKind = new java.util.LinkedHashMap<>();
+        Map<@Nullable String, Long> withoutKind = new java.util.LinkedHashMap<>();
         withoutKind.put(null, 1L); // the repository counts the projects without a main kind under the null key
         when(attrs.countByMainCode(ProjectAttrDef.KIND, Set.of(P1))).thenReturn(withoutKind);
         StatsService statsService = new StatsService(statsQueries, codes, milestones, attrs);
@@ -372,7 +382,7 @@ class DetailAndReadServicesBoundaryTest {
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), T0);
         DetailService.SpecDetail stubSpec = new DetailService.SpecDetail(
                 "P1-S-1", "P1", null, "T", "", "", null, "DRAFT", null, null, null, 1L, T0, T0, "u", null, null,
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
         DetailService.TaskDetail stubTask = new DetailService.TaskDetail(
                 "P1-T-1", "P1", "T", "", "", null, null, "PLANNED", null, 1L, T0, T0, "u", null,
                 List.of(), List.of(), List.of(), List.of(), List.of());

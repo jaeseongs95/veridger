@@ -39,12 +39,15 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Verifies the v4.3.0 Admin Web UI/UX redesign: Issues taskId filter, KO/EN localized labels for all enums and common
  * codes, Judge Verdict O3 Focused Governance Cockpit (preserving /api/overview JSON), Judge Verdict M2 Release Gates
  * hub + /criteria/detail, responsive deliverable cards, and the native dialog History JSON viewer.
  */
+@VeridgerKind("INT")
 @AdminTest
 class AdminUiRedesignTest {
 
@@ -77,6 +80,7 @@ class AdminUiRedesignTest {
     @Autowired
     private JdbcClient jdbc;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7534")
     @Test
     void dateRangesAndSortingUseTheSameCalendarAndContinueAcrossPages() throws Exception {
         Seeded project = seeds.project();
@@ -123,6 +127,7 @@ class AdminUiRedesignTest {
                 .param("time", time).param("entity", entity).param("id", id).update();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7535")
     @Test
     void criterionRegistrationDateComesFromItsCreationHistory() throws Exception {
         Seeded project = seeds.project();
@@ -139,6 +144,7 @@ class AdminUiRedesignTest {
                 .doesNotContain(second);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7536")
     @Test
     void aProjectCanBeRenamedWithoutChangingItsIdentifierOrGrants() throws Exception {
         Seeded project = seeds.project();
@@ -183,6 +189,7 @@ class AdminUiRedesignTest {
         assertThat(seeds.issue(project, "After rename")).isEqualTo(project.issueId(2));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7537")
     @Test
     void projectEditSavesBothFieldsAndRejectsStalePayloads() throws Exception {
         Seeded project = seeds.project();
@@ -203,6 +210,7 @@ class AdminUiRedesignTest {
                 .andReturn().getResponse().getContentAsString()).contains("Updated name", "Updated description");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7538")
     @Test
     void milestoneArchiveKeepsCriteriaAndHistoryAndOnlyHidesTheSelectedProjectGroup() throws Exception {
         Seeded project = seeds.project();
@@ -250,6 +258,7 @@ class AdminUiRedesignTest {
         browser.perform(browser.form("/milestones/status", missing, csrf)).andExpect(status().isNotFound());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7539")
     @Test
     void pagedListsShowMatchingTotalsEvenWhenNoRowsMatch() throws Exception {
         Seeded project = seeds.project();
@@ -269,6 +278,7 @@ class AdminUiRedesignTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).contains("1 shown · 1 matching");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7540")
     @Test
     @DisplayName("UI-430-01: /issues filters by taskId, preserves the filter value and paging, and reset clears it")
     void v430_01_issuesFilterByTaskId() throws Exception {
@@ -297,6 +307,7 @@ class AdminUiRedesignTest {
                 .contains("Reset filters");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7541")
     @Test
     @DisplayName("UI-430-02: filter dropdowns, badges, operations, entities, and scopes render localized KO/EN names while keeping canonical values")
     void v430_02_localizedLabelsInKoreanAndEnglish() throws Exception {
@@ -357,6 +368,7 @@ class AdminUiRedesignTest {
                 .containsPattern("value=\"deliverable_update\"[^>]*>\\s*<span>산출물 수정</span>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7542")
     @Test
     @DisplayName("UI-430-03: Overview renders Judge Verdict O3 Focused Governance Cockpit while keeping /api/overview JSON untouched")
     void v430_03_overviewCockpitAndUnchangedApi() throws Exception {
@@ -397,6 +409,7 @@ class AdminUiRedesignTest {
                 .andExpect(jsonPath("$.attention[0].title").doesNotExist());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7543")
     @Test
     @DisplayName("UI-430-04: /criteria renders Judge Verdict M2 Release Gates rollups, link counts, onboarding, and /criteria/detail?id=...")
     void v430_04_releaseGatesRollupsLinksAndDetailPage() throws Exception {
@@ -475,6 +488,7 @@ class AdminUiRedesignTest {
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7544")
     @Test
     @DisplayName("UI-430-05: deliverables use responsive cards and /history uses native dialog JSON viewer without inline style/details")
     void v430_05_deliverablesCardsAndHistoryJsonModal() throws Exception {
@@ -493,7 +507,7 @@ class AdminUiRedesignTest {
         assertThat(issueHtml)
                 .contains("deliverable-card")
                 .contains(longSha)
-                .contains("badge-passed")
+                .contains("class=\"badge\" data-state=\"passed\"")
                 .contains("Passed")
                 .contains("href=\"https://ci.example/runs/42\"")
                 .doesNotContain("style=");
@@ -511,6 +525,7 @@ class AdminUiRedesignTest {
                 .doesNotContain("style=");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7545")
     @Test
     @DisplayName("Default project toggle on /projects applies to Overview and /api/overview/attention serves localized inline drilldown rows")
     void defaultProjectAndOverviewInlineAttentionApi() throws Exception {

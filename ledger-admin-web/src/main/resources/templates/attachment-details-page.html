@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="attachment" type="org.veridger.application.attachment.AttachmentPanels.Panel"*/-->
+<!--/*@thymesVar id="preview" type="java.lang.Boolean"*/-->
+<head th:replace="~{fragments :: head(#{history.attachment.details})}"><title>Ledger admin</title></head>
+<body>
+<th:block th:replace="~{fragments :: header('attachments')}"></th:block>
+<main id="main" class="record-page">
+  <nav class="breadcrumb" th:attr="aria-label=#{nav.attachments}">
+    <a th:href="@{/deliverables}" th:text="#{nav.deliverables}">Deliverables</a>
+    <span class="breadcrumb-sep" aria-hidden="true">/</span>
+    <span th:text="#{history.attachment.details}">Attachment details</span>
+  </nav>
+
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{history.attachment.details}">Attachment details</h1>
+    </div>
+  </div>
+
+  <section class="card" aria-labelledby="attachment-files-heading">
+    <h2 id="attachment-files-heading" th:text="#{deliverable.attachment}">Attached files</h2>
+    <th:block th:replace="~{attachment-details}"></th:block>
+  </section>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

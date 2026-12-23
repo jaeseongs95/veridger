@@ -10,16 +10,18 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.OAuthOperationalState;
 
 /** The OAuth settings. */
+@VeridgerKind("UNIT")
 class OAuthSettingTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T10:00:00Z");
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.CiAndOAuthDomainBoundaryTest.oauthSettingBoundaries()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2090")
     @DisplayName("OAuthSetting validates dcrEnabledFlag in {null, 0, 1} and normalizes null host lists")
     void oauthSettingBoundaries() {
         OAuthSetting defaults = OAuthSetting.defaults();

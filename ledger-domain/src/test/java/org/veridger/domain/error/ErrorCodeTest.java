@@ -14,8 +14,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** DOM-026, SQB-001: every error code, its exception type and its details. */
+@VeridgerKind("UNIT")
 class ErrorCodeTest {
 
     static List<ErrorCode> allCodes() {
@@ -30,13 +32,13 @@ class ErrorCodeTest {
     /** Compile-time exhaustive: adding a subtype of LedgerException without a case here does not compile. */
     private static ErrorCategory categoryOf(LedgerException e) {
         return switch (e) {
-            case TrustException t -> ErrorCategory.TRUST;
-            case ValidationException v -> ErrorCategory.VALIDATION;
-            case TransitionException t -> ErrorCategory.TRANSITION;
-            case ConflictException c -> ErrorCategory.CONFLICT;
-            case LookupException l -> ErrorCategory.LOOKUP;
-            case AdminException a -> ErrorCategory.ADMIN;
-            case InfrastructureException i -> ErrorCategory.INFRASTRUCTURE;
+            case TrustException _ -> ErrorCategory.TRUST;
+            case ValidationException _ -> ErrorCategory.VALIDATION;
+            case TransitionException _ -> ErrorCategory.TRANSITION;
+            case ConflictException _ -> ErrorCategory.CONFLICT;
+            case LookupException _ -> ErrorCategory.LOOKUP;
+            case AdminException _ -> ErrorCategory.ADMIN;
+            case InfrastructureException _ -> ErrorCategory.INFRASTRUCTURE;
         };
     }
 
@@ -54,7 +56,7 @@ class ErrorCodeTest {
 
     @DisplayName("DOM-026: every code maps to one exception subtype of its category")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom026_everyCodeMapsToOneExceptionSubtypeOfItsCategory()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2093")
     void dom026_everyCodeMapsToOneExceptionSubtypeOfItsCategory() {
         List<ErrorCode> codes = allCodes();
         // 62, the 8 passkey codes (PSK-DOM-01) and the 15 codes of the attachments (ATA-001 ..; common table 3.2):
@@ -83,7 +85,10 @@ class ErrorCodeTest {
         // 15.4.0: RULES_NOT_ACKNOWLEDGED, RULES_UNCHECKED, NO_CHANGE, RULES_REV_MISMATCH, RULES_LIMIT, REAUTH_REQUIRED, REAUTH_INVALID are seven more: 119
         // 16.1.0: GRANT_PRESET_LIMIT is one more: 120; DATABASE_COLLATION_INSENSITIVE is one more: 121
         // 18.0.0: REAUTH_INVALID is gone (a refused re-authentication answers UNAUTHORIZED, a missing one REAUTH_REQUIRED): 120
-        assertThat(codes).hasSize(120);
+        // 18.0.0: SCHEMA_DATABASE_NOT_OWNED (migrate cannot make the schema of the ledger the default of a database it does not own): 121
+        // 18.0.0: SCHEMA_UPGRADE_UNFINISHED (the migrate of the last release of the previous major stopped part way): 122
+        // 18.0.0: DATABASE_VERSION_TOO_OLD (the PostgreSQL server is older than the ledger supports) is one more: 123
+        assertThat(codes).hasSize(123);
         assertThat(codes.stream().map(ErrorCode::token)).doesNotHaveDuplicates();
         assertThat(codes.stream().map(ErrorCode::token)).contains("AUTHOR_ID_FORMAT", "SESSION_NOT_GRANTED",
                 "HOST_ATTESTATION_REQUIRED", "VERSION_CONFLICT", "SAME_SESSION", "MERGED_ISSUE", "VERIFIED_ENTITY",
@@ -107,7 +112,7 @@ class ErrorCodeTest {
     }
 
     @ParameterizedTest
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom026_withDetailsKeepsTypeCodeAndArguments(ErrorCode)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2097")
     @MethodSource("allCodes")
     void dom026_withDetailsKeepsTypeCodeAndArguments(ErrorCode code) {
         LedgerException original = exceptionFor(code);
@@ -121,7 +126,7 @@ class ErrorCodeTest {
 
     @DisplayName("DOM-048: with details keeps the cause of every subtype")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom026_withDetailsKeepsTheCauseOfEverySubtype()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2100")
     void dom026_withDetailsKeepsTheCauseOfEverySubtype() {
         Throwable cause = new IllegalStateException("the failure behind");
         java.util.Map<String, List<String>> extra = java.util.Map.of("op_index", List.of("1"));
@@ -145,20 +150,20 @@ class ErrorCodeTest {
         }
     }
 
-    @DisplayName("DOM-049: the 21 schema codes are infrastructure codes with an English and a Korean message that take the arguments in the same positions")
+    @DisplayName("DOM-049: the 23 schema codes are infrastructure codes with an English and a Korean message that take the arguments in the same positions")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom026_theSchemaFailuresAreInfrastructureCodesWithAMessageEach()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2096")
     void dom026_theSchemaFailuresAreInfrastructureCodesWithAMessageEach() {
         List<String> schema = List.of("SCHEMA_FILE_NAME_INVALID", "SCHEMA_VERSION_DUPLICATE", "SCHEMA_VERSION_GAP",
                 "SCHEMA_FILES_UNREADABLE", "SCHEMA_DATABASE_UNREACHABLE", "SCHEMA_HISTORY_MISSING",
                 "SCHEMA_HISTORY_NOT_CREATED", "SCHEMA_APPLIED_FILE_MISSING", "SCHEMA_DIGEST_MISMATCH",
                 "SCHEMA_RECORDED_FAILED", "SCHEMA_OUT_OF_ORDER", "SCHEMA_PENDING", "SCHEMA_MIGRATION_FAILED",
                 "SCHEMA_ENCODING_NOT_UTF8", "SCHEMA_GRANT_FAILED", "SCHEMA_TABLE_NOT_GRANTED", "SCHEMA_NOT_USABLE",
-                "SCHEMA_UPGRADE_PATH", "JVM_ZONE_NOT_UTC",
+                "SCHEMA_DATABASE_NOT_OWNED", "SCHEMA_UPGRADE_PATH", "SCHEMA_UPGRADE_UNFINISHED", "JVM_ZONE_NOT_UTC",
                 "SESSION_ZONE_NOT_UTC", "SESSION_CLOCK_UNREADABLE");
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
         ResourceBundle ko = ResourceBundle.getBundle("messages/ledger-errors", Locale.of("ko"));
-        assertThat(schema).hasSize(21);
+        assertThat(schema).hasSize(23);
         Object[] marked = {"<0>", "<1>", "<2>", "<3>"};
         for (String token : schema) {
             InfrastructureCode code = InfrastructureCode.valueOf(token);
@@ -186,15 +191,15 @@ class ErrorCodeTest {
                 .contains("2", "V4");
     }
 
-    /** SQB-001: the three failures about the database product are INFRASTRUCTURE codes with a message in both bundles. */
+    /** SQB-001: the failures about the database product and its version are INFRASTRUCTURE codes with a message in both bundles. */
     @DisplayName("SQB-001: the database product failures are infrastructure codes with a message each")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.sqb001_theDatabaseProductFailuresAreInfrastructureCodesWithAMessageEach()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6537")
     void sqb001_theDatabaseProductFailuresAreInfrastructureCodesWithAMessageEach() {
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
         ResourceBundle ko = ResourceBundle.getBundle("messages/ledger-errors", Locale.KOREAN);
         for (String token : List.of("DATABASE_PRODUCT_UNREADABLE", "DATABASE_PRODUCT_UNSUPPORTED",
-                "DATABASE_PRODUCT_MISMATCH")) {
+                "DATABASE_PRODUCT_MISMATCH", "DATABASE_VERSION_TOO_OLD")) {
             InfrastructureCode code = InfrastructureCode.valueOf(token);
             assertThat(code.category()).isEqualTo(ErrorCategory.INFRASTRUCTURE);
             assertThat(code.token()).isEqualTo(token);
@@ -206,5 +211,9 @@ class ErrorCodeTest {
                 .format(new Object[] {"MYSQL", "POSTGRESQL"})).contains("MYSQL", "POSTGRESQL");
         assertThat(new MessageFormat(en.getString("error.DATABASE_PRODUCT_UNSUPPORTED"))
                 .format(new Object[] {"Derby"})).contains("Derby");
+        for (ResourceBundle bundle : List.of(en, ko)) {
+            assertThat(new MessageFormat(bundle.getString("error.DATABASE_VERSION_TOO_OLD")).format(new Object[] {"17.9", "18"}))
+                    .contains("17.9", "PostgreSQL 18", "pg_upgrade");
+        }
     }
 }

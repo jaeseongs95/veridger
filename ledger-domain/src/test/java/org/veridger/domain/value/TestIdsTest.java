@@ -10,11 +10,13 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestIngestState;
 
 /** The ids of test cases and test runs. */
+@VeridgerKind("UNIT")
 class TestIdsTest {
 
     private static ValidationReason reasonOf(Runnable call) {
@@ -24,7 +26,7 @@ class TestIdsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.value.TestManagementDomainBoundaryTest.testIdentifiersValidateNullExtractProjectCodeAndExposeIngestStateTokens()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2213")
     void testIdentifiersValidateNullExtractProjectCodeAndExposeIngestStateTokens() {
         assertThatThrownBy(() -> TestRunId.of(null)).isInstanceOf(ValidationException.class);
         assertThat(TestRunId.of(ProjectCode.of("ACME"), 7).projectCode()).isEqualTo("ACME");
@@ -39,7 +41,7 @@ class TestIdsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TestCaseDomainTest.ids()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2200")
     @DisplayName("TCM-DOM-01 test ids carry the project code, kind code, and zero-padded number, and refuse other forms")
     void ids() {
         ProjectCode code = ProjectCode.of("VDG");

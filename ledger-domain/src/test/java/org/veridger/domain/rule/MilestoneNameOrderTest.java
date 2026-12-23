@@ -9,10 +9,14 @@ import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** AWM-08: milestone names in release order. */
+@VeridgerKind("UNIT")
 class MilestoneNameOrderTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2265")
     @Test
     @DisplayName("AWM-08: runs of digits compare by number (also beyond a long, and with leading zeros), other characters as they are, a shorter prefix first; names equal by number keep a total, stable order by their text")
     void awm08_namesCompareAsReleaseNumbers() {

@@ -6,8 +6,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.veridger.domain.model.Task;
-import org.veridger.domain.rule.TaskState;
-import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TaskId;
 import org.springframework.data.repository.Repository;
 
@@ -24,12 +22,8 @@ public interface TaskRepository extends Repository<Task, TaskId>, TaskPin {
 
     Optional<Task> findById(TaskId id);
 
-    boolean existsById(TaskId id);
-
     /** The task whose id is {@code key} in upper case ({@link TaskId#key()}), that is the task an id of any case would equal. */
     Optional<Task> findByIdKey(String key);
-
-    List<Task> findByProjectIdAndState(ProjectId projectId, TaskState state);
 
     List<Task> findByIdIn(Collection<TaskId> ids);
 }

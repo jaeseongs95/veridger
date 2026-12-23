@@ -145,8 +145,22 @@
                   <span class="cell-label" th:text="#{col.title}">Title</span>
                   <div>
                     <a th:href="@{/tests/{id}(id=${res.caseId()})}" th:text="${res.title()}">Title</a>
-                    <div th:if="${res.testRef() != null}" class="hint"><code th:text="${res.testRef()}">ref</code></div>
                     <div th:if="${res.message() != null}" class="hint prewrap" th:text="${res.message()}">failure message</div>
+                    <details th:if="${!#lists.isEmpty(res.parts())}">
+                      <summary th:text="#{tests.runs.parts(${res.partCount()})}">Results by environment and value (3)</summary>
+                      <ul class="plain-list">
+                        <li th:each="part : ${res.parts()}">
+                          <!--/*@thymesVar id="part" type="org.veridger.application.admin.TestScreens.ResultPartView"*/-->
+                          <span th:class="${@testPages.badgeClass(part.outcome())}" th:text="${@labels.testOutcome(part.outcome())}">PASS</span>
+                          <span th:if="${part.flaky()}" class="badge badge-PENDING" th:text="#{tests.runs.flaky}">Flaky</span>
+                          <span th:if="${part.variant() != null}" class="badge" th:text="${part.variant()}">windows</span>
+                          <span th:if="${part.name() != null}" th:text="${part.name()}">[1] amount=0</span>
+                          <div th:if="${part.message() != null}" class="hint prewrap" th:text="${part.message()}">failure message</div>
+                        </li>
+                      </ul>
+                      <p th:if="${res.partCount() > res.parts().size()}" class="hint"
+                         th:text="#{tests.runs.partsKept(${res.parts().size()}, ${res.partCount()})}">Shows 100 of 300, failures first.</p>
+                    </details>
                   </div>
                 </td>
                 <td class="cell-nowrap col-p1" role="cell">

@@ -5,14 +5,13 @@ package org.veridger.domain.rule;
 import java.util.Comparator;
 import java.util.function.Function;
 import org.veridger.domain.value.ProjectId;
-import org.veridger.domain.workrule.WorkRuleSetCode;
 
 /**
  * The one order in which rows are locked across transactions:
  *
  * <ol>
  *   <li>{@code project} rows by {@link #PROJECT}</li>
- *   <li>Work-rule locks: {@code work_rule_lock} sentinel -> {@code work_rule_set} rows by {@link #SET_CODE} ->
+ *   <li>Work-rule locks: {@code work_rule_lock} sentinel -> {@code work_rule_set} rows by the characters of their code ->
  *       {@code project_rules_head} rows by {@link #PROJECT} (no path that holds any of these pins a {@code project}
  *       afterward; write gates and {@code ledger_rules_ack} read {@code project_rules_head} without locking it)</li>
  *   <li>Entity rows ({@code issue -> spec -> task -> milestone_criterion}, and {@code work_rule_proposal})</li>
@@ -31,9 +30,6 @@ public final class LockOrder {
      * is the order of the bytes: {@code Zeta} before {@code _x} before {@code a-b} before {@code alpha}.
      */
     public static final Comparator<ProjectId> PROJECT = Comparator.comparing(ProjectId::value);
-
-    /** Work rule set codes in ASCII byte order ({@code [A-Z][A-Z0-9_]{0,31}}). */
-    public static final Comparator<WorkRuleSetCode> SET_CODE = Comparator.comparing(WorkRuleSetCode::value);
 
     /** Scopes by their stored names, independent of enum declaration order. */
     public static final Comparator<Scope> SCOPE = Comparator.comparing(Scope::name);

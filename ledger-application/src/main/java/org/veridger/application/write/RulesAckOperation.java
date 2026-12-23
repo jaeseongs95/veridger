@@ -9,8 +9,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import org.veridger.application.gate.Lookup;
+import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
@@ -28,6 +29,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.workrule.RulesRevision;
 
 /**
  * Signed acknowledgement of a project's current work-rule revision ({@code ledger_rules_ack}).
@@ -39,17 +41,15 @@ import org.veridger.domain.value.ProjectId;
 public class RulesAckOperation extends WriteOperation<RulesAckCommand, RulesAckResult> {
 
     private final WriteGate gate;
-    private final Rows rows;
     private final WorkRuleReadRepository read;
     private final WorkRuleAckRepository ackRepo;
     private final HistoryWriter history;
     private final Clock clock;
 
-    public RulesAckOperation(WriteGate gate, ReceiptService receipts, Rows rows, WorkRuleReadRepository read,
+    public RulesAckOperation(WriteGate gate, ReceiptService receipts, WorkRuleReadRepository read,
             WorkRuleAckRepository ackRepo, HistoryWriter history, Clock clock) {
         super(gate, receipts, ReceiptOperation.RULES_ACK, RulesAckResult.class);
         this.gate = gate;
-        this.rows = rows;
         this.read = read;
         this.ackRepo = ackRepo;
         this.history = history;
@@ -63,15 +63,13 @@ public class RulesAckOperation extends WriteOperation<RulesAckCommand, RulesAckR
 
     @Override
     protected Optional<ProjectId> anyGrantProject(RulesAckCommand c) {
-        return Optional.of(rows.project(ProjectId.of(c.projectId())).id());
+        return Optional.of(ProjectId.of(c.projectId()));
     }
 
     @Override
-    protected Lookup resolve(RulesAckCommand c) {
-        return Lookup.afterActor(() -> {
-            rows.project(ProjectId.of(c.projectId()));
-            return List.of();
-        });
+    protected Resolution resolve(RulesAckCommand c) {
+        // any grant on the project will do (anyGrantProject)
+        return Resolution.of();
     }
 
     @Override
@@ -92,7 +90,8 @@ public class RulesAckOperation extends WriteOperation<RulesAckCommand, RulesAckR
         return new Prepared<>(payload, ctx -> execute(ctx, projectId, c.rulesRev(), sha));
     }
 
-    private RulesAckResult execute(WriteContext ctx, ProjectId projectId, long rulesRev, String rulesSha256) {
+    private RulesAckResult execute(WriteContext ctx, ProjectId projectId, long rulesRev,
+            @Nullable String rulesSha256) {
         HeadRow head = read.findHead(projectId.value())
                 .orElse(new HeadRow(projectId.value(), 0L, null, 0L));
         boolean matchesRev = head.revNo() == rulesRev;
@@ -105,13 +104,14 @@ public class RulesAckOperation extends WriteOperation<RulesAckCommand, RulesAckR
                 details.put("rules_sha256", List.of(head.sha256()));
             }
             throw new ConflictException(ConflictCode.RULES_REV_MISMATCH,
-                    List.of(projectId.value(), Long.toString(head.revNo()))).withDetails(details);
+                    List.of(projectId.value(), Long.toString(head.revNo()), Objects.requireNonNullElse(head.sha256(), "-")))
+                    .withDetails(details);
         }
 
         gate.authorizeAnyOnProject(ctx.author(), projectId);
         Instant now = clock.instant();
-        boolean inserted = ackRepo.insertAckIfAbsent(projectId.value(), ctx.author().value(), head.revNo(),
-                head.sha256(), now);
+        boolean inserted = ackRepo.insertAckIfAbsent(projectId.value(), ctx.author().value(),
+                new RulesRevision(head.revNo(), head.sha256()), now);
         Long historyId = null;
         if (inserted) {
             String entityId = projectId.value() + "|" + ctx.author().value() + "|" + head.revNo();

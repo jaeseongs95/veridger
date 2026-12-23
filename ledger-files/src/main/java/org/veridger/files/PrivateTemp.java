@@ -7,6 +7,7 @@ import java.nio.file.FileSystem;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Temporary files and folders that only their owner can use, made with the permissions from their first moment so that they never
@@ -92,7 +93,7 @@ public final class PrivateTemp {
 
     private static final class PendingCleanup implements AutoCloseable {
 
-        private Path path;
+        private @Nullable Path path;
 
         private PendingCleanup(Path path) {
             this.path = path;

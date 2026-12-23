@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The grants page: the server pages, narrows and orders the sessions (a GET form, so the SPA navigation loads the page for
-// the filters like any list) and draws the selected session beside the list. The browser fills the dialogs of a session and
-// of a project grant, splits a "<host>:<session id>" author into its fields, keeps the permission summary of the filter, moves
-// from the editor of a project to the confirmation of its revocation, and puts the keyboard focus where the page says.
+// the filters like any list) and draws the selected session beside the list. The browser puts the values of a session or a
+// project grant into its dialog, splits a "<host>:<session id>" author into its fields, and keeps the permission summary of
+// the filter. It also moves from the editor of a project to the confirmation of its revocation, and puts the keyboard focus
+// where the page says.
 
 import { appUrl, setField, setText } from "./dom.js";
 import { closeModal, onModalOpen, openWith, setDialogTitle, triggerOf } from "./modal.js";
@@ -124,6 +125,8 @@ onModalOpen("modal-edit-scopes", (trigger, dialog) => {
   setField("edit-scopes-note", trigger.dataset.note || "");
   if (form) {
     form.dataset.initialScopes = scopesCsv;
+    form.dataset.initialExpires = trigger.dataset.expires || "";
+    form.dataset.initialNote = trigger.dataset.note || "";
     checkScopes(form, scopesCsv);
   }
 });
@@ -282,6 +285,8 @@ function revokeFromEditor() {
   const project = document.getElementById("edit-scopes-project").value;
   const returnFocus = triggerOf(editor);
   closeModal(editor);
+  // unsaved edits keep the editor open behind its own question: the revocation asks only once the editor is gone
+  if (editor.open) { return; }
   openWith("modal-confirm-revoke", {
     revokeTarget: "project",
     author,

@@ -11,6 +11,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * REM-012 (D3), the part in this module: the concurrent lock scenarios of {@code ReceiptAndJsonTest}, {@code CaseSequenceTest}
@@ -18,6 +20,7 @@ import org.junit.jupiter.api.Test;
  * from the test fixtures of this module) and then release A. No fixed sleep and no assertion that a future is still not done
  * after a fixed time ({@code TimeoutException}) is left in them. {@code RaceTest} of the application module is checked there.
  */
+@VeridgerKind("UNIT")
 class LockWaitSourceTest {
 
     private static final Path TESTS = Path.of("src", "integrationTest", "java", "org", "veridger", "database");
@@ -32,6 +35,7 @@ class LockWaitSourceTest {
         assertThat(AWAIT_WAITING.matcher(source).find()).as("%s waits for the lock of the database", file).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6483")
     @Test
     @DisplayName("REM-012: ReceiptAndJsonTest, CaseSequenceTest and GrantStateTest wait for the lock with LockWaits.awaitWaitingFor and have no fixed sleep and no TimeoutException timing assertion")
     void rem012_theLockTestsWaitForTheLockNotForTheClock() throws IOException {

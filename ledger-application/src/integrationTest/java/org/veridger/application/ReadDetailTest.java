@@ -8,10 +8,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.read.DetailService;
@@ -40,7 +43,7 @@ import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
-import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.AttentionKind;
@@ -51,10 +54,12 @@ import org.veridger.domain.value.ImportedActorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 
-/** MCR-G01 .. MCR-G07, MCR-D01 .. MCR-D06, MCR-T01, MCR-T02 and read-side checks. */
+/** MCR-G01 to MCR-G07, MCR-D01 to MCR-D06, MCR-T01, MCR-T02 and read-side checks. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ReadDetailTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8546")
     @Test
     @DisplayName("MCR-G01: an issue, a spec, a task and a criterion in one call, in the order of the request")
     void g01_mixedIds(Scenario s) {
@@ -72,6 +77,7 @@ class ReadDetailTest {
         assertThat(result.notFound()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8547")
     @Test
     @DisplayName("MCR-G02: unknown ids are listed, not an error; duplicates come once")
     void g02_unknownAndDuplicates(Scenario s) {
@@ -82,6 +88,7 @@ class ReadDetailTest {
         assertThat(s.bean(GetService.class).get(List.of(s.issueId(98))).items()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8548")
     @Test
     @DisplayName("MCR-G03: the version read by get is the expected version of the next save")
     void g03_readThenWrite(Scenario s) {
@@ -92,6 +99,7 @@ class ReadDetailTest {
                 Map.of("title", "three"))).version()).isEqualTo(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8549")
     @Test
     @DisplayName("MCR-G04: an id that is an issue and a task gives both items")
     void g04_sameIdTwoKinds(Scenario s) {
@@ -101,15 +109,17 @@ class ReadDetailTest {
         assertThat(items).extracting(GetService.Item::entity).containsExactly("issue", "task");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8550")
     @Test
     @DisplayName("MCR-G05: no ids and too many ids are refused")
     void g05_bounds(Scenario s) {
-        Expect.fails(() -> s.bean(GetService.class).get(List.of()), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(GetService.class).get(List.of()), "ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200");
         List<String> tooMany = IntStream.rangeClosed(1, 201).mapToObj(n -> "X-I-" + n).toList();
-        Expect.fails(() -> s.bean(GetService.class).get(tooMany), ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> s.bean(GetService.class).get(tooMany), "ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200");
         assertThat(s.bean(GetService.class).get(tooMany.subList(0, 200)).notFound()).hasSize(200);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8551")
     @Test
     @DisplayName("MCR-G06: a merged issue shows where it went")
     void g06_merged(Scenario s) {
@@ -121,6 +131,7 @@ class ReadDetailTest {
         assertThat(item.mergedInto()).isEqualTo(target.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8552")
     @Test
     @DisplayName("E-29 / MCR-G07: a verified issue reads as VERIFIED")
     void g07_verified(Scenario s) {
@@ -131,6 +142,7 @@ class ReadDetailTest {
         assertThat(item.projectId()).isEqualTo(s.projectId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8553")
     @Test
     @DisplayName("LDIR-08: MCR-D01: the detail of an issue has deliverables, tasks, specs, criteria, cases, relations and changes")
     void d01_fullDetail(Scenario s) {
@@ -165,12 +177,13 @@ class ReadDetailTest {
         assertThat(s.bean(DetailService.class).issue(other.id()).relations())
                 .extracting(DetailService.RelationView::end).containsExactly(RelationEnd.A);
         assertThat(detail.cases()).extracting(CaseView::observation).containsExactly("seen");
-        assertThat(detail.lastChange().op()).isEqualTo("TRANSITION");
-        assertThat(detail.lastChange().login()).isEqualTo("ledger_author");
+        assertThat(Objects.requireNonNull(detail.lastChange()).op()).isEqualTo("TRANSITION");
+        assertThat(Objects.requireNonNull(detail.lastChange()).login()).isEqualTo("ledger_author");
         assertThat(detail.recentChanges()).hasSizeLessThanOrEqualTo(DetailService.RECENT_CHANGES).isNotEmpty();
         assertThat(detail.version()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8554")
     @Test
     @DisplayName("MCR-D06: the detail of a spec includes parent/children, deliverables, tasks, issues, criteria and completedBy")
     void s01_specDetail(Scenario s) {
@@ -200,6 +213,7 @@ class ReadDetailTest {
         Expect.fails(() -> s.bean(DetailService.class).spec(s.specId(99)), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8555")
     @Test
     @DisplayName("MCR-D02 / SVC-CAS-12: the cases of an issue include those of the issues merged into it")
     void d02_mergedCases(Scenario s) {
@@ -216,6 +230,7 @@ class ReadDetailTest {
         assertThat(cases).extracting(CaseView::issue).containsExactly(i3.id(), i4.id(), i4.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8556")
     @Test
     @DisplayName("MCR-D02 / SVC-CAS-13: a merge chain of 50 issues terminates and lists every one")
     void d02_chainOfFifty(Scenario s) {
@@ -229,6 +244,7 @@ class ReadDetailTest {
         assertThat(cases.stream().map(CaseView::issue).collect(Collectors.toSet())).hasSize(49);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8557")
     @Test
     @DisplayName("MCR-D02 / SVC-CAS-13: a chain I4 into I3 into I2 shows the cases of all three on I2")
     void d02_threeLevels(Scenario s) {
@@ -248,6 +264,7 @@ class ReadDetailTest {
                 .containsExactlyInAnyOrder(i3.id(), i4.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8558")
     @Test
     @DisplayName("SVC-CAS-14: a case keeps evidence, quote and the observed instant, and names its recorder")
     void cas14_caseFields(Scenario s) {
@@ -261,6 +278,7 @@ class ReadDetailTest {
         assertThat(c.by()).isEqualTo(Scenario.AUTHOR);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8559")
     @Test
     @DisplayName("MCR-D03: imported history rows are not the last change")
     void d03_importIsIgnored(Scenario s) {
@@ -272,10 +290,11 @@ class ReadDetailTest {
                 JsonDocument.EMPTY_OBJECT, null, "imported by a migration", null, null, null,
                 new OperationKey(Scenario.uuid()), "import-1")));
         IssueDetail detail = s.bean(DetailService.class).issue(i.id());
-        assertThat(detail.lastChange().op()).isEqualTo("CREATE");
+        assertThat(Objects.requireNonNull(detail.lastChange()).op()).isEqualTo("CREATE");
         assertThat(detail.recentChanges()).extracting(DetailService.ChangeSummary::op).contains("IMPORT");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8560")
     @Test
     @DisplayName("VRF-013: MCR-D04 / SVC-FIX-12: creator, owner and resolver are told apart")
     void d04_creatorOwnerResolver(Scenario s) {
@@ -284,7 +303,7 @@ class ReadDetailTest {
         s.deliver(Scenario.REVIEWER, i.id(), Scenario.ref('b'));
         IssueDetail resolved = s.bean(DetailService.class).issue(i.id());
         assertThat(resolved.createdBy()).isEqualTo(Scenario.AUTHOR);
-        assertThat(resolved.ownerActorId()).isEqualTo(Scenario.REVIEWER);
+        assertThat(resolved.ownerActorId()).isEqualTo(Scenario.AUTHOR);
         assertThat(resolved.resolvedBy()).isEqualTo(Scenario.REVIEWER);
         assertThat(resolved.resolvedAt()).isNotNull();
         Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue", i.id(), 3, "VERIFIED",
@@ -292,17 +311,19 @@ class ReadDetailTest {
         String verifier = s.actorWith("verify");
         s.bean(ReviewService.class).review(verifier, s.withEvidence(verifier, s.move("issue", i.id(), 3, "VERIFIED", Scenario.EVIDENCE)));
         IssueDetail verified = s.bean(DetailService.class).issue(i.id());
-        assertThat(verified.lastChange().author()).isEqualTo(verifier);
+        assertThat(Objects.requireNonNull(verified.lastChange()).author()).isEqualTo(verifier);
         assertThat(verified.createdBy()).isEqualTo(Scenario.AUTHOR);
-        assertThat(verified.ownerActorId()).isEqualTo(Scenario.REVIEWER);
+        assertThat(verified.ownerActorId()).isEqualTo(Scenario.AUTHOR);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8561")
     @Test
     @DisplayName("MCR-D05: an unknown issue")
     void d05_notFound(Scenario s) {
         Expect.fails(() -> s.bean(DetailService.class).issue(s.issueId(9)), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8562")
     @Test
     @DisplayName("MCR-T01: a task names the session that completed it, not the one that sent it back")
     void t01_taskDetail(Scenario s) {
@@ -339,12 +360,14 @@ class ReadDetailTest {
         assertThat(detail.criteria()).containsExactly(c.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8563")
     @Test
     @DisplayName("MCR-T02: an unknown task")
     void t02_notFound(Scenario s) {
         Expect.fails(() -> s.bean(DetailService.class).task(s.taskId(9)), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8564")
     @Test
     @DisplayName("SVC-FIX-11: a verified issue whose deliverable has no external check data is never an attention item")
     void fix11_noVerifiedWithoutCheck(Scenario s) {

@@ -3,7 +3,6 @@
 package org.veridger.domain.rule;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import org.veridger.domain.value.SessionKey;
 
@@ -32,8 +31,12 @@ public record TaskReports(List<TaskTransition> transitions) {
      * VERIFIED): the session that reported it, even before another one reported it again, cannot verify it.
      */
     public boolean reportedBy(SessionKey session) {
-        return transitions.stream().filter(TaskReports::isReport)
-                .anyMatch(t -> Objects.equals(t.author().sessionKey(), session));
+        return reporters().contains(session);
+    }
+
+    /** Every session that reported the task done at any time. */
+    public List<SessionKey> reporters() {
+        return transitions.stream().filter(TaskReports::isReport).map(t -> t.author().sessionKey()).distinct().toList();
     }
 
     private static boolean isReport(TaskTransition t) {

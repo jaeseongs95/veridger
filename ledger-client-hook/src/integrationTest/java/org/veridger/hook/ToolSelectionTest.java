@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,10 +14,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.AntigravityHost.Envelope;
 import tools.jackson.databind.JsonNode;
 
 /** HK-007, HK-011, HK-012, HK-013: which calls are stamped and which pass untouched. */
+@VeridgerKind("INT")
 @ExtendWith(HookExtension.class)
 class ToolSelectionTest {
 
@@ -41,6 +43,7 @@ class ToolSelectionTest {
                 .map(name -> Arguments.argumentSet(host + " " + name, host, name)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9439")
     @ParameterizedTest
     @MethodSource("untouchedNames")
     @DisplayName("HK-007 unknown ops, artifact_download_chunk, near misses, other tools and unprefixed names are not touched")
@@ -50,6 +53,7 @@ class ToolSelectionTest {
         assertThat(run.document()).isEqualTo(host.untouched());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9440")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#withReadOps")
     @DisplayName("HK-007 read tools are stamped with empty operationKey across all three hosts and deny model-supplied _hostAttestation")
@@ -77,6 +81,7 @@ class ToolSelectionTest {
                 Arguments.of("mcp:ledger:veridger_ledger_issue_save", "ledger"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9441")
     @ParameterizedTest
     @MethodSource("antigravityNames")
     @DisplayName("HK-011 Antigravity MCP names mcp:<server><:|/|_>[<prefix>_]ledger_issue_save (prefix = server, ledger, or veridger) are stamped, signed with the host key of the server in the name")
@@ -88,6 +93,7 @@ class ToolSelectionTest {
         assertThat(run.document()).isEqualTo(AGY.allowed(EMPTY, stamp.token()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9442")
     @ParameterizedTest
     @ValueSource(strings = {"mcp:xledger_issue_save", "mcp:test:ledger_list", "ledger_issue_save", "mcp:ledger_issue_save",
             "mcp:test:other_ledger_issue_save", "mcp:veridger:other_ledger_issue_save", "mcp:a b:ledger_issue_save",
@@ -127,6 +133,7 @@ class ToolSelectionTest {
                 Arguments.argumentSet("antigravity a suffix", AGY, "mcp:test:artifact_finish_extra"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9443")
     @ParameterizedTest
     @MethodSource("otherArtifactNames")
     @DisplayName("HK-011 ATA-021 an attachment tool name with a look-alike server prefix, without a server, with another tool name or a suffix is not touched, even with a reserved key")
@@ -135,6 +142,7 @@ class ToolSelectionTest {
         assertThat(run.document()).isEqualTo(host.untouched());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9444")
     @ParameterizedTest
     @ValueSource(strings = {"other_artifact_begin", "sennard_artifact_begin", "artifact_delete", "artifact_begin_extra", "artifact-begin"})
     @DisplayName("HK-012 ATA-021 call_mcp_tool: a ToolName that is no attachment tool, or has an unrecognised prefix, passes, even with a reserved key")
@@ -143,6 +151,7 @@ class ToolSelectionTest {
         assertThat(run.document()).isEqualTo(AGY.untouched());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9445")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#withArtifactOps")
     @DisplayName("HK-013 ATA-021 an attachment tool: a reserved key is denied in every host")
@@ -156,6 +165,7 @@ class ToolSelectionTest {
         return Hosts.ARTIFACT_OPS.stream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9446")
     @ParameterizedTest
     @MethodSource("artifactOps")
     @DisplayName("HK-012 ATA-021 call_mcp_tool with Arguments as an object: the five attachment tools are stamped for their own name, plain, with ServerName prefix, or with canonical gateway prefix (ledger/veridger), with the host key of the ServerName")
@@ -184,9 +194,10 @@ class ToolSelectionTest {
 
     private static final String CODEX_APP_SERVER = "codex_apps.ledger";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9447")
     @ParameterizedTest
     @MethodSource("writeOps")
-    @DisplayName("HK-013 Codex gateway name mcp__test__test_ledger_<op> (prefix = server segment): all seventeen are stamped")
+    @DisplayName("HK-013 Codex gateway name mcp__test__test_ledger_<op> (prefix = server segment): every write tool is stamped")
     void codexGatewayIsStamped(String op, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of("marker", "namespace"));
         Run run = fixture.runClean(CODEX, CODEX.event(codexGateway(op), input));
@@ -195,18 +206,20 @@ class ToolSelectionTest {
         assertThat(run.document()).isEqualTo(CODEX.allowed(input, stamp.token()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9448")
     @ParameterizedTest
     @MethodSource("writeOps")
-    @DisplayName("HK-013 Codex gateway name: a reserved key is denied for all seventeen")
+    @DisplayName("HK-013 Codex gateway name: a reserved key is denied for every write tool")
     void codexGatewayDeniesReservedKey(String op, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null")));
         Run run = fixture.runClean(CODEX, CODEX.event(codexGateway(op), input));
         assertThat(run.document()).isEqualTo(CODEX.denied(Refusal.RESERVED_FIELD));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9449")
     @ParameterizedTest
     @MethodSource("writeOps")
-    @DisplayName("HK-013 Codex Apps namespace mcp__codex_apps__app_ledger_ledger_<op>: all seventeen are stamped, with the key of the server identity codex_apps.ledger")
+    @DisplayName("HK-013 Codex Apps namespace mcp__codex_apps__app_ledger_ledger_<op>: every write tool is stamped, with the key of the server identity codex_apps.ledger")
     void codexAppsNamespaceIsStamped(String op, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of("marker", "codex apps"));
         Run run = fixture.runClean(CODEX, CODEX.event(codexAppsNamespace(op), input));
@@ -214,15 +227,17 @@ class ToolSelectionTest {
         assertThat(run.document()).isEqualTo(CODEX.allowed(input, stamp.token()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9450")
     @ParameterizedTest
     @MethodSource("writeOps")
-    @DisplayName("HK-013 Codex Apps namespace: a reserved key is denied for all seventeen")
+    @DisplayName("HK-013 Codex Apps namespace: a reserved key is denied for every write tool")
     void codexAppsNamespaceDeniesReservedKey(String op, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null")));
         Run run = fixture.runClean(CODEX, CODEX.event(codexAppsNamespace(op), input));
         assertThat(run.document()).isEqualTo(CODEX.denied(Refusal.RESERVED_FIELD));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9451")
     @ParameterizedTest
     @ValueSource(strings = {"mcp__codex_apps__app_ledger_ledger_list", "mcp__codex_apps__app_ledger_ledger_save",
             "mcp__codex_apps__app_ledger_ledger_issue_save_extra", "mcp__codex_apps__app_ledger_issue_save",
@@ -235,6 +250,7 @@ class ToolSelectionTest {
         assertThat(run.document()).isEqualTo(CODEX.untouched());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9452")
     @ParameterizedTest
     @MethodSource("writeOps")
     @DisplayName("HK-013 Codex gateway name with mismatched server alias (mcp__veridger__ledger_ledger_<op> and mcp__portal__veridger_ledger_<op>): all write tools are stamped and deny reserved key")
@@ -253,6 +269,7 @@ class ToolSelectionTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9453")
     @ParameterizedTest
     @ValueSource(strings = {"mcp__veridger__other_ledger_whoami", "mcp__veridger__other_ledger_issue_save",
             "mcp__veridger__other_ledger_get", "mcp__veridger__ledger_ledger_list"})
@@ -262,6 +279,7 @@ class ToolSelectionTest {
         assertThat(run.document()).isEqualTo(CODEX.untouched());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9454")
     @ParameterizedTest
     @ValueSource(strings = {"get", "history", "search", "issues", "specs"})
     @DisplayName("HK-013 Codex gateway name: read tools are stamped with empty operationKey")
@@ -275,19 +293,14 @@ class ToolSelectionTest {
 
     // ---- HK-012: call_mcp_tool envelope ----
 
-    record Keep(boolean keep) {}
-
-    record Deep(List<@Nullable Object> keep) {}
-
-    record WrapperInput(String marker, String author_id, Deep nested) {}
-
-    private static final JsonNode INPUT = Json.tree(new WrapperInput(
-            "wrapper", "model:declared", new Deep(java.util.Arrays.asList(1, null, false))));
+    private static final JsonNode INPUT = Json.of("""
+            {"marker": "wrapper", "author_id": "model:declared", "nested": {"keep": [1, null, false]}}""");
 
     private static Envelope envelope(String toolName, Object arguments) {
-        return new Envelope("t0001sink", toolName, arguments, new Keep(true));
+        return new Envelope("t0001sink", toolName, arguments, Json.of("{\"keep\": true}"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9455")
     @ParameterizedTest
     @MethodSource("writeOps")
     @DisplayName("HK-012 call_mcp_tool with Arguments as an object: only Arguments is overwritten, still an object, envelope untouched")
@@ -297,6 +310,7 @@ class ToolSelectionTest {
         assertThat(run.document()).isEqualTo(AGY.allowedWrapped(Json.stamped(INPUT, stamp.token())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9456")
     @ParameterizedTest
     @MethodSource("writeOps")
     @DisplayName("HK-012 call_mcp_tool with Arguments as JSON text: only Arguments is overwritten, still JSON text, envelope untouched")
@@ -316,6 +330,7 @@ class ToolSelectionTest {
         return RESERVED_VALUES.stream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9457")
     @ParameterizedTest
     @MethodSource("reservedValues")
     @DisplayName("HK-012 call_mcp_tool: a reserved key in Arguments given as an object is denied")
@@ -324,6 +339,7 @@ class ToolSelectionTest {
         assertThat(run.document()).isEqualTo(AGY.denied(Refusal.RESERVED_FIELD));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9458")
     @ParameterizedTest
     @MethodSource("reservedValues")
     @DisplayName("HK-012 call_mcp_tool: a reserved key in Arguments given as JSON text is denied")
@@ -333,6 +349,7 @@ class ToolSelectionTest {
         assertThat(run.document()).isEqualTo(AGY.denied(Refusal.RESERVED_FIELD));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9459")
     @Test
     @DisplayName("HK-012 call_mcp_tool: a reserved key on the envelope itself is denied")
     void wrapperReservedKeyOnEnvelope(HookFixture fixture) {
@@ -357,6 +374,7 @@ class ToolSelectionTest {
                 Arguments.argumentSet("text empty", "", Refusal.ARGUMENTS_NOT_OBJECT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9460")
     @ParameterizedTest
     @MethodSource("invalidArguments")
     @DisplayName("HK-012 call_mcp_tool: invalid Arguments (null, [], 7, missing, unparsable or non-object text) are denied")
@@ -365,6 +383,7 @@ class ToolSelectionTest {
         assertThat(run.document()).isEqualTo(AGY.denied(reason));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9461")
     @ParameterizedTest
     @ValueSource(strings = {"ledger_list", "unrelated_save", "ledger_issue_save_extra", "ledger_get_extra", "ledger_save"})
     @DisplayName("HK-012 call_mcp_tool: a ToolName that is no ledger tool passes, even with a reserved key")
@@ -385,6 +404,7 @@ class ToolSelectionTest {
                 Arguments.argumentSet("text envelope", Json.text("text")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9462")
     @ParameterizedTest
     @MethodSource("brokenEnvelopes")
     @DisplayName("HK-012 call_mcp_tool: a missing or empty ServerName, a non-text name or a non-object envelope passes")
@@ -393,14 +413,12 @@ class ToolSelectionTest {
         assertThat(run.document()).isEqualTo(AGY.untouched());
     }
 
-    record Unknown(List<Object> a) {}
-
-    record UnknownFields(Unknown unknown, String note) {}
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9463")
     @Test
     @DisplayName("HK-012 call_mcp_tool keeps unknown fields and Korean text of Arguments")
     void wrapperUnknownFieldsSurvive(HookFixture fixture) {
-        JsonNode input = Json.tree(new UnknownFields(new Unknown(List.of(1, 2, Map.of("b", Json.of("null")))), "한글"));
+        JsonNode input = Json.of("""
+                {"unknown": {"a": [1, 2, {"b": null}]}, "note": "한글"}""");
         Run run = fixture.runClean(AGY, AGY.wrapperEvent(envelope("ledger_batch", input)));
         Attestations.Stamp stamp = fixture.stampCarrier("t0001sink", AGY.author(ID), "batch", input, AGY.echoed(run));
         assertThat(run.document()).isEqualTo(AGY.allowedWrapped(Json.stamped(input, stamp.token())));

@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -10,6 +11,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.IssueRelation;
@@ -26,12 +28,14 @@ import org.veridger.domain.value.TaskId;
 import org.veridger.domain.workrule.WorkRuleId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * The five link tables ({@code issue_task}, {@code issue_spec}, {@code spec_task}, {@code issue_relation},
  * {@code criterion_link}). Links are the only rows deleted (UNLINK; history retains {@code before_data}).
  */
 @Repository
+@Validated
 public class LinkRepository {
 
     private final JdbcClient jdbc;
@@ -45,7 +49,7 @@ public class LinkRepository {
                 + "SELECT i.id, :task, :by FROM issue i WHERE i.id = :issue "
                 + "AND NOT EXISTS (SELECT 1 FROM issue_task x WHERE x.issue_id = :issue AND x.task_id = :task)")
                 .param("task", link.taskId().value())
-                .param("by", link.createdBy().value())
+                .param("by", Objects.requireNonNull(link.createdBy()).value())
                 .param("issue", link.issueId().value())
                 .update() == 1;
     }
@@ -58,7 +62,7 @@ public class LinkRepository {
     public List<IssueTaskLink> tasksOf(IssueId issue) {
         return jdbc.sql("SELECT issue_id, task_id, created_by FROM issue_task WHERE issue_id = :issue "
                 + "ORDER BY task_id").param("issue", issue.value())
-                .query((rs, n) -> new IssueTaskLink(IssueId.of(rs.getString("issue_id")),
+                .query((rs, _) -> new IssueTaskLink(IssueId.of(rs.getString("issue_id")),
                         TaskId.of(rs.getString("task_id")), ActorId.ofStored(rs.getString("created_by"))))
                 .list();
     }
@@ -68,7 +72,7 @@ public class LinkRepository {
                 + "SELECT i.id, :spec, :by FROM issue i WHERE i.id = :issue "
                 + "AND NOT EXISTS (SELECT 1 FROM issue_spec x WHERE x.issue_id = :issue AND x.spec_id = :spec)")
                 .param("spec", link.specId().value())
-                .param("by", link.createdBy().value())
+                .param("by", Objects.requireNonNull(link.createdBy()).value())
                 .param("issue", link.issueId().value())
                 .update() == 1;
     }
@@ -83,7 +87,7 @@ public class LinkRepository {
                 + "SELECT s.id, :task, :by FROM spec s WHERE s.id = :spec "
                 + "AND NOT EXISTS (SELECT 1 FROM spec_task x WHERE x.spec_id = :spec AND x.task_id = :task)")
                 .param("task", link.taskId().value())
-                .param("by", link.createdBy().value())
+                .param("by", Objects.requireNonNull(link.createdBy()).value())
                 .param("spec", link.specId().value())
                 .update() == 1;
     }
@@ -93,18 +97,18 @@ public class LinkRepository {
                 .param("spec", spec.value()).param("task", task.value()).update() == 1;
     }
 
-    public boolean add(IssueRelation relation) {
+    public boolean add(@Valid IssueRelation relation) {
         return jdbc.sql("INSERT INTO issue_relation (a, b, kind, created_by) "
                 + "SELECT i.id, :b, :kind, :by FROM issue i WHERE i.id = :a "
                 + "AND NOT EXISTS (SELECT 1 FROM issue_relation x WHERE x.a = :a AND x.b = :b AND x.kind = :kind)")
                 .param("b", relation.b().value())
                 .param("kind", relation.relation().value())
-                .param("by", relation.createdBy().value())
+                .param("by", Objects.requireNonNull(relation.createdBy()).value())
                 .param("a", relation.a().value())
                 .update() == 1;
     }
 
-    public boolean remove(IssueRelation relation) {
+    public boolean remove(@Valid IssueRelation relation) {
         return jdbc.sql("DELETE FROM issue_relation WHERE a = :a AND b = :b AND kind = :kind")
                 .param("a", relation.a().value()).param("b", relation.b().value())
                 .param("kind", relation.relation().value()).update() == 1;
@@ -117,13 +121,13 @@ public class LinkRepository {
     }
 
     public List<IssueRelation> relationsOf(IssueId issue) {
-        // ck_issue_relation_distinct (V4) enforces a <> b, so the two branches are strictly disjoint and each can use its own index
+        // the two ends of a relation are never the same issue (IssueRelation), so the two branches are strictly disjoint and each can use its own index
         return jdbc.sql("SELECT a, b, kind, created_by FROM ("
                 + "SELECT a, b, kind, created_by FROM issue_relation WHERE a = :i "
                 + "UNION ALL "
                 + "SELECT a, b, kind, created_by FROM issue_relation WHERE b = :i"
                 + ") r ORDER BY a, b, kind").param("i", issue.value())
-                .query((rs, n) -> new IssueRelation(IssueId.of(rs.getString("a")), IssueId.of(rs.getString("b")),
+                .query((rs, _) -> new IssueRelation(IssueId.of(rs.getString("a")), IssueId.of(rs.getString("b")),
                         CodeValue.of(rs.getString("kind")), ActorId.ofStored(rs.getString("created_by"))))
                 .list();
     }
@@ -138,7 +142,7 @@ public class LinkRepository {
             + "SELECT :key, c.id, :target, :by FROM milestone_criterion c WHERE c.id = :criterion "
             + "AND NOT EXISTS (SELECT 1 FROM criterion_link x WHERE x.link_key = :key)";
 
-    public boolean add(CriterionLink link) {
+    public boolean add(@Valid CriterionLink link) {
         String sql;
         String target;
         if (link.taskId() != null) {
@@ -149,17 +153,17 @@ public class LinkRepository {
             target = link.issueId().value();
         } else {
             sql = INSERT_SPEC_LINK;
-            target = link.specId().value();
+            target = Objects.requireNonNull(link.specId()).value();
         }
         return jdbc.sql(sql)
                 .param("key", link.linkKey())
                 .param("target", target)
-                .param("by", link.createdBy().value())
+                .param("by", Objects.requireNonNull(link.createdBy()).value())
                 .param("criterion", link.criterionId().value())
                 .update() == 1;
     }
 
-    public boolean remove(CriterionLink link) {
+    public boolean remove(@Valid CriterionLink link) {
         return jdbc.sql("DELETE FROM criterion_link WHERE link_key = :key").param("key", link.linkKey())
                 .update() == 1;
     }
@@ -169,7 +173,7 @@ public class LinkRepository {
                 + "SELECT i.id, :rule, :by FROM issue i WHERE i.id = :issue "
                 + "AND NOT EXISTS (SELECT 1 FROM issue_rule_link x WHERE x.issue_id = :issue AND x.rule_id = :rule)")
                 .param("rule", link.ruleId().value())
-                .param("by", link.createdBy().value())
+                .param("by", Objects.requireNonNull(link.createdBy()).value())
                 .param("issue", link.issueId().value())
                 .update() == 1;
     }
@@ -183,14 +187,14 @@ public class LinkRepository {
         return jdbc.sql("SELECT issue_id, rule_id, created_by FROM issue_rule_link WHERE issue_id = :issue "
                 + "ORDER BY rule_id")
                 .param("issue", issue.value())
-                .query((rs, n) -> new IssueRuleLink(IssueId.of(rs.getString("issue_id")),
+                .query((rs, _) -> new IssueRuleLink(IssueId.of(rs.getString("issue_id")),
                         WorkRuleId.of(rs.getString("rule_id")), ActorId.ofStored(rs.getString("created_by"))))
                 .list();
     }
 
     public List<String> issuesOfRule(WorkRuleId rule) {
         return jdbc.sql("SELECT issue_id FROM issue_rule_link WHERE rule_id = :rule ORDER BY issue_id")
-                .param("rule", rule.value()).query(String.class).list();
+                .param("rule", rule.value()).query((rs, _) -> rs.getString(1)).list();
     }
 
     public Map<String, List<String>> issuesOfRulesInProject(String projectId) {
@@ -198,64 +202,64 @@ public class LinkRepository {
         jdbc.sql("SELECT l.rule_id, l.issue_id FROM issue_rule_link l JOIN issue i ON i.id = l.issue_id "
                 + "WHERE i.project_id = :project ORDER BY l.rule_id, l.issue_id")
                 .param("project", projectId)
-                .query((rs, n) -> Map.entry(rs.getString("rule_id"), rs.getString("issue_id")))
+                .query((rs, _) -> Map.entry(rs.getString("rule_id"), rs.getString("issue_id")))
                 .list()
-                .forEach(entry -> out.computeIfAbsent(entry.getKey(), k -> new ArrayList<>()).add(entry.getValue()));
+                .forEach(entry -> out.computeIfAbsent(entry.getKey(), _ -> new ArrayList<>()).add(entry.getValue()));
         return out;
     }
 
     /** Ids of the criteria linked to an issue, in id order. */
     public List<String> criteriaOfIssue(IssueId issue) {
         return jdbc.sql("SELECT criterion_id FROM criterion_link WHERE issue_id = :i ORDER BY criterion_id")
-                .param("i", issue.value()).query(String.class).list();
+                .param("i", issue.value()).query((rs, _) -> rs.getString(1)).list();
     }
 
     /** Ids of the criteria linked to a spec, in id order. */
     public List<String> criteriaOfSpec(SpecId spec) {
         return jdbc.sql("SELECT criterion_id FROM criterion_link WHERE spec_id = :s ORDER BY criterion_id")
-                .param("s", spec.value()).query(String.class).list();
+                .param("s", spec.value()).query((rs, _) -> rs.getString(1)).list();
     }
 
     /** Ids of the criteria linked to a task, in id order. */
     public List<String> criteriaOfTask(TaskId task) {
         return jdbc.sql("SELECT criterion_id FROM criterion_link WHERE task_id = :t ORDER BY criterion_id")
-                .param("t", task.value()).query(String.class).list();
+                .param("t", task.value()).query((rs, _) -> rs.getString(1)).list();
     }
 
     /** Ids of the issues a task works on, in id order. */
     public List<String> issuesOfTask(TaskId task) {
         return jdbc.sql("SELECT issue_id FROM issue_task WHERE task_id = :t ORDER BY issue_id")
-                .param("t", task.value()).query(String.class).list();
+                .param("t", task.value()).query((rs, _) -> rs.getString(1)).list();
     }
 
     /** Ids of the specs linked to an issue, in id order. */
     public List<String> specsOfIssue(IssueId issue) {
         return jdbc.sql("SELECT spec_id FROM issue_spec WHERE issue_id = :i ORDER BY spec_id")
-                .param("i", issue.value()).query(String.class).list();
+                .param("i", issue.value()).query((rs, _) -> rs.getString(1)).list();
     }
 
     /** Ids of the issues linked to a spec, in id order. */
     public List<String> issuesOfSpec(SpecId spec) {
         return jdbc.sql("SELECT issue_id FROM issue_spec WHERE spec_id = :s ORDER BY issue_id")
-                .param("s", spec.value()).query(String.class).list();
+                .param("s", spec.value()).query((rs, _) -> rs.getString(1)).list();
     }
 
     /** Ids of the specs linked to a task, in id order. */
     public List<String> specsOfTask(TaskId task) {
         return jdbc.sql("SELECT spec_id FROM spec_task WHERE task_id = :t ORDER BY spec_id")
-                .param("t", task.value()).query(String.class).list();
+                .param("t", task.value()).query((rs, _) -> rs.getString(1)).list();
     }
 
     /** Ids of the tasks linked to a spec, in id order. */
     public List<String> tasksOfSpec(SpecId spec) {
         return jdbc.sql("SELECT task_id FROM spec_task WHERE spec_id = :s ORDER BY task_id")
-                .param("s", spec.value()).query(String.class).list();
+                .param("s", spec.value()).query((rs, _) -> rs.getString(1)).list();
     }
 
     public List<CriterionLink> linksOf(CriterionId criterion) {
         return jdbc.sql("SELECT criterion_id, task_id, issue_id, spec_id, created_by FROM criterion_link "
                 + "WHERE criterion_id = :c ORDER BY link_key").param("c", criterion.value())
-                .query((rs, n) -> criterionLink(rs)).list();
+                .query((rs, _) -> criterionLink(rs)).list();
     }
 
     private static CriterionLink criterionLink(ResultSet rs) throws SQLException {
@@ -272,9 +276,9 @@ public class LinkRepository {
         return CriterionLink.toSpec(crit, SpecId.of(rs.getString("spec_id")), by);
     }
 
-    // The reads of several items of one kind at once: one select per chunk of the ids, whatever their number. A result
-    // is keyed by the id as the row holds it, so an id is answered by the rows of exactly that id, and each list is in
-    // the order of the select of one item (the key first, then the order of that select).
+    // The reads of several items of one kind at once: one query per chunk of the ids, whatever their number. A result
+    // is keyed by the id as the row holds it, so an id is answered by the rows of exactly that id. Each list has
+    // the order of the query for one item (the key first, then the order of that query).
 
     private static final String TASKS_OF_ISSUES = "SELECT issue_id, task_id FROM issue_task WHERE issue_id IN (:ids) "
             + "ORDER BY issue_id, task_id";
@@ -304,8 +308,8 @@ public class LinkRepository {
     private Map<String, List<String>> idsRelatedTo(String sql, Collection<String> ids) {
         Map<String, List<String>> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(ids)) {
-            jdbc.sql(sql).param("ids", chunk).query((rs, n) -> Map.entry(rs.getString(1), rs.getString(2))).list()
-                    .forEach(row -> out.computeIfAbsent(row.getKey(), key -> new ArrayList<>()).add(row.getValue()));
+            jdbc.sql(sql).param("ids", chunk).query((rs, _) -> Map.entry(rs.getString(1), rs.getString(2))).list()
+                    .forEach(row -> out.computeIfAbsent(row.getKey(), _ -> new ArrayList<>()).add(row.getValue()));
         }
         return out;
     }
@@ -364,14 +368,14 @@ public class LinkRepository {
         for (List<String> chunk : InLists.chunks(issues)) {
             Set<String> asked = new HashSet<>(chunk);
             jdbc.sql(RELATIONS_OF_ISSUES).param("ids", chunk)
-                    .query((rs, n) -> new IssueRelation(IssueId.of(rs.getString("a")), IssueId.of(rs.getString("b")),
+                    .query((rs, _) -> new IssueRelation(IssueId.of(rs.getString("a")), IssueId.of(rs.getString("b")),
                             CodeValue.of(rs.getString("kind")), ActorId.ofStored(rs.getString("created_by"))))
                     .list().forEach(relation -> {
                         if (asked.contains(relation.a().value())) {
-                            out.computeIfAbsent(relation.a().value(), key -> new ArrayList<>()).add(relation);
+                            out.computeIfAbsent(relation.a().value(), _ -> new ArrayList<>()).add(relation);
                         }
                         if (asked.contains(relation.b().value())) {
-                            out.computeIfAbsent(relation.b().value(), key -> new ArrayList<>()).add(relation);
+                            out.computeIfAbsent(relation.b().value(), _ -> new ArrayList<>()).add(relation);
                         }
                     });
         }
@@ -384,8 +388,8 @@ public class LinkRepository {
         for (List<String> chunk : InLists.chunks(criteria)) {
             jdbc.sql("SELECT criterion_id, task_id, issue_id, spec_id, created_by FROM criterion_link "
                     + "WHERE criterion_id IN (:ids) ORDER BY criterion_id, link_key").param("ids", chunk)
-                    .query((rs, n) -> criterionLink(rs)).list().forEach(link -> out
-                            .computeIfAbsent(link.criterionId().value(), key -> new ArrayList<>()).add(link));
+                    .query((rs, _) -> criterionLink(rs)).list().forEach(link -> out
+                            .computeIfAbsent(link.criterionId().value(), _ -> new ArrayList<>()).add(link));
         }
         return out;
     }

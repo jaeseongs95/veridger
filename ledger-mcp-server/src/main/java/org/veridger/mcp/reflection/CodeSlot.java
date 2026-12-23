@@ -6,8 +6,9 @@ import java.util.List;
 import org.veridger.domain.rule.CodeGroup;
 
 /**
- * A place of a tool's input schema that holds a common code: the schema path ({@code fields.category}, an array
- * item ends in {@code []}), the group whose active codes fill it, and the values that are allowed besides them.
+ * A place of a tool's input schema that holds a common code: the schema path ({@link SlotPath}: {@code fields.category},
+ * an array item ends in {@code []}, a variant of a union is named after it), the group whose active codes fill it, and
+ * the values that are allowed besides them.
  */
 public record CodeSlot(String path, CodeGroup group, List<String> fixed) {
 

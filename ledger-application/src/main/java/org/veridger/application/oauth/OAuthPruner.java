@@ -5,6 +5,7 @@ package org.veridger.application.oauth;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.oauth.OAuthPruneService.BatchPruneResult;
 
@@ -32,7 +33,7 @@ public class OAuthPruner {
      * end as their expiry (see {@link OAuthPruneService#endConnectionsWithoutRefreshToken}); one batch of
      * {@link OAuthPruneService#PRUNE_BATCH_SIZE}, the latest expiry first, per call.
      */
-    public int endConnectionsWithoutRefreshToken(Duration accessTokenTtl) {
+    public int endConnectionsWithoutRefreshToken(@Nullable Duration accessTokenTtl) {
         if (accessTokenTtl == null || accessTokenTtl.isNegative() || accessTokenTtl.isZero()) {
             throw new IllegalArgumentException("accessTokenTtl must be positive");
         }
@@ -40,11 +41,11 @@ public class OAuthPruner {
                 OAuthPruneService.PRUNE_BATCH_SIZE);
     }
 
-    public Run prune(Duration retention) {
+    public Run prune(@Nullable Duration retention) {
         return prune(retention, OAuthPruneService.PRUNE_BATCH_SIZE, OAuthPruneService.PRUNE_MAX_BATCHES);
     }
 
-    public Run prune(Duration retention, int batchSize, int maxBatches) {
+    public Run prune(@Nullable Duration retention, int batchSize, int maxBatches) {
         if (retention == null || retention.compareTo(OAuthPruneService.MIN_RETENTION) < 0) {
             throw new IllegalArgumentException("retention must be at least " + OAuthPruneService.MIN_RETENTION);
         }

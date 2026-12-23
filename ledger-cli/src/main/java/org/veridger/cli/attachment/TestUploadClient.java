@@ -8,8 +8,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.ErrorCode;
@@ -27,7 +27,7 @@ import org.veridger.cli.UsageException;
 public class TestUploadClient {
 
     /** The staged file as the answer of {@code ledger_test_results} gives it, with the address the server gave or null. */
-    public record Staging(String ingestId, long size, String sha256, String ticket, String transferUrl) {
+    public record Staging(String ingestId, long size, String sha256, String ticket, @Nullable String transferUrl) {
 
         @Override
         public String toString() {
@@ -49,7 +49,7 @@ public class TestUploadClient {
     }
 
     /** Where the transfer of the staged file stands. */
-    public Progress progress(Staging staging, String urlOption) {
+    public Progress progress(Staging staging, @Nullable String urlOption) {
         URI base = endpoint.resolve(urlOption, staging.transferUrl());
         try (HttpClient client = TransferHttp.client()) {
             return checked(base, staging, readProgress(client, base, staging));
@@ -59,9 +59,9 @@ public class TestUploadClient {
     /**
      * Sends {@code file} to the staged file from the chunk the server holds; answers where the transfer stands once every byte is
      * there. The file has to be the one that was declared: its size and SHA-256 are checked before any byte is sent, and again after
-     * the last one.
+     * the last one, and the bytes are read from the file that was measured, never from another one that took its place.
      */
-    public Progress send(Path file, Staging staging, String urlOption) {
+    public Progress send(Path file, Staging staging, @Nullable String urlOption) {
         PreparedFile.Measure local = PreparedFile.measure(file);
         if (local.size() != staging.size() || !Objects.equals(local.sha256(), staging.sha256())) {
             throw new UsageException(ErrorCode.TESTS_UPLOAD_MISMATCH, file.toString());
@@ -72,7 +72,7 @@ public class TestUploadClient {
             if (!"STAGED".equals(at.state())) {
                 return at;
             }
-            try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
+            try (FileChannel channel = local.file().open(file)) {
                 while (at.received() < local.size()) {
                     int length = (int) Math.min(AttachmentProperties.CHUNK_BYTES, local.size() - at.received());
                     byte[] data = TransferHttp.readChunk(channel, at.received(), length);

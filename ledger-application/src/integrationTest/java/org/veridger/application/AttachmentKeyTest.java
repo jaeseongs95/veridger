@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -17,6 +18,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentCheck;
 import org.veridger.application.attachment.AttachmentCheck.Report;
 import org.veridger.application.attachment.AttachmentFlow;
@@ -39,8 +42,7 @@ import org.veridger.application.support.TestClock;
 import org.veridger.application.support.Uploads;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.AttachmentStorage;
 import org.veridger.domain.value.StorageKey;
 import org.veridger.testing.TestOwners;
@@ -56,6 +58,7 @@ import org.veridger.testing.TestOwners;
  * <p>The start check of ATA-014 deletes a key file, so it has a context of its own ({@code AttachmentStartCheckTest}); this class shares the
  * context of the other service tests.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class AttachmentKeyTest {
 
@@ -63,6 +66,7 @@ class AttachmentKeyTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-014
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8024")
     @Test
     @DisplayName("ATA-014: an attachment written with key A reads after the active key is B; a new upload is written with B (its key_id is B) and reads")
     void ata014_theKeySwitch(Scenario s) {
@@ -99,6 +103,7 @@ class AttachmentKeyTest {
         return Uploads.currentStorage(s.ctx(), finished.attachmentId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8025")
     @Test
     @DisplayName("ATA-031: rekey --from A writes the body again under the active key: the same plain SHA-256, a new storage key, the old file is untouched, kept for the grace and then moved under orphans/")
     void ata031_rekeyAndTheReplacedFile(Scenario s) throws IOException {
@@ -127,13 +132,12 @@ class AttachmentKeyTest {
         assertThat(read).isEqualTo(body);
         assertThat(Uploads.sha(read)).as("the same plain SHA-256").isEqualTo(finished.files().getFirst().sha256());
         assertThat(Files.readAllBytes(Uploads.fileOf(ctx, before.storageKey()))).as("the old file is not touched").isEqualTo(oldBytes);
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?", id[0])).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?").param(id[0]).query(Long.class).single()).isEqualTo(1);
         assertThat(ctx.jdbc().sql("SELECT detail FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?").param(id[0])
                 .query(String.class).single()).as("the audit row names the key id and no storage key")
                 .doesNotContain(before.storageKey().hex()).doesNotContain(after.storageKey().hex());
         assertThatThrownBy(() -> s.bean(AttachmentRekey.class).rekey(TestOwners.OWNER, properties.activeKeyId()))
-                .as("a rekey from the active key is refused").isInstanceOfSatisfying(ValidationException.class,
-                        failure -> assertThat(failure.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .as("a rekey from the active key is refused").satisfies(refusal("from", ValidationReason.MUST_DIFFER_FROM, "ledger.attachments.active-key-id"));
 
         // the old file is a replaced file: it waits for the grace, counted from the row that replaced it
         Instant replacedAt = after.createdAt();
@@ -151,6 +155,7 @@ class AttachmentKeyTest {
         assertThat(Uploads.quarantinedFileOf(ctx, before.storageKey())).exists();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8026")
     @Test
     @DisplayName("ATA-031: a failure after the new file was written and before its row is added: the old row is still current, the attachment reads from the old file, the new file is a file without a row that the check moves after the grace; a second run succeeds")
     void ata031_aFailureBeforeTheRowLeavesTheOldFileCurrent(Scenario s) throws IOException {
@@ -177,7 +182,7 @@ class AttachmentKeyTest {
         now.removeAll(strays);
         assertThat(now).as("the new file is a file without a row").hasSize(1);
         StorageKey stray = now.iterator().next();
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?", id[0])).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?").param(id[0]).query(Long.class).single()).isZero();
 
         // the check moves it away once it is older than the grace (the file's age is the time of its last write)
         Files.setLastModifiedTime(Uploads.fileOf(ctx, stray), FileTime.from(TestClock.START.minus(GRACE).minusSeconds(60)));
@@ -193,6 +198,7 @@ class AttachmentKeyTest {
         assertThat(Uploads.readAll(flow, actor, id[0], 100)).isEqualTo(body);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7381")
     @Test
     @DisplayName("ATA-031: the file of a finished attachment and the file of an upload in progress are held by a row (the storage row and the upload row), so the check does not count them as files without a row; a key no row names is not held")
     void ata031_theRowsThatHoldAFile(Scenario s) {
@@ -215,6 +221,7 @@ class AttachmentKeyTest {
                 .collect(Collectors.toSet());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8027")
     @Test
     @DisplayName("ATA-014: the keys are files named by their key id with 256 bits, owner only, made one by one; a missing or foreign key id is ARTIFACT_KEY_MISSING naming the key id only")
     void ata014_theKeyFiles(Scenario s) throws IOException {
@@ -238,6 +245,7 @@ class AttachmentKeyTest {
         assertThat(List.of(first, second)).allSatisfy(id -> assertThat(properties.keyDirectory().resolve(id)).exists());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8028")
     @Test
     @DisplayName("ATA-014: the start check of the context passes while every needed key file is there")
     void ata014_theStartCheckPassesWhileTheKeysAreThere(Scenario s) {

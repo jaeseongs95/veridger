@@ -2,19 +2,23 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.CiToken;
 
 /** Plain ANSI SQL persistence for project-scoped CI upload tokens ({@code test_ci_token}). */
 @Repository
+@Validated
 public class CiTokenRepository {
 
     private static final String COLUMNS = "id, project_id, milestone_id, label, token_prefix, token_hash, "
@@ -28,7 +32,7 @@ public class CiTokenRepository {
         this.sql = sql;
     }
 
-    public void insert(CiToken token) {
+    public void insert(@Valid CiToken token) {
         jdbc.sql("INSERT INTO test_ci_token (" + COLUMNS + ") VALUES (:id, :projectId, :milestoneId, :label, "
                 + ":tokenPrefix, :tokenHash, :allowedScope, :createdBy, :createdAt, :expiresAt, :lastUsedAt, "
                 + ":revokedAt, :revokedBy)")
@@ -51,22 +55,22 @@ public class CiTokenRepository {
     public Optional<CiToken> findById(String id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_token WHERE id = :id")
                 .param("id", id)
-                .query(CiTokenRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .optional();
     }
 
     public Optional<CiToken> findByTokenHash(String tokenHash) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_token WHERE token_hash = :hash")
                 .param("hash", tokenHash)
-                .query(CiTokenRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .optional();
     }
 
     public List<CiToken> listByProject(String projectId) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_token WHERE project_id = :projectId "
-                + "ORDER BY created_at DESC, id ASC")
+                + "ORDER BY created_at DESC, id")
                 .param("projectId", projectId)
-                .query(CiTokenRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .list();
     }
 
@@ -74,7 +78,7 @@ public class CiTokenRepository {
         return jdbc.sql(sql.applyLimit("SELECT " + COLUMNS + " FROM test_ci_token ORDER BY created_at DESC, id ASC",
                 ":row_count"))
                 .param("row_count", limit)
-                .query(CiTokenRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .list();
     }
 
@@ -95,7 +99,7 @@ public class CiTokenRepository {
                 .update() == 1;
     }
 
-    private static CiToken readRow(ResultSet rs, int rowNum) throws SQLException {
+    private static CiToken readRow(ResultSet rs) throws SQLException {
         return new CiToken(
                 rs.getString("id"),
                 rs.getString("project_id"),
@@ -105,8 +109,8 @@ public class CiTokenRepository {
                 rs.getString("token_hash"),
                 rs.getString("allowed_scope"),
                 rs.getString("created_by"),
-                UtcTime.read(rs, "created_at"),
-                UtcTime.read(rs, "expires_at"),
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "expires_at")),
                 UtcTime.read(rs, "last_used_at"),
                 UtcTime.read(rs, "revoked_at"),
                 rs.getString("revoked_by"));

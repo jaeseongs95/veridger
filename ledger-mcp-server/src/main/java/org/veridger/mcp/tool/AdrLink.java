@@ -4,6 +4,7 @@ package org.veridger.mcp.tool;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.domain.rule.HistoryEntity;
 
@@ -24,7 +25,7 @@ public record AdrLink(
     }
 
     /** The links as the application takes them; no list stays no list (nothing to change). */
-    public static List<AdrSaveCommand.LinkInput> inputs(List<AdrLink> links) {
+    public static @Nullable List<AdrSaveCommand.LinkInput> inputs(@Nullable List<AdrLink> links) {
         // the schema of the tool refuses a null entry before the call reaches here
         return links == null ? null : links.stream().map(AdrLink::toInput).toList();
     }

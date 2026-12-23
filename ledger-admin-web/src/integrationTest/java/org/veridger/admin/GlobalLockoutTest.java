@@ -27,6 +27,8 @@ import org.veridger.testing.database.TestDriverRegistration;
 import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-050 (security audit D1, D5; changed by audit2 N1): the budget of token checks of all clients together does not
@@ -35,6 +37,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * with the right token, still logs in (a global lock would be a denial of service of the only login). The delay is recorded,
  * not slept ({@link RecordingLoginDelay}), so the test asserts the delay each check was given, not how long it took.
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, properties = {AdminTestSettings.TOKEN_PROPERTY,
     AdminTestSettings.AGENT_TOKEN_PROPERTY, "ledger.admin.lockout.global-max-failures=3",
@@ -71,6 +74,7 @@ class GlobalLockoutTest {
         return given.getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7680")
     @Test
     @DisplayName("ADM-050 / LGN-004 / WCL-04 (changed by audit2 N1): after the budget of three checks from three addresses, the right token of a fourth address still logs in, given the delay; it is never 429; a wrong one is given the delay too; a success gives its count back and the delay ends with the window")
     void adm050_theBudgetSlowsDownAndNeverLocks() throws Exception {
@@ -88,6 +92,7 @@ class GlobalLockoutTest {
         assertThat(delayOf(AdminTestSettings.TOKEN, 200)).as("a new window: no delay").isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7681")
     @Test
     @DisplayName("ADM-050 / LGN-004: checks older than the window do not add up across clients: the budget is not used up")
     void adm050_theWindowAppliesToTheBudgetToo() throws Exception {

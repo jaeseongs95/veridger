@@ -34,7 +34,7 @@ public final class TestDatabaseScanFilter extends TypeExcludeFilter {
     }
 
     @Override
-    public boolean equals(Object other) {
+    public boolean equals(@Nullable Object other) {
         return other != null && other.getClass() == getClass();
     }
 

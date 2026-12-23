@@ -10,6 +10,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.schema.GrantApplier;
 
 /**
@@ -34,7 +35,7 @@ import org.veridger.database.schema.GrantApplier;
  * @param java         absolute path of the {@code java} executable of the Java 25 runtime
  * @param jdbcUrl      JDBC URL of the ledger database; it never holds a password (the passwords are secrets of the secret store)
  * @param appAccount   the application account: the one database account of the MCP server, the admin web and the owner commands
- * @param schema       {@code ledger.schema.name}, or null for the default schema of the account
+ * @param schema       {@code ledger.schema.name} ({@code ledger} by default)
  * @param mcpPort      loopback port of the MCP server
  * @param adminPort    loopback port of the admin web
  * @param mcpHost      the host name the operator's proxy passes for the MCP server (allowed in its Host check besides the
@@ -48,15 +49,16 @@ public record DeployParameters(
         @Size(max = DeployForms.MAX_URL, message = DeployOptions.JDBC_URL)
         @Pattern(regexp = DeployForms.URL, message = DeployOptions.JDBC_URL) String jdbcUrl,
         String appAccount,
+        @NotNull(message = DeployOptions.SCHEMA)
         @Pattern(regexp = DeployForms.SCHEMA, message = DeployOptions.SCHEMA) String schema,
         @Min(value = DeployForms.FIRST_UNPRIVILEGED_PORT, message = DeployOptions.MCP_PORT)
         @Max(value = DeployForms.LAST_PORT, message = DeployOptions.MCP_PORT) int mcpPort,
         @Min(value = DeployForms.FIRST_UNPRIVILEGED_PORT, message = DeployOptions.ADMIN_PORT)
         @Max(value = DeployForms.LAST_PORT, message = DeployOptions.ADMIN_PORT) int adminPort,
         @Size(max = DeployForms.MAX_HOST, message = DeployOptions.MCP_HOST)
-        @Pattern(regexp = DeployForms.HOST, message = DeployOptions.MCP_HOST) String mcpHost,
+        @Pattern(regexp = DeployForms.HOST, message = DeployOptions.MCP_HOST) @Nullable String mcpHost,
         @Size(max = DeployForms.MAX_HOST, message = DeployOptions.ADMIN_HOST)
-        @Pattern(regexp = DeployForms.HOST, message = DeployOptions.ADMIN_HOST) String adminHost) {
+        @Pattern(regexp = DeployForms.HOST, message = DeployOptions.ADMIN_HOST) @Nullable String adminHost) {
 
     @AssertTrue(message = DeployOptions.APP_ACCOUNT)
     public boolean isAppAccountPlain() {

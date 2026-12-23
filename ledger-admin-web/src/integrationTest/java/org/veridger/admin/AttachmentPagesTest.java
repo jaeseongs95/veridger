@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.CopyButton;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.BundleFile;
 import org.veridger.admin.support.Seeds.Seeded;
@@ -42,13 +43,16 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-023: the history page shows an attachment of a history row. A text attachment is shown escaped and read only; any other
- * is offered as a download through the application. No page and no header shows a storage key, a path or a key. The files are made
+ * is offered as a download through the application. A storage key, a path or a key is in no page and in no header. The files are made
  * through the real upload flow (the five operations, each call signed for its tool), in folders of the test and with a key that
  * {@link AttachmentKeys#create()} made.
  */
+@VeridgerKind("INT")
 @AdminTest
 class AttachmentPagesTest {
 
@@ -107,6 +111,7 @@ class AttachmentPagesTest {
         store.prepare();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7569")
     @Test
     void storageSelectionKeepsEarlierAttachmentsReadable() throws Exception {
         Files.createDirectories(ALTERNATE);
@@ -138,6 +143,7 @@ class AttachmentPagesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7570")
     @Test
     void uploadManifestLimitUsesTheOwnerFormAndRejectsInvalidValues() throws Exception {
         Browser browser = Browser.signedIn(mvc);
@@ -183,6 +189,7 @@ class AttachmentPagesTest {
                 .doesNotContain(BASE.toString()).doesNotContain(KEY_ID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7571")
     @Test
     @DisplayName("DLM-15: the page of a deliverable shows the files of its attachment in the page (text preview, file information, "
             + "a download per file) and no place; the list of the deliverables offers the attachment buttons without any file name, "
@@ -190,8 +197,9 @@ class AttachmentPagesTest {
     void dlm15_deliverableAttachmentInline() throws Exception {
         String issue = seeds.issue(seeds.project(), "Evidence on the deliverable page");
         byte[] summary = "Verification <summary>".getBytes(StandardCharsets.UTF_8);
+        byte[] report = {2, 4, 6};
         String attachment = seeds.bundle(List.of(new BundleFile("summary.txt", "text/plain", summary),
-                new BundleFile("report.bin", "application/octet-stream", new byte[] {2, 4, 6})));
+                new BundleFile("report.bin", "application/octet-stream", report)));
         long id = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
                 "issue", issue, "document", "inline-evidence", Seeds.REASON, null, "Inline bundle",
                 null, null, null, false, attachment)).deliverableId();
@@ -206,15 +214,17 @@ class AttachmentPagesTest {
         assertThat(page).contains("id=\"deliverable-attachment\"", "data-attachment-content", "<h3>summary.txt</h3>",
                 "<h3>report.bin</h3>", "Verification &lt;summary&gt;", "File information", download + "0", download + "1");
         assertNoPlaces(page, attachment);
-        String sha256 = Sha256.ofBytes(summary).hex();
-        assertThat(page).as("the copy buttons of the reference and of the SHA-256 look like the other copy buttons")
-                .contains("class=\"secondary btn-sm\" data-copy=\"inline-evidence\"",
-                        "class=\"secondary btn-sm\" data-copy=\"" + sha256 + "\"")
-                .doesNotContain("class=\"ghost btn-sm\" data-copy");
+        assertThat(CopyButton.of(page)).as("the copy buttons of the reference and of the SHA-256 look the same, and the name of "
+                        + "each tells what it copies")
+                .containsExactlyInAnyOrder(
+                        new CopyButton(CopyButton.LOOK, "inline-evidence", "Copy: inline-evidence", "Copy"),
+                        new CopyButton(CopyButton.LOOK, Sha256.ofBytes(summary).hex(), "Copy SHA-256 for summary.txt", "Copy"),
+                        new CopyButton(CopyButton.LOOK, Sha256.ofBytes(report).hex(), "Copy SHA-256 for report.bin", "Copy"));
         assertThat(list).contains("data-attachment-url=\"/attachments/" + attachment + "/details\"")
                 .doesNotContain("summary.txt", "report.bin", "data-attachment-content");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7572")
     @Test
     @DisplayName("DLM-16: with attachments configured, a deliverable whose attachment has no file is said to be missing or damaged on "
             + "its card, with the check command, and in the attachment section; nothing says that attachments are not configured")
@@ -234,6 +244,7 @@ class AttachmentPagesTest {
                 .doesNotContain("not configured");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7573")
     @Test
     void deliverableCardDownloadsEveryArchivedFile() throws Exception {
         String issue = seeds.issue(seeds.project(), "Evidence on the issue detail");
@@ -257,6 +268,7 @@ class AttachmentPagesTest {
                 .getResponse().getContentAsByteArray()).isEqualTo(report);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7574")
     @Test
     @DisplayName("ata023_textAttachmentIsEscapedAndReadOnly: a text body with <script> appears only as escaped text in a pre element, with its name, type, size, SHA-256, uploader and time")
     void ata023_textAttachmentIsEscapedAndReadOnly() throws Exception {
@@ -273,6 +285,13 @@ class AttachmentPagesTest {
                 .doesNotContain("attachment-row", "report.txt", "alert(1)");
         String page = details(browser, attachment);
 
+        assertThat(page).as("direct navigation returns a full HTML document")
+                .contains("<!DOCTYPE html>", "<html lang=", "<title>");
+        String fragment = browser.perform(browser.get("/attachments/" + attachment + "/details")
+                .header("X-Veridger-Partial", "1"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(fragment).as("partial request returns only the fragment")
+                .contains("data-attachment-content").doesNotContain("<!DOCTYPE html>", "<title>");
         assertThat(page).contains("&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quoted&quot; &lt;b&gt;bold&lt;/b&gt;")
                 .doesNotContain("<script>alert(1)</script>").doesNotContain("<b>bold</b>");
         assertThat(page).containsPattern("<pre[^>]*>&lt;script&gt;");
@@ -287,6 +306,7 @@ class AttachmentPagesTest {
         assertNoPlaces(page, attachment);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7575")
     @Test
     @DisplayName("ata023_longTextIsCutAtTheLimit: a text attachment over 256 KiB has a bounded preview loaded on demand")
     void ata023_longTextIsCutAtTheLimit() throws Exception {
@@ -306,6 +326,7 @@ class AttachmentPagesTest {
         assertThat(page).contains("Only the first 256 KiB are shown.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7576")
     @Test
     @DisplayName("ata023_nonTextIsADownload: a binary attachment is offered as a download; the download streams the same bytes with attachment, nosniff and application/octet-stream, and no path")
     void ata023_nonTextIsADownload() throws Exception {
@@ -338,6 +359,7 @@ class AttachmentPagesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7577")
     @Test
     @DisplayName("ata023_textThatIsNotUtf8IsADownload: a text type whose bytes are not valid UTF-8 is not shown as text")
     void ata023_textThatIsNotUtf8IsADownload() throws Exception {
@@ -352,6 +374,7 @@ class AttachmentPagesTest {
         assertThat(page).doesNotContain("<pre").contains("/attachments/" + attachment + "/download");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7578")
     @Test
     @DisplayName("ata023_downloadNeedsTheSignIn: an unauthenticated caller is sent to the login like the other pages; an unknown id and an id that is no id are 404")
     void ata023_downloadNeedsTheSignIn() throws Exception {
@@ -368,6 +391,7 @@ class AttachmentPagesTest {
         assertThat(details(owner, id)).contains("This attachment does not exist.").doesNotContain("data-attachment-file");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7579")
     @Test
     @DisplayName("ATA-044: history attachment details list all files from a bundle and downloads each by ?seq=N (default 0), returning 404 on invalid seq")
     void ata044_multiFileBundleRendersAndDownloadsBySeq() throws Exception {

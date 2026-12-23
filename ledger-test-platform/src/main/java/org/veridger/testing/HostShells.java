@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Direct executable capability probes for script and shell tests. Tests check whether the required executable
@@ -60,11 +61,6 @@ public final class HostShells {
         return findCmdExe().isPresent();
     }
 
-    /** True when both {@code cmd.exe} and Windows {@code powershell.exe} are available on this host. */
-    public static boolean hasCmdAndPowerShell() {
-        return findCmdExe().isPresent() && findPowerShellExe().isPresent();
-    }
-
     /** True when {@code /bin/sh} exists and is executable on this host. */
     public static boolean hasPosixShell() {
         return findPosixShell().isPresent();
@@ -93,7 +89,7 @@ public final class HostShells {
         return Optional.empty();
     }
 
-    private static Optional<Path> executableFile(String path) {
+    private static Optional<Path> executableFile(@Nullable String path) {
         if (path == null || path.isBlank()) {
             return Optional.empty();
         }

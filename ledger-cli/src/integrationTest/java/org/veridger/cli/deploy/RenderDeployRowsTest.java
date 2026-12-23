@@ -28,11 +28,14 @@ import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * (the command {@code render-deploy --root} for one public name, the exit code and the files) and SEC-011 (what the
  * rendered unit and settings files may hold). The renderer itself is {@code DeployRendererTest} and {@code SingleHostTest}.
  */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
 class RenderDeployRowsTest {
 
@@ -67,6 +70,7 @@ class RenderDeployRowsTest {
         return Files.readString(file, StandardCharsets.UTF_8);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9203")
     @Test
     @DisplayName("render-deploy --root with --mcp-host=mcp.example.org and no --admin-host exits 0: mcp.yaml allows the loopback names and the name, admin.yaml the loopback names only, the units are those of a run without the option, and no site is written (an option of a site is refused)")
     void reh4Opt01_oneNameWithoutAnAdminName(Cli cli) throws IOException {
@@ -89,7 +93,7 @@ class RenderDeployRowsTest {
         assertThat(files(named).stream().map(path -> named.relativize(path).toString().replace('\\', '/'))).containsExactly(
                 "etc/systemd/system/veridger-admin.service", "etc/systemd/system/veridger.service",
                 "etc/veridger/admin.yaml", "etc/veridger/application.yaml", "etc/veridger/mcp.yaml");
-        // the option of an own certificate and a site is no option of the command any more
+        // the option of an own certificate and a site is no longer an option of the command
         Outcome site = render(cli, tmp.resolve("site"), "--mcp-host=mcp.example.org", "--nginx-conf=/etc/nginx/conf.d/veridger.conf");
         assertThat(site.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(site.code()).contains(ErrorCode.UNKNOWN_OPTION);
@@ -108,13 +112,12 @@ class RenderDeployRowsTest {
     }
 
     private static Map<String, String> personalPc() {
-        Map<String, String> values = new HashMap<>();
-        values.put(DeployOptions.PLATFORM, "windows");
-        values.put(DeployOptions.HOME, "C:/ProgramData/veridger");
-        values.put(DeployOptions.JAVA, "C:/Program Files/Java/jdk-25/bin/java.exe");
-        values.put(DeployOptions.JDBC_URL, "jdbc:postgresql://localhost:5432/ledger");
-        values.put(DeployOptions.APP_ACCOUNT, "ledger_app");
-        return values;
+        return Map.of(
+                DeployOptions.PLATFORM, "windows",
+                DeployOptions.HOME, "C:/ProgramData/veridger",
+                DeployOptions.JAVA, "C:/Program Files/Java/jdk-25/bin/java.exe",
+                DeployOptions.JDBC_URL, "jdbc:postgresql://localhost:5432/ledger",
+                DeployOptions.APP_ACCOUNT, "ledger_app");
     }
 
     private static boolean hasTokenLike(String content) {
@@ -163,6 +166,7 @@ class RenderDeployRowsTest {
         return hasTokenLike(content) || DSN_WITH_PASSWORD.matcher(content).find();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9204")
     @Test
     @DisplayName("SEC-011: no unit or service definition and no settings file that render-deploy writes (a Linux server, a personal PC) holds a secret-looking literal: no string of 32 or more hexadecimal or base64 characters and no DSN with a password; the scan finds a planted one and keeps its borders (31 characters, a missing kind of character, three padding characters) and reads long runs in one pass")
     void sec011_theRenderedFilesHoldNoSecret() {

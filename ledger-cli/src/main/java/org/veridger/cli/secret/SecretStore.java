@@ -5,7 +5,6 @@ package org.veridger.cli.secret;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CharsetEncoder;
 import java.nio.charset.CoderResult;
@@ -13,15 +12,16 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
-import org.veridger.cli.TemporaryFile;
+import org.veridger.files.NewFile;
+import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 
 /**
  * Stores one secret per file in a directory that is created owner-only. The protection is given at creation and chosen by
@@ -39,12 +39,8 @@ import org.veridger.cli.TemporaryFile;
  */
 public class SecretStore {
 
-    /** Temporary files start with two dots: configtree ignores those (SEC-015), and no valid secret name starts with a dot. */
-    static final String TEMPORARY_PREFIX = "..secret-";
-    static final String TEMPORARY_SUFFIX = ".tmp";
-
     private final Path directory;
-    private final Path floor;
+    private final @Nullable Path floor;
     private final ProcessUser processUser;
 
     /**
@@ -53,7 +49,7 @@ public class SecretStore {
      * (the folder of a use, {@link SecretVault}, below the secret directory). {@code floor} is the parent of {@code directory}
      * for a store of one directory only.
      */
-    SecretStore(Path directory, Path floor, ProcessUser processUser) {
+    SecretStore(Path directory, @Nullable Path floor, ProcessUser processUser) {
         this.processUser = processUser;
         this.directory = directory;
         this.floor = floor;
@@ -123,7 +119,7 @@ public class SecretStore {
             }
             requireKinds(name);
             Path target = directory.resolve(name.value());
-            replace(target, bytes, protection);
+            replace(name, bytes, protection);
             return target;
         } catch (IOException e) {
             throw new FailureException(ErrorCode.IO_FAILED, e, directory.toString(), reason(e));
@@ -134,8 +130,8 @@ public class SecretStore {
 
     /**
      * The floor (for example /etc/veridger) belongs to the installation; only what is below it is created here. A path
-     * between the floor and the directory that exists has to be a directory (a file where the secret directory belongs is
-     * refused with UNEXPECTED_FILE_TYPE here, before anything is asked, not as a failure to make the folder after the input).
+     * between the floor and the directory that exists has to be a directory. A file where the secret directory belongs is
+     * refused with UNEXPECTED_FILE_TYPE here, before anything is asked, not as a failure to make the folder after the input.
      */
     private void requireParent() throws IOException {
         if (floor == null) {
@@ -196,24 +192,16 @@ public class SecretStore {
         }
     }
 
-    /** Temporary owner-only file in the same directory, flushed to disk, then an atomic move over the target. */
-    private void replace(Path target, ByteBuffer bytes, SecretProtection protection) throws IOException {
-        Path temporary = Files.createTempFile(directory, TEMPORARY_PREFIX, TEMPORARY_SUFFIX, protection.fileAttributes());
-        // try-with-resources, no catch: unless the move happened the temporary file is deleted again, and a failure of
-        // that delete is added to the original failure as a suppressed exception.
-        try (TemporaryFile guard = new TemporaryFile(temporary)) {
-            // the protection is certain before the first byte of the secret is written
-            protection.settle(temporary);
-            try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
-                long unwritten = bytes.remaining();
-                while (unwritten > 0) {
-                    unwritten -= channel.write(bytes);
-                }
-                channel.force(true);
-            }
+    /**
+     * Replaces the entry of that name by a new file that has its protection before the first byte of the secret is written. The
+     * folder may be reached through a link, which is followed once, here; a link in place of the file is replaced itself.
+     */
+    private void replace(SecretName name, ByteBuffer bytes, SecretProtection protection) throws IOException {
+        try (PinnedDirectory folder = PinnedDirectory.open(directory.toRealPath())) {
             // ceiling: the directory itself is not fsynced; a crash right after the move can still lose the rename.
-            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
-            guard.moved();
+            folder.writeAtomic(name.value(),
+                    NewFile.of(NewFileMode.PRIVATE).protectedBy(protection).over(NewFile.Existing.ANY_FILE),
+                    out -> out.write(bytes.array(), bytes.arrayOffset() + bytes.position(), bytes.remaining()));
         }
     }
 

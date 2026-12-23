@@ -5,6 +5,7 @@ package org.veridger.mcp.oauth;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -47,7 +48,7 @@ public class OAuthDiscoveryController {
             @JsonProperty("token_endpoint") String tokenEndpoint,
             @JsonProperty("revocation_endpoint") String revocationEndpoint,
             @JsonProperty("jwks_uri") String jwksUri,
-            @JsonProperty("registration_endpoint") String registrationEndpoint,
+            @JsonProperty("registration_endpoint") @Nullable String registrationEndpoint,
             @JsonProperty("scopes_supported") List<String> scopesSupported,
             @JsonProperty("response_types_supported") List<String> responseTypesSupported,
             @JsonProperty("grant_types_supported") List<String> grantTypesSupported,

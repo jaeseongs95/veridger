@@ -15,6 +15,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.application.support.TestTrees;
 import org.veridger.domain.error.InfrastructureCode;
@@ -25,6 +27,7 @@ import org.veridger.domain.error.InfrastructureException;
  * the check that it is missing and the creation; the test double makes it at exactly that point, the moment the attributes of the new
  * folder are asked for, so no timing is involved.
  */
+@VeridgerKind("UNIT")
 class PrivateFilesRaceTest {
 
     private Path root;
@@ -62,6 +65,7 @@ class PrivateFilesRaceTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1644")
     @Test
     @DisplayName("a folder that another request made between the check and the creation is used, not an ARTIFACT_STORAGE_IO_ERROR")
     void aFolderMadeByAnotherRequestIsUsed() {
@@ -72,6 +76,7 @@ class PrivateFilesRaceTest {
         assertThat(folder).isDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1645")
     @Test
     @DisplayName("what another request made in its place and is no folder is still ARTIFACT_STORAGE_UNSAFE")
     void aFileInThePlaceOfTheFolderIsStillUnsafe() {

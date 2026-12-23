@@ -32,6 +32,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.AttestationException;
 import org.veridger.attestation.AttestationToken;
 import org.veridger.attestation.PublicKeys;
@@ -40,10 +42,11 @@ import org.veridger.hook.keys.HostKeyStore;
 import tools.jackson.databind.JsonNode;
 
 /**
- * HK-032 .. HK-036 and HK-038: what the hook signs for (the server of a call), the key of each server, the protection of the
+ * HK-032 to HK-036 and HK-038: what the hook signs for (the server of a call), the key of each server, the protection of the
  * key folder on a file system with ACLs (Windows) and the key folder setting. Capability tests, never an operating system
  * test: the ACL case runs where the default file system has the ACL attribute view.
  */
+@VeridgerKind("INT")
 @ExtendWith(HookExtension.class)
 class HostKeyAuditTest {
 
@@ -91,6 +94,7 @@ class HostKeyAuditTest {
                 Arguments.argumentSet("antigravity no server", agy, "mcp:ledger_issue_save"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9358")
     @ParameterizedTest
     @MethodSource("foreignPrefixNames")
     @DisplayName("HK-032 a tool name whose prefix before ledger_<op> is not the server segment (or a gateway prefix), or that names no server, is not signed (a look-alike server gets no signature), and no key is created for it")
@@ -102,6 +106,7 @@ class HostKeyAuditTest {
 
     // ---- HK-033 ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9359")
     @Test
     @DisplayName("HK-033 host-key takes a server only, and prints the server, the public key and the fingerprint")
     void hostKeyNamesTheServer(HookFixture fixture) {
@@ -111,6 +116,7 @@ class HostKeyAuditTest {
         assertThat(run.out()).startsWith("server: ledger\npublic-key: ").contains("\nfingerprint: ");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9360")
     @Test
     @DisplayName("HK-033 the key of the PC is kept per server: two servers, two key files and keys, and a signature made for one server never verifies under the key of the other")
     void keysAreKeptPerServer(HookFixture fixture) throws IOException {
@@ -137,6 +143,7 @@ class HostKeyAuditTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9361")
     @Test
     @DisplayName("HK-034 a key file that holds another server's key (a copied file) is refused as SERVER_MISMATCH: nothing is signed and the file is not changed")
     void aCopiedKeyFileIsRefused(HookFixture fixture) throws IOException {
@@ -155,6 +162,7 @@ class HostKeyAuditTest {
                         failure -> assertThat(failure.reason()).isEqualTo(HostKeyException.Reason.SERVER_MISMATCH));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9362")
     @ParameterizedTest
     @ValueSource(strings = {"{\"n\":9007199254740991,\"m\":-9007199254740991}",
             "{\"d\":0.10,\"e\":1e2,\"z\":-0,\"big\":1E+30}", "{\"a\":[1,2.50,{\"b\":null}],\"s\":\"한글\",\"t\":\"a\\u0000\\n\"}"})
@@ -169,6 +177,7 @@ class HostKeyAuditTest {
         assertThat(stamp.claims().argumentsDigest()).isNotBlank();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9363")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-038 a number that has no double (1e999) cannot be signed: denied ARGUMENTS_NOT_SIGNABLE, no key is created")
@@ -178,6 +187,7 @@ class HostKeyAuditTest {
         assertThat(fixture.keyDirectory()).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9364")
     @Test
     @DisplayName("HK-038 (audit2 N2) an integer beyond 2**53-1 (12345678901234567890) cannot be signed either: denied ARGUMENTS_NOT_SIGNABLE, no key is created")
     void anIntegerBeyondTheExactRangeIsDenied(HookFixture fixture) {
@@ -189,6 +199,7 @@ class HostKeyAuditTest {
 
     // ---- HK-035 ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9365")
     @Test
     @DisplayName("HK-035 ACL view: the key folder and the key file the hook creates grant their owner alone")
     void createdWithOwnerOnlyAcl(@TempDir Path temp) throws IOException {
@@ -219,6 +230,7 @@ class HostKeyAuditTest {
                 Arguments.argumentSet("folder write", true, AclEntryPermission.ADD_FILE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9366")
     @ParameterizedTest
     @MethodSource("widenedTargets")
     @DisplayName("HK-035 (changed by SFR-020) ACL view: a key file or folder that grants read or write to another principal is read as it is: the same key is returned and the ACL and the file are left as they are")
@@ -247,10 +259,11 @@ class HostKeyAuditTest {
     }
 
     // HK-040 (audit2 S3: a key folder whose ACL has no entry at all is refused as TOO_OPEN) was removed by SFR-020: the ACL of an
-    // existing folder is not looked at any more. An empty ACL of a path the hook has just created is still replaced (Protection.settle).
+    // existing folder is no longer looked at. An empty ACL of a path the hook has just created is still replaced (Protection.settle).
 
     // ---- HK-036 ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9367")
     @ParameterizedTest
     @ValueSource(strings = {"audit-keys", "./audit-keys", "../audit-keys", "~/audit-keys"})
     @DisplayName("HK-036 / HK-048 a relative key folder is refused with FOLDER_UNAVAILABLE and nothing is created")

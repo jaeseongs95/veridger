@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
@@ -29,6 +30,8 @@ import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.Waits;
 
 /**
@@ -36,6 +39,7 @@ import org.veridger.testing.Waits;
  * schema of the context is shared with other test classes, so each limit here is set relative to the live dynamic clients
  * that exist when the test starts.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthDynamicRegistrationTest {
 
@@ -54,8 +58,8 @@ class OAuthDynamicRegistrationTest {
         return jdbc.sql("SELECT issued_no FROM id_counter WHERE name = 'OWNER_AUDIT'").query(Long.class).single();
     }
 
-    private static long auditRows(JdbcClient jdbc) {
-        return jdbc.sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single();
+    private static long auditRows(JdbcClient jdbc, String clientName) {
+        return jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ?").param(clientName).query(Long.class).single();
     }
 
     /**
@@ -71,6 +75,7 @@ class OAuthDynamicRegistrationTest {
                 .single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8424")
     @Test
     @DisplayName("OAS-09: a dynamic registration is refused with temporarily_unavailable once the live dynamic clients reach the limit, leaves no row, audit row or audit number, and is accepted again after the owner revokes one; each accepted one has an owner audit row")
     void registrationLimitAndAudit(Scenario s) {
@@ -83,7 +88,7 @@ class OAuthDynamicRegistrationTest {
         String first = registered(admin.registerDynamicClient(request(name), limit));
         registered(admin.registerDynamicClient(request(name), limit));
         long counterAtLimit = auditCounter(jdbc);
-        long rowsAtLimit = auditRows(jdbc);
+        assertThat(auditRows(jdbc, name)).as("one row for each accepted registration").isEqualTo(2);
         int clientsAtLimit = admin.listClients().size();
 
         DcrOutcome refused = admin.registerDynamicClient(request(name), limit);
@@ -92,7 +97,7 @@ class OAuthDynamicRegistrationTest {
         assertThat(OAuthProtocolError.TEMPORARILY_UNAVAILABLE.httpStatus()).isEqualTo(503);
         assertThat(admin.listClients()).hasSize(clientsAtLimit);
         assertThat(auditCounter(jdbc)).isEqualTo(counterAtLimit);
-        assertThat(auditRows(jdbc)).isEqualTo(rowsAtLimit);
+        assertThat(auditRows(jdbc, name)).isEqualTo(2);
 
         // manual clients do not count toward the limit of dynamic ones
         admin.registerManualClient(new ManualClientCommand("Manual " + name,
@@ -102,7 +107,7 @@ class OAuthDynamicRegistrationTest {
         admin.revokeClient(first, OWNER);
         String again = registered(admin.registerDynamicClient(request(name), limit));
 
-        List<String> audit = jdbc.sql("SELECT actor || '|' || operation || '|' || subject || '|' || detail "
+        List<@Nullable String> audit = jdbc.sql("SELECT actor || '|' || operation || '|' || subject || '|' || detail "
                 + "FROM owner_audit WHERE detail LIKE :detail")
                 .param("detail", "client_id=" + again + " %")
                 .query(String.class).list();
@@ -112,6 +117,7 @@ class OAuthDynamicRegistrationTest {
                 .param("name", name).query(Long.class).single()).isEqualTo(3L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8425")
     @Test
     @DisplayName("OAS-10: two registrations that both pass the unlocked count at the last free place wait on the owner audit lock; exactly one is registered and the other is refused with CONCURRENT_MODIFICATION, its transaction and audit number rolled back")
     void concurrentRegistrationsAtTheLimitRegisterOnlyOne(Scenario s) throws Exception {
@@ -149,6 +155,7 @@ class OAuthDynamicRegistrationTest {
                 .query(Long.class).single()).isEqualTo(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8426")
     @Test
     @DisplayName("OAS-11: the OAuth cleanup removes, in as many batches as it needs, the dynamic clients registered before the retention cutoff that have no code or family, and keeps a manual client and a recent dynamic one")
     void cleanupRemovesUnusedDynamicClients(Scenario s) {

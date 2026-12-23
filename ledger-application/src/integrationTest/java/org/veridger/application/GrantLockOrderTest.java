@@ -7,13 +7,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -34,10 +38,11 @@ import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * SVC-LOCK-01 .. SVC-LOCK-03: the order of the locks of the session grants, made deterministic by the lock of the database
+ * SVC-LOCK-01 to SVC-LOCK-03: the order of the locks of the session grants, made deterministic by the lock of the database
  * (a second connection holds one row, the statement under test is waited for, and the rows it holds are read from a third
  * connection) and not by the clock. No test mocks a lock order and none retries a deadlock.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class GrantLockOrderTest {
 
@@ -50,7 +55,7 @@ class GrantLockOrderTest {
     private static final List<String> BYTE_ORDER = List.of("Zeta", "_x", "a-b", "alpha");
 
     /** The scopes granted on every project, in the order of their names. */
-    private static final List<Scope> SCOPES = List.of(Scope.ISSUE, Scope.TASK);
+    private static final List<Scope> SCOPES = List.of(Scope.ISSUE_CREATE, Scope.TASK_CREATE);
 
     private static String suffix() {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 6);
@@ -74,7 +79,6 @@ class GrantLockOrderTest {
 
     private static Grants granted(Scenario s, List<String> projects) {
         String author = "claude:lo" + suffix();
-        s.ctx().enroll(author);
         GrantService grants = s.bean(GrantService.class);
         List<String> shuffled = new ArrayList<>(projects);
         Collections.reverse(shuffled);
@@ -107,17 +111,18 @@ class GrantLockOrderTest {
         int holderPid = holder.awaitHeld();
         Future<?> running = Parallel.start(() -> {
             operation.run();
-            return null;
+            return Boolean.TRUE;
         });
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid);
-        List<Long> free = s.ctx().tx(() -> s.ctx().jdbc()
+        List<@Nullable Long> free = Objects.requireNonNull(s.ctx().tx(() -> s.ctx().jdbc()
                 .sql("SELECT id FROM session_grant WHERE id IN (:ids) FOR UPDATE SKIP LOCKED").param("ids", rows)
-                .query(Long.class).list());
+                .query(Long.class).list()));
         holder.release();
         running.get(60, TimeUnit.SECONDS);
         return rows.stream().filter(row -> !free.contains(row)).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8271")
     @Test
     @DisplayName("SVC-LOCK-01: a revocation without a project locks the live grants in the order of the write gate: project by its characters, then scope, whatever the collation of the database")
     void lock01_revocationLocksInTheOrderOfTheWriteGate(Scenario s) throws Exception {
@@ -125,24 +130,28 @@ class GrantLockOrderTest {
         GrantService grants = s.bean(GrantService.class);
         WriteGate gate = s.bean(WriteGate.class);
         for (int heldIndex = 1; heldIndex < projects.size() * SCOPES.size(); heldIndex++) {
-            int held = heldIndex;
-            Grants revoked = granted(s, projects);
-            assertThat(lockedWhileWaitingFor(s, revoked.rowsInLockOrder(), held, () -> grants.revoke(
-                    new RevokeCommand(revoked.author(), null, null), TestOwners.OWNER)))
-                    .as("the revocation waits for the row %d of the lock order, so it holds exactly the rows before it", held)
-                    .containsExactlyElementsOf(revoked.rowsInLockOrder().subList(0, held + 1));
-
-            Grants gated = granted(s, projects);
-            List<Target> targets = new ArrayList<>();
-            for (String project : gated.projects().reversed()) {
-                SCOPES.reversed().forEach(scope -> targets.add(new Target(ProjectId.of(project), scope)));
-            }
-            assertThat(lockedWhileWaitingFor(s, gated.rowsInLockOrder(), held, () -> s.ctx().tx(() -> {
-                gate.authorizeAll(AuthorId.of(gated.author()), targets);
-                return null;
-            }))).as("the write gate waits for the row %d of the lock order, so it holds exactly the rows before it", held)
-                    .containsExactlyElementsOf(gated.rowsInLockOrder().subList(0, held + 1));
+            assertLockOrderAt(s, projects, grants, gate, heldIndex);
         }
+    }
+
+    private static void assertLockOrderAt(Scenario s, List<String> projects, GrantService grants, WriteGate gate,
+            int held) throws Exception {
+        Grants revoked = granted(s, projects);
+        assertThat(lockedWhileWaitingFor(s, revoked.rowsInLockOrder(), held, () -> grants.revoke(
+                new RevokeCommand(revoked.author(), null, null), TestOwners.OWNER)))
+                .as("the revocation waits for the row %d of the lock order, so it holds exactly the rows before it", held)
+                .containsExactlyElementsOf(revoked.rowsInLockOrder().subList(0, held + 1));
+
+        Grants gated = granted(s, projects);
+        List<Target> targets = new ArrayList<>();
+        for (String project : gated.projects().reversed()) {
+            SCOPES.reversed().forEach(scope -> targets.add(new Target(ProjectId.of(project), scope)));
+        }
+        assertThat(lockedWhileWaitingFor(s, gated.rowsInLockOrder(), held, () -> s.ctx().tx(() -> {
+            gate.authorizeAll(AuthorId.of(gated.author()), targets);
+            return Boolean.TRUE;
+        }))).as("the write gate waits for the row %d of the lock order, so it holds exactly the rows before it", held)
+                .containsExactlyElementsOf(gated.rowsInLockOrder().subList(0, held + 1));
     }
 
     private static final List<String> COUNTERS = List.of(Counter.OWNER_AUDIT.name(), Counter.SESSION_GRANT.name());
@@ -150,7 +159,7 @@ class GrantLockOrderTest {
     private static Runnable directGrant(Scenario s) {
         String author = "claude:wk" + suffix();
         GrantService grants = s.bean(GrantService.class);
-        GrantCommand command = new GrantCommand(author, s.projectId(), List.of("issue", "task"), null, null);
+        GrantCommand command = new GrantCommand(author, s.projectId(), List.of("issue_create", "task_create"), null, null);
         return () -> grants.grant(command, TestOwners.OWNER);
     }
 
@@ -177,6 +186,7 @@ class GrantLockOrderTest {
         }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8272")
     @Test
     @DisplayName("SVC-LOCK-02: a grant holds no counter row of the owner while it waits for the project row: project, then grant rows, then numbers")
     void lock02_grantHoldsNoNumberWhileItWaitsForTheProject(Scenario s) throws Exception {
@@ -188,13 +198,13 @@ class GrantLockOrderTest {
         assertThat(pinned.await(60, TimeUnit.SECONDS)).isTrue();
         Future<?> running = Parallel.start(() -> {
             grantCall.run();
-            return null;
+            return Boolean.TRUE;
         });
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid.get());
 
-        List<String> free = s.ctx().tx(() -> s.ctx().jdbc()
+        List<@Nullable String> free = Objects.requireNonNull(s.ctx().tx(() -> s.ctx().jdbc()
                 .sql("SELECT name FROM id_counter WHERE name IN (:names) FOR UPDATE SKIP LOCKED")
-                .param("names", COUNTERS).query(String.class).list());
+                .param("names", COUNTERS).query(String.class).list()));
         go.countDown();
         assertThat(free).as("a grant that waits for the project row holds no number row")
                 .containsExactlyInAnyOrderElementsOf(COUNTERS);
@@ -202,6 +212,7 @@ class GrantLockOrderTest {
         running.get(60, TimeUnit.SECONDS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8273")
     @Test
     @DisplayName("SVC-LOCK-03: two grants contending on project and owner audit counters never deadlock")
     void lock03_concurrentGrantsNeverDeadlock(Scenario s) throws Exception {
@@ -213,7 +224,7 @@ class GrantLockOrderTest {
         assertThat(pinned.await(60, TimeUnit.SECONDS)).isTrue();
         Future<?> running = Parallel.start(() -> {
             grantCall.run();
-            return null;
+            return Boolean.TRUE;
         });
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid.get());
         go.countDown();
@@ -222,16 +233,17 @@ class GrantLockOrderTest {
         assertThat(running.isDone() && holder.isDone()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8274")
     @Test
     void concurrentRegrantOnAnotherProjectStartsAfterTheRevokedGeneration(Scenario s) throws Exception {
         List<String> projectIds = projects(s);
         String author = "claude:regrant" + suffix();
         GrantService grants = s.bean(GrantService.class);
-        grants.grant(new GrantCommand(author, projectIds.getFirst(), List.of("issue"), null, null), TestOwners.OWNER);
+        grants.grant(new GrantCommand(author, projectIds.getFirst(), List.of("issue_create"), null, null), TestOwners.OWNER);
         var closing = HeldTransaction.start(s.ctx(), () -> grants.revoke(new RevokeCommand(author, null, null), TestOwners.OWNER));
         int holderPid = closing.awaitHeld();
         Future<?> regrant = Parallel.start(() -> grants.grant(
-                new GrantCommand(author, projectIds.getLast(), List.of("task"), null, null), TestOwners.OWNER));
+                new GrantCommand(author, projectIds.getLast(), List.of("task_create"), null, null), TestOwners.OWNER));
         try {
             LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid);
         } finally {

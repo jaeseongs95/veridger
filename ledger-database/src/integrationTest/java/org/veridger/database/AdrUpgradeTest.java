@@ -5,8 +5,6 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -16,20 +14,18 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.veridger.database.schema.GrantApplier;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.QueryRows;
@@ -40,12 +36,14 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
- * ADR-01 .. ADR-04: the upgrade of a database of the file before (schema V36) that holds data to V37 (architecture decision
- * records), on the PostgreSQL of the test PC in a schema of its own. The rows of the earlier versions come through, every
- * project starts numbering records at 1, the shared CHECK lists that V37 writes again accept every earlier value and the
- * new ones and still refuse an unknown one, the table keeps the rules of a record (decided date, supersede pairing, same
- * project) by itself, and the application account gets the rights of the grant template only after the grant step.
+ * ADR-01 to ADR-04: the upgrade of a database of the file before (schema V36) that holds data to V37 (architecture decision
+ * records), on the PostgreSQL of the test PC in a schema of its own. The rows of the earlier versions come through, and every
+ * project starts numbering records at 1. The value lists of the shared CHECK constraints that V37 writes again accept every
+ * earlier value and the new ones and still refuse an unknown one. The table keeps the rules of a record (decided date,
+ * supersede pairing, same project) by itself. The application account gets the rights of the grant template only after the
+ * grant step.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class AdrUpgradeTest {
 
@@ -70,8 +68,8 @@ class AdrUpgradeTest {
         return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
     }
 
-    private static SchemaMigrator migrator(DataSource owner, Path files) {
-        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, null),
+    private static SchemaMigrator migrator(DataSource owner, String schema, Path files) {
+        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, schema),
                 Clock.fixed(T0, ZoneOffset.UTC));
     }
 
@@ -143,8 +141,8 @@ class AdrUpgradeTest {
         return data;
     }
 
-    private static int insertAdr(JdbcClient jdbc, String id, String project, long no, String status, Instant decided,
-            String supersededBy) {
+    private static int insertAdr(JdbcClient jdbc, String id, String project, long no, String status,
+            @Nullable Instant decided, @Nullable String supersededBy) {
         return jdbc.sql("INSERT INTO adr (id, project_id, adr_no, title, status, decided_at, superseded_by, version, "
                 + "created_at, updated_at, created_by) VALUES (:id, :project, :no, 'A decision', :status, :decided, "
                 + ":by, 1, :ts, :ts, 'claude:a')")
@@ -153,6 +151,7 @@ class AdrUpgradeTest {
                 .param("ts", Timestamp.from(T0)).update();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9466")
     @Test
     @DisplayName("ADR-01: a V36 database with projects, an issue in a milestone, history rows of every earlier entity, grants of every earlier scope and receipts of every earlier operation migrates to V37 with every row unchanged and every project numbering records from 0; the four shared CHECK lists accept every earlier value and the new ones and refuse an unknown one")
     void earlierDataSurvivesAndTheSharedChecksTakeOldAndNewValues() {
@@ -162,7 +161,7 @@ class AdrUpgradeTest {
             seedBefore(jdbc);
             Map<String, List<String>> before = snapshot(jdbc);
 
-            assertThat(migrator(owner, shippedFilesUpTo(37)).migrate()).containsExactly(37);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(37)).migrate()).containsExactly(37);
 
             assertThat(snapshot(jdbc)).isEqualTo(before);
             assertThat(rows(jdbc, "SELECT id, next_adr_no FROM project ORDER BY id")).containsExactly("alpha,0", "beta,0");
@@ -205,6 +204,7 @@ class AdrUpgradeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9467")
     @Test
     @DisplayName("ADR-02: the adr table keeps the rules of a record by itself: a proposed record has no decided date and a decided one has one, only a superseded record names its successor and never itself, the successor is a record of the same project, numbers are positive and unique per project, and an unknown status is refused")
     void theTableKeepsTheRulesOfARecord() {
@@ -240,6 +240,7 @@ class AdrUpgradeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9468")
     @Test
     @DisplayName("ADR-03: a link row names exactly one issue, specification or task that exists, and the record it belongs to exists")
     void aLinkRowNamesExactlyOneExistingTarget() {
@@ -252,16 +253,16 @@ class AdrUpgradeTest {
                     + "VALUES (:key, :adr, :issue, :spec, :task, 'claude:a')";
             assertThat(jdbc.sql(insert).param("key", "k1").param("adr", "ALPHA-ADR-0001").param("issue", "ALPHA-I-0001")
                     .param("spec", null).param("task", null).update()).isEqualTo(1);
-            Map<String, String[]> refused = new LinkedHashMap<>();
-            refused.put("no target", new String[] {"ALPHA-ADR-0001", null, null, null});
-            refused.put("two targets", new String[] {"ALPHA-ADR-0001", "ALPHA-I-0001", null, "ALPHA-T-0001"});
-            refused.put("unknown issue", new String[] {"ALPHA-ADR-0001", "ALPHA-I-0404", null, null});
-            refused.put("unknown spec", new String[] {"ALPHA-ADR-0001", null, "ALPHA-S-0404", null});
-            refused.put("unknown task", new String[] {"ALPHA-ADR-0001", null, null, "ALPHA-T-0404"});
-            refused.put("unknown record", new String[] {"ALPHA-ADR-0404", "ALPHA-I-0001", null, null});
+            Map<String, @Nullable String[]> refused = new LinkedHashMap<>();
+            refused.put("no target", new @Nullable String[] {"ALPHA-ADR-0001", null, null, null});
+            refused.put("two targets", new @Nullable String[] {"ALPHA-ADR-0001", "ALPHA-I-0001", null, "ALPHA-T-0001"});
+            refused.put("unknown issue", new @Nullable String[] {"ALPHA-ADR-0001", "ALPHA-I-0404", null, null});
+            refused.put("unknown spec", new @Nullable String[] {"ALPHA-ADR-0001", null, "ALPHA-S-0404", null});
+            refused.put("unknown task", new @Nullable String[] {"ALPHA-ADR-0001", null, null, "ALPHA-T-0404"});
+            refused.put("unknown record", new @Nullable String[] {"ALPHA-ADR-0404", "ALPHA-I-0001", null, null});
             int n = 2;
-            for (Map.Entry<String, String[]> entry : refused.entrySet()) {
-                String[] row = entry.getValue();
+            for (Map.Entry<String, @Nullable String[]> entry : refused.entrySet()) {
+                @Nullable String[] row = entry.getValue();
                 String key = "k" + n++;
                 assertThatThrownBy(() -> jdbc.sql(insert).param("key", key).param("adr", row[0])
                         .param("issue", row[1]).param("spec", row[2]).param("task", row[3]).update())
@@ -270,36 +271,26 @@ class AdrUpgradeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9469")
     @Test
     @DisplayName("ADR-04: after the upgrade of a granted V36 database the application account has no right on the two new tables until the grant step runs; then it has exactly SELECT, INSERT and UPDATE on adr (no DELETE: a record is never removed) and SELECT, INSERT and DELETE on adr_link, and its rights on every earlier table are those it had before")
-    void theUpgradeGrantsLeastPrivilege() throws IOException {
+    void theUpgradeGrantsLeastPrivilege() {
         TestDatabase database = TestDatabase.shared();
         String account = database.settings().appUser();
         try (UpgradeSchema schema = UpgradeSchema.at(36)) {
-            schema.allowUsage(account);
+            // the grants of a 15.0 installation before the decision records: the template's lines for the tables of V36
+            Map<String, TreeSet<String>> before = QueryRows.grantAsInstalled(schema, account, _ -> true);
+            assertThat(before).containsKey("issue").doesNotContainKeys("adr", "adr_link");
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            String template = new ClassPathResource(GrantApplier.TEMPLATE, AdrUpgradeTest.class.getClassLoader())
-                    .getContentAsString(StandardCharsets.UTF_8);
-            // the grants of a 15.0 install before the decision records: the template's lines for the tables of V36
-            Set<String> existing = Set.copyOf(jdbc.sql("SELECT table_name FROM information_schema.tables "
-                    + "WHERE table_schema = current_schema()").query(String.class).list());
-            Pattern onTable = Pattern.compile(" ON (\\w+) TO ");
-            template.lines().filter(line -> line.startsWith("GRANT ")).filter(line -> {
-                Matcher table = onTable.matcher(line);
-                return table.find() && existing.contains(table.group(1));
-            }).map(line -> line.replace("${dml_account}", account).replace(";", ""))
-                    .forEach(statement -> jdbc.sql(statement).update());
-            Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
-            assertThat(before).containsKey("issue").doesNotContainKeys("adr", "adr_link");
 
-            QueryRows.assertGrantsNothing(() -> migrator(owner, shippedFilesUpTo(37)).migrate(), jdbc, schema.name(),
+            QueryRows.assertGrantsNothing(() -> migrator(owner, schema.name(), shippedFilesUpTo(37)).migrate(), jdbc, schema.name(),
                     account, before);
             // the grant template is that of the latest schema, which the operator's step runs after every file is applied;
             // the tables of the later files get their own rights, which their own tests check
-            migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
+            migrator(owner, schema.name(), shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
 
-            new GrantApplier(owner).apply(account);
+            TestSchemaServices.grants(owner).apply(account);
             Map<String, TreeSet<String>> expected = new TreeMap<>(before);
             expected.put("adr", new TreeSet<>(List.of("INSERT", "SELECT", "UPDATE")));
             expected.put("adr_link", new TreeSet<>(List.of("DELETE", "INSERT", "SELECT")));

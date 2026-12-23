@@ -19,6 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.support.CountingFiles;
 import org.veridger.application.support.Fields;
@@ -39,11 +41,13 @@ import org.veridger.domain.error.InfrastructureException;
  * Verifies correctness and records empirical metrics for v4.2.0 application-layer performance improvements:
  * batched write throughput, single-pass O(S) attachment streaming, and zero-clone integer fast-path canonicalization.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class PerformanceBenchmarkTest {
 
     private static final Logger LOG = LoggerFactory.getLogger(PerformanceBenchmarkTest.class);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8489")
     @Test
     @DisplayName("PERF-APP-01: 50-op ledger_batch completes atomically with bulk ID/history/receipt flush and replays idempotently")
     void batch50OperationsAndIdempotentReplay(Scenario s) {
@@ -55,8 +59,8 @@ class PerformanceBenchmarkTest {
         }
         String opKey = Scenario.uuid();
         BatchService batchService = s.bean(BatchService.class);
-        long beforeIssues = s.count("SELECT COUNT(*) FROM issue");
-        long beforeHistory = s.count("SELECT COUNT(*) FROM history");
+        long beforeIssues = s.issueCountInProject();
+        long beforeHistory = s.historyCount();
 
         long startNanos = System.nanoTime();
         BatchResult first = batchService.batch(Scenario.AUTHOR, opKey, ops);
@@ -66,8 +70,8 @@ class PerformanceBenchmarkTest {
         assertThat(first.results()).hasSize(opsCount);
         assertThat(((SaveResult) first.results().getFirst()).id()).isEqualTo(s.issueId(1));
         assertThat(((SaveResult) first.results().getLast()).id()).isEqualTo(s.issueId(opsCount));
-        assertThat(s.count("SELECT COUNT(*) FROM issue")).isEqualTo(beforeIssues + opsCount);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(beforeHistory + opsCount);
+        assertThat(s.issueCountInProject()).isEqualTo(beforeIssues + opsCount);
+        assertThat(s.historyCount()).isEqualTo(beforeHistory + opsCount);
 
         // Idempotent replay hits batch receipt immediately
         long replayStart = System.nanoTime();
@@ -76,12 +80,13 @@ class PerformanceBenchmarkTest {
 
         assertThat(replay.count()).isEqualTo(opsCount);
         assertThat(((SaveResult) replay.results().getLast()).id()).isEqualTo(s.issueId(opsCount));
-        assertThat(s.count("SELECT COUNT(*) FROM issue")).isEqualTo(beforeIssues + opsCount);
+        assertThat(s.issueCountInProject()).isEqualTo(beforeIssues + opsCount);
         LOG.info("PERF-APP-01 50-op batch: first={}ms replay={}ms",
                 String.format(java.util.Locale.ROOT, "%.2f", elapsedMs),
                 String.format(java.util.Locale.ROOT, "%.2f", replayMs));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8490")
     @Test
     @DisplayName("PERF-APP-02: AttachmentStore.stream decrypts multi-segment files in a single linear O(S) pass and catches corruption")
     void attachmentStreamSinglePassMatchesBytesAndDetectsCorruption() throws IOException {
@@ -125,6 +130,7 @@ class PerformanceBenchmarkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8491")
     @Test
     @DisplayName("PERF-APP-03: ArgumentsDigest zero-clone canonicalization and integer fast-path preserve exact canonical output")
     void argumentsDigestFastPathMatchesCanonicalization() {
@@ -148,7 +154,8 @@ class PerformanceBenchmarkTest {
         assertThat(JsonCanonicalizer.canonicalize(Map.of("a", -0.0d, "b", 1.0d, "c", 0L)))
                 .isEqualTo("{\"a\":0,\"b\":1,\"c\":0}");
         assertThatThrownBy(() -> JsonCanonicalizer.canonicalize(BigInteger.ONE.shiftLeft(60)))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("an integer outside [-(2**53)+1, (2**53)-1]");
 
         long startNanos = System.nanoTime();
         String last = "";

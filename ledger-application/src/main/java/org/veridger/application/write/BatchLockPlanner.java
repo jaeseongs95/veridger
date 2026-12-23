@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -13,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.MilestoneService.ItemRef;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -62,6 +64,9 @@ class BatchLockPlanner {
 
     /** The kinds a verification record can be about. */
     static final HistoryEntity[] VERIFICATION_TARGETS = {HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK};
+
+    /** The records that own a test scope. */
+    private static final HistoryEntity[] SCOPE_OWNERS = {HistoryEntity.ISSUE, HistoryEntity.TASK};
 
     private final Rows rows;
     private final ProjectRepository projects;
@@ -155,88 +160,168 @@ class BatchLockPlanner {
         }
 
         // Phase 1.5: collect all (project, scope) targets after Phase 1 pins and lock live grants once in canonical order
-        Set<Target> candidates = collectGrantTargets(ops, issueProjects, specProjects, taskProjects, criterionProjects);
+        List<Set<Target>> targetsByOp = collectGrantTargets(ops, issueProjects, specProjects, taskProjects,
+                criterionProjects);
+        Set<Target> candidates = new LinkedHashSet<>();
+        targetsByOp.forEach(candidates::addAll);
         Set<Target> authorized = gate.authorizeAvailable(author, candidates);
 
         // Phase 1.6: the codes of the relation kinds that the batch writes, in the order of their characters
         Map<String, CodeDirection> heldKinds = holdRelationKinds(ops);
 
         // Phase 1.7 (Tier 9): pre-lock test_ms_summary rows in canonical ascending (project_id, milestone_id) order
-        pinMilestones(ops, issueProjects, taskProjects);
+        pinMilestones(ops, targetsByOp, authorized);
 
         return new BatchBuffer(projectIds, issueIds, specIds, taskIds, criterionIds, authorized, heldKinds);
     }
 
-    private void pinMilestones(List<BatchOpInput> ops, Map<String, ProjectId> issueProjects,
-            Map<String, ProjectId> taskProjects) {
+    /**
+     * Pins the milestones of the operations the author is granted. An operation without its grants contributes nothing: it
+     * is refused when it runs, and until then the batch neither locks nor looks up a milestone for it, so its refusal says
+     * nothing about whether the milestone exists. A milestone of a project other than those the operation is granted in is
+     * left out for the same reason.
+     */
+    private void pinMilestones(List<BatchOpInput> ops, List<Set<Target>> targetsByOp, Set<Target> authorized) {
         TreeSet<MilestonePinKey> keys = new TreeSet<>();
-        for (BatchOpInput op : ops) {
-            switch (op) {
-                case BatchOpInput.Transition t -> addScopeMilestone(t.entity(), t.id(), issueProjects, taskProjects, keys);
-                case BatchOpInput.RecordDeliverable d -> {
-                    if (Boolean.TRUE.equals(d.markDone())) {
-                        addScopeMilestone(d.targetEntity(), d.targetId(), issueProjects, taskProjects, keys);
-                    }
-                }
-                case BatchOpInput.Link l -> {
-                    if (l.kind() != null && LinkKind.ofToken(l.kind()) == LinkKind.TEST_CASE_MILESTONE
-                            && l.a() != null && !l.a().isBlank() && l.b() != null && !l.b().isBlank()) {
-                        testCases.findCase(l.a().strip()).ifPresent(c -> keys.add(
-                                new MilestonePinKey(c.projectId(), l.b().strip())));
-                    }
-                }
-                case BatchOpInput.TestCaseSave tc -> projectId(tc.projectId()).ifPresent(p -> {
-                    if (tc.id() != null && !tc.id().isBlank()) {
-                        testCases.caseMilestones(p.value(), tc.id().strip())
-                                .forEach(m -> keys.add(new MilestonePinKey(p.value(), m.milestoneId())));
-                    } else {
-                        if (tc.milestoneIds() != null) {
-                            tc.milestoneIds().stream().filter(Objects::nonNull).map(String::strip)
-                                    .filter(s -> !s.isEmpty())
-                                    .forEach(m -> keys.add(new MilestonePinKey(p.value(), m)));
-                        }
-                        if (tc.milestones() != null) {
-                            tc.milestones().stream().filter(Objects::nonNull).map(String::strip)
-                                    .filter(s -> !s.isEmpty())
-                                    .forEach(name -> milestoneRows.find(p.value(), name)
-                                            .ifPresent(ms -> keys.add(new MilestonePinKey(p.value(), ms.id()))));
-                        }
-                    }
-                });
-                case BatchOpInput.TestScope s -> projectId(s.projectId()).ifPresent(p -> {
-                    if (s.milestoneId() != null && !s.milestoneId().isBlank()) {
-                        keys.add(new MilestonePinKey(p.value(), s.milestoneId().strip()));
-                    } else if (s.milestone() != null && !s.milestone().isBlank()) {
-                        milestoneRows.find(p.value(), s.milestone().strip())
-                                .ifPresent(ms -> keys.add(new MilestonePinKey(p.value(), ms.id())));
-                    } else {
-                        addScopeMilestone(s.entity(), s.id(), issueProjects, taskProjects, keys);
-                        addItemMilestones(p, s.entity(), s.id(), keys);
-                    }
-                });
-                case BatchOpInput.TestWaiver w -> projectId(w.projectId()).ifPresent(p -> {
-                    if (w.milestoneId() != null && !w.milestoneId().isBlank()) {
-                        keys.add(new MilestonePinKey(p.value(), w.milestoneId().strip()));
-                    } else if (w.milestone() != null && !w.milestone().isBlank()) {
-                        milestoneRows.find(p.value(), w.milestone().strip())
-                                .ifPresent(ms -> keys.add(new MilestonePinKey(p.value(), ms.id())));
-                    }
-                });
-                default -> {
-                }
+        boolean readsItemMilestones = ops.stream().anyMatch(BatchLockPlanner::readsItemMilestones);
+        for (int i = 0; i < ops.size(); i++) {
+            BatchOpInput op = ops.get(i);
+            Set<String> granted = grantedProjects(op, targetsByOp.get(i), authorized);
+            if (!granted.isEmpty()) {
+                TreeSet<MilestonePinKey> named = new TreeSet<>();
+                addMilestones(op, readsItemMilestones, named);
+                named.stream().filter(key -> granted.contains(key.projectId())).forEach(keys::add);
             }
         }
+        // a milestone that does not exist ends the batch as not found before any op writes (a milestone that an op of this
+        // batch creates is named by no pin key: its id is allocated by that op, which inserts its own summary row)
         for (MilestonePinKey key : keys) {
             milestonePin.pin(key.projectId(), key.milestoneId());
         }
     }
 
-    private void addItemMilestones(ProjectId project, String rawEntity, String rawId, TreeSet<MilestonePinKey> keys) {
+    /**
+     * The projects in which the author holds the grants of {@code op}: those of all its targets, or none when one target is
+     * not granted. A deliverable needs only one of its two permissions for deliverables, which its operation picks, and the
+     * one that completes its target when it does.
+     */
+    private static Set<String> grantedProjects(BatchOpInput op, Set<Target> targets, Set<Target> authorized) {
+        boolean granted = authorized.containsAll(targets) || op instanceof BatchOpInput.RecordDeliverable
+                && targets.stream().filter(target -> isDeliverable(target.scope())).anyMatch(authorized::contains)
+                && targets.stream().filter(target -> !isDeliverable(target.scope())).allMatch(authorized::contains);
+        if (!granted) {
+            return Set.of();
+        }
+        return targets.stream().filter(authorized::contains).map(target -> target.project().value())
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    private static boolean isDeliverable(Scope scope) {
+        return scope == Scope.DELIVERABLE_ADD || scope == Scope.DELIVERABLE_EDIT;
+    }
+
+    /** Whether {@code op} is a test scope that takes its milestone from the milestones its issue or task is linked to. */
+    private static boolean readsItemMilestones(BatchOpInput op) {
+        return op instanceof BatchOpInput.TestScope s && (s.milestoneId() == null || s.milestoneId().isBlank())
+                && (s.milestone() == null || s.milestone().isBlank());
+    }
+
+    private void addMilestones(BatchOpInput op, boolean readsItemMilestones, TreeSet<MilestonePinKey> keys) {
+        switch (op) {
+            case BatchOpInput.Transition t -> addScopeMilestone(t.entity(), t.id(), keys);
+            case BatchOpInput.RecordDeliverable d -> {
+                if (Boolean.TRUE.equals(d.markDone())) {
+                    addScopeMilestone(d.targetEntity(), d.targetId(), keys);
+                }
+            }
+            case BatchOpInput.Link l -> {
+                if (l.kind() != null && LinkKind.ofToken(l.kind()) == LinkKind.TEST_CASE_MILESTONE
+                        && l.a() != null && !l.a().isBlank() && l.b() != null && !l.b().isBlank()) {
+                    testCases.findCase(l.a().strip()).ifPresent(c -> keys.add(
+                            new MilestonePinKey(c.projectId(), l.b().strip())));
+                }
+            }
+            case BatchOpInput.TestCaseSave tc -> projectId(tc.projectId()).ifPresent(p -> {
+                if (tc.id() != null && !tc.id().isBlank()) {
+                    testCases.caseMilestones(p.value(), tc.id().strip())
+                            .forEach(m -> keys.add(new MilestonePinKey(p.value(), m.milestoneId())));
+                } else {
+                    if (tc.milestoneIds() != null) {
+                        tc.milestoneIds().stream().filter(Objects::nonNull).map(String::strip)
+                                .filter(s -> !s.isEmpty())
+                                .forEach(m -> keys.add(new MilestonePinKey(p.value(), m)));
+                    }
+                    if (tc.milestones() != null) {
+                        tc.milestones().stream().filter(Objects::nonNull)
+                                .forEach(name -> addNamedMilestone(p, null, name, keys));
+                    }
+                }
+            });
+            case BatchOpInput.TestScope s -> projectId(s.projectId()).ifPresent(p -> {
+                if (readsItemMilestones(s)) {
+                    addScopeMilestone(s.entity(), s.id(), keys);
+                    addItemMilestones(p, s.entity(), s.id(), keys);
+                } else {
+                    addNamedMilestone(p, s.milestoneId(), s.milestone(), keys);
+                }
+            });
+            case BatchOpInput.TestWaiver w -> projectId(w.projectId())
+                    .ifPresent(p -> addNamedMilestone(p, w.milestoneId(), w.milestone(), keys));
+            // A milestone whose items an op links or unlinks: a later op of the batch (a test scope without a milestone, a
+            // completion) reads the milestones of those items, which this op changes before it runs. A milestone that an op
+            // renames: a later op may name it by its new name, which no lookup before the batch can find.
+            case BatchOpInput.Milestone m -> projectId(m.projectId()).ifPresent(p -> {
+                boolean renames = m.milestoneId() != null && m.name() != null;
+                if (!Boolean.TRUE.equals(m.create())
+                        && (renames || hasItems(m.linkItems()) || hasItems(m.unlinkItems()))) {
+                    addNamedMilestone(p, m.milestoneId(), m.name(), keys);
+                }
+            });
+            // an issue or a task created in a milestone, when a test scope of the batch may take the milestone from it; a
+            // milestone that does not exist is left to the save, which refuses it with its position in the batch
+            case BatchOpInput.Save s -> {
+                if (readsItemMilestones && Tokens.find(s.entity(), SCOPE_OWNERS).isPresent()) {
+                    mentionedProject(s.fields()).ifPresent(p -> {
+                        if (s.milestoneId() != null && !s.milestoneId().isBlank()) {
+                            milestoneRows.findById(p.value(), s.milestoneId().strip())
+                                    .ifPresent(ms -> keys.add(new MilestonePinKey(p.value(), ms.id())));
+                        } else {
+                            addNamedMilestone(p, null, s.milestone(), keys);
+                        }
+                    });
+                }
+            }
+            case BatchOpInput.RecordCase _, BatchOpInput.Correct _, BatchOpInput.RecordVerification _,
+                    BatchOpInput.TestTag _ -> {
+            }
+        }
+    }
+
+    /** Adds the milestone that an operation names by its id or, without one, by its name; an unknown name adds none. */
+    private void addNamedMilestone(ProjectId project, @Nullable String id, @Nullable String name,
+            TreeSet<MilestonePinKey> keys) {
+        if (id != null && !id.isBlank()) {
+            keys.add(new MilestonePinKey(project.value(), id.strip()));
+        } else if (name != null && !name.isBlank()) {
+            milestoneRows.find(project.value(), name.strip())
+                    .ifPresent(ms -> keys.add(new MilestonePinKey(project.value(), ms.id())));
+        }
+    }
+
+    private static boolean hasItems(BatchOpInput.@Nullable MilestoneItems items) {
+        return items != null && (notEmpty(items.issue()) || notEmpty(items.spec()) || notEmpty(items.task()));
+    }
+
+    private static boolean notEmpty(@Nullable List<@Nullable String> ids) {
+        return ids != null && !ids.isEmpty();
+    }
+
+    private void addItemMilestones(ProjectId project, @Nullable String rawEntity, @Nullable String rawId,
+            TreeSet<MilestonePinKey> keys) {
         if (rawEntity == null || rawId == null || rawId.isBlank()) {
             return;
         }
-        Optional<HistoryEntity> entity = Tokens.find(rawEntity,
-                new HistoryEntity[] {HistoryEntity.ISSUE, HistoryEntity.TASK});
+        Optional<HistoryEntity> entity = Tokens.find(rawEntity, SCOPE_OWNERS);
         if (entity.isEmpty()) {
             return;
         }
@@ -244,26 +329,16 @@ class BatchLockPlanner {
                 .forEach(ms -> keys.add(new MilestonePinKey(project.value(), ms.id())));
     }
 
-    private void addScopeMilestone(String rawEntity, String rawId, Map<String, ProjectId> issueProjects,
-            Map<String, ProjectId> taskProjects, TreeSet<MilestonePinKey> keys) {
+    private void addScopeMilestone(@Nullable String rawEntity, @Nullable String rawId, TreeSet<MilestonePinKey> keys) {
         if (rawEntity == null || rawId == null || rawId.isBlank()) {
             return;
         }
-        Optional<HistoryEntity> entity = Tokens.find(rawEntity, new HistoryEntity[] {HistoryEntity.ISSUE, HistoryEntity.TASK});
+        Optional<HistoryEntity> entity = Tokens.find(rawEntity, SCOPE_OWNERS);
         if (entity.isEmpty()) {
             return;
         }
-        HistoryEntity kind = entity.orElseThrow();
-        String id = rawId.strip();
-        Optional<ProjectId> project = kind == HistoryEntity.ISSUE
-                ? resolveIssueProject(id, issueProjects) : resolveTaskProject(id, taskProjects);
-        if (project.isEmpty()) {
-            return;
-        }
-        List<TestScopeRepository.Selector> selectors = testScopes.selectors(new TestScopeRepository.Owner(kind.name(), id));
-        if (!selectors.isEmpty()) {
-            keys.add(new MilestonePinKey(project.orElseThrow().value(), selectors.getFirst().milestoneId()));
-        }
+        testScopes.selectors(new TestScopeRepository.Owner(entity.orElseThrow().name(), rawId.strip())).stream()
+                .findFirst().ifPresent(s -> keys.add(new MilestonePinKey(s.projectId(), s.milestoneId())));
     }
 
     /**
@@ -312,11 +387,21 @@ class BatchLockPlanner {
                 discoverMilestoneItems(project, m, issueIds, specIds, taskIds);
             });
             case BatchOpInput.RecordVerification v -> discoverVerification(v, projectIds, issueIds, specIds, taskIds);
-            // a test scope, waiver, or case save writes under the row of its project
+            // a test scope, waiver, tag, or case save writes under the row of its project
             case BatchOpInput.TestScope t -> projectId(t.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
             case BatchOpInput.TestWaiver w -> projectId(w.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
-            case BatchOpInput.TestCaseSave tc -> projectId(tc.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
+            case BatchOpInput.TestTag t -> projectId(t.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
+            case BatchOpInput.TestCaseSave tc -> {
+                projectId(tc.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
+                specIds(tc).forEach(id -> addSpecIfPresent(id.strip(), specIds));
+            }
         }
+    }
+
+    /** The specifications that a new case is linked to, as given. */
+    private static List<String> specIds(BatchOpInput.TestCaseSave tc) {
+        return tc.specIds() == null ? List.of()
+                : tc.specIds().stream().filter(Objects::nonNull).map(Objects::requireNonNull).toList();
     }
 
     /**
@@ -335,9 +420,9 @@ class BatchLockPlanner {
             }
             // an unknown kind is left out: the operation refuses it with its position in the batch
             Optional<HistoryEntity> kind = Tokens.find(target.entity(), VERIFICATION_TARGETS);
-            kind.filter(HistoryEntity.ISSUE::equals).ifPresent(k -> addIssueIfPresent(target.id(), issueIds));
-            kind.filter(HistoryEntity.SPEC::equals).ifPresent(k -> addSpecIfPresent(target.id(), specIds));
-            kind.filter(HistoryEntity.TASK::equals).ifPresent(k -> addTaskIfPresent(target.id(), taskIds));
+            kind.filter(HistoryEntity.ISSUE::equals).ifPresent(_ -> addIssueIfPresent(target.id(), issueIds));
+            kind.filter(HistoryEntity.SPEC::equals).ifPresent(_ -> addSpecIfPresent(target.id(), specIds));
+            kind.filter(HistoryEntity.TASK::equals).ifPresent(_ -> addTaskIfPresent(target.id(), taskIds));
         }
     }
 
@@ -361,21 +446,34 @@ class BatchLockPlanner {
         }
     }
 
+    /** The kind of record a save makes or edits. */
+    private record SaveTarget(HistoryEntity entity, boolean create) {
+    }
+
+    /** What the save is about; empty for an entity that no save takes, which the save itself refuses. */
+    private static Optional<SaveTarget> saveTarget(BatchOpInput.Save s) {
+        return Tokens.find(s.entity(), EntityEditors.SAVEABLE).map(entity -> new SaveTarget(entity,
+                s.expectedVersion() == null || s.expectedVersion() == 0));
+    }
+
+    /** The existing project that the fields of a save name. */
+    private Optional<ProjectId> existingProject(BatchOpInput.Save s) {
+        return mentionedProject(s.fields()).filter(projects::existsById);
+    }
+
     private void discoverSave(BatchOpInput.Save s, TreeSet<ProjectId> projectIds, TreeSet<IssueId> issueIds,
             TreeSet<SpecId> specIds, Map<SpecId, ProjectId> hierarchySpecs, TreeSet<TaskId> taskIds,
             TreeSet<CriterionId> criterionIds, Map<CriterionId, Optional<ProjectId>> discoveredCriteria) {
-        Optional<HistoryEntity> parsed = Tokens.find(s.entity(), EntityEditors.SAVEABLE);
+        Optional<SaveTarget> parsed = saveTarget(s);
         if (parsed.isEmpty()) {
             return;
         }
-        HistoryEntity entity = parsed.orElseThrow();
-        boolean create = s.expectedVersion() == null || s.expectedVersion() == 0;
-        Optional<ProjectId> mentionedProject = mentionedProject(s.fields());
-        mentionedProject.filter(projects::existsById).ifPresent(projectIds::add);
-        if (create || s.id() == null || s.id().isBlank()) {
+        SaveTarget target = parsed.orElseThrow();
+        existingProject(s).ifPresent(projectIds::add);
+        if (target.create() || s.id() == null || s.id().isBlank()) {
             return;
         }
-        switch (entity) {
+        switch (target.entity()) {
             case ISSUE -> addIssueIfPresent(s.id(), issueIds);
             case SPEC -> SpecId.parse(s.id()).flatMap(rows::findSpec).ifPresent(row -> {
                 specIds.add(row.id());
@@ -399,7 +497,7 @@ class BatchLockPlanner {
             case CRITERION -> addCriterionWithOptionalProject(s.id(), criterionIds, projectIds, discoveredCriteria,
                     true);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
             }
         }
@@ -422,7 +520,7 @@ class BatchLockPlanner {
             case CRITERION -> addCriterionWithOptionalProject(t.id(), criterionIds, projectIds, discoveredCriteria,
                     true);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
             }
         }
@@ -481,16 +579,16 @@ class BatchLockPlanner {
                 addIssueIfPresent(l.b(), issueIds);
             }
             case ISSUE_RULE -> addIssueIfPresent(l.a(), issueIds);
-            case TEST_CASE_MILESTONE -> {
-                if (l.a() != null && !l.a().isBlank()) {
-                    testCases.findCase(l.a().strip()).map(c -> ProjectId.of(c.projectId())).ifPresent(projectIds::add);
-                }
+            case TEST_CASE_MILESTONE -> findCaseProject(l.a()).ifPresent(projectIds::add);
+            case TEST_CASE_SPEC -> {
+                findCaseProject(l.a()).ifPresent(projectIds::add);
+                addSpecIfPresent(l.b(), specIds);
             }
         }
     }
 
-    private void addCriterionWithOptionalProject(String raw, TreeSet<CriterionId> criterionIds,
-            TreeSet<ProjectId> projectIds, Map<CriterionId, Optional<ProjectId>> discoveredCriteria,
+    private void addCriterionWithOptionalProject(@Nullable String raw, TreeSet<CriterionId> criterionIds,
+            @Nullable TreeSet<ProjectId> projectIds, Map<CriterionId, Optional<ProjectId>> discoveredCriteria,
             boolean pinProject) {
         if (raw == null || raw.isBlank()) {
             return;
@@ -501,7 +599,7 @@ class BatchLockPlanner {
             foundProject.ifPresent(project -> {
                 criterionIds.add(id);
                 if (pinProject) {
-                    projectIds.add(project);
+                    Objects.requireNonNull(projectIds).add(project);
                 }
             });
         });
@@ -526,11 +624,13 @@ class BatchLockPlanner {
         }
     }
 
-    private Set<Target> collectGrantTargets(List<BatchOpInput> ops, Map<String, ProjectId> issueProjects,
+    /** The targets of each operation, in the order of the operations. */
+    private List<Set<Target>> collectGrantTargets(List<BatchOpInput> ops, Map<String, ProjectId> issueProjects,
             Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects,
             Map<String, ProjectId> criterionProjects) {
-        Set<Target> targets = new LinkedHashSet<>();
+        List<Set<Target>> targetsByOp = new ArrayList<>(ops.size());
         for (BatchOpInput op : ops) {
+            Set<Target> targets = new LinkedHashSet<>();
             switch (op) {
                 case BatchOpInput.Save s -> collectSaveTargets(s, issueProjects, specProjects, taskProjects,
                         criterionProjects, targets);
@@ -552,25 +652,33 @@ class BatchLockPlanner {
                         .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SCOPE)));
                 case BatchOpInput.TestWaiver w -> projectId(w.projectId())
                         .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SCOPE)));
-                case BatchOpInput.TestCaseSave tc -> projectId(tc.projectId())
+                case BatchOpInput.TestTag t -> projectId(t.projectId())
                         .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));
+                case BatchOpInput.TestCaseSave tc -> projectId(tc.projectId())
+                        .ifPresent(p -> {
+                            targets.add(new Target(p, Scope.TEST_SYNC));
+                            if (!specIds(tc).isEmpty()) {
+                                targets.add(new Target(p, Scope.SPEC_UPDATE));
+                            }
+                        });
             }
+            targetsByOp.add(targets);
         }
-        return targets;
+        return targetsByOp;
     }
 
     private void collectSaveTargets(BatchOpInput.Save s, Map<String, ProjectId> issueProjects,
             Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects,
             Map<String, ProjectId> criterionProjects, Set<Target> targets) {
-        Optional<HistoryEntity> parsed = Tokens.find(s.entity(), EntityEditors.SAVEABLE);
+        Optional<SaveTarget> parsed = saveTarget(s);
         if (parsed.isEmpty()) {
             return;
         }
-        HistoryEntity entity = parsed.orElseThrow();
-        boolean create = s.expectedVersion() == null || s.expectedVersion() == 0;
-        Scope scope = create ? entity.createScope() : entity.updateScope();
-        Optional<ProjectId> mentionedProject = mentionedProject(s.fields()).filter(projects::existsById);
-        if (create) {
+        SaveTarget target = parsed.orElseThrow();
+        HistoryEntity entity = target.entity();
+        Scope scope = target.create() ? entity.createScope() : entity.updateScope();
+        Optional<ProjectId> mentionedProject = existingProject(s);
+        if (target.create()) {
             mentionedProject.ifPresent(p -> {
                 targets.add(new Target(p, scope));
                 if (s.id() != null && !s.id().isBlank()) {
@@ -581,7 +689,7 @@ class BatchLockPlanner {
                         case CRITERION -> criterionProjects.put(s.id(), p);
                         case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
                                 ISSUE_CASE, MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
-                                TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
+                                TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
                         }
                     }
                 }
@@ -591,17 +699,8 @@ class BatchLockPlanner {
         if (s.id() == null || s.id().isBlank()) {
             return;
         }
-        Optional<ProjectId> current = switch (entity) {
-            case ISSUE -> resolveIssueProject(s.id(), issueProjects);
-            case SPEC -> resolveSpecProject(s.id(), specProjects);
-            case TASK -> resolveTaskProject(s.id(), taskProjects);
-            case CRITERION -> resolveCriterionProject(s.id(), criterionProjects);
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
-                Optional.empty();
-        };
-        current.ifPresent(p -> targets.add(new Target(p, scope)));
+        currentProject(entity, s.id(), issueProjects, specProjects, taskProjects, criterionProjects)
+                .ifPresent(p -> targets.add(new Target(p, scope)));
         if (entity != HistoryEntity.ISSUE && mentionedProject.isPresent()) {
             ProjectId dest = mentionedProject.orElseThrow();
             targets.add(new Target(dest, scope));
@@ -611,10 +710,26 @@ class BatchLockPlanner {
                 case CRITERION -> criterionProjects.put(s.id(), dest);
                 case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
                         ISSUE_CASE, MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
-                        TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
+                        TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
                 }
             }
         }
+    }
+
+    /** The project of a stored record, or of one that an earlier operation of the batch makes or moves. */
+    private Optional<ProjectId> currentProject(HistoryEntity entity, String id, Map<String, ProjectId> issueProjects,
+            Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects,
+            Map<String, ProjectId> criterionProjects) {
+        return switch (entity) {
+            case ISSUE -> resolveIssueProject(id, issueProjects);
+            case SPEC -> resolveSpecProject(id, specProjects);
+            case TASK -> resolveTaskProject(id, taskProjects);
+            case CRITERION -> resolveCriterionProject(id, criterionProjects);
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                Optional.empty();
+        };
     }
 
     private void collectTransitionTargets(BatchOpInput.Transition t, Map<String, ProjectId> issueProjects,
@@ -625,18 +740,9 @@ class BatchLockPlanner {
             return;
         }
         HistoryEntity entity = parsed.orElseThrow();
-        Optional<ProjectId> current = switch (entity) {
-            case ISSUE -> resolveIssueProject(t.id(), issueProjects);
-            case SPEC -> resolveSpecProject(t.id(), specProjects);
-            case TASK -> resolveTaskProject(t.id(), taskProjects);
-            case CRITERION -> resolveCriterionProject(t.id(), criterionProjects);
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
-                Optional.empty();
-        };
         // Batches always run on Channel.AUTHOR (Scope.VERIFY is rejected by VERIFY_NEEDS_REVIEWER_LOGIN)
-        current.ifPresent(p -> targets.add(new Target(p, entity.updateScope())));
+        currentProject(entity, t.id(), issueProjects, specProjects, taskProjects, criterionProjects)
+                .ifPresent(p -> targets.add(new Target(p, entity.updateScope())));
         if (entity == HistoryEntity.ISSUE && Tokens.find(t.to(), IssueStatus.values()).filter(s -> s == IssueStatus.MERGED)
                 .isPresent()) {
             resolveIssueProject(t.mergedInto(), issueProjects)
@@ -656,8 +762,9 @@ class BatchLockPlanner {
             case TASK -> resolveTaskProject(d.targetId(), taskProjects);
         };
         project.ifPresent(p -> {
-            targets.add(new Target(p, Scope.DELIVERABLE_ADD));
-            targets.add(new Target(p, Scope.DELIVERABLE_EDIT));
+            boolean completes = Boolean.TRUE.equals(d.markDone());
+            targets.addAll(RecordDeliverableOperation.targets(p, parsed.orElseThrow(), false, completes));
+            targets.addAll(RecordDeliverableOperation.targets(p, parsed.orElseThrow(), true, completes));
         });
     }
 
@@ -698,15 +805,22 @@ class BatchLockPlanner {
             }
             case ISSUE_RULE -> resolveIssueProject(l.a(), issueProjects)
                     .ifPresent(p -> targets.add(new Target(p, Scope.ISSUE_UPDATE)));
-            case TEST_CASE_MILESTONE -> {
-                if (l.a() != null && !l.a().isBlank()) {
-                    String raw = l.a().strip();
-                    testCases.findCase(raw).map(c -> ProjectId.of(c.projectId()))
-                            .or(() -> projectByPrefix(raw, "-TC-"))
-                            .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));
-                }
+            case TEST_CASE_MILESTONE -> resolveCaseProject(l.a())
+                    .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));
+            case TEST_CASE_SPEC -> {
+                resolveCaseProject(l.a()).ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));
+                resolveSpecProject(l.b(), specProjects).ifPresent(p -> targets.add(new Target(p, Scope.SPEC_UPDATE)));
             }
         }
+    }
+
+    private Optional<ProjectId> resolveCaseProject(@Nullable String raw) {
+        return findCaseProject(raw).or(() -> raw == null ? Optional.empty() : projectByPrefix(raw.strip(), "-TC-"));
+    }
+
+    private Optional<ProjectId> findCaseProject(@Nullable String raw) {
+        return raw == null || raw.isBlank() ? Optional.empty()
+                : testCases.findCase(raw.strip()).map(c -> ProjectId.of(c.projectId()));
     }
 
     private void collectCorrectTargets(BatchOpInput.Correct c, Map<String, ProjectId> issueProjects,
@@ -728,7 +842,7 @@ class BatchLockPlanner {
         }
     }
 
-    private Optional<ProjectId> resolveIssueProject(String raw, Map<String, ProjectId> known) {
+    private Optional<ProjectId> resolveIssueProject(@Nullable String raw, Map<String, ProjectId> known) {
         if (raw == null || raw.isBlank()) {
             return Optional.empty();
         }
@@ -739,7 +853,7 @@ class BatchLockPlanner {
         return IssueId.parse(raw).flatMap(id -> projects.findByCode(id.projectCode()).map(Project::id));
     }
 
-    private Optional<ProjectId> resolveSpecProject(String raw, Map<String, ProjectId> known) {
+    private Optional<ProjectId> resolveSpecProject(@Nullable String raw, Map<String, ProjectId> known) {
         if (raw == null || raw.isBlank()) {
             return Optional.empty();
         }
@@ -750,7 +864,7 @@ class BatchLockPlanner {
         return projectByPrefix(raw, "-S-");
     }
 
-    private Optional<ProjectId> resolveTaskProject(String raw, Map<String, ProjectId> known) {
+    private Optional<ProjectId> resolveTaskProject(@Nullable String raw, Map<String, ProjectId> known) {
         if (raw == null || raw.isBlank()) {
             return Optional.empty();
         }
@@ -761,7 +875,7 @@ class BatchLockPlanner {
         return projectByPrefix(raw, "-T-");
     }
 
-    private Optional<ProjectId> resolveCriterionProject(String raw, Map<String, ProjectId> known) {
+    private Optional<ProjectId> resolveCriterionProject(@Nullable String raw, Map<String, ProjectId> known) {
         if (raw == null || raw.isBlank()) {
             return Optional.empty();
         }
@@ -782,32 +896,32 @@ class BatchLockPlanner {
 
     // An id that an earlier operation of the batch already found is not read again: the discovery is read-only and runs before any
     // operation, so the row cannot change between the two reads.
-    private void addIssueIfPresent(String raw, TreeSet<IssueId> ids) {
+    private void addIssueIfPresent(@Nullable String raw, TreeSet<IssueId> ids) {
         if (raw != null && !raw.isBlank()) {
             IssueId.parse(raw).filter(id -> !ids.contains(id)).flatMap(rows::findIssue).ifPresent(row -> ids.add(row.id()));
         }
     }
 
-    private void addSpecIfPresent(String raw, TreeSet<SpecId> ids) {
+    private void addSpecIfPresent(@Nullable String raw, TreeSet<SpecId> ids) {
         if (raw != null && !raw.isBlank()) {
             SpecId.parse(raw).filter(id -> !ids.contains(id)).flatMap(rows::findSpec).ifPresent(row -> ids.add(row.id()));
         }
     }
 
-    private void addTaskIfPresent(String raw, TreeSet<TaskId> ids) {
+    private void addTaskIfPresent(@Nullable String raw, TreeSet<TaskId> ids) {
         if (raw != null && !raw.isBlank()) {
             TaskId.parse(raw).filter(id -> !ids.contains(id)).flatMap(rows::findTask).ifPresent(row -> ids.add(row.id()));
         }
     }
 
-    private static Optional<ProjectId> mentionedProject(FieldsInput fields) {
+    private static Optional<ProjectId> mentionedProject(@Nullable FieldsInput fields) {
         if (fields == null) {
             return Optional.empty();
         }
         return projectId(fields.projectId().orNull());
     }
 
-    private static Optional<ProjectId> projectId(String text) {
+    private static Optional<ProjectId> projectId(@Nullable String text) {
         if (text != null && !text.isBlank() && ProjectId.FORMAT.matcher(text).matches()) {
             return Optional.of(ProjectId.of(text));
         }

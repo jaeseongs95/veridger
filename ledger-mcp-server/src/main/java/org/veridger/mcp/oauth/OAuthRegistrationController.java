@@ -5,6 +5,7 @@ package org.veridger.mcp.oauth;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -38,17 +39,17 @@ public class OAuthRegistrationController {
     public record RegistrationRequestBody(
             @JsonProperty("client_name") String clientName,
             @JsonProperty("redirect_uris") List<String> redirectUris,
-            @JsonProperty("grant_types") List<String> grantTypes,
-            @JsonProperty("response_types") List<String> responseTypes,
-            @JsonProperty("token_endpoint_auth_method") String tokenEndpointAuthMethod) {
+            @JsonProperty("grant_types") @Nullable List<String> grantTypes,
+            @JsonProperty("response_types") @Nullable List<String> responseTypes,
+            @JsonProperty("token_endpoint_auth_method") @Nullable String tokenEndpointAuthMethod) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record RegistrationResponseBody(
             @JsonProperty("client_id") String clientId,
-            @JsonProperty("client_secret") String clientSecret,
+            @JsonProperty("client_secret") @Nullable String clientSecret,
             @JsonProperty("client_id_issued_at") long clientIdIssuedAt,
-            @JsonProperty("client_secret_expires_at") Long clientSecretExpiresAt,
+            @JsonProperty("client_secret_expires_at") @Nullable Long clientSecretExpiresAt,
             @JsonProperty("client_name") String clientName,
             @JsonProperty("redirect_uris") List<String> redirectUris,
             @JsonProperty("grant_types") List<String> grantTypes,
@@ -67,7 +68,7 @@ public class OAuthRegistrationController {
     @PostMapping(path = "/oauth/register", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<RegistrationResponseBody> register(
-            @RequestBody(required = false) RegistrationRequestBody body) {
+            @RequestBody(required = false) @Nullable RegistrationRequestBody body) {
         OAuthOperationalState state = policy.effectiveState();
         if (state == OAuthOperationalState.OFF || !policy.dcrEnabled()) {
             return ResponseEntity.notFound().build();

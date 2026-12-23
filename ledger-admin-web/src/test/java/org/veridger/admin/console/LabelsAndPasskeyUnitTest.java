@@ -4,6 +4,8 @@ package org.veridger.admin.console;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -15,6 +17,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.ResourceBundleMessageSource;
@@ -47,17 +51,23 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeAttributeSlot;
+import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.rule.ProvidedPreset;
+import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.springframework.http.HttpStatus;
 import org.springframework.util.SimpleIdGenerator;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Exhaustive unit tests for {@link Labels} and {@link PasskeyRelyingParty} covering all enum/code localization branches,
  * request-scoped cache hits/misses, locale fallbacks, and WebAuthn relying-party / origin validation rules.
  */
+@VeridgerKind("UNIT")
 class LabelsAndPasskeyUnitTest {
 
     @AfterEach
@@ -66,16 +76,39 @@ class LabelsAndPasskeyUnitTest {
         RequestContextHolder.resetRequestAttributes();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "ko"})
+    @DisplayName("every provided preset, every permission and every group of the permission table has a name of its own in both languages")
+    void everyPermissionPresetAndGroupIsNamed(String language) {
+        Labels labels = new Labels(adminMessages(), choicesOf(List.of()));
+        LocaleContextHolder.setLocale(Locale.forLanguageTag(language));
+
+        for (ProvidedPreset preset : ProvidedPreset.values()) {
+            assertThat(labels.providedPreset(preset)).isNotBlank().isNotEqualTo(preset.token());
+            assertThat(labels.providedPresetDesc(preset)).isNotBlank().isNotEqualTo(preset.token());
+        }
+        for (Scope scope : Scope.assignable()) {
+            assertThat(labels.scope(scope.token())).isNotBlank().isNotEqualTo(scope.token());
+            assertThat(labels.scopeDesc(scope.token())).isNotBlank().isNotEqualTo(scope.token());
+            assertThat(labels.scopeHelp(scope.token())).isNotBlank().isNotEqualTo(scope.token());
+        }
+        for (String group : SessionAccessView.GROUPS) {
+            assertThat(labels.grantGroup(group)).isNotBlank().isNotEqualTo(group);
+            assertThat(labels.grantMatrixCol(group)).isNotBlank().isNotEqualTo(group);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0299")
     @Test
     @DisplayName("ADM-LBL-01 Labels resolves every enum, history entity/state, locale fallback, and request code cache")
     void labelsCoversAllEnumAndCodeBranches() {
         StaticMessageSource messages = englishMessages();
 
         List<CodeView> sampleCodes = List.of(
-                new CodeView("PRIORITY", "P1", "긴급", "Urgent", null, null, 1, CodeState.ACTIVE, null),
-                new CodeView("PRIORITY", "P2", "높음", "", null, null, 2, CodeState.ACTIVE, null),
-                new CodeView("PRIORITY", "P3", "", "Low", null, null, 3, CodeState.ACTIVE, null),
-                new CodeView("PRIORITY", "P4", "", "", null, null, 4, CodeState.ACTIVE, null));
+                new CodeView("PRIORITY", "P1", "긴급", "Urgent", null, null, 1, CodeState.ACTIVE, CodeDirection.CANONICAL),
+                new CodeView("PRIORITY", "P2", "높음", "", null, null, 2, CodeState.ACTIVE, CodeDirection.CANONICAL),
+                new CodeView("PRIORITY", "P3", "", "Low", null, null, 3, CodeState.ACTIVE, CodeDirection.CANONICAL),
+                new CodeView("PRIORITY", "P4", "", "", null, null, 4, CodeState.ACTIVE, CodeDirection.CANONICAL));
         ChoiceLists choices = choicesOf(sampleCodes);
         Labels labels = new Labels(messages, choices);
 
@@ -115,6 +148,11 @@ class LabelsAndPasskeyUnitTest {
         assertThat(labels.historyState("task", "PLANNED")).isEqualTo("Planned");
         assertThat(labels.historyState("criterion", "NOT_MET")).isEqualTo("Not Met");
         assertThat(labels.historyState("deliverable", "ANY")).isEqualTo("ANY");
+        assertThat(labels.historyState("adr", "ACCEPTED")).isEqualTo("Accepted");
+        assertThat(labels.historyState("test_plan", "ACTIVE")).isEqualTo("Active Plan");
+        assertThat(labels.historyState("test_run", "PUBLISHED")).isEqualTo("Published Run");
+        assertThat(labels.historyState("test_case", "APPROVED")).isEqualTo("Approved Waiver");
+        assertThat(labels.historyState("test_case", "ACTIVE")).isEqualTo("Active Case");
 
         assertThat(labels.codeGroup(null)).isEmpty();
         assertThat(labels.codeGroup("ISSUE_SEVERITY")).isEqualTo("Severity");
@@ -155,6 +193,7 @@ class LabelsAndPasskeyUnitTest {
         assertThat(labels.codeName("PRIORITY", "P2")).isEqualTo("높음");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0300")
     @Test
     @DisplayName("ADM-PK-01 PasskeyRelyingParty derives and validates rpId, port, HTTPS, and subdomain origins")
     void passkeyRelyingPartyValidationBranches() {
@@ -201,7 +240,7 @@ class LabelsAndPasskeyUnitTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("is not an origin");
         assertThatThrownBy(() -> new PasskeyRelyingParty(
-                adminProps(List.of("example.com"), "example.com", List.of("http://example.com")), defaultServer))
+                adminProps(List.of("example.test"), "example.test", List.of("http://example.test")), defaultServer))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("must use https");
         assertThatThrownBy(() -> new PasskeyRelyingParty(
@@ -230,6 +269,7 @@ class LabelsAndPasskeyUnitTest {
                 .hasMessageContaining("not ledger.admin.passkey.rp-id");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0301")
     @Test
     @DisplayName("ADM-GRT-01 GrantsController AuthorGrantForm split/resolve cover all host/session/author branches")
     void grantsFormSplitAndResolveBranches() {
@@ -254,14 +294,17 @@ class LabelsAndPasskeyUnitTest {
 
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2856")
     @Test
     @DisplayName("Labels localizes attribute formats, Y/N flags, code attributes, hosts, test frameworks, OAuth scopes, CI permissions, and audit operations in English and Korean")
     void labelsCoversCodeNamesHostsFrameworksOAuthCiAndAudit() {
         ResourceBundleMessageSource bundle = adminMessages();
 
         List<CodeView> sampleCodes = List.of(
-                new CodeView("PROJECT_KIND", "SOFTWARE", "소프트웨어", "Software", null, null, 1, CodeState.ACTIVE, null),
-                new CodeView("PROJECT_KIND", "TRANSLATION", "번역", "Translation", null, null, 2, CodeState.ACTIVE, null));
+                new CodeView("PROJECT_KIND", "SOFTWARE", "소프트웨어", "Software", null, null, 1, CodeState.ACTIVE,
+                        CodeDirection.CANONICAL),
+                new CodeView("PROJECT_KIND", "TRANSLATION", "번역", "Translation", null, null, 2, CodeState.ACTIVE,
+                        CodeDirection.CANONICAL));
         ChoiceLists choices = choicesOf(sampleCodes);
         Labels labels = new Labels(bundle, choices);
 
@@ -304,14 +347,11 @@ class LabelsAndPasskeyUnitTest {
 
         assertThat(labels.sessionHost("")).isEmpty();
         assertThat(labels.sessionHost("codex")).isEqualTo("Codex");
+        assertThat(labels.sessionHost(" Claude ")).isEqualTo("Claude Code");
+        assertThat(labels.sessionHost("gemini")).isEqualTo("Gemini");
+        assertThat(labels.sessionHost("antigravity")).isEqualTo("Antigravity");
         assertThat(labels.sessionHost("oauth")).isEqualTo("OAuth");
-        assertThat(labels.sessionHost("custom-host")).isEqualTo("custom-host");
-
-        assertThat(labels.testFramework("")).isEmpty();
-        assertThat(labels.testFramework("junit5")).isEqualTo("JUnit");
-        assertThat(labels.testFramework("node-test")).isEqualTo("Node.js Test");
-        assertThat(labels.testFramework("pytest")).isEqualTo("pytest");
-        assertThat(labels.testFramework("custom-runner")).isEqualTo("custom-runner");
+        assertThat(labels.sessionHost("Custom-Host")).as("an unknown host is shown as it is written").isEqualTo("Custom-Host");
 
         assertThat(labels.oauthScope("")).isEmpty();
         assertThat(labels.oauthScope("mcp:tools")).isEqualTo("MCP 도구 접근");
@@ -363,6 +403,7 @@ class LabelsAndPasskeyUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0298")
     @Test
     @DisplayName("ADM-PRB-01 AdminProblems maps every LedgerException subtype, AdminCode, and InfrastructureCode to RFC 9457 status")
     void adminProblemsMapsAllExceptionTypesAndCodes() {
@@ -418,6 +459,11 @@ class LabelsAndPasskeyUnitTest {
         messages.addMessage("spec.status.DRAFT", Locale.ENGLISH, "Draft");
         messages.addMessage("task.state.PLANNED", Locale.ENGLISH, "Planned");
         messages.addMessage("criterion.state.NOT_MET", Locale.ENGLISH, "Not Met");
+        messages.addMessage("adr.status.ACCEPTED", Locale.ENGLISH, "Accepted");
+        messages.addMessage("tests.planState.ACTIVE", Locale.ENGLISH, "Active Plan");
+        messages.addMessage("tests.runState.PUBLISHED", Locale.ENGLISH, "Published Run");
+        messages.addMessage("tests.waiverState.APPROVED", Locale.ENGLISH, "Approved Waiver");
+        messages.addMessage("tests.caseState.ACTIVE", Locale.ENGLISH, "Active Case");
         messages.addMessage("entity.issue", Locale.ENGLISH, "Issue");
         messages.addMessage("history.op.CREATE", Locale.ENGLISH, "Created");
         messages.addMessage("codes.group.ISSUE_SEVERITY", Locale.ENGLISH, "Severity");
@@ -430,12 +476,9 @@ class LabelsAndPasskeyUnitTest {
 
     /** Choice lists whose codes are {@code codes}. */
     private static ChoiceLists choicesOf(List<CodeView> codes) {
-        return new ChoiceLists(null, null) {
-            @Override
-            public List<CodeView> allCodes() {
-                return codes;
-            }
-        };
+        ChoiceLists choices = mock(ChoiceLists.class);
+        when(choices.allCodes()).thenReturn(codes);
+        return choices;
     }
 
     /** The messages of the admin web, without the locale of the system as a fallback. */

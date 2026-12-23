@@ -4,6 +4,7 @@ package org.veridger.mcp.upload;
 
 import org.veridger.attestation.AttestationToken;
 import org.veridger.attestation.ProductVersion;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The file transfers serve a client of the major version of the server only (docs/compatibility.md): {@code ledger-cli} names
@@ -26,11 +27,11 @@ public final class TransferClientVersion {
      * @param header the value of {@link TransferHeaders#CLIENT_VERSION}, or {@code null} when the request has none
      * @throws ClientVersionRefusal for any other client
      */
-    public static void require(String header) {
+    public static void require(@Nullable String header) {
         require(header, ProductVersion.current());
     }
 
-    static void require(String header, ProductVersion server) {
+    static void require(@Nullable String header, ProductVersion server) {
         if (header == null) {
             throw new ClientVersionRefusal(AttestationToken.BEFORE_VERSIONED, server.major());
         }

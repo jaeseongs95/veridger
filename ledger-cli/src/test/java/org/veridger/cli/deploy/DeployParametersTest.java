@@ -8,12 +8,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
+import jakarta.validation.ValidatorFactory;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 
@@ -23,12 +26,11 @@ import org.veridger.cli.UsageException;
  * constraints must keep: a refusal names the option and never the value, the message of every constraint is the name of an
  * option, and of several wrong options the first in the order of the options is named.
  */
+@VeridgerKind("UNIT")
 class DeployParametersTest {
 
     /** A text that no refusal may show; it is part of a wrong value of each option below. */
     private static final String MARKER = "Secret-Marker-4711";
-
-    private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();
 
     private static Map<String, String> good() {
         Map<String, String> values = new HashMap<>();
@@ -38,17 +40,18 @@ class DeployParametersTest {
         return values;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6279")
     @Test
     @DisplayName("CLI-PRN-06 a wrong value that holds a secret-looking marker is refused naming the option, and neither the arguments, the message nor the cause chain of the refusal holds the marker")
     void aValueIsNeverEchoed() {
-        Map<String, String> wrong = new HashMap<>();
-        wrong.put(DeployOptions.NAME, "Name-" + MARKER);
-        wrong.put(DeployOptions.JAVA, "/usr/" + MARKER + " x/java");
-        wrong.put(DeployOptions.JDBC_URL, "jdbc:postgresql://h/db?x=" + MARKER + "&password=1");
-        wrong.put(DeployOptions.APP_ACCOUNT, "acc ount-" + MARKER);
-        wrong.put(DeployOptions.SCHEMA, MARKER);
-        wrong.put(DeployOptions.MCP_HOST, MARKER + ".example.org");
-        wrong.put(DeployOptions.ADMIN_HOST, MARKER + ".example.org");
+        Map<String, String> wrong = Map.of(
+                DeployOptions.NAME, "Name-" + MARKER,
+                DeployOptions.JAVA, "/usr/" + MARKER + " x/java",
+                DeployOptions.JDBC_URL, "jdbc:postgresql://h/db?x=" + MARKER + "&password=1",
+                DeployOptions.APP_ACCOUNT, "acc ount-" + MARKER,
+                DeployOptions.SCHEMA, MARKER,
+                DeployOptions.MCP_HOST, MARKER + ".example.org",
+                DeployOptions.ADMIN_HOST, MARKER + ".example.org");
 
         for (Map.Entry<String, String> entry : wrong.entrySet()) {
             Map<String, String> values = good();
@@ -65,6 +68,7 @@ class DeployParametersTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6280")
     @Test
     @DisplayName("CLI-PRN-06 when several options are wrong the one that comes first in the order of the options is named, whatever order the validator visits them in")
     void theFirstWrongOptionIsNamed() {
@@ -91,22 +95,36 @@ class DeployParametersTest {
 
         values.remove(DeployOptions.ADMIN_HOST);
         assertThat(DeployTestBeans.parameters(values).mcpPort()).isEqualTo(9000);
+
+        for (String forbidden : new String[] { "", "public", "pg_ledger", "pg_" }) {
+            Map<String, String> badSchema = good();
+            badSchema.put(DeployOptions.SCHEMA, forbidden);
+            assertThatThrownBy(() -> DeployTestBeans.parameters(badSchema)).as("schema=" + forbidden)
+                    .isInstanceOfSatisfying(UsageException.class, refused -> {
+                        assertThat(refused.code()).isEqualTo(ErrorCode.INVALID_DEPLOY_VALUE);
+                        assertThat(refused.arguments()).containsExactly(DeployOptions.SCHEMA);
+                    });
+        }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6281")
     @Test
     @DisplayName("CLI-PRN-06 the validator itself and the platform: every violation of a record that is wrong in every option has the name of an option as its message, and each such name is among the options; a good record has none")
     void everyConstraintNamesAnOption() {
         DeployParameters good = DeployTestBeans.parameters(good());
-        assertThat(VALIDATOR.validate(good)).isEmpty();
-
-        DeployParameters wrong = new DeployParameters(
-                DeployLayout.linux("Bad_Name-admin"), "relative", "jdbc:x", "a b", "Wrong", 80, 80, "-h", "-h");
         Set<String> messages = new TreeSet<>();
-        for (ConstraintViolation<DeployParameters> violation : VALIDATOR.validate(wrong)) {
-            messages.add(violation.getMessage());
+        try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
+            Validator validator = factory.getValidator();
+            assertThat(validator.validate(good)).isEmpty();
+
+            DeployParameters wrong = new DeployParameters(
+                    DeployLayout.linux("Bad_Name-admin"), "relative", "jdbc:x", "a b", "Wrong", 80, 80, "-h", "-h");
+            for (ConstraintViolation<DeployParameters> violation : validator.validate(wrong)) {
+                messages.add(violation.getMessage());
+            }
+            // the form of a path is judged by the platform of the layout, which names options in the same way
+            messages.addAll(DeployTestBeans.platforms().of(wrong.layout().platform()).refusedOptions(wrong));
         }
-        // the form of a path is judged by the platform of the layout, which names options in the same way
-        messages.addAll(DeployTestBeans.platforms().of(wrong.layout().platform()).refusedOptions(wrong));
 
         assertThat(messages).isSubsetOf(DeployOptions.ALL);
         assertThat(messages).containsExactlyInAnyOrder(DeployOptions.NAME, DeployOptions.JAVA, DeployOptions.JDBC_URL,
@@ -114,6 +132,7 @@ class DeployParametersTest {
                 DeployOptions.ADMIN_PORT, DeployOptions.MCP_HOST, DeployOptions.ADMIN_HOST);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6282")
     @Test
     @DisplayName("RUN-006 the option for the long text type is gone: it is no option of the installer commands, and no record field or option constant is left for it")
     void run006_noOptionForTheLongTextType() {

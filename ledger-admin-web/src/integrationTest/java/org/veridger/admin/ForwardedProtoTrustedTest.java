@@ -17,11 +17,14 @@ import org.springframework.context.annotation.Import;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
 import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-026 (trusted proxy): behind a reverse proxy that Tomcat trusts (here the loopback address, one of the internal
  * proxies of Tomcat by default), {@code X-Forwarded-Proto: https} makes the session cookie {@code Secure}.
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.INSECURE_COOKIE,
@@ -34,6 +37,7 @@ class ForwardedProtoTrustedTest {
     @LocalServerPort
     private int port;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7671")
     @Test
     @DisplayName("ADM-026: X-Forwarded-Proto: https from a trusted proxy makes the session cookie Secure; without it, no")
     void adm026_trustedProxyMakesTheCookieSecure() {

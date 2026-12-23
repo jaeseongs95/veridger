@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.schema.IdentifierComparison;
 import org.veridger.database.schema.SchemaProperties;
@@ -20,6 +21,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.testing.database.TestSchemaServices;
 
 /** A database whose text columns ignore case or accents is refused when it is connected: identifiers must compare exactly. */
+@VeridgerKind("INT")
 @DatabaseTest
 class IdentifierComparisonTest {
 
@@ -37,7 +39,7 @@ class IdentifierComparisonTest {
             + "check, by the verifier of the startup guard and by the migrator")
     void anInsensitiveCollationIsRefused() {
         SchemaHistoryRepository history = TestSchemaServices.history(ctx.pool());
-        SchemaProperties properties = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null);
+        SchemaProperties properties = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, ctx.schemaName());
         SchemaVerifier verifier = TestSchemaServices.verifier(ctx.pool(), properties);
         IdentifierComparison.require(history);
         verifier.verify();

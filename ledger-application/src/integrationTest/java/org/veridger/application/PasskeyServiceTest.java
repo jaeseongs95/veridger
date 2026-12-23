@@ -6,11 +6,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.SignInBinding;
 import org.veridger.application.admin.PasskeyService;
@@ -24,6 +28,7 @@ import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.PasskeyRepository;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.domain.model.PasskeyUser;
 import org.veridger.domain.value.OwnerIdentity;
@@ -37,6 +42,7 @@ import org.veridger.domain.value.Sha256;
  * An installation made before the one-passkey rule can hold several live passkeys: {@link LegacyPasskeys} writes them. The passkeys are one set per database: every test starts from the reset of that set (a
  * code issued with the removal of the existing passkeys), which is itself the operation under test in PSK-SVC-04.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class PasskeyServiceTest {
 
@@ -61,12 +67,13 @@ class PasskeyServiceTest {
         return s.bean(PasskeyService.class).issueCode(CLI, true);
     }
 
-    private static List<String> audit(Scenario s, String operation) {
+    private static List<@Nullable String> audit(Scenario s, String operation) {
         return s.ctx().jdbc().sql("SELECT actor || ' ' || subject || ' ' || COALESCE(detail, '') FROM owner_audit "
                 + "WHERE operation = :operation ORDER BY id DESC").param("operation", operation).query(String.class)
                 .list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8475")
     @Test
     @DisplayName("PSK-SVC-01: a code is 20 characters of the alphabet in groups of four, lives 15 minutes and is stored only as its SHA-256")
     void svc01_codeShape(Scenario s) {
@@ -83,13 +90,14 @@ class PasskeyServiceTest {
         assertThat(reset(s).code()).as("every code is another one").isNotEqualTo(issued.code());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8476")
     @Test
     @DisplayName("PSK-SVC-02: a code is spent once (any letter case, with or without dashes); a missing, unknown, expired or used code is PASSKEY_CODE_INVALID")
     void svc02_spendCode(Scenario s) {
         PasskeyService service = s.bean(PasskeyService.class);
         IssuedCode issued = reset(s);
 
-        for (String code : new String[] {null, "", "AAAA-AAAA-AAAA-AAAA-AAAA"}) {
+        for (@Nullable String code : new @Nullable String[] {null, "", "AAAA-AAAA-AAAA-AAAA-AAAA"}) {
             Expect.fails(() -> service.spendCode(code), AdminCode.PASSKEY_CODE_INVALID);
         }
         service.spendCode(issued.code().replace("-", "").toLowerCase(java.util.Locale.ROOT));
@@ -101,6 +109,7 @@ class PasskeyServiceTest {
         s.ctx().clock().set(TestClock.START);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8477")
     @Test
     @DisplayName("PSK-SVC-03: asking for a new code ends the earlier one that was not used")
     void svc03_aNewCodeReplacesTheEarlierOne(Scenario s) {
@@ -112,15 +121,17 @@ class PasskeyServiceTest {
         service.spendCode(second.code());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8478")
     @Test
     @DisplayName("PSK-SVC-04: a code without the flag is refused while a passkey is live and keeps the live passkeys; with it every live passkey gets a revocation row (PASSKEY_RESET and PASSKEY_CODE_ISSUED rows with the count) and the credential rows stay")
     void svc04_resetNeedsTheFlag(Scenario s) {
         PasskeyService service = s.bean(PasskeyService.class);
         reset(s);
-        LegacyPasskeys.insert(s, passkey("one"));
-        LegacyPasskeys.insert(s, passkey("two"));
+        NewPasskey one = passkey("one");
+        NewPasskey two = passkey("two");
+        LegacyPasskeys.insert(s, one);
+        LegacyPasskeys.insert(s, two);
         int resets = audit(s, "PASSKEY_RESET").size();
-        int rows = s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_passkey").query(Integer.class).single();
 
         Expect.fails(() -> service.issueCode(CLI, false), AdminCode.PASSKEY_ALREADY_REGISTERED);
 
@@ -133,10 +144,10 @@ class PasskeyServiceTest {
         assertThat(service.live()).isEmpty();
         assertThat(audit(s, "PASSKEY_RESET")).hasSize(resets + 1).first().isEqualTo(CLI.value() + " passkey closed=2");
         assertThat(audit(s, "PASSKEY_CODE_ISSUED")).first().asString().startsWith(CLI.value() + " passkey expires=");
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_passkey").query(Integer.class).single())
-                .as("the credential rows are never deleted or changed").isEqualTo(rows);
+        assertThat(rows(s, "owner_passkey", one, two)).as("the credential rows are never deleted").isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8479")
     @Test
     @DisplayName("PSK-SVC-05: a passkey is stored with its fingerprint and audit row; a repeat save keeps immutable metadata intact while advancing signatureCount monotonically")
     void svc05_save(Scenario s) {
@@ -150,10 +161,12 @@ class PasskeyServiceTest {
         // A lower or equal non-zero counter must be rejected and never regress the stored monotonic signatureCount
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.save(new NewPasskey(stored.credentialId(),
                 USER, stored.publicKey(), 5, 0, 1, 1, "", stored.attestationObject(), "renamed-again"), WEB))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("passkey signature count did not advance");
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.save(new NewPasskey(stored.credentialId(),
                 USER, stored.publicKey(), 9, 0, 1, 1, "", stored.attestationObject(), "renamed-equal"), WEB))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("passkey signature count did not advance");
 
         assertThat(service.live()).singleElement().satisfies(live -> {
             assertThat(live.credentialId()).isEqualTo(stored.credentialId());
@@ -168,9 +181,11 @@ class PasskeyServiceTest {
         assertThat(service.findLive(stored.credentialId())).isPresent();
         assertThat(audit(s, "PASSKEY_REGISTERED")).first()
                 .isEqualTo(WEB.value() + " " + PasskeyService.fingerprint(stored.publicKey()) + " label=phone");
-        assertThat(audit(s, "PASSKEY_REGISTERED").stream().filter(row -> row.contains("renamed")).count()).isZero();
+        assertThat(audit(s, "PASSKEY_REGISTERED").stream()
+                .filter(row -> row != null && row.contains("renamed")).count()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8480")
     @Test
     @DisplayName("PSK-SVC-06: the last live passkey is not closed (PASSKEY_LAST_KEY); with two, one closes by a revocation row and the audit row says which; an unknown or closed id is NOT_FOUND")
     void svc06_revoke(Scenario s) {
@@ -197,6 +212,7 @@ class PasskeyServiceTest {
         Expect.fails(() -> service.revoke("unknown", null, WEB), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8481")
     @Test
     @DisplayName("PSK-SVC-07: there is one owner entity: the second one is left out, and it is found by its handle")
     void svc07_oneOwner(Scenario s) {
@@ -213,19 +229,22 @@ class PasskeyServiceTest {
         assertThat(service.ownerById("b3RoZXI")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8482")
     @Test
-    @DisplayName("PSK-SVC-08: too long a label, credential id or key is refused and stores nothing; a blank label is passkey")
+    @DisplayName("PSK-SVC-08: too long a label, credential id or key or a negative signature count is refused and stores nothing; a blank label is passkey")
     void svc08_limits(Scenario s) {
         PasskeyService service = s.bean(PasskeyService.class);
         reset(s);
         NewPasskey base = passkey("x");
 
-        Expect.firstIssue(Expect.failure(() -> service.save(new NewPasskey(base.credentialId(), USER, base.publicKey(), 0, 1,
-                0, 0, "", base.attestationObject(), "l".repeat(OwnerPasskey.LABEL_MAX_LENGTH + 1)), WEB),
-                org.veridger.domain.error.ValidationCode.VALIDATION_FAILED));
-        Expect.fails(() -> service.save(new NewPasskey("c".repeat(OwnerPasskey.CREDENTIAL_ID_MAX_LENGTH + 1), USER,
-                base.publicKey(), 0, 1, 0, 0, "", base.attestationObject(), "x"), WEB),
-                org.veridger.domain.error.ValidationCode.VALIDATION_FAILED);
+        Expect.refused(() -> service.save(new NewPasskey(base.credentialId(), USER, base.publicKey(), 0, 1, 0, 0, "",
+                base.attestationObject(), "l".repeat(OwnerPasskey.LABEL_MAX_LENGTH + 1)), WEB), "label",
+                ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(OwnerPasskey.LABEL_MAX_LENGTH));
+        Expect.refused(() -> service.save(new NewPasskey("c".repeat(OwnerPasskey.CREDENTIAL_ID_MAX_LENGTH + 1), USER,
+                base.publicKey(), 0, 1, 0, 0, "", base.attestationObject(), "x"), WEB), "credentialId",
+                ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(OwnerPasskey.CREDENTIAL_ID_MAX_LENGTH));
+        Expect.refused(() -> service.save(new NewPasskey(base.credentialId(), USER, base.publicKey(), -1, 1, 0, 0, "",
+                base.attestationObject(), "x"), WEB), "signature_count", ValidationReason.MUST_NOT_BE_NEGATIVE);
         assertThat(service.live()).isEmpty();
 
         service.save(new NewPasskey(base.credentialId(), USER, base.publicKey(), 0, 1, 0, 0, "", base.attestationObject(), "  "),
@@ -233,6 +252,7 @@ class PasskeyServiceTest {
         assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.label()).isEqualTo("passkey"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8483")
     @Test
     @DisplayName("PSK-SVC-09: the live passkeys are listed oldest first")
     void svc09_order(Scenario s) {
@@ -249,32 +269,39 @@ class PasskeyServiceTest {
         assertThat(service.live()).extracting(OwnerPasskey::label).containsExactly("a", "b");
     }
 
-    private static int rows(Scenario s, String table) {
-        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM " + table).query(Integer.class).single();
+    /** The rows of these credentials in a table of passkeys. */
+    private static int rows(Scenario s, String table, NewPasskey... passkeys) {
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM " + table + " WHERE credential_id IN (:ids)")
+                .param("ids", Arrays.stream(passkeys).map(NewPasskey::credentialId).toList()).query(Integer.class).single();
     }
 
+    private static List<@Nullable String> auditedOperations(Scenario s, OwnerIdentity actor) {
+        return s.ctx().jdbc().sql("SELECT operation FROM owner_audit WHERE actor = ? ORDER BY id").param(actor.value())
+                .query(String.class).list();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8484")
     @Test
     @DisplayName("PSK-SVC-10: with no live passkey one registers; a second registration is PASSKEY_ALREADY_REGISTERED and adds no row (no credential, counter, revocation or audit row), and the first passkey is as it was")
     void svc10_aSecondRegistrationIsRefused(Scenario s) {
         PasskeyService service = s.bean(PasskeyService.class);
         reset(s);
         NewPasskey first = passkey("first");
-        service.save(first, WEB);
-        int passkeyRows = rows(s, "owner_passkey");
-        int counterRows = rows(s, "owner_passkey_counter");
-        int auditRows = rows(s, "owner_audit");
-        int revocations = rows(s, "owner_passkey_revocation");
+        NewPasskey second = passkey("second");
+        OwnerIdentity owner = OwnerIdentity.of("passkey:" + UUID.randomUUID());
+        service.save(first, owner);
 
-        Expect.fails(() -> service.save(passkey("second"), WEB), AdminCode.PASSKEY_ALREADY_REGISTERED);
+        Expect.fails(() -> service.save(second, owner), AdminCode.PASSKEY_ALREADY_REGISTERED);
 
-        assertThat(rows(s, "owner_passkey")).isEqualTo(passkeyRows);
-        assertThat(rows(s, "owner_passkey_counter")).isEqualTo(counterRows);
-        assertThat(rows(s, "owner_audit")).as("the refusal leaves no audit row").isEqualTo(auditRows);
-        assertThat(rows(s, "owner_passkey_revocation")).isEqualTo(revocations);
+        assertThat(rows(s, "owner_passkey", second)).isZero();
+        assertThat(rows(s, "owner_passkey_counter", second)).isZero();
+        assertThat(auditedOperations(s, owner)).as("the refusal leaves no audit row").containsExactly("PASSKEY_REGISTERED");
+        assertThat(rows(s, "owner_passkey_revocation", first, second)).isZero();
         assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.credentialId())
                 .isEqualTo(first.credentialId()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8485")
     @Test
     @DisplayName("PSK-SVC-11: after the passkey is closed (a reset, or a revocation row) a new one registers; a closed credential id is not accepted again")
     void svc11_aClosedPasskeyMakesRoomForANewOne(Scenario s) {
@@ -296,23 +323,25 @@ class PasskeyServiceTest {
         assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.credentialId())
                 .isEqualTo(third.credentialId()));
         assertThatThrownBy(() -> service.save(first, WEB)).as("a closed credential is not made live by a repeat save")
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("passkey signature count did not advance");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8486")
     @Test
     @DisplayName("PSK-SVC-12: a code without the flag is refused while a passkey is live (PASSKEY_ALREADY_REGISTERED) and adds no code row and no audit row; with the flag the code is issued; with none live no flag is needed")
     void svc12_aCodeIsNotIssuedForAnOccupiedSlot(Scenario s) {
         PasskeyService service = s.bean(PasskeyService.class);
         reset(s);
-        IssuedCode open = service.issueCode(CLI, false);
+        OwnerIdentity shell = OwnerIdentity.of("cli:" + UUID.randomUUID());
+        IssuedCode open = service.issueCode(shell, false);
         service.save(passkey("only"), WEB);
-        int codeRows = rows(s, "owner_passkey_code");
-        int auditRows = rows(s, "owner_audit");
 
-        Expect.fails(() -> service.issueCode(CLI, false), AdminCode.PASSKEY_ALREADY_REGISTERED);
+        Expect.fails(() -> service.issueCode(shell, false), AdminCode.PASSKEY_ALREADY_REGISTERED);
 
-        assertThat(rows(s, "owner_passkey_code")).isEqualTo(codeRows);
-        assertThat(rows(s, "owner_audit")).isEqualTo(auditRows);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_passkey_code WHERE issued_by = ?").param(shell.value())
+                .query(Integer.class).single()).isEqualTo(1);
+        assertThat(auditedOperations(s, shell)).containsExactly("PASSKEY_CODE_ISSUED");
         assertThat(service.live()).hasSize(1);
         service.spendCode(open.code());
         IssuedCode removed = service.issueCode(CLI, true);
@@ -321,6 +350,7 @@ class PasskeyServiceTest {
         assertThat(service.issueCode(CLI, false).closedPasskeys()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8487")
     @Test
     @DisplayName("PSK-SVC-13: an installation that holds two live passkeys keeps both (both are found), a new registration is refused, one of the two can be closed, and still no registration while one is live")
     void svc13_anInstallationWithSeveralPasskeysKeepsThem(Scenario s) {
@@ -343,6 +373,7 @@ class PasskeyServiceTest {
                 .isEqualTo(two.credentialId()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8488")
     @Test
     @DisplayName("closing a passkey answers whether it closed the caller's own session family: true for a family that signed in with a passkey, false for a family that signed in with the admin token (which stays live), for no family, a blank id and an unknown id")
     void revokeAnswersWhetherTheCallersFamilyIsClosed(Scenario s) {

@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.adapter.junit5;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.application.tests.ingest.IngestFormatException;
+import org.veridger.application.tests.ingest.TestNdjsonReader;
+
+/** A stale output of an earlier run never survives a clearing as a file the server would take. */
+@VeridgerKind("UNIT")
+class SafeFileWriterClearTest {
+
+    private static final String STALE = """
+            {"format_version":3,"kind":"header","tool":"stale","suite":"backend"}
+            {"format_version":3,"kind":"result","case_id":"SHOP-TC-UNIT-0001","outcome":"PASS"}
+            """;
+
+    @TempDir
+    Path tmp;
+
+    @Test
+    @DisplayName("A stale output is deleted")
+    void aStaleOutputIsDeleted() throws IOException {
+        Path stale = Files.writeString(tmp.resolve("results.ndjson"), STALE, StandardCharsets.UTF_8);
+
+        SafeFileWriter.clearStaleOutput(stale.toString());
+
+        assertThat(stale).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("A stale output that cannot be deleted is emptied, which leaves a file the server refuses for its missing header")
+    void anUndeletableStaleOutputIsEmptied() throws IOException {
+        Path stale = Files.writeString(tmp.resolve("results.ndjson"), STALE, StandardCharsets.UTF_8);
+
+        SafeFileWriter.clearStaleOutput(stale.toString(), path -> {
+            throw new AccessDeniedException(path.toString());
+        });
+
+        assertThat(stale).isEmptyFile();
+        assertThatThrownBy(() -> TestNdjsonReader.read(new ByteArrayInputStream(Files.readAllBytes(stale)), _ -> { }))
+                .isInstanceOf(IngestFormatException.class);
+    }
+
+    @Test
+    @DisplayName("An output that can be neither deleted nor emptied fails with both reasons")
+    void anOutputThatCannotBeClearedFails() throws IOException {
+        Path folder = Files.createDirectory(tmp.resolve("gone"));
+        Path stale = Files.writeString(folder.resolve("results.ndjson"), STALE, StandardCharsets.UTF_8);
+
+        assertThatThrownBy(() -> SafeFileWriter.clearStaleOutput(stale.toString(), path -> {
+            Files.delete(path);
+            Files.createDirectory(path);
+            throw new AccessDeniedException(path.toString());
+        })).isInstanceOf(AccessDeniedException.class)
+                .satisfies(failure -> assertThat(failure.getSuppressed()).isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("A missing output and a directory in its place are left as they are")
+    void nothingToClear() throws IOException {
+        SafeFileWriter.clearStaleOutput(tmp.resolve("missing.ndjson").toString());
+        Path folder = Files.createDirectory(tmp.resolve("folder.ndjson"));
+
+        SafeFileWriter.clearStaleOutput(folder.toString());
+
+        assertThat(folder).isDirectory();
+        assertThat(tmp.resolve("missing.ndjson")).doesNotExist();
+    }
+}

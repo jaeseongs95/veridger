@@ -16,10 +16,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.support.CliExtension;
@@ -40,6 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
  * or {@code --oidc-token-file}), manifest sync ({@code --sync}), multi-file JUnit XML merging, refusal of CLI token
  * flags, refusal of non-loopback plain HTTP, and vendor neutrality of CLI source code.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class CliCiUploadTest {
 
@@ -47,20 +51,28 @@ class CliCiUploadTest {
     private static final String OIDC_JWT = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ3b3JrZmxvdyJ9.sig";
     private static final String EXCHANGED_TOKEN = "vdc_shortlivedtoken0123456789abcdef";
     private static final String UPLOAD_TICKET = "ci-staged-ticket.signature";
-    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"runner\"}\n";
+    private static final String HEADER =
+            "{\"format_version\":3,\"kind\":\"header\",\"tool\":\"runner\",\"suite\":\"backend\"}\n";
 
     @TempDir
     Path tmp;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
+    /** A JUnit XML report of one passed test with one test case number. */
+    private static String report(String className, String caseId) {
+        return "<testsuite name=\"" + className + "\"><testcase classname=\"" + className + "\" name=\"runs\"><properties>"
+                + "<property name=\"veridger.case_id\" value=\"" + caseId + "\"/></properties></testcase></testsuite>";
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9309")
     @Test
     @DisplayName("tests-upload --ci uses VERIDGER_CI_TOKEN to stage, stream chunks, and publish results over HTTP without leaking the token")
     void ciUploadWithProjectTokenMergesXmlAndPublishesResults(Cli cli) throws Exception {
         Path xmlOne = Files.writeString(tmp.resolve("TEST-one.xml"),
-                "<testsuite name=\"acme.OneTest\"><testcase classname=\"acme.OneTest\" name=\"adds\"/></testsuite>");
+                report("acme.OneTest", "ACME-TC-UNIT-0001"));
         Path xmlTwo = Files.writeString(tmp.resolve("TEST-two.xml"),
-                "<testsuite name=\"acme.TwoTest\"><testcase classname=\"acme.TwoTest\" name=\"pays\"/></testsuite>");
+                report("acme.TwoTest", "ACME-TC-UNIT-0002"));
 
         FakeCiServer state = new FakeCiServer(CI_TOKEN, null, null);
         try (TransferTestServer server = TransferTestServer.start(state::handle)) {
@@ -82,20 +94,22 @@ class CliCiUploadTest {
                     "/tests/ingest-chunk",
                     "/tests/ingest-chunk",
                     "/api/ci/tests/results");
-            assertThat(state.lastIngestBody.get().path("kind").asString()).isEqualTo("results");
-            assertThat(state.lastIngestBody.get().path("format").asString()).isEqualTo("TEST_NDJSON");
-            assertThat(state.lastIngestBody.get().path("milestone").asString()).isEqualTo("1.0");
+            JsonNode ingestBody = Objects.requireNonNull(state.lastIngestBody.get());
+            assertThat(ingestBody.path("kind").asString()).isEqualTo("results");
+            assertThat(ingestBody.path("format").asString()).isEqualTo("TEST_NDJSON");
+            assertThat(ingestBody.path("milestone").asString()).isEqualTo("1.0");
             assertThat(state.receivedBytes.size()).isEqualTo(state.declaredSize);
             assertThat(Sha256.ofBytes(state.receivedBytes.toByteArray()).hex()).isEqualTo(state.declaredSha256);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9310")
     @Test
     @DisplayName("tests-upload --ci --oidc --oidc-token-file --sync exchanges an OIDC JWT and syncs a test manifest")
     void ciUploadWithOidcFileExchangesAndSyncsManifest(Cli cli) throws Exception {
         Path tokenFile = Files.writeString(tmp.resolve("oidc.jwt"), OIDC_JWT + "\n");
         Path manifest = Files.writeString(tmp.resolve("manifest.ndjson"),
-                HEADER + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"acme.OneTest.adds\",\"title\":\"adds\",\"purpose\":\"adds\"}\n");
+                HEADER + "{\"format_version\":3,\"kind\":\"test\",\"name\":\"acme.OneTest.adds()\",\"case_kind\":\"UNIT\",\"case_ids\":[]}\n");
 
         FakeCiServer state = new FakeCiServer(EXCHANGED_TOKEN, OIDC_JWT, EXCHANGED_TOKEN);
         try (TransferTestServer server = TransferTestServer.start(state::handle)) {
@@ -116,19 +130,21 @@ class CliCiUploadTest {
                     "/tests/ingest-chunk",
                     "/tests/ingest-chunk",
                     "/api/ci/tests/sync");
-            assertThat(state.lastIngestBody.get().path("kind").asString()).isEqualTo("manifest");
-            assertThat(state.lastIngestBody.get().path("format").asString()).isEqualTo("MANIFEST_NDJSON");
-            assertThat(state.lastIngestBody.get().path("milestone_id").asString()).isEqualTo("ms-1");
+            JsonNode ingestBody = Objects.requireNonNull(state.lastIngestBody.get());
+            assertThat(ingestBody.path("kind").asString()).isEqualTo("manifest");
+            assertThat(ingestBody.path("format").asString()).isEqualTo("MANIFEST_NDJSON");
+            assertThat(ingestBody.path("milestone_id").asString()).isEqualTo("ms-1");
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9311")
     @Test
     @DisplayName("tests-upload --ci refuses missing tokens, command-line token arguments, and non-loopback plain HTTP without sending any request")
     void ciUploadRefusesMissingTokensArgvSecretsAndRemoteHttp(Cli cli) throws Exception {
         Path xml = Files.writeString(tmp.resolve("TEST-one.xml"),
-                "<testsuite name=\"acme.OneTest\"><testcase classname=\"acme.OneTest\" name=\"adds\"/></testsuite>");
+                report("acme.OneTest", "ACME-TC-UNIT-0001"));
 
-        try (TransferTestServer server = TransferTestServer.start(req -> Reply.of(500, new byte[0]))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(500, new byte[0]))) {
             Outcome missingCi = cli.run(tmp.resolve("s1"), null, new RecordingOutput(),
                     "tests-upload", "--ci", xml.toString(), "--project=demo", "--operation-key=ci-job-3",
                     "--url=" + server.url());
@@ -164,7 +180,7 @@ class CliCiUploadTest {
     @DisplayName("tests-upload --ci run again after a failure sends the same operation keys, derived from --operation-key, so the server replays instead of staging the file twice")
     void aRetryOfTheRunSendsTheSameOperationKeys(Cli cli) throws Exception {
         Path xml = Files.writeString(tmp.resolve("TEST-one.xml"),
-                "<testsuite name=\"acme.OneTest\"><testcase classname=\"acme.OneTest\" name=\"adds\"/></testsuite>");
+                report("acme.OneTest", "ACME-TC-UNIT-0001"));
         FakeCiServer state = new FakeCiServer(CI_TOKEN, null, null);
         state.failedPublishes = 1;
         try (TransferTestServer server = TransferTestServer.start(state::handle)) {
@@ -185,6 +201,7 @@ class CliCiUploadTest {
         assertThat(state.receivedBytes.size()).as("the file is sent once").isEqualTo(state.declaredSize);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9312")
     @Test
     @DisplayName("CLI CI upload sources contain zero CI vendor names or vendor-specific branching")
     void cliCiSourcesAreVendorNeutral() throws Exception {
@@ -203,80 +220,92 @@ class CliCiUploadTest {
     private final class FakeCiServer {
 
         private final String expectedBearer;
-        private final String expectedOidcJwt;
-        private final String issuedShortToken;
+        private final @Nullable String expectedOidcJwt;
+        private final @Nullable String issuedShortToken;
         private final String ingestId = UUID.randomUUID().toString();
         private final ByteArrayOutputStream receivedBytes = new ByteArrayOutputStream();
-        private final AtomicReference<JsonNode> lastIngestBody = new AtomicReference<>();
+        private final AtomicReference<@Nullable JsonNode> lastIngestBody = new AtomicReference<>();
         private final List<String> stageKeys = new ArrayList<>();
         private final List<String> publishKeys = new ArrayList<>();
         /** How many publish calls answer 503 (a server that is restarting) before one is accepted. */
         private int failedPublishes;
         private long declaredSize;
-        private String declaredSha256;
+        private @Nullable String declaredSha256;
         private int sequence;
 
-        private FakeCiServer(String expectedBearer, String expectedOidcJwt, String issuedShortToken) {
+        private FakeCiServer(String expectedBearer, @Nullable String expectedOidcJwt, @Nullable String issuedShortToken) {
             this.expectedBearer = expectedBearer;
             this.expectedOidcJwt = expectedOidcJwt;
             this.issuedShortToken = issuedShortToken;
         }
 
         private synchronized Reply handle(Request req) {
-            if ("/api/ci/oidc/exchange".equals(req.path())) {
-                if (expectedOidcJwt == null || !Objects.equals("Bearer " + expectedOidcJwt, req.headers().get("authorization"))) {
-                    return Reply.json(401, "{\"code\":\"CI_OIDC_REJECTED\"}");
-                }
-                return Reply.json(200, "{\"access_token\":\"" + issuedShortToken + "\",\"token_type\":\"Bearer\",\"expires_in\":900}");
+            Map<String, java.util.function.Function<Request, Reply>> routes = Map.of(
+                    "/api/ci/oidc/exchange", this::handleExchange,
+                    "/api/ci/tests/ingest", this::handleIngest,
+                    "/tests/ingest-chunk", this::handleChunk,
+                    "/api/ci/tests/results", this::handleResults,
+                    "/api/ci/tests/sync", this::handleSync);
+            java.util.function.Function<Request, Reply> route = routes.get(req.path());
+            return route == null ? Reply.of(404, new byte[0]) : route.apply(req);
+        }
+
+        private Reply handleExchange(Request req) {
+            if (expectedOidcJwt == null || !Objects.equals("Bearer " + expectedOidcJwt, req.headers().get("authorization"))) {
+                return Reply.json(401, "{\"code\":\"CI_OIDC_REJECTED\"}");
             }
-            if ("/api/ci/tests/ingest".equals(req.path())) {
-                if (!Objects.equals("Bearer " + expectedBearer, req.headers().get("authorization"))) {
-                    return Reply.json(401, "{\"code\":\"CI_CREDENTIAL_INVALID\"}");
-                }
-                JsonNode body = mapper.readTree(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(req.body())).toString());
-                lastIngestBody.set(body);
-                stageKeys.add(body.path("operation_key").asString(null));
-                declaredSize = body.path("size").asLong();
-                declaredSha256 = body.path("sha256").asString();
-                return Reply.json(200, "{\"ingest_id\":\"" + ingestId + "\",\"state\":\"STAGED\",\"size\":"
-                        + declaredSize + ",\"sha256\":\"" + declaredSha256 + "\",\"upload_ticket\":\"" + UPLOAD_TICKET + "\"}");
+            return Reply.json(200, "{\"access_token\":\"" + issuedShortToken + "\",\"token_type\":\"Bearer\",\"expires_in\":900}");
+        }
+
+        private Reply handleIngest(Request req) {
+            if (!Objects.equals("Bearer " + expectedBearer, req.headers().get("authorization"))) {
+                return Reply.json(401, "{\"code\":\"CI_CREDENTIAL_INVALID\"}");
             }
-            if ("/tests/ingest-chunk".equals(req.path())) {
-                if (!Objects.equals(UPLOAD_TICKET, req.headers().get("x-veridger-upload"))
-                        || req.headers().containsKey("authorization")) {
-                    return Reply.of(403, new byte[0]);
-                }
-                if ("GET".equals(req.method())) {
-                    return Reply.json(200, progressJson());
-                }
-                byte[] chunk = req.file();
-                receivedBytes.writeBytes(chunk);
-                sequence++;
+            JsonNode body = mapper.readTree(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(req.body())).toString());
+            lastIngestBody.set(body);
+            stageKeys.add(body.path("operation_key").asString(null));
+            declaredSize = body.path("size").asLong();
+            declaredSha256 = body.path("sha256").asString();
+            return Reply.json(200, "{\"ingest_id\":\"" + ingestId + "\",\"state\":\"STAGED\",\"size\":"
+                    + declaredSize + ",\"sha256\":\"" + declaredSha256 + "\",\"upload_ticket\":\"" + UPLOAD_TICKET + "\"}");
+        }
+
+        private Reply handleChunk(Request req) {
+            if (!Objects.equals(UPLOAD_TICKET, req.headers().get("x-veridger-upload"))
+                    || req.headers().containsKey("authorization")) {
+                return Reply.of(403, new byte[0]);
+            }
+            if ("GET".equals(req.method())) {
                 return Reply.json(200, progressJson());
             }
-            if ("/api/ci/tests/results".equals(req.path())) {
-                if (!Objects.equals("Bearer " + expectedBearer, req.headers().get("authorization"))) {
-                    return Reply.json(401, "{\"code\":\"CI_CREDENTIAL_INVALID\"}");
-                }
-                JsonNode body = mapper.readTree(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(req.body())).toString());
-                publishKeys.add(body.path("operation_key").asString(null));
-                if (failedPublishes > 0) {
-                    failedPublishes--;
-                    return Reply.json(503, "{\"code\":\"INTERNAL_ERROR\"}");
-                }
-                return Reply.json(200, "{\"project_id\":\"" + body.path("project_id").asString()
-                        + "\",\"run_key\":\"" + body.path("run_key").asString()
-                        + "\",\"state\":\"PUBLISHED\",\"pass\":2,\"fail\":0}");
+            byte[] chunk = req.file();
+            receivedBytes.writeBytes(chunk);
+            sequence++;
+            return Reply.json(200, progressJson());
+        }
+
+        private Reply handleResults(Request req) {
+            if (!Objects.equals("Bearer " + expectedBearer, req.headers().get("authorization"))) {
+                return Reply.json(401, "{\"code\":\"CI_CREDENTIAL_INVALID\"}");
             }
-            if ("/api/ci/tests/sync".equals(req.path())) {
-                if (!Objects.equals("Bearer " + expectedBearer, req.headers().get("authorization"))) {
-                    return Reply.json(401, "{\"code\":\"CI_CREDENTIAL_INVALID\"}");
-                }
-                JsonNode body = mapper.readTree(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(req.body())).toString());
-                return Reply.json(200, "{\"project_id\":\"" + body.path("project_id").asString()
-                        + "\",\"state\":\"PUBLISHED\",\"members\":1}");
+            JsonNode body = mapper.readTree(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(req.body())).toString());
+            publishKeys.add(body.path("operation_key").asString(null));
+            if (failedPublishes > 0) {
+                failedPublishes--;
+                return Reply.json(503, "{\"code\":\"INTERNAL_ERROR\"}");
             }
-            return Reply.of(404, new byte[0]);
+            return Reply.json(200, "{\"project_id\":\"" + body.path("project_id").asString()
+                    + "\",\"run_key\":\"" + body.path("run_key").asString()
+                    + "\",\"state\":\"PUBLISHED\",\"pass\":2,\"fail\":0}");
+        }
+
+        private Reply handleSync(Request req) {
+            if (!Objects.equals("Bearer " + expectedBearer, req.headers().get("authorization"))) {
+                return Reply.json(401, "{\"code\":\"CI_CREDENTIAL_INVALID\"}");
+            }
+            JsonNode body = mapper.readTree(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(req.body())).toString());
+            return Reply.json(200, "{\"project_id\":\"" + body.path("project_id").asString()
+                    + "\",\"state\":\"PUBLISHED\",\"members\":1}");
         }
 
         private String progressJson() {

@@ -16,35 +16,81 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.console.McpStatus;
+import org.veridger.admin.console.SafeMarkdown;
+import org.veridger.domain.rule.AdrStatus;
+import org.veridger.domain.rule.CheckOutcome;
+import org.veridger.domain.rule.CheckResult;
+import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.CriterionState;
+import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.MilestoneReadinessState;
+import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.SpecStatus;
+import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.rule.TestCasePriority;
+import org.veridger.domain.rule.TestWaiverState;
+import org.veridger.domain.rule.VerificationVerdict;
 
 /**
  * Static architecture checks for the six-layer admin stylesheet, design tokens, light/dark WCAG 2.2 AA contrast ratios,
  * responsive breakpoint allow-list, single JS breakpoint boundary, and template-to-CSS class coverage.
  */
+@VeridgerKind("UNIT")
 class AdminCssArchitectureTest {
-
-    /** The badge classes that a template or script builds at run time ({@code badge-} and a token), so no text names them. */
-    private static final Set<String> VALID_DYNAMIC_BADGES = Set.of(
-            "badge-OPEN", "badge-IN_PROGRESS", "badge-RESOLVED", "badge-BLOCKED", "badge-DUPLICATE", "badge-WONT_FIX",
-            "badge-ACTIVE", "badge-COMPLETED", "badge-PLANNED", "badge-CANCELLED", "badge-INACTIVE", "badge-ARCHIVED",
-            "badge-CLOSED", "badge-RETIRED", "badge-DRAFT", "badge-PENDING", "badge-APPROVED", "badge-REJECTED",
-            "badge-WITHDRAWN", "badge-REQUESTED", "badge-PROPOSED", "badge-ACCEPTED", "badge-DEPRECATED",
-            "badge-P1", "badge-P2", "badge-P3", "badge-PASS", "badge-FAIL", "badge-ERROR", "badge-SKIP",
-            "badge-NA", "badge-MET", "badge-NOT_MET", "badge-PUBLISHED", "badge-FAILED", "badge-FAILED_IMPORT",
-            "badge-WARNING", "badge-REVOKED", "badge-EXPIRED", "badge-SUPERSEDED", "badge-CURRENT", "badge-host",
-            "badge-MUST", "badge-SHOULD", "badge-NEVER", "badge-PREFER", "badge-INFO",
-            "badge-EMPTY", "badge-MERGED", "badge-NOT_AN_ISSUE", "badge-NOT_CONFIGURED", "badge-READY_TO_CLOSE",
-            "badge-UNKNOWN", "badge-UP", "badge-VERIFIED", "badge-cancelled", "badge-failed", "badge-passed");
 
     private static final Path RESOURCES = Path.of("src", "main", "resources");
     private static final Path CSS_DIR = RESOURCES.resolve(Path.of("static", "css"));
     private static final Path JS_DIR = RESOURCES.resolve(Path.of("static", "js"));
     private static final Path TEMPLATES_DIR = RESOURCES.resolve("templates");
+
+    /**
+     * The values {@code data-state} takes from a record or a server: the states that the pages show in a badge (those of a
+     * test waiver in the history) and the states of the MCP server.
+     */
+    private static final Set<String> STATES = Stream.concat(
+            Stream.of(IssueStatus.values(), SpecStatus.values(), TaskState.values(), CriterionState.values(),
+                            CodeState.values(), AdrStatus.values(), MilestoneStatus.values(),
+                            MilestoneReadinessState.values(), TestCasePriority.values(), VerificationVerdict.values(),
+                            CheckOutcome.values(), TestWaiverState.values(), McpStatus.State.values())
+                    .flatMap(Stream::of).map(Enum::name),
+            Stream.of(CheckResult.values()).map(CheckResult::token)).collect(Collectors.toUnmodifiableSet());
+
+    /** The colors CSS knows by name; {@code transparent}, {@code currentColor} and the system colors are no colors of a theme. */
+    private static final Set<String> NAMED_COLORS = Set.of(("aliceblue antiquewhite aqua aquamarine azure beige bisque black "
+            + "blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk "
+            + "crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen "
+            + "darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise "
+            + "darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro "
+            + "ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender "
+            + "lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen "
+            + "lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue "
+            + "lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple "
+            + "mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream "
+            + "mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen "
+            + "paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown "
+            + "royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey "
+            + "snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen")
+            .split(" "));
+    private static final Pattern COLOR_LITERAL = Pattern.compile(
+            "#[0-9a-fA-F]{3,8}\\b|(?<![\\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|device-cmyk)\\(",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern RULE = Pattern.compile("([^{};]+)\\{([^{}]*)}");
+    private static final Pattern TEXT_COLOR = Pattern.compile("(?:^|;)\\s*color\\s*:\\s*var\\((--[a-z0-9-]+)\\)");
+    private static final Pattern BACKGROUND = Pattern.compile(
+            "(?:^|;)\\s*background(?:-color)?\\s*:\\s*var\\((--[a-z0-9-]+)\\)\\s*(?:;|$)");
+    private static final Pattern OPACITY = Pattern.compile("(?:^|;)\\s*opacity\\s*:\\s*([0-9.]+)(%?)");
+    /** An element that cannot be used now may be faded: WCAG asks no contrast of it. */
+    private static final Pattern FADED_SELECTOR = Pattern.compile(":disabled|\\[aria-busy|\\[aria-disabled|\\.disabled\\b");
 
     private static final List<String> LAYER_FILES = List.of(
             "tokens.css", "base.css", "layout.css", "components.css", "pages.css", "utilities.css");
@@ -64,8 +110,6 @@ class AdminCssArchitectureTest {
     private static final Pattern HTML_CLASS_ATTR = Pattern.compile("(?<![:\\-])\\bclass=\"([^\"]+)\"");
     private static final Pattern TH_CLASS_EXPR = Pattern.compile("th:class(?:append)?=\"([^\"]+)\"");
     private static final Pattern TH_COMPARISON = Pattern.compile("[!=]=\\s*'[^']*'");
-    private static final Pattern TH_DYNAMIC_SUFFIX = Pattern.compile(
-            "'([^']*?)(?:badge|status)-'\\s*\\+.*$");
     private static final Pattern SINGLE_QUOTED = Pattern.compile("'([^']*)'");
     private static final Pattern JS_CLASS_NAME = Pattern.compile("\\bclassName\\s*=\\s*\"([^\"]+)\"");
     private static final Pattern JS_CLASS_LIST = Pattern.compile(
@@ -76,6 +120,23 @@ class AdminCssArchitectureTest {
     private static final Pattern TABULATOR_CLASS_TOKEN = Pattern.compile(
             "(?<![a-zA-Z0-9_-])(tabulator(?:-[a-zA-Z0-9_-]+)?)(?![a-zA-Z0-9_-])");
 
+    /** A selector of a data attribute: group 1 is its name, group 2 the rest of the brackets (an operator and a value). */
+    private static final Pattern CSS_DATA_SELECTOR = Pattern.compile("\\[\\s*(data-[a-zA-Z0-9-]+)([^]]*)]");
+    private static final Pattern CSS_FIXED_VALUE = Pattern.compile("\\s*=\\s*\"([^\"]*)\"\\s*");
+    /** A comment of a template, but not one whose content Thymeleaf reads as a part of the template. */
+    private static final Pattern HTML_COMMENT = Pattern.compile("<!--(?!/\\*/).*?-->", Pattern.DOTALL);
+    private static final Pattern HTML_TAG = Pattern.compile("<[a-zA-Z][\\w:-]*((?:\"[^\"]*\"|'[^']*'|[^>\"'])*)>");
+    private static final Pattern HTML_ATTRIBUTE = Pattern.compile("([\\w:-]+)(?:\\s*=\\s*\"([^\"]*)\")?");
+    /** One assignment of a {@code th:attr}: a data attribute and its expression, up to the next assignment. */
+    private static final Pattern TH_ATTR_DATA = Pattern.compile(
+            "(?<![\\w-])(data-[a-z0-9-]+)=(.*?)(?=,\\s*[a-z][\\w:-]*=|$)", Pattern.DOTALL);
+    private static final Pattern JS_LINE_COMMENT = Pattern.compile("(?m)^\\s*//.*$");
+    private static final Pattern JS_DATASET_WRITE = Pattern.compile("\\.dataset\\.(\\w+)\\s*=(?!=)([^;]*)");
+    private static final Pattern JS_ATTRIBUTE_WRITE = Pattern.compile(
+            "\\.(?:set|toggle)Attribute\\(\\s*\"(data-[a-z0-9-]+)\"([^;]*)");
+    private static final Pattern JS_COMPARISON = Pattern.compile("[!=]==?\\s*\"[^\"]*\"");
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5980")
     @Test
     @DisplayName("the admin stylesheet is split into the six ordered @layer files and admin.css no longer exists")
     void sixLayerStylesheetsExistInOrder() throws IOException {
@@ -99,6 +160,7 @@ class AdminCssArchitectureTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5981")
     @Test
     @DisplayName("fragments.html loads theme-init.js synchronously before the six CSS files in exact layer order")
     void fragmentsLoadsThemeInitAndSixCssFilesInOrder() throws IOException {
@@ -118,6 +180,7 @@ class AdminCssArchitectureTest {
         assertThat(head).doesNotContain("/css/admin.css");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5982")
     @Test
     @DisplayName("sidebar organizes existing routes into five groups without /codes (direct /codes URL stays active) and bottom nav exposes five compact tabs")
     void navigationGroupsAndBottomTabsPreserveRoutes() throws IOException {
@@ -141,6 +204,7 @@ class AdminCssArchitectureTest {
                 .contains("@{/verifications}").contains("id=\"bottom-nav-menu\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5983")
     @Test
     @DisplayName("width @media queries use only the four mobile-first min-width breakpoints and pages.css has none")
     void widthMediaQueriesFollowAllowListAndPagesHasNone() throws IOException {
@@ -163,6 +227,7 @@ class AdminCssArchitectureTest {
         assertThat(violations).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5984")
     @Test
     @DisplayName("JavaScript has exactly one width matchMedia boundary: (min-width: 75rem) in admin/shell.js and zero innerWidth breakpoints")
     void jsUsesSingleWidthMatchMediaBoundary() throws IOException {
@@ -188,6 +253,7 @@ class AdminCssArchitectureTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5985")
     @Test
     @DisplayName("tokens.css defines dark theme tokens once under :root[data-theme=\"dark\"] without media duplication")
     void darkTokensDefinedOnce() throws IOException {
@@ -200,6 +266,7 @@ class AdminCssArchitectureTest {
         assertThat(second).as("single dark token block").isEqualTo(-1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5986")
     @Test
     @DisplayName("all light and dark design token pairs satisfy WCAG 2.2 AA contrast (>= 4.5:1 text, >= 3.0:1 UI)")
     void lightAndDarkTokenContrastMeetsWcagAa() throws IOException {
@@ -214,6 +281,68 @@ class AdminCssArchitectureTest {
         assertThat(failures).isEmpty();
     }
 
+    @Test
+    @DisplayName("every rule that sets both a text color and a background sets a pair of at least 4.5:1, light and dark")
+    void everyRuleSetsAReadablePair() throws IOException {
+        String tokens = stripComments(read(CSS_DIR.resolve("tokens.css")));
+        Map<String, String> light = parseBlockTokens(tokens, ":root {");
+        Map<String, String> dark = new LinkedHashMap<>(light);
+        dark.putAll(parseBlockTokens(tokens, ":root[data-theme=\"dark\"] {"));
+        Map<String, Rgb> lightColors = resolvedColors(light);
+        Map<String, Rgb> darkColors = resolvedColors(dark);
+
+        List<String> failures = new ArrayList<>();
+        int pairs = 0;
+        for (String name : LAYER_FILES) {
+            for (Rule rule : rules(stripComments(read(CSS_DIR.resolve(name))))) {
+                Matcher text = TEXT_COLOR.matcher(rule.body());
+                Matcher background = BACKGROUND.matcher(rule.body());
+                if (!text.find() || !background.find() || !lightColors.containsKey(background.group(1))) {
+                    continue;
+                }
+                pairs++;
+                List<String[]> pair = List.<String[]>of(new String[]{text.group(1), background.group(1)});
+                checkContrast("light " + rule.selector(), "text", 4.5, pair, lightColors, failures);
+                checkContrast("dark " + rule.selector(), "text", 4.5, pair, darkColors, failures);
+            }
+        }
+        assertThat(pairs).as("rules with a text color and a background").isGreaterThan(30);
+        assertThat(failures).isEmpty();
+    }
+
+    @Test
+    @DisplayName("only an element that cannot be used now is faded: an opacity would take the contrast of any other text away")
+    void onlyUnusableElementsAreFaded() throws IOException {
+        List<String> faded = new ArrayList<>();
+        for (String name : LAYER_FILES) {
+            for (Rule rule : rules(stripComments(read(CSS_DIR.resolve(name))))) {
+                Matcher opacity = OPACITY.matcher(rule.body());
+                while (opacity.find()) {
+                    double value = Double.parseDouble(opacity.group(1)) / (opacity.group(2).isEmpty() ? 1 : 100);
+                    // the input of a switch is there for the keyboard and drawn by its track
+                    boolean hiddenInput = value == 0 && ".toggle-input".equals(rule.selector());
+                    boolean unusable = Stream.of(rule.selector().split(",")).allMatch(
+                            selector -> FADED_SELECTOR.matcher(selector).find());
+                    if (value < 1 && !hiddenInput && !unusable) {
+                        faded.add(name + ": " + rule.selector());
+                    }
+                }
+            }
+        }
+        assertThat(faded).isEmpty();
+    }
+
+    @Test
+    @DisplayName("on the dark page, where a dark shadow shows nothing, a column that stays in place has a light line at its edge")
+    void darkStickyColumnsHaveALightEdge() throws IOException {
+        Map<String, String> dark = parseBlockTokens(stripComments(read(CSS_DIR.resolve("tokens.css"))),
+                ":root[data-theme=\"dark\"] {");
+        for (String token : List.of("--shadow-sticky-col-l", "--shadow-sticky-col-r")) {
+            assertThat(dark.get(token)).as(token).matches(".*inset -?1px 0 0 rgba\\(1\\d\\d, 1\\d\\d, 1\\d\\d, 0\\.\\d+\\).*");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5987")
     @Test
     @DisplayName("CSS obeys typography, viewport-unit, and non-matrix table min-width invariants")
     void cssTypographyViewportAndTableInvariants() throws IOException {
@@ -256,6 +385,7 @@ class AdminCssArchitectureTest {
         assertThat(failures).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5988")
     @Test
     @DisplayName("every CSS class used by templates or scripts is defined, and no defined CSS class is unused")
     void templateAndScriptClassesMatchStylesheets() throws IOException {
@@ -283,7 +413,6 @@ class AdminCssArchitectureTest {
                 Matcher dynamicClasses = TH_CLASS_EXPR.matcher(html);
                 while (dynamicClasses.find()) {
                     String expr = TH_COMPARISON.matcher(dynamicClasses.group(1)).replaceAll("");
-                    expr = TH_DYNAMIC_SUFFIX.matcher(expr).replaceAll("'$1'");
                     Matcher quoted = SINGLE_QUOTED.matcher(expr);
                     while (quoted.find()) {
                         addTokens(used, quoted.group(1));
@@ -315,12 +444,13 @@ class AdminCssArchitectureTest {
         Set<String> tabulatorClasses = extractTabulatorClasses(JS_DIR.resolve("vendor").resolve("tabulator.min.js"));
         assertThat(tabulatorClasses).as("Tabulator classes extracted from vendor/tabulator.min.js").isNotEmpty();
 
-        // Classes emitted programmatically by SafeMarkdown.java (GFM table wrapper and alignment classes).
-        String safeMarkdownSource = read(Path.of("src", "main", "java", "org", "veridger", "admin", "console",
-                "SafeMarkdown.java"));
-        Matcher mdClassMatcher = Pattern.compile("\"(md-[a-z0-9-]+)\"").matcher(safeMarkdownSource);
-        while (mdClassMatcher.find()) {
-            used.add(mdClassMatcher.group(1));
+        // The classes that Java gives: the wrapper of a Markdown table (SafeMarkdown) and the badges of the test screens (TestPages).
+        for (String source : List.of("SafeMarkdown.java", "TestPages.java")) {
+            Set<String> given = Pattern.compile("\"((?:md|badge)-[a-zA-Z0-9_-]+)\"")
+                    .matcher(read(Path.of("src", "main", "java", "org", "veridger", "admin", "console", source))).results()
+                    .map(found -> found.group(1)).collect(Collectors.toSet());
+            assertThat(given).as("classes given by " + source).isNotEmpty();
+            used.addAll(given);
         }
 
         Set<String> undefined = new TreeSet<>(used);
@@ -331,17 +461,169 @@ class AdminCssArchitectureTest {
         assertThat(undefined).as("classes used in templates/JS without CSS definition").isEmpty();
         assertThat(unused).as("CSS classes unused by templates/JS").isEmpty();
 
-        // Component and page stylesheets must use design tokens rather than hardcoded hex colors
-        Pattern hexColor = Pattern.compile("#[0-9a-fA-F]{3,8}\\b");
-        List<String> hardcodedColors = new ArrayList<>();
-        for (String name : List.of("components.css", "pages.css")) {
-            String css = stripComments(read(CSS_DIR.resolve(name)));
-            Matcher m = hexColor.matcher(css);
-            while (m.find()) {
-                hardcodedColors.add(name + ":" + m.group());
+    }
+
+    @Test
+    @DisplayName("every data attribute that a style selects, and every fixed value it names, is given by a template, a script "
+            + "or the application: any other style never applies")
+    void everyDataAttributeOfAStyleIsGiven() throws IOException {
+        Map<String, Set<String>> given = new HashMap<>();
+        try (Stream<Path> templates = Files.list(TEMPLATES_DIR)) {
+            for (Path file : templates.filter(path -> path.toString().endsWith(".html")).toList()) {
+                addAttributesOfMarkup(given, read(file));
             }
         }
-        assertThat(hardcodedColors).as("hardcoded hex colors in components.css/pages.css").isEmpty();
+        for (Path file : appScripts()) {
+            addAttributesOfScript(given, read(file));
+        }
+        addAttributesOfMarkup(given, new SafeMarkdown().render("| a | b | c |\n| :-- | :-: | --: |\n| 1 | 2 | 3 |"));
+        assertThat(given).as("a badge takes its state from a record").containsKey("data-state");
+        given.get("data-state").addAll(STATES);
+
+        StringBuilder css = new StringBuilder();
+        for (String name : LAYER_FILES) {
+            css.append(stripComments(read(CSS_DIR.resolve(name))));
+        }
+        List<String> selectors = CSS_DATA_SELECTOR.matcher(css).results().map(MatchResult::group).toList();
+        assertThat(selectors).as("selectors of data attributes")
+                .contains("[data-state=\"VERIFIED\"]", "[data-scroll-lock]", "[data-align=\"left\"]", "[data-tone=\"alert\"]");
+        assertThat(neverGiven(css.toString(), given)).as("data attributes of styles that nothing gives").isEmpty();
+    }
+
+    @Test
+    @DisplayName("the check of data attributes tells an attribute that is given from one that is only read or compared, and "
+            + "refuses a badge of a state that no record has")
+    void theDataAttributeCheckKnowsWhatGivesAnAttribute() {
+        Map<String, Set<String>> given = new HashMap<>();
+        addAttributesOfMarkup(given, """
+                <!-- <p data-commented="a"></p> -->
+                <p data-fixed="one" data-bare title="data-in-text"></p>
+                <p th:data-tone="${x == 'compared'} ? 'warn' : 'info'" th:attr="data-first=${a},data-second=${b} ? 'yes' : 'no'"></p>
+                """);
+        addAttributesOfScript(given, """
+                // el.dataset.commented = "a";
+                el.dataset.openState = mode === "compared" ? "wide" : "narrow";
+                if (el.dataset.onlyRead === "x") { root.toggleAttribute("data-locked", true); }
+                root.setAttribute("data-theme", dark ? "dark" : "light");
+                el.querySelector("[data-only-selected]");
+                """);
+        assertThat(given.keySet()).containsExactlyInAnyOrder("data-fixed", "data-bare", "data-tone", "data-first",
+                "data-second", "data-open-state", "data-locked", "data-theme");
+        assertThat(neverGiven("""
+                [data-fixed="one"] [data-bare] [data-tone="warn"] [data-tone="info"] [data-first] [data-second="no"] {}
+                [data-open-state="narrow"] [data-locked] [data-theme="dark"] {}
+                """, given)).isEmpty();
+        List<String> dead = List.of("[data-fixed=\"two\"]", "[data-tone=\"compared\"]", "[data-first=\"yes\"]",
+                "[data-open-state=\"compared\"]", "[data-only-read]", "[data-only-selected]", "[data-commented]",
+                "[data-in-text]", "[data-tone^=\"warn\"]", "[data-tone=warn]");
+        assertThat(neverGiven(String.join(" ", dead) + " {}", given)).containsExactlyInAnyOrderElementsOf(dead);
+        assertThat(neverGiven(".badge:is([data-state=\"FAILED\"], [data-state=\"CRITICAL\"], [data-state=\"DONE\"], "
+                + "[data-state=\"OPEN\"], [data-state=\"passed\"], [data-state=\"UP\"]) {}", Map.of("data-state", STATES)))
+                .containsExactlyInAnyOrder("[data-state=\"FAILED\"]", "[data-state=\"CRITICAL\"]", "[data-state=\"DONE\"]");
+    }
+
+    /**
+     * The selectors of data attributes in {@code css} that never match: nothing gives the attribute, or not that value. A
+     * selector with another operator than {@code =} or a value without quotes is not understood and counts as one, too.
+     */
+    private static Set<String> neverGiven(String css, Map<String, Set<String>> given) {
+        Set<String> never = new TreeSet<>();
+        Matcher selector = CSS_DATA_SELECTOR.matcher(css);
+        while (selector.find()) {
+            Set<String> values = given.get(selector.group(1));
+            Matcher fixed = CSS_FIXED_VALUE.matcher(selector.group(2));
+            boolean matches = values != null
+                    && (selector.group(2).isBlank() || fixed.matches() && values.contains(fixed.group(1)));
+            if (!matches) {
+                never.add(selector.group());
+            }
+        }
+        return never;
+    }
+
+    /** Adds the data attributes of the tags of {@code html} with the values written in it, those of an expression included. */
+    private static void addAttributesOfMarkup(Map<String, Set<String>> given, String html) {
+        Matcher tag = HTML_TAG.matcher(HTML_COMMENT.matcher(html).replaceAll(""));
+        while (tag.find()) {
+            Matcher attribute = HTML_ATTRIBUTE.matcher(tag.group(1));
+            while (attribute.find()) {
+                String name = attribute.group(1);
+                String value = attribute.group(2) == null ? "" : attribute.group(2);
+                if (name.startsWith("data-")) {
+                    give(given, name, Stream.of(value));
+                } else if (name.startsWith("th:data-")) {
+                    give(given, name.substring("th:".length()), literalsOf(value));
+                } else if ("th:attr".equals(name)) {
+                    TH_ATTR_DATA.matcher(value).results()
+                            .forEach(found -> give(given, found.group(1), literalsOf(found.group(2))));
+                }
+            }
+        }
+    }
+
+    /** Adds the data attributes that {@code js} sets, with the texts among the values; reading one gives nothing. */
+    private static void addAttributesOfScript(Map<String, Set<String>> given, String js) {
+        String code = JS_LINE_COMMENT.matcher(js).replaceAll("");
+        JS_DATASET_WRITE.matcher(code).results().forEach(found -> give(given,
+                "data-" + found.group(1).replaceAll("([A-Z])", "-$1").toLowerCase(Locale.ROOT), textsOf(found.group(2))));
+        JS_ATTRIBUTE_WRITE.matcher(code).results().forEach(found -> give(given, found.group(1), textsOf(found.group(2))));
+    }
+
+    private static void give(Map<String, Set<String>> given, String name, Stream<String> values) {
+        values.forEach(given.computeIfAbsent(name, _ -> new TreeSet<>())::add);
+    }
+
+    /** The texts of a Thymeleaf expression, without those it only compares with. */
+    private static Stream<String> literalsOf(String expression) {
+        return SINGLE_QUOTED.matcher(TH_COMPARISON.matcher(expression).replaceAll("")).results().map(found -> found.group(1));
+    }
+
+    /** The texts of a JavaScript expression, without those it only compares with. */
+    private static Stream<String> textsOf(String expression) {
+        return JS_STRING.matcher(JS_COMPARISON.matcher(expression).replaceAll("")).results().map(found -> found.group(1));
+    }
+
+    @Test
+    @DisplayName("every style sheet but the tokens takes its colors, shadows and scrims from the design tokens: no hex color "
+            + "and no color function or color name of its own, so that the dark theme changes them too")
+    void onlyTheTokensHoldColors() throws IOException {
+        List<String> hardcodedColors = new ArrayList<>();
+        for (String name : LAYER_FILES.subList(1, LAYER_FILES.size())) {
+            colorLiterals(stripComments(read(CSS_DIR.resolve(name)))).forEach(found -> hardcodedColors.add(name + ": " + found));
+        }
+        assertThat(hardcodedColors).isEmpty();
+    }
+
+    @Test
+    @DisplayName("the check for colors of their own finds every way to write one, and no property name, token or system color")
+    void theColorCheckKnowsEveryNotation() {
+        for (String value : List.of("#fff", "WHITE", "rgb(1 2 3)", "oklch(70% 0.1 200)", "lab(50% 0 0)", "hwb(0 0% 0%)",
+                "color(display-p3 1 0 0)", "1px solid red", "color-mix(in srgb, var(--accent), black)")) {
+            assertThat(colorLiterals(".a { border: " + value + "; }")).as(value).hasSize(1);
+        }
+        assertThat(colorLiterals(".white { white-space: nowrap; color: var(--white); background: transparent; "
+                + "border-color: currentColor; outline: 2px solid Highlight; }")).isEmpty();
+    }
+
+    /** The declarations of {@code css} that hold a color of their own. */
+    private static List<String> colorLiterals(String css) {
+        List<String> found = new ArrayList<>();
+        for (Rule rule : rules(css)) {
+            for (String declaration : rule.body().split(";")) {
+                String value = declaration.substring(declaration.indexOf(':') + 1);
+                boolean named = Stream.of(value.toLowerCase(Locale.ROOT).split("[^a-z0-9-]+")).anyMatch(NAMED_COLORS::contains);
+                if (named || COLOR_LITERAL.matcher(value).find()) {
+                    found.add(rule.selector() + " {" + declaration.strip() + "}");
+                }
+            }
+        }
+        return found;
+    }
+
+    /** The rules of {@code css} (without comments), those inside a layer or a media query too. */
+    private static List<Rule> rules(String css) {
+        return RULE.matcher(css).results()
+                .map(found -> new Rule(found.group(1).strip().replaceAll("\\s+", " "), found.group(2))).toList();
     }
 
     private static Set<String> extractTabulatorClasses(Path vendorBundle) throws IOException {
@@ -354,12 +636,43 @@ class AdminCssArchitectureTest {
         return classes;
     }
 
-    /** The classes the style sheets define that no template or script uses, beside the badges of states and the grid. */
+    @Test
+    @DisplayName("a style for the current item of a class (aria-current, the forced-colors one included) names the value "
+            + "the templates give that class: a style for \"page\" on items marked \"true\" never applies")
+    void currentItemStylesNameTheValueTheTemplatesUse() throws IOException {
+        Pattern currentStyle = Pattern.compile("\\.([a-zA-Z0-9_-]+)\\[aria-current=\"([a-z]+)\"]");
+        Pattern tag = Pattern.compile("<[a-z]+\\b[^>]*>", Pattern.DOTALL);
+        List<String> templateTags = new ArrayList<>();
+        try (Stream<Path> templates = Files.list(TEMPLATES_DIR)) {
+            for (Path file : templates.filter(path -> path.toString().endsWith(".html")).toList()) {
+                tag.matcher(read(file)).results().forEach(found -> templateTags.add(found.group()));
+            }
+        }
+        Set<String> styles = new TreeSet<>();
+        for (String name : LAYER_FILES) {
+            currentStyle.matcher(stripComments(read(CSS_DIR.resolve(name)))).results()
+                    .forEach(found -> styles.add(found.group(1) + "=" + found.group(2)));
+        }
+        assertThat(styles).as("styles of current items").contains("count-pill=true", "tab-btn=page");
+        List<String> neverApplied = new ArrayList<>();
+        for (String style : styles) {
+            String cls = style.substring(0, style.indexOf('='));
+            String value = style.substring(style.indexOf('=') + 1);
+            Pattern hasClass = Pattern.compile("class=\"[^\"]*(?<![\\w-])" + Pattern.quote(cls) + "(?![\\w-])");
+            boolean marked = templateTags.stream().anyMatch(t -> hasClass.matcher(t).find()
+                    && (t.contains("aria-current=\"" + value + "\"") || t.matches("(?s).*aria-current=[^\"]*'" + value + "'.*")));
+            if (!marked) {
+                neverApplied.add("." + cls + "[aria-current=\"" + value + "\"]");
+            }
+        }
+        assertThat(neverApplied).isEmpty();
+    }
+
+    /** The classes the style sheets define that no template or script uses, beside those of the grid. */
     private static Set<String> unusedClasses(Set<String> defined, Set<String> used, Set<String> tabulatorClasses) {
         Set<String> unused = new TreeSet<>();
         for (String cls : defined) {
-            if (!used.contains(cls) && !VALID_DYNAMIC_BADGES.contains(cls) && !cls.startsWith("status-")
-                    && !tabulatorClasses.contains(cls)) {
+            if (!used.contains(cls) && !tabulatorClasses.contains(cls)) {
                 unused.add(cls);
             }
         }
@@ -367,15 +680,7 @@ class AdminCssArchitectureTest {
     }
 
     private static void verifyThemeContrast(String theme, Map<String, String> tokens, List<String> failures) {
-        Rgb surface = parseRgb(tokens.get("--bg-surface"), new Rgb(255, 255, 255));
-
-        Map<String, Rgb> resolved = new HashMap<>();
-        for (Map.Entry<String, String> entry : tokens.entrySet()) {
-            String value = entry.getValue().strip();
-            if (value.startsWith("#") || value.startsWith("rgb")) {
-                resolved.put(entry.getKey(), parseRgb(value, surface));
-            }
-        }
+        Map<String, Rgb> resolved = resolvedColors(tokens);
 
         List<String[]> textPairs = List.of(
                 new String[]{"--text-primary", "--bg-canvas"},
@@ -428,6 +733,18 @@ class AdminCssArchitectureTest {
                 new String[]{"--toggle-track-off", "--bg-surface"});
 
         checkContrast(theme, "UI", 3.0, uiPairs, resolved, failures);
+    }
+
+    /** The tokens that are colors, a translucent one as it looks on the surface of the page. */
+    private static Map<String, Rgb> resolvedColors(Map<String, String> tokens) {
+        Rgb surface = parseRgb(tokens.get("--bg-surface"), new Rgb(255, 255, 255));
+        Map<String, Rgb> resolved = new HashMap<>();
+        tokens.forEach((name, value) -> {
+            if (value.startsWith("#") || value.startsWith("rgb")) {
+                resolved.put(name, parseRgb(value, surface));
+            }
+        });
+        return resolved;
     }
 
     /** Adds a failure for each pair (foreground token, background token) whose contrast is below {@code minimum}. */
@@ -600,5 +917,8 @@ class AdminCssArchitectureTest {
     }
 
     private record Rgb(double r, double g, double b) {
+    }
+
+    private record Rule(String selector, String body) {
     }
 }

@@ -11,9 +11,9 @@ import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -34,9 +35,8 @@ import org.slf4j.LoggerFactory;
  *
  * <ul>
  * <li>One small pool of the owner account per test JVM ({@link #pool()}, at most {@value #SHARED_POOL_SIZE}
- *     connections) is shared by every test and every cached Spring context, so that the connections of one test JVM stay
- *     within {@value #CONNECTION_BUDGET}: the shared pool, the pool of the application account ({@value #APP_POOL_SIZE}),
- *     and {@value #EXTRA_POOL_SIZE} for one pool of a test of its own (a session in another time zone).
+ *     connections) is shared by every test and every cached Spring context, so that one test JVM holds only the connections
+ *     of the shared pool and of the pool of the application account ({@value #APP_POOL_SIZE}).
  * <li>Every test class or context works in a schema of its own ({@link #newSchema()}, or a name reserved with
  *     {@link #reserveSchemaName()} that the product's migrator creates through {@code ledger.schema.name}). A schema is
  *     dropped when its test ends; whatever is left when the JVM ends is dropped by a shutdown hook, and the schemas of
@@ -52,16 +52,41 @@ public final class TestDatabase {
     public static final int SHARED_POOL_SIZE = 6;
     /** Connections of the pool of the application account. */
     public static final int APP_POOL_SIZE = 2;
-    /** Connections left for one pool that a test opens itself ({@link #newPool}). */
-    public static final int EXTRA_POOL_SIZE = 2;
-    /** The most connections one test JVM may hold at the same time. */
-    public static final int CONNECTION_BUDGET = 10;
 
     /** The name of a test schema: {@code t}, the UTC creation time to the second, {@code _}, eight hex digits. */
     private static final Pattern SCHEMA_NAME = Pattern.compile("t(\\d{14})_[0-9a-f]{8}");
+    private static final Pattern PLAIN_IDENTIFIER = Pattern.compile("[a-z][a-z0-9_]{0,62}");
+    private static final Pattern ACCOUNT_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,29}");
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMddHHmmss").withZone(ZoneOffset.UTC);
+
+    private enum SchemaDdl {
+        CREATE_SCHEMA("DO $$ BEGIN EXECUTE format('CREATE SCHEMA %I', current_setting('ledger.schema')); END $$"),
+        DROP_SCHEMA_CASCADE("DO $$ BEGIN EXECUTE format('DROP SCHEMA %I CASCADE', current_setting('ledger.schema')); END $$"),
+        DROP_SCHEMA_IF_EXISTS_CASCADE("DO $$ BEGIN EXECUTE format('DROP SCHEMA IF EXISTS %I CASCADE', "
+                + "current_setting('ledger.schema')); END $$"),
+        CREATE_VERSION_PROBE_TABLE("DO $$ BEGIN EXECUTE format('CREATE TABLE %I.%I (version INTEGER)', "
+                + "current_setting('ledger.schema'), current_setting('ledger.table')); END $$"),
+        GRANT_SCHEMA_USAGE("DO $$ BEGIN EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', "
+                + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$"),
+        REVOKE_SCHEMA_USAGE("DO $$ BEGIN EXECUTE format('REVOKE USAGE ON SCHEMA %I FROM %I', "
+                + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$"),
+        GRANT_TABLE_SELECT("DO $$ BEGIN EXECUTE format('GRANT SELECT ON %I.%I TO %I', "
+                + "current_setting('ledger.schema'), current_setting('ledger.table'), current_setting('ledger.grantee')); END $$"),
+        REVOKE_TABLE_SELECT("DO $$ BEGIN EXECUTE format('REVOKE SELECT ON %I.%I FROM %I', "
+                + "current_setting('ledger.schema'), current_setting('ledger.table'), current_setting('ledger.grantee')); END $$");
+
+        private final String sql;
+
+        SchemaDdl(String sql) {
+            this.sql = sql;
+        }
+    }
     /** A schema older than this belongs to a run that ended without dropping it. */
     public static final Duration LEFTOVER_AGE = Duration.ofHours(2);
+    /** How long the sweep waits for a lock of a leftover: a schema that is locked longer is in use and stays. */
+    private static final String SWEEP_LOCK_TIMEOUT = "1s";
+    /** The SQLSTATE of PostgreSQL for a lock that was not free within {@code lock_timeout} (lock_not_available). */
+    private static final String LOCK_NOT_AVAILABLE = "55P03";
 
     private static final Logger LOG = LoggerFactory.getLogger(TestDatabase.class);
     private static final TestDatabase SHARED = new TestDatabase(TestDatabaseSettings.fromSystemProperties());
@@ -71,8 +96,8 @@ public final class TestDatabase {
     private final SecureRandom random = new SecureRandom();
     private final Set<String> schemas = ConcurrentHashMap.newKeySet();
     private final Object lock = new Object();
-    private HikariDataSource pool;
-    private HikariDataSource appPool;
+    private @Nullable HikariDataSource pool;
+    private @Nullable HikariDataSource appPool;
     private boolean closed;
     private boolean hookInstalled;
 
@@ -99,24 +124,13 @@ public final class TestDatabase {
         synchronized (lock) {
             requireOpen();
             if (pool == null) {
-                pool = open(settings.user(), settings.ownerPassword().orElse(null), SHARED_POOL_SIZE, "UTC",
+                pool = open(settings.user(), settings.ownerPassword().orElse(null), SHARED_POOL_SIZE,
                         TestDatabaseSettings.USER_PROPERTY);
                 installHook();
                 sweep(LEFTOVER_AGE);
             }
             return pool;
         }
-    }
-
-    /**
-     * A pool of the owner account of its own whose sessions run in {@code zone} (an ANSI {@code SET TIME ZONE} per
-     * connection); the caller closes it. At most {@value #EXTRA_POOL_SIZE} connections: the connection budget of the
-     * test JVM has room for one such pool.
-     */
-    public HikariDataSource newPool(String zone) {
-        pool();
-        return open(settings.user(), settings.ownerPassword().orElse(null), EXTRA_POOL_SIZE, zone,
-                TestDatabaseSettings.USER_PROPERTY);
     }
 
     /**
@@ -130,7 +144,7 @@ public final class TestDatabase {
         synchronized (lock) {
             requireOpen();
             if (appPool == null) {
-                appPool = open(settings.appUser(), settings.appPassword().orElse(null), APP_POOL_SIZE, "UTC",
+                appPool = open(settings.appUser(), settings.appPassword().orElse(null), APP_POOL_SIZE,
                         TestDatabaseSettings.APP_USER_PROPERTY);
                 installHook();
             }
@@ -138,15 +152,12 @@ public final class TestDatabase {
         }
     }
 
-    /** A pool of the application account of its own whose sessions run in {@code zone}; the caller closes it. */
-    public HikariDataSource newAppPool(String zone) {
-        appPool();
-        return open(settings.appUser(), settings.appPassword().orElse(null), EXTRA_POOL_SIZE, zone,
-                TestDatabaseSettings.APP_USER_PROPERTY);
-    }
-
-    /** The pool configuration of an account (public for the test of the credentials; nothing is connected here). */
-    public static HikariConfig config(TestDatabaseSettings settings, String account, String password, int size,
+    /**
+     * The pool configuration of an account (public for the test of the credentials; nothing is connected here).
+     *
+     * @throws java.time.DateTimeException when {@code zone} is not the id of a time zone
+     */
+    public static HikariConfig config(TestDatabaseSettings settings, String account, @Nullable String password, int size,
             String zone) {
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl(settings.url());
@@ -156,13 +167,15 @@ public final class TestDatabase {
         }
         config.setMaximumPoolSize(size);
         config.setMinimumIdle(0);
-        config.setConnectionInitSql("SET TIME ZONE '" + zone + "'; SET synchronous_commit = off");
+        // SET TIME ZONE takes no parameter; the id of a zone has no quote
+        config.setConnectionInitSql("SET TIME ZONE '" + ZoneId.of(zone).getId() + "'; SET synchronous_commit = off");
         config.setPoolName("ledger-test-" + account);
         return config;
     }
 
-    private HikariDataSource open(String account, String password, int size, String zone, String property) {
-        HikariConfig config = config(settings, account, password, size, zone);
+    /** A pool whose sessions run in UTC. */
+    private HikariDataSource open(String account, @Nullable String password, int size, String property) {
+        HikariConfig config = config(settings, account, password, size, "UTC");
         config.setPoolName(config.getPoolName() + "-" + poolNumber.incrementAndGet());
         try {
             return new HikariDataSource(config);
@@ -215,7 +228,7 @@ public final class TestDatabase {
 
     /** Creates the schema {@code name} (reserved before) and returns its handle. */
     TestSchema create(String name) {
-        execute("CREATE SCHEMA " + requireSchemaName(name));
+        createSchema(requireSchemaName(name));
         return new TestSchema(this, name);
     }
 
@@ -228,7 +241,7 @@ public final class TestDatabase {
      */
     public void drop(String name) {
         requireSchemaName(name);
-        execute("DROP SCHEMA IF EXISTS " + name + " CASCADE");
+        dropSchema(name, true);
         schemas.remove(name);
     }
 
@@ -268,16 +281,19 @@ public final class TestDatabase {
     /**
      * Drops the test schemas that are older than {@code age} and not actively locked or referenced by another session:
      * the leftovers of a run that ended without dropping them. A younger or active schema may belong to a test that is
-     * running and stays. Returns the dropped names.
+     * running and stays. The sessions are read again before each drop, and the drop itself gives up when another session
+     * holds a lock in the schema, so a schema that a session begins to use in between stays too. Returns the dropped names.
+     *
+     * @throws IllegalStateException when the sessions that use a schema cannot be told: then nothing is dropped, since a
+     *         schema of a run that is going on could not be told from a leftover
      */
     public List<String> sweep(Duration age) {
         Instant limit = Instant.now().minus(age);
-        Set<String> active = activeSchemasOfOtherSessions();
         List<String> dropped = new ArrayList<>();
         for (String name : testSchemas()) {
             Matcher stamp = SCHEMA_NAME.matcher(name);
-            if (stamp.matches() && createdAt(stamp.group(1)).isBefore(limit) && !active.contains(name)) {
-                drop(name);
+            if (stamp.matches() && createdAt(stamp.group(1)).isBefore(limit)
+                    && !activeSchemasOfOtherSessions(pool()).contains(name) && dropUnlessLocked(name)) {
                 dropped.add(name);
             }
         }
@@ -287,9 +303,28 @@ public final class TestDatabase {
         return dropped;
     }
 
-    private Set<String> activeSchemasOfOtherSessions() {
+    /** Drops the leftover {@code name}; false when another session holds a lock in it. */
+    private boolean dropUnlessLocked(String name) {
+        try {
+            inTransaction(pool(), connection -> {
+                setLocalConfig(connection, "lock_timeout", SWEEP_LOCK_TIMEOUT);
+                execute(connection, SchemaDdl.DROP_SCHEMA_IF_EXISTS_CASCADE, name, null, null);
+            });
+        } catch (SQLException e) {
+            if (LOCK_NOT_AVAILABLE.equals(e.getSQLState())) {
+                LOG.info("the old test schema {} is locked by another session and stays", name);
+                return false;
+            }
+            throw new IllegalStateException("the test database refused to drop the leftover schema " + name, e);
+        }
+        schemas.remove(name);
+        return true;
+    }
+
+    /** The test schemas that another session locks or names in a running query; a failure to read them is thrown. */
+    static Set<String> activeSchemasOfOtherSessions(DataSource pool) {
         Set<String> active = new java.util.HashSet<>();
-        try (Connection connection = pool().getConnection()) {
+        try (Connection connection = pool.getConnection()) {
             try (PreparedStatement locked = connection.prepareStatement(
                     "SELECT DISTINCT n.nspname FROM pg_locks l "
                             + "JOIN pg_class c ON c.oid = l.relation "
@@ -311,7 +346,7 @@ public final class TestDatabase {
                 }
             }
         } catch (SQLException e) {
-            LOG.warn("could not inspect active test schemas before sweep: {}", e.getMessage());
+            throw new IllegalStateException("cannot tell the test schemas that other sessions use: nothing is swept", e);
         }
         return active;
     }
@@ -332,12 +367,117 @@ public final class TestDatabase {
         return name;
     }
 
-    /** Runs one statement with the owner account. */
-    public void execute(String sql) {
-        try (Connection connection = pool().getConnection(); Statement statement = connection.createStatement()) {
-            statement.execute(sql);
+    private static String requireIdentifier(String label, @Nullable String name) {
+        if (name == null || !PLAIN_IDENTIFIER.matcher(name).matches()) {
+            throw new IllegalArgumentException("not a plain " + label + " name: " + name);
+        }
+        return name;
+    }
+
+    private static String requireAccountName(@Nullable String account) {
+        if (account == null || !ACCOUNT_NAME.matcher(account).matches()) {
+            throw new IllegalArgumentException("not a plain account name: " + account);
+        }
+        return account.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Creates a schema with the owner account using transaction-local identifier binding. */
+    public void createSchema(String name) {
+        runDdl(SchemaDdl.CREATE_SCHEMA, "create schema " + name, requireIdentifier("schema", name), null, null);
+    }
+
+    /** Drops a schema (with CASCADE) using the owner account and transaction-local identifier binding. */
+    public void dropSchema(String name, boolean ifExists) {
+        SchemaDdl ddl = ifExists ? SchemaDdl.DROP_SCHEMA_IF_EXISTS_CASCADE : SchemaDdl.DROP_SCHEMA_CASCADE;
+        runDdl(ddl, "drop schema " + name, requireIdentifier("schema", name), null, null);
+    }
+
+    /** Creates a single-column probe table {@code schema.table (version INTEGER)} with the owner account. */
+    public void createVersionProbeTable(String schema, String table) {
+        runDdl(SchemaDdl.CREATE_VERSION_PROBE_TABLE, "create table " + schema + "." + table,
+                requireIdentifier("schema", schema), requireIdentifier("table", table), null);
+    }
+
+    /** Grants {@code USAGE} on {@code schema} to {@code account} with the owner account. */
+    public void grantSchemaUsage(String schema, String account) {
+        runDdl(SchemaDdl.GRANT_SCHEMA_USAGE, "grant usage on schema " + schema + " to " + account,
+                requireIdentifier("schema", schema), null, requireAccountName(account));
+    }
+
+    /** Revokes {@code USAGE} on {@code schema} from {@code account} with the owner account. */
+    public void revokeSchemaUsage(String schema, String account) {
+        runDdl(SchemaDdl.REVOKE_SCHEMA_USAGE, "revoke usage on schema " + schema + " from " + account,
+                requireIdentifier("schema", schema), null, requireAccountName(account));
+    }
+
+    /** Grants {@code SELECT} on {@code schema.table} to {@code account} with the owner account. */
+    public void grantTableSelect(String schema, String table, String account) {
+        runDdl(SchemaDdl.GRANT_TABLE_SELECT, "grant select on " + schema + "." + table + " to " + account,
+                requireIdentifier("schema", schema), requireIdentifier("table", table), requireAccountName(account));
+    }
+
+    /** Revokes {@code SELECT} on {@code schema.table} from {@code account} with the owner account. */
+    public void revokeTableSelect(String schema, String table, String account) {
+        runDdl(SchemaDdl.REVOKE_TABLE_SELECT, "revoke select on " + schema + "." + table + " from " + account,
+                requireIdentifier("schema", schema), requireIdentifier("table", table), requireAccountName(account));
+    }
+
+    private void runDdl(SchemaDdl ddl, String action, String schema, @Nullable String table, @Nullable String grantee) {
+        try {
+            inTransaction(pool(), connection -> execute(connection, ddl, schema, table, grantee));
         } catch (SQLException e) {
-            throw new IllegalStateException("the test database refused a statement of the test support: " + sql, e);
+            throw new IllegalStateException("the test database refused to " + action, e);
+        }
+    }
+
+    private static void execute(Connection connection, SchemaDdl ddl, String schema, @Nullable String table,
+            @Nullable String grantee) throws SQLException {
+        setLocalConfig(connection, "ledger.schema", schema);
+        if (table != null) {
+            setLocalConfig(connection, "ledger.table", table);
+        }
+        if (grantee != null) {
+            setLocalConfig(connection, "ledger.grantee", grantee);
+        }
+        try (PreparedStatement statement = connection.prepareStatement(ddl.sql)) {
+            statement.execute();
+        }
+    }
+
+    /** Statements of one transaction. */
+    @FunctionalInterface
+    interface SqlWork {
+
+        void run(Connection connection) throws SQLException;
+    }
+
+    /**
+     * Runs {@code work} in one transaction on a connection of {@code pool}. The first failure is thrown and a failed rollback is
+     * added to it.
+     * The pool puts the auto-commit mode back when the connection is returned.
+     */
+    static void inTransaction(DataSource pool, SqlWork work) throws SQLException {
+        try (Connection connection = pool.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                work.run(connection);
+                connection.commit();
+            } catch (SQLException | RuntimeException failure) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                }
+                throw failure;
+            }
+        }
+    }
+
+    private static void setLocalConfig(Connection connection, String key, String value) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT set_config(?, ?, true)")) {
+            statement.setString(1, key);
+            statement.setString(2, value);
+            statement.execute();
         }
     }
 

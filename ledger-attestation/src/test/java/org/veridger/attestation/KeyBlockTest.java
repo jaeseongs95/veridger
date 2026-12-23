@@ -12,9 +12,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.AttestationException.Reason;
 
 /** ATT-040, ATT-041: the host key block that the hook prints and the owner pastes. */
+@VeridgerKind("UNIT")
 class KeyBlockTest {
 
     private static final String KEY = PublicKeys.encode(AttestationFixtures.SIGNER.getPublic());
@@ -24,6 +27,7 @@ class KeyBlockTest {
         return "server: " + server + "\npublic-key: " + key + "\nfingerprint: " + fingerprint + "\n";
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1791")
     @Test
     @DisplayName("ATT-040 the three lines as the hook prints them are a block: server, canonical public key, fingerprint; the lines may "
             + "come in any order, blank lines, CRLF and white space are ignored, the fingerprint in upper case is the same")
@@ -63,6 +67,7 @@ class KeyBlockTest {
                 Arguments.argumentSet("upper-case line name", ok.replace("server:", "Server:")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1790")
     @ParameterizedTest
     @MethodSource("notABlock")
     @DisplayName("ATT-041 a text that is not exactly the three lines (a line missing, repeated or unknown, an empty value, a server that "
@@ -71,6 +76,7 @@ class KeyBlockTest {
         assertRefused(() -> KeyBlock.parse(text), Reason.KEY_BLOCK_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1789")
     @Test
     @DisplayName("ATT-041 a fingerprint line that is not the fingerprint of the block's key is KEY_BLOCK_FINGERPRINT; a key that is no "
             + "Ed25519 key is KEY_INVALID")

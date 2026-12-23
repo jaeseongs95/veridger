@@ -31,12 +31,15 @@ import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilter
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-072 (audit2 N3): a driver registration made on the driver page of a console that has its database (the test
  * database of the admin tests) is recorded in the owner audit trail with the signed-in owner, in the transaction of the file
  * replacement. In setup mode there is no database and the registration is logged instead (SetupModeTest).
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class,
     properties = {AdminTestSettings.TOKEN_PROPERTY,
@@ -88,6 +91,7 @@ class DriverAuditTest {
     @Autowired
     private JdbcClient jdbc;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7625")
     @Test
     @DisplayName("ADM-072: registering a driver is an owner_audit row DRIVER_REGISTERED with token:owner, the class as subject, the jar and its digest in the detail; a refused registration leaves no row")
     void adm072_aRegistrationIsAudited() throws Exception {

@@ -4,6 +4,7 @@ package org.veridger.domain.rule;
 
 import java.util.Arrays;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Token;
 
 /**
@@ -19,6 +20,7 @@ public enum LinkKind implements Token {
     CRITERION_SPEC("criterion_spec"),
     ISSUE_RULE("issue_rule"),
     TEST_CASE_MILESTONE("test_case_milestone"),
+    TEST_CASE_SPEC("test_case_spec"),
     RELATION("relation");
 
     private final String token;
@@ -32,8 +34,8 @@ public enum LinkKind implements Token {
         return token;
     }
 
-    /** The structural kind of a wire token; every non-structural token is treated as a RELATION_KIND code. */
-    public static LinkKind ofToken(String wireToken) {
+    /** The structural link kind that a wire token names; every non-structural token is treated as a RELATION_KIND code. */
+    public static LinkKind ofToken(@Nullable String wireToken) {
         return Arrays.stream(values())
                 .filter(kind -> kind != RELATION && Objects.equals(kind.token, wireToken))
                 .findFirst()

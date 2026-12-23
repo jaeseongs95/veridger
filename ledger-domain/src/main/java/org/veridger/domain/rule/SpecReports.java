@@ -3,14 +3,11 @@
 package org.veridger.domain.rule;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import org.veridger.domain.value.SessionKey;
 
 /** The transitions of one specification, oldest first; tracks who marked completion so they cannot self-verify. */
 public record SpecReports(List<SpecTransition> transitions) {
-
-    public static final SpecReports NONE = new SpecReports(List.of());
 
     public SpecReports {
         transitions = List.copyOf(transitions);
@@ -22,8 +19,12 @@ public record SpecReports(List<SpecTransition> transitions) {
 
     /** True when {@code session} moved the spec to {@link SpecStatus#COMPLETED} from a non-verified state. */
     public boolean completedBy(SessionKey session) {
-        return transitions.stream().filter(SpecReports::isCompletion)
-                .anyMatch(t -> Objects.equals(t.author().sessionKey(), session));
+        return reporters().contains(session);
+    }
+
+    /** Every session that moved the spec to {@link SpecStatus#COMPLETED} from a non-verified state. */
+    public List<SessionKey> reporters() {
+        return transitions.stream().filter(SpecReports::isCompletion).map(t -> t.author().sessionKey()).distinct().toList();
     }
 
     private static boolean isCompletion(SpecTransition t) {

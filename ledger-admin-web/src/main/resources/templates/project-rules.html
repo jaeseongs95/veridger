@@ -45,7 +45,7 @@
       <h1 th:text="#{rules.project.title(${project.displayName()})}">Work rules</h1>
       <div class="form-actions">
         <span class="badge" th:text="#{rules.summary.rev(${snapshot.rulesRev()})}">Rev 0</span>
-        <span class="badge" th:text="#{${'rules.enforce.' + snapshot.rulesEnforce().name()}}">NONE</span>
+        <span class="badge" th:text="${@labels.ruleEnforce(snapshot.rulesEnforce().name())}">NONE</span>
         <span class="badge" th:text="#{rules.summary.activeCount(${snapshot.rules().size()})}">0 rules</span>
       </div>
     </div>
@@ -91,7 +91,7 @@
           </h3>
           <a th:unless="${grp.projectOwned()}" class="button secondary btn-sm"
              th:href="@{/rule-sets/{code}(code=${grp.setCode()})}"
-             th:text="#{rules.set.openShared}">Manage shared set</a>
+             th:attr="aria-label=|#{rules.set.openShared}: ${grp.setCode()}|" th:text="#{rules.set.openShared}">Manage shared set</a>
         </div>
 
         <div class="deliverable-list">
@@ -100,18 +100,18 @@
               <div class="deliverable-card-badges">
                 <code th:text="${r.ruleId()}">R-1</code>
                 <span class="badge" th:text="|v${r.verNo()}|">v1</span>
-                <span class="badge" th:text="#{${'rules.level.' + r.level().name()}}">MUST</span>
-                <span class="badge" th:text="#{${'rules.role.' + r.role().name()}}">ALL</span>
+                <span class="badge" th:text="${@labels.ruleLevel(r.level().name())}">MUST</span>
+                <span class="badge" th:text="${@labels.ruleRole(r.role().name())}">ALL</span>
                 <span class="badge" th:text="${@labels.codeName('WORK_RULE_KIND', r.kindCode())}">PROCESS</span>
                 <span th:if="${overriddenIds.contains(r.ruleId())}" class="badge badge-WARNING"
                       th:text="#{rules.overridden}">Overridden</span>
               </div>
               <div class="deliverable-card-meta">
-                <span th:each="ph : ${r.phases()}" class="badge" th:text="#{${'rules.phase.' + ph.name()}}">GENERAL</span>
+                <span th:each="ph : ${r.phases()}" class="badge" th:text="${@labels.rulePhase(ph.name())}">GENERAL</span>
               </div>
             </div>
             <h4 th:text="${r.title()}">Rule title</h4>
-            <div class="md-prose" th:utext="${markdown.render(r.body())}">Rule body</div>
+            <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 4)}">Rule body</div>
             <p th:if="${r.overridesRuleId() != null}" class="hint">
               <span th:text="#{rules.field.overrides}">Overrides</span>:
               <code th:text="${r.overridesRuleId()}">OTHER-1</code>
@@ -143,7 +143,8 @@
           </div>
           <form method="post" th:action="@{/projects/{id}/rules/sets/unlink(id=${project.id()})}">
             <input type="hidden" name="setCode" th:value="${ls.setCode()}">
-            <button type="submit" class="secondary btn-sm" th:text="#{rules.linkedSets.unlink}">Unlink</button>
+            <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.linkedSets.unlink}: ${ls.setCode()}|"
+                    th:text="#{rules.linkedSets.unlink}">Unlink</button>
           </form>
         </li>
       </ul>

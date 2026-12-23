@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
@@ -28,6 +30,7 @@ import org.veridger.mcp.tool.WriteOutputs;
  * {@code ledger_criterion_save}) and {@code save} operations of {@code ledger_batch} treat omitted or JSON {@code null}
  * values as untouched and an empty string {@code ""} as clearing an optional field.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class SaveInputTest {
 
@@ -46,13 +49,14 @@ class SaveInputTest {
                 .without("title");
     }
 
-    /** The call over the real transport (HTTP to the running server, a null of the arguments goes on the wire as it is). */
-    private static CallToolResult overTheWire(RawHttp http, String tool, Args call) {
+    /** The save over the real transport (HTTP to the running server, a null of the arguments goes on the wire as it is). */
+    private static CallToolResult saveOverTheWire(RawHttp http, Args call) {
         Header bearer = Header.bearer(McpTestSettings.TOKEN);
         String sessionId = http.openSession(bearer);
-        return http.toolResult(http.callTool(sessionId, tool, call, bearer));
+        return http.toolResult(http.callTool(sessionId, "ledger_issue_save", call, bearer));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0996")
     @Test
     @DisplayName("MCW-PRN-01: a parameter left out is not touched, a parameter written with JSON null counts as not given, "
             + "and an empty string clears an optional field with full history")
@@ -69,7 +73,7 @@ class SaveInputTest {
                 .with("owner_actor_id", null).with("title", "x");
         assertThat(http.toolCallText("ledger_issue_save", withNull)).as("the null is on the wire")
                 .contains("\"owner_actor_id\":null");
-        CallToolResult nullAndTitle = overTheWire(http, "ledger_issue_save", withNull);
+        CallToolResult nullAndTitle = saveOverTheWire(http, withNull);
         assertThat(nullAndTitle.isError()).as("null next to a title: %s", nullAndTitle.content()).isFalse();
         ReadOutputs.Issue afterNull = issue(session, created.id());
         assertThat(afterNull.title()).isEqualTo("x");
@@ -88,13 +92,14 @@ class SaveInputTest {
                 .containsExactly("CREATE", "EDIT", "EDIT", "EDIT");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0993")
     @Test
     @DisplayName("MCW-PRN-01 / OPK-021: an edit with a JSON null alone mentions no field and is VALIDATION_FAILED over "
             + "the real transport, and nothing is written")
     void aNullAloneMentionsNoField(McpSession session, RawHttp http, Scenario scenario) {
         WriteOutputs.Saved created = createWithOwner(session, scenario);
 
-        CallToolResult result = overTheWire(http, "ledger_issue_save",
+        CallToolResult result = saveOverTheWire(http,
                 flatEdit(session, created.id(), 1).with("owner_actor_id", null));
 
         assertThat(result.isError()).as("a null alone must be refused: %s", result.content()).isTrue();
@@ -107,6 +112,7 @@ class SaveInputTest {
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0995")
     @Test
     @DisplayName("MCW-PRN-01: a parameter belonging to another entity (purpose on ledger_issue_save, and fields.purpose "
             + "in a batch issue save) is VALIDATION_FAILED and nothing is written")
@@ -131,6 +137,7 @@ class SaveInputTest {
         assertThat(issue(session, created.id()).version()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0994")
     @Test
     @DisplayName("MCW-PRN-01: an unknown key in a batch save is VALIDATION_FAILED UNKNOWN_ARGUMENT on "
             + "ops[<i>].fields.<key>, nothing is written")
@@ -147,6 +154,7 @@ class SaveInputTest {
         assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0992")
     @Test
     @DisplayName("MCW-PRN-01: the text form of fields in a batch save is refused as the wrong type, and nothing is written")
     void theTextFormOfFieldsIsRefused(McpSession session, Scenario scenario) {

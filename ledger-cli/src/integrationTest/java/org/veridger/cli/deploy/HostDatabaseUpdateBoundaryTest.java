@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.cli.support.RequiresOwnerOnlyStorage;
@@ -42,6 +45,7 @@ import org.yaml.snakeyaml.error.YAMLException;
 import org.veridger.testing.Waits;
 
 /** Boundary, tampered-credential, empty-schema migration, and interrupt tests for {@link HostDatabaseUpdate}. */
+@VeridgerKind("INT")
 @ExtendWith(OutputCaptureExtension.class)
 @RequiresOwnerOnlyStorage
 class HostDatabaseUpdateBoundaryTest {
@@ -68,6 +72,7 @@ class HostDatabaseUpdateBoundaryTest {
         privateDirectory = installed.resolve("schema-update");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9136")
     @Test
     @DisplayName("refuses a provision command line without its required options (a usage error) and missing or directory pg_dump paths")
     void refusesShortProvisionArgsAndInvalidPgDumpPaths(CapturedOutput output) throws IOException {
@@ -86,6 +91,7 @@ class HostDatabaseUpdateBoundaryTest {
         assertThat(privateDirectory).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9137")
     @Test
     @DisplayName("refuses tampered stored owner account names when loading host migration credentials")
     void refusesTamperedOwnerAccountInStoredSettings(CapturedOutput output) throws IOException {
@@ -106,8 +112,9 @@ class HostDatabaseUpdateBoundaryTest {
         assertThat(output.getErr()).contains("credentials are incomplete");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9138")
     @Test
-    @DisplayName("migrate with empty schema omits schema flag and reports candidate failure")
+    @DisplayName("migrate with default schema passes --ledger.schema.name=ledger and reports candidate failure")
     void migrateWithEmptySchemaReportsCandidateFailure(CapturedOutput output) throws IOException {
         writeSettings(settings.resolve("application.yaml"));
         Path dump = dumpProgram("exit 0", "exit /b 0");
@@ -122,6 +129,7 @@ class HostDatabaseUpdateBoundaryTest {
         assertThat(backup.resolve("migration.log")).content().contains("Unable to access jarfile");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9139")
     @Test
     @DisplayName("accepts an empty application yaml when local yaml provides the database settings")
     void acceptsEmptyApplicationYamlWithLocalOverride() throws IOException {
@@ -134,6 +142,7 @@ class HostDatabaseUpdateBoundaryTest {
                 .contains("appAccount=" + APP, "owner=" + OWNER);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9140")
     @Test
     @DisplayName("WCL-07 interrupting backup restores interrupt status, returns exit code 1, and removes temporary passfile: the backup program runs until it is ended, so the interrupt always finds it running")
     void backupInterruptRestoresInterruptFlagAndCleansPassfile() throws Exception {
@@ -146,7 +155,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path logFile = backupDir.resolve("backup.log");
 
         AtomicInteger exitCode = new AtomicInteger(-1);
-        AtomicReference<Boolean> wasInterrupted = new AtomicReference<>();
+        AtomicReference<@Nullable Boolean> wasInterrupted = new AtomicReference<>();
         Thread worker = new Thread(() -> {
             exitCode.set(backup(installed, backupDir));
             wasInterrupted.set(Thread.currentThread().isInterrupted());
@@ -176,6 +185,7 @@ class HostDatabaseUpdateBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9141")
     @Test
     @DisplayName("refuses a symbolic link or NTFS junction at or above the private update directory")
     void refusesJunctionOrSymlinkAtPrivateUpdateDirectory(CapturedOutput output) throws IOException {
@@ -221,6 +231,7 @@ class HostDatabaseUpdateBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9142")
     @Test
     @DisplayName("load refuses symbolic links and directory junctions at lib ancestors, schema-update, settings, and credentials")
     void loadRefusesLinksAtAncestorsPrivateDirSettingsAndSecret(CapturedOutput output) throws IOException {
@@ -252,6 +263,12 @@ class HostDatabaseUpdateBoundaryTest {
             Files.deleteIfExists(linkedLib);
         }
 
+        // 2b. A path that the one rule of a given path refuses (a device name) is refused before anything is read
+        String deviceLib = installed.toAbsolutePath() + "/CON";
+        assertThat(HostUpdateRun.run(HostUpdateRun.line("backup", "lib", deviceLib, "backup", temp.resolve("bk-dev"))))
+                .as("a usage error (ExitStatus.USAGE), not a failure of the backup").isEqualTo(2);
+        assertThat(temp.resolve("bk-dev")).doesNotExist();
+
         // 3. Link at schema-update (PRIVATE_DIR)
         Path libWithLinkedPrivate = Files.createDirectory(temp.resolve("lib-linked-private"));
         Files.createFile(libWithLinkedPrivate.resolve(MARKER));
@@ -259,7 +276,7 @@ class HostDatabaseUpdateBoundaryTest {
         createDirectoryLink(linkedPrivate, privateDirectory);
         try {
             assertThat(backup(libWithLinkedPrivate, temp.resolve("bk-priv"))).isOne();
-            assertThat(output.getErr()).contains("Refused missing or non-directory");
+            assertThat(output.getErr()).contains("path: symbolic link or reparse point");
         } finally {
             Files.deleteIfExists(linkedPrivate);
         }
@@ -293,6 +310,7 @@ class HostDatabaseUpdateBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9143")
     @Test
     @DisplayName("backup handles trailing LF, CRLF, or missing newline safely and rejects empty or multiline passwords")
     void backupHandlesNewlineVariantsAndRejectsMultilinePasswords(CapturedOutput output) throws IOException {
@@ -361,6 +379,43 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     @Test
+    @DisplayName("init-attachment-key checks both folders as the settings write them: a step back over a link, or a key folder "
+            + "inside the attachment folder that a link leads to, makes no key")
+    void initAttachmentKeyChecksTheFoldersAsWritten() throws IOException {
+        Path attachments = Files.createDirectory(temp.resolve("attachments"));
+        Path keys = Files.createDirectory(settings.resolve("attachment-keys"));
+        Path keysInside = Files.createDirectory(attachments.resolve("keys"));
+        Path elsewhere = Files.createDirectories(temp.resolve("elsewhere").resolve("deep"));
+        Path link = temp.resolve("link");
+        createDirectoryLink(link, elsewhere);
+        Path linkedAttachments = temp.resolve("linked-attachments");
+        createDirectoryLink(linkedAttachments, attachments);
+
+        record Refused(String directory, String keyDirectory, String reason) {
+        }
+        String backOverLink = "steps back over a link";
+        for (Refused refused : List.of(
+                new Refused(link + "/../attachments", keys.toString(), backOverLink),
+                new Refused(linkedAttachments.toString(), keysInside.toString(),
+                        "must not be inside the attachment directory"),
+                new Refused(attachments.toString(), link + "/../settings/attachment-keys", backOverLink))) {
+            Files.writeString(settings.resolve("application.yaml"), """
+                    ledger:
+                      attachments:
+                        directory: '%s'
+                        key-directory: '%s'
+                    """.formatted(refused.directory().replace('\\', '/'), refused.keyDirectory().replace('\\', '/')));
+            assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(
+                    settings, SERVICE_ACCOUNT, false, null, null, () -> "key-fixed")).as("%s", refused)
+                    .isInstanceOf(IOException.class).hasMessageContaining(refused.reason());
+            assertThat(keys).isEmptyDirectory();
+            assertThat(keysInside).isEmptyDirectory();
+            assertThat(settings.resolve("local.yaml")).doesNotExist();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9144")
+    @Test
     @DisplayName("init-attachment-key refuses a symbolic link or NTFS junction at the settings or attachment key directory")
     void initAttachmentKeyRefusesJunctionOrSymlinkAtSettingsOrKeyDirectory(CapturedOutput output) throws IOException {
         Path attDir = Files.createDirectory(temp.resolve("att-junction-data"));
@@ -414,7 +469,7 @@ class HostDatabaseUpdateBoundaryTest {
         createDirectoryLink(linkedParent, realParent);
         try {
             assertThat(initKey(linkedParent.resolve("etc"))).isOne();
-            assertThat(output.getErr()).contains("symbolic link ancestor");
+            assertThat(output.getErr()).contains("Refused settings path: symbolic link or reparse point");
             assertThat(childKeys).isEmptyDirectory();
             assertThat(childEtc.resolve("local.yaml")).doesNotExist();
         } finally {
@@ -445,6 +500,7 @@ class HostDatabaseUpdateBoundaryTest {
         assertThat(localLinkKeys).isEmptyDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9145")
     @Test
     @DisplayName("WindowsAccess.requireTrustedOwner refuses links, junctions, and untrusted owners")
     void windowsAccessRequireTrustedOwnerRefusesLinksAndUntrustedOwners() throws IOException {
@@ -462,12 +518,13 @@ class HostDatabaseUpdateBoundaryTest {
         try {
             assertThatThrownBy(() -> access.requireTrustedOwner(link, Set.of(owner)))
                     .isInstanceOf(FileSystemException.class)
-                    .hasMessageContaining("symbolic link or junction");
+                    .hasMessageContaining("symbolic link or reparse point");
         } finally {
             Files.deleteIfExists(link);
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9146")
     @Test
     @DisplayName("provision refuses passwords with carriage returns and a regular file at schema-update, and load refuses unsafe markers, settings, and secrets")
     void provisionAndLoadRefuseMalformedPasswordsRegularFilePrivateDirAndIncompleteArtifacts(CapturedOutput output)
@@ -540,6 +597,7 @@ class HostDatabaseUpdateBoundaryTest {
         Files.write(secretFile, savedSecret);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9147")
     @Test
     @DisplayName("initAttachmentKey validates a blank account, partial attachment settings, blank active key, existing key targets, and local.yaml variants")
     void initAttachmentKeyBoundaryCases() throws IOException {
@@ -631,6 +689,7 @@ class HostDatabaseUpdateBoundaryTest {
                 .contains("ledger.attachments.active-key-id: 'key-fixed0000000004'\n");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9148")
     @Test
     @DisplayName("plan accepts unconditional multi-document local.yaml and refuses conditional activation or duplicate target keys")
     void planHandlesMultiDocumentYamlBoundaries(CapturedOutput output) throws IOException {
@@ -703,12 +762,12 @@ class HostDatabaseUpdateBoundaryTest {
                 spring.profiles.active: prod
                 ledger.jdbc.url: '%s'
                 ledger.jdbc.username: '%s'
-                ledger.schema.name: ''
                 """.formatted(URL, APP));
         assertThat(plan(installed, candidate, settings)).isZero();
     }
 
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9149")
     @Test
     @DisplayName("plan refuses single-document spring.config.activate and redacts raw lines on malformed YAML")
     void planRefusesSingleDocActivateAndRedactsMalformedYaml(CapturedOutput output) throws IOException {
@@ -730,6 +789,7 @@ class HostDatabaseUpdateBoundaryTest {
                 .doesNotContain(secretSentinel);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9150")
     @Test
     @DisplayName("initAttachmentKey appends a valid YAML document after document-end marker or multi-doc local.yaml and refuses blank existing key")
     void initAttachmentKeyHandlesDocumentEndMarkerAndBlankKey() throws IOException {
@@ -763,6 +823,7 @@ class HostDatabaseUpdateBoundaryTest {
         assertThat(multiDocReread).isEqualTo("key-docend00000003");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9151")
     @Test
     @DisplayName("initAttachmentKey starts a new YAML document after a document marker that carries a comment")
     void initAttachmentKeyStartsANewDocumentAfterCommentedMarkers() throws IOException {
@@ -789,6 +850,7 @@ class HostDatabaseUpdateBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9152")
     @Test
     @DisplayName("initAttachmentKey preserves YAMLException cause when local.yaml contains invalid YAML syntax")
     void initAttachmentKeyPreservesYamlExceptionCause() throws IOException {
@@ -878,7 +940,6 @@ class HostDatabaseUpdateBoundaryTest {
         Files.writeString(path, """
                 ledger.jdbc.url: '%s'
                 ledger.jdbc.username: '%s'
-                ledger.schema.name: ''
                 """.formatted(URL, APP));
     }
 }

@@ -4,10 +4,11 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.admin.web.FormErrors;
 import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
@@ -19,12 +20,12 @@ import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Token;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
@@ -38,7 +39,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @Controller
 public class CodesController {
 
-    private static final Map<String, String> CODE_INPUTS = Map.of("confirm_impact", "confirmImpact");
+    private static final Map<String, String> CODE_INPUTS = Map.of("confirm_impact", "confirmImpact", "code", "code",
+            "name_ko", "nameKo", "sort_order", "sortOrder", AdminHttpExceptionAdvice.TAKEN_VALUE, "code");
 
     /**
      * The form; {@code confirmReactivation} is the checkbox that confirms making a retired code active again, and
@@ -46,12 +48,13 @@ public class CodesController {
      * is left empty is ACTIVE. The direction is for a code of the group RELATION_KIND; left empty, a new code is CANONICAL and
      * an existing code keeps the direction it has.
      */
-    public record CodeForm(@Nullable CodeGroup group, @Nullable String code, @Nullable String nameKo,
+    public record CodeForm(@Nullable CodeGroup group, @Nullable String code,
+            @NotBlank(message = "{reason.REQUIRED}") @Nullable String nameKo,
             @Nullable String nameEn, @Nullable String descriptionKo, @Nullable String descriptionEn,
             @Nullable Integer sortOrder, @Nullable CodeState state, @Nullable CodeDirection direction,
             @Nullable String confirmReactivation, @Nullable List<String> atrb, @Nullable String confirmImpact) {
 
-        /** The value typed for one attribute column (1 .. 10), or null when the form sent none. */
+        /** The value typed for one attribute column (1 to 10), or null when the form sent none. */
         public @Nullable String attribute(int slot) {
             return atrb == null || slot > atrb.size() ? null : atrb.get(slot - 1);
         }
@@ -82,15 +85,14 @@ public class CodesController {
     private final FormErrors forms;
 
     public CodesController(CodeScreens screens, Pages pages, FormErrors forms) {
-        this.screens = Objects.requireNonNull(screens, "screens");
-        this.pages = Objects.requireNonNull(pages, "pages");
-        this.forms = Objects.requireNonNull(forms, "forms");
+        this.screens = screens;
+        this.pages = pages;
+        this.forms = forms;
     }
 
     @GetMapping("/codes")
-    String page(Model model) {
-        pages.fill(model, screens.page());
-        return "codes";
+    ModelAndView page() {
+        return pages.page("codes", screens.page());
     }
 
     @PostMapping("/codes")
@@ -98,8 +100,7 @@ public class CodesController {
             HttpServletRequest request, RedirectAttributes flash) {
         screens.set(form.command(), form.confirmsReactivation(), form.confirmsImpact(), actor, form,
                 pages.failureAfter(request, "codes", CODE_INPUTS, forms.pending(errors)));
-        flash.addFlashAttribute("flashKey", "flash.codeSaved");
-        return "redirect:/codes";
+        return FlashKeys.redirect(flash, "flash.codeSaved", "/codes");
     }
 
     /** Common codes are never deleted: a retired code stays and is set to INACTIVE instead. */

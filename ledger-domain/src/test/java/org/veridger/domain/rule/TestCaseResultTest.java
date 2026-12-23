@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.domain.rule;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerKind;
+
+/** The result of a test case in one run, and how the files of the run that hold the same case are merged. */
+@VeridgerKind("UNIT")
+class TestCaseResultTest {
+
+    private static TestResultPart part(@Nullable String variant, @Nullable String name, TestOutcome outcome) {
+        return new TestResultPart(variant, name, outcome, false, 10L, outcome == TestOutcome.PASS ? null : name + " " + outcome);
+    }
+
+    /** A result of {@code count} parts named {@code prefix0}, {@code prefix1} and so on, all of one outcome. */
+    private static TestCaseResult many(@Nullable String variant, String prefix, int count, TestOutcome outcome) {
+        List<TestResultPart> parts = IntStream.range(0, count).mapToObj(n -> part(variant, prefix + n, outcome)).toList();
+        return new TestCaseResult(outcome, false, 1, 10L, null, count, parts);
+    }
+
+    @ParameterizedTest(name = "{0}/{1} and {2}/{3} give {4}/{5}")
+    @CsvSource({
+            "ERROR,false, FAIL,false,  ERROR,false",
+            "ERROR,false, PASS,true,   ERROR,false",
+            "ERROR,false, SKIP,false,  ERROR,false",
+            "FAIL,false,  PASS,false,  FAIL,false",
+            "FAIL,false,  PASS,true,   FAIL,false",
+            "FAIL,false,  SKIP,false,  FAIL,false",
+            "PASS,true,   PASS,false,  PASS,true",
+            "PASS,true,   SKIP,false,  PASS,true",
+            "PASS,false,  SKIP,false,  PASS,false",
+            "SKIP,false,  SKIP,false,  SKIP,false",
+            "PASS,false,  PASS,false,  PASS,false"})
+    @DisplayName("the graver result decides, in either order, for the case and for a part that both files name")
+    void theGraverResultDecides(TestOutcome first, boolean firstFlaky, TestOutcome second, boolean secondFlaky,
+            TestOutcome merged, boolean mergedFlaky) {
+        TestCaseResult a = TestCaseResult.single(null, first, firstFlaky, 1, 30L, "a");
+        TestCaseResult b = TestCaseResult.single(null, second, secondFlaky, 2, 12L, "b");
+
+        TestCaseResult result = a.mergedWith(b);
+
+        assertThat(result).isEqualTo(b.mergedWith(a));
+        assertThat(result.outcome()).isEqualTo(merged);
+        assertThat(result.flaky()).isEqualTo(mergedFlaky);
+        assertThat(result.attempts()).isEqualTo(3);
+        assertThat(result.durationMs()).isEqualTo(42L);
+        assertThat(result.message()).as("the message of the graver result, or the one that sorts first").isEqualTo("a");
+        assertThat(result.partCount()).as("the same part counts once").isEqualTo(1);
+        assertThat(result.parts()).containsExactly(new TestResultPart(null, null, merged, mergedFlaky, 30L, "a"));
+    }
+
+    @Test
+    @DisplayName("the pass of one part does not hide the failure of another, and the failure does not become flaky")
+    void aPassHidesNoFailure() {
+        TestCaseResult linux = new TestCaseResult(TestOutcome.PASS, false, 1, 10L, null, 2,
+                List.of(part("linux", "[1]", TestOutcome.PASS), part("linux", "[2]", TestOutcome.PASS)));
+        TestCaseResult windows = new TestCaseResult(TestOutcome.FAIL, false, 1, null, "[2] FAIL", 2,
+                List.of(part("windows", "[1]", TestOutcome.PASS), part("windows", "[2]", TestOutcome.FAIL)));
+
+        TestCaseResult merged = linux.mergedWith(windows);
+
+        assertThat(merged.outcome()).isEqualTo(TestOutcome.FAIL);
+        assertThat(merged.flaky()).isFalse();
+        assertThat(merged.message()).isEqualTo("[2] FAIL");
+        assertThat(merged.durationMs()).as("the time that is told").isEqualTo(10L);
+        assertThat(merged.partCount()).isEqualTo(4);
+        assertThat(merged.parts()).extracting(TestResultPart::variant).as("the gravest first, then by variant and name")
+                .containsExactly("windows", "linux", "linux", "windows");
+    }
+
+    @Test
+    @DisplayName("three files give the same result in every order, parts that several of them name included")
+    void theOrderOfTheFilesDoesNotMatter() {
+        TestCaseResult a = new TestCaseResult(TestOutcome.FAIL, false, 60, 5L, "x", 2,
+                List.of(part(null, "[1]", TestOutcome.FAIL), part(null, "[2]", TestOutcome.PASS)));
+        TestCaseResult b = new TestCaseResult(TestOutcome.ERROR, false, 60, Long.MAX_VALUE, null, 2,
+                List.of(part(null, "[1]", TestOutcome.ERROR), part("linux", "[2]", TestOutcome.SKIP)));
+        TestCaseResult c = new TestCaseResult(TestOutcome.ERROR, false, 1, 7L, "y", 1,
+                List.of(part(null, "[2]", TestOutcome.ERROR)));
+
+        TestCaseResult expected = a.mergedWith(b).mergedWith(c);
+
+        assertThat(expected.partCount()).isEqualTo(3);
+        assertThat(expected.attempts()).as("counted to the limit").isEqualTo(TestCaseResult.MAX_ATTEMPTS);
+        assertThat(expected.durationMs()).as("summed to the limit").isEqualTo(Long.MAX_VALUE);
+        assertThat(expected.message()).isEqualTo("y");
+        assertThat(List.of(a.mergedWith(c).mergedWith(b), b.mergedWith(a).mergedWith(c), b.mergedWith(c).mergedWith(a),
+                c.mergedWith(a).mergedWith(b), c.mergedWith(b).mergedWith(a), a.mergedWith(b.mergedWith(c))))
+                .containsOnly(expected);
+    }
+
+    @Test
+    @DisplayName("at most 200 parts are kept, the failures before the passes, and the count is that of all parts")
+    void theGravestPartsAreKept() {
+        TestCaseResult passes = many("linux", "[a", 250, TestOutcome.PASS);
+        TestCaseResult failures = many("windows", "[b", 150, TestOutcome.FAIL);
+
+        TestCaseResult merged = passes.mergedWith(failures);
+
+        assertThat(passes.parts()).hasSize(TestCaseResult.MAX_PARTS);
+        assertThat(passes.partCount()).isEqualTo(250);
+        assertThat(merged).isEqualTo(failures.mergedWith(passes));
+        assertThat(merged.partCount()).isEqualTo(400);
+        assertThat(merged.parts()).hasSize(TestCaseResult.MAX_PARTS);
+        assertThat(merged.parts().subList(0, 150)).allMatch(part -> part.outcome() == TestOutcome.FAIL);
+        assertThat(merged.parts().subList(150, 200)).allMatch(part -> part.outcome() == TestOutcome.PASS);
+    }
+
+    @Test
+    @DisplayName("a part in both files that is not kept counts twice, so the count of a cut result is the most there can be")
+    void aPartThatIsNotKeptCountsTwice() {
+        TestCaseResult cut = many(null, "[a", 250, TestOutcome.PASS);
+
+        assertThat(cut.mergedWith(cut).partCount()).as("200 are known to be the same, 50 are not").isEqualTo(300);
+    }
+
+    @Test
+    @DisplayName("the key of a part tells its variant from its name, and a missing one from an empty one")
+    void theKeyOfAPart() {
+        List<TestResultPart> parts = new ArrayList<>();
+        parts.add(part(null, null, TestOutcome.PASS));
+        parts.add(part("", null, TestOutcome.PASS));
+        parts.add(part(null, "", TestOutcome.PASS));
+        parts.add(part("ab", "c", TestOutcome.PASS));
+        parts.add(part("a", "bc", TestOutcome.PASS));
+        parts.add(part("a;1:b", "c", TestOutcome.PASS));
+        parts.add(part("a", "1:b;c", TestOutcome.PASS));
+
+        assertThat(parts).extracting(TestResultPart::key).doesNotHaveDuplicates().allMatch(key -> key.matches("[0-9a-f]{64}"));
+        assertThat(part("a", "b", TestOutcome.PASS).key()).as("the outcome is no part of the key")
+                .isEqualTo(part("a", "b", TestOutcome.FAIL).key());
+    }
+
+    @Test
+    @DisplayName("a result that contradicts itself is refused")
+    void aContradictionIsRefused() {
+        List<TestResultPart> failed = List.of(part(null, "[1]", TestOutcome.FAIL));
+        List<TestResultPart> passed = List.of(part(null, "[1]", TestOutcome.PASS));
+
+        assertThatIllegalArgumentException().as("a flaky failure of a case")
+                .isThrownBy(() -> new TestCaseResult(TestOutcome.FAIL, true, 2, null, null, 1, failed));
+        assertThatIllegalArgumentException().as("a flaky failure of a part")
+                .isThrownBy(() -> new TestResultPart(null, "[1]", TestOutcome.FAIL, true, null, null));
+        assertThatIllegalArgumentException().as("no attempt")
+                .isThrownBy(() -> new TestCaseResult(TestOutcome.PASS, false, 0, null, null, 1, passed));
+        assertThatIllegalArgumentException().as("too many attempts")
+                .isThrownBy(() -> new TestCaseResult(TestOutcome.PASS, false, 101, null, null, 1, passed));
+        assertThatIllegalArgumentException().as("no part")
+                .isThrownBy(() -> new TestCaseResult(TestOutcome.PASS, false, 1, null, null, 1, List.of()));
+        assertThatIllegalArgumentException().as("fewer parts counted than given")
+                .isThrownBy(() -> new TestCaseResult(TestOutcome.PASS, false, 1, null, null, 0, passed));
+        assertThatIllegalArgumentException().as("one part twice").isThrownBy(() -> new TestCaseResult(TestOutcome.FAIL, false, 1,
+                null, null, 2, List.of(passed.getFirst(), failed.getFirst())));
+        assertThatIllegalArgumentException().as("a failed part of a passed case")
+                .isThrownBy(() -> new TestCaseResult(TestOutcome.PASS, false, 1, null, null, 1, failed));
+    }
+}

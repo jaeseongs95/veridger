@@ -23,15 +23,15 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | `ledger_record_deliverable` | author | register a deliverable on an `issue`, `spec`, or `task` and optionally report progress with `mark_done`, or amend the check metadata of an existing deliverable |
 | `ledger_record_case` | author | add an observed case under an issue (`MERGED` issues are refused and name their target) |
 | `ledger_record_verification` | author | record how issues, specifications or tasks were checked: method, numbered check items, result, environment and evidence attachments (see [Verification records](#verification-records)) |
-| `ledger_link` | author | link issues, specs, tasks, criteria, and test-case milestones (`issue_task`, `issue_spec`, `spec_task`, `criterion_task`, `criterion_issue`, `criterion_spec`, `test_case_milestone`, `issue_rule`, or issue `RELATION_KIND` codes), or remove a link |
+| `ledger_link` | author | link issues, specs, tasks, criteria, and test cases with their milestones and specifications (`issue_task`, `issue_spec`, `spec_task`, `criterion_task`, `criterion_issue`, `criterion_spec`, `test_case_milestone`, `test_case_spec`, `issue_rule`, or issue `RELATION_KIND` codes), or remove a link |
 | `ledger_correct` | author | mark a history row as wrong; on the `CREATE` row of a verification record it retracts the record |
-| `ledger_batch` | author | up to 200 author operations in one transaction, including milestone changes (`op=milestone`) and, for test cases, creating or editing a case (`op=test_case_save`), the selectors of the test scope of an issue or task (`op=test_scope`) and waivers of a case (`op=test_waiver`, `request` or `withdraw`); one `operationKey` for the batch, with shared `status`, `author`, and `login` hoisted to the top level |
+| `ledger_batch` | author | up to 200 author operations in one transaction, including milestone changes (`op=milestone`) and, for test cases, creating or editing a case (`op=test_case_save`), the selectors of the test scope of an issue or task (`op=test_scope`), waivers of a case (`op=test_waiver`, `request` or `withdraw`) and the tags of the project (`op=test_tag`, `create`, `rename`, `retire` or `restore`); one `operationKey` for the batch, with shared `status`, `author`, and `login` hoisted to the top level |
 | `ledger_review` | reviewer | record a verdict, return reported work for rework, or withdraw a verdict with a finalized `attachment_id`; with the `test_review` grant and no attachment, approve or reject a test case waiver (`test_waiver`), never one that the same session made |
 | `ledger_review_correct` | reviewer | mark a reviewer verification row as wrong |
 | `ledger_adr_save` | author | create or change an architecture decision record (`project_id`, `title`, `context`, `decision`, `alternatives`, `consequences`, `owner_actor_id`, `origin_ref`, `status`, `supersedes`, `superseded_by`, `links`, `id`, `expected_version`, `reason`); see [Architecture decision records](#architecture-decision-records) |
-| `ledger_test_case_save` | author | create or edit one project-owned test case (`project_id`, `kind` from `TEST_CASE_KIND`, `title`, `purpose`, optional `preconditions`, `steps`, `expected_result`, `priority`, `test_ref`, `framework`, `source_path`, `tags`, `state`, `milestone_ids` or `milestones`, `id`, `expected_version`, `reason`) |
-| `ledger_test_sync` | author | upsert project test cases and link them to zero, one, or multiple milestones (`project_id`, optional `milestone_id`, `milestone`, `milestone_ids`, `milestones`, `unlink_missing`, `source_ref`, `reason`) from a v2 manifest given in one of three ways: up to 200 inline `cases` (`kind`, `test_ref`, `title`, `purpose`, optional QA fields and `renames`), `upload` with the `size` and `sha256` of a v2 manifest file that `ledger-cli tests-sync send` then sends, or that file's `ingest_id` (and `renames`) |
-| `ledger_test_results` | author | record one test run against the linked cases of a milestone (`project_id`, `milestone_id` or `milestone`, optional `run_key` and `environment`, `reason`) in one of three ways: up to 200 inline `results` with `case_id` or `test_ref`, `outcome`, `flaky`, `attempts`, `duration_ms`, `message`; `upload` (`size`, `sha256`, `format` of a file that `ledger-cli tests-upload` sends over HTTP; the answer carries its `ingest_id` and a signed `ticket`); or `ingest_id`, which reads that file once it arrived and publishes the run. The same `run_key` with the same results or file answers the run again (`replayed`), with others it is refused (`TEST_RUN_KEY_REUSED`) |
+| `ledger_test_case_save` | author | create or edit one test case of a project (`project_id`, `kind` from `TEST_CASE_KIND`, `title`, `purpose`, optional `preconditions`, `inputs`, `steps`, `expected_result`, `postconditions`, `environment`, `priority` and `tags`, `state` on edit, `milestone_ids` or `milestones` and `spec_ids` on create, `id`, `expected_version`, `reason`). The server gives the number `<PROJECT_CODE>-TC-<KIND>-<NNNN>`, which you write on the test that checks the case; it is also how a result names the case |
+| `ledger_test_sync` | author | tell the server which tests check which cases, one suite at a time (`project_id`, optional `milestone_id`, `milestone`, `milestone_ids`, `milestones`, `source_ref`, `reason`). A sync replaces the tests known for its suite, links them to the cases whose numbers they carry, and never creates, changes or retires a case. The tests come in one of three ways: `suite` with up to 200 inline `tests` (`name`, `case_kind`, `case_ids`, optional `framework`, `path`, `disabled`), `upload` with the `size` and `sha256` of a v3 manifest file that `ledger-cli tests-sync send` then sends, or that file's `ingest_id` |
+| `ledger_test_results` | author | record one test run against the linked cases of a milestone (`project_id`, `milestone_id` or `milestone`, optional `run_key` and `environment`, `reason`) in one of three ways: up to 200 inline `results` with `case_id`, `outcome`, `flaky`, `attempts`, `duration_ms`, `message` and `parts`; `upload` (`size`, `sha256`, `format` of a file that `ledger-cli tests-upload` sends over HTTP; the answer carries its `ingest_id` and a signed `ticket`); or `ingest_id`, which reads that file once it arrived and publishes the run. The same `run_key` with the same results or file answers the run again (`replayed`), with others it is refused (`TEST_RUN_KEY_REUSED`) |
 | `ledger_rule_propose` | author | propose a new work rule, an edit to an existing rule, or a rule retirement on a project (`project_id`, `set_code`, `action` `ADD`/`CHANGE`/`RETIRE`, `target_rule_id`, `title`, `body`, `level`, `phases`, `role`, `kind`, `adr_ref`, `source_quote`, `overrides_rule_id`, `reason`); requires `rule_propose` and never publishes directly |
 | `ledger_rules_ack` | author | record this session's acknowledgement of the project's current published work rules (`project_id`, `rules_rev`, `rules_sha256`); needs any live grant on the project (no separate scope) |
 | `ledger_rule_drafts` | reviewer | signed read of staged drafts, open proposals, a diff preview and the current `draft_rev` of a project's own rule set (`project_id`, no `operationKey`); requires `rule_publish` and marks rule text and proposals with `untrusted_content=true` |
@@ -54,11 +54,11 @@ Read tools (authenticated caller identity via signed `_hostAttestation` or OAuth
 | Tool | What |
 |---|---|
 | `ledger_get` | state and row version for up to 200 IDs. Set `include_details=true` for full details across up to 10 mixed issue, spec, task, criterion or ADR IDs (the details of ADRs are in `adr_details`) |
-| `ledger_issue` | one issue with deliverables, tasks, specs, criteria, cases (including merged issues), relations, `owner_actor_id` and recent history |
+| `ledger_issue` | one issue with deliverables, tasks, specs, criteria, cases (including merged issues), relations, `owner_actor_id` (only the owner that was set) and recent history |
 | `ledger_spec` | one specification with summary, acceptance criteria, parent/child specs, deliverables, tasks, issues, criteria and recent history |
 | `ledger_task` | one task with purpose, success condition, origin, owner, deliverables and related records. Use `ledger_history` for changes. `ledger_issue`, `ledger_spec` and `ledger_task` also carry `verification`: the verification state of the record |
 | `ledger_criterion` | one milestone criterion with milestone, goal label, code, criterion text, state, linked tasks, issues and specs, and the last 5 changes (`recent_changes`); `archived_version_links` lists its 12.x links to other versions that the owner restored into the read-only archive (version name and ID, the milestone, `source`, `restored_at`; left out when there is none) |
-| `ledger_history` | append-only history and receipts by ids, id range, entity, project, milestone (with `project`; it also takes the `test_run`, `test_case` and `test_scope` rows of that milestone), operation, author or time range, oldest first (ascending id); `include_before` adds `before_data`. The rows of deliverables, cases and links have their own `entity_id` keys (a case is `<issue ID>\|<number>`), so find them with `project` or `entity`. Such a row belongs to the project it stores, or else to the project of the record it stores as its owner; a link or deliverable row of a specification, task or release criterion that stores neither (written before the ledger stored them, where no single owner could be found) belongs to no project, so `ledger_history`, which is always limited to readable projects, never lists it |
+| `ledger_history` | append-only history and receipts by ids, id range, entity, project, milestone (with `project`; the milestones a record had when the row was written, and the `test_run`, `test_case` and `test_scope` rows of that milestone), operation, author or time range, oldest first. Without `at_from` it covers the 7 days up to `at_to` (or now), also with an id range, and the answer returns the applied `at_from` and `at_to`; only `ids` and `entity_id` read all of the history. `include_before` adds `before_data`. The rows of deliverables, cases and links have their own `entity_id` keys (a case is `<issue ID>\|<number>`), so find them with `project` or `entity`. A row belongs to the project it stores; a row of an earlier release for which the upgrade could find no certain project belongs to none, so `ledger_history`, which is always limited to readable projects, never lists it. A row always appears in the history of its project, but the ID of a record in a project you may not read (the other end of a link, the issue an issue was merged into) and the ID of a project you may not read appear as `(hidden)`, in `entity_id`, `changes` and `before_data` alike; a text that somebody wrote is never changed. Asking with `entity_id` for a key that holds such an ID returns an empty list, as for a key that does not exist |
 | `ledger_search` | find IDs across record types by keyword or by `project` and `milestone`. Keywords use `ANY` (default) or `ALL` |
 | `ledger_issues` | issues of a project, filtered by status, severity, category, attention kind, owner and `milestone` |
 | `ledger_specs` | specifications by status, parent ID, priority, owner, attention or `milestone` |
@@ -72,7 +72,7 @@ Read tools (authenticated caller identity via signed `_hostAttestation` or OAuth
 | `ledger_adrs` | the architecture decision records of a project, newest number first; `status` is `valid` (default: `PROPOSED` and `ACCEPTED`), `all` or one status, `query` matches the ID or title |
 | `ledger_verifications` | verification records and completions with a waiver reason of one project (or of all), newest first, with the count of each kind; filtered by target, target kind, `show` (`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), actor and recorded time; `latest_only` keeps the latest standing record of each target |
 | `ledger_verification` | one verification record with its targets, numbered check items, evidence and retraction |
-| `ledger_tests` | the test cases of a project (`project`, `view`): `catalog` (project cases with `kind`, `state`, `priority`, `milestone`, and `contains` filters plus optional milestone `tally`), `case` (full QA specification and linked milestones of one case by `id`), `runs`, `run` (the results of one run, `unmet_only`), `gaps` (linked cases of a milestone that are not met, with any waiver), `scope` (the selectors of an issue or task and where each case of its scope stands) and `waivers` (the waivers of the milestone asked for or approved, with the version to decide them) |
+| `ledger_tests` | the test cases of a project (`project`, `view`): `catalog` (project cases with `kind`, `state`, `priority`, `milestone`, `spec_id`, `without_test` and `contains` filters plus optional milestone `tally`), `case` (one case by `id` with all its texts, its milestones and specifications, and the test that checks it), `runs`, `run` (the results of one run, `unmet_only`), `gaps` (linked cases of a milestone that are not met, with any waiver), `scope` (the selectors of an issue or task and where each case of its scope stands), `waivers` (the waivers of the milestone asked for or approved, with the version to decide them) and `tags` (the tags of the project by code, each with its name, its state and the `version` that a change of it sends) |
 | `ledger_rules` | effective published work rules of a project (`project`, `format` `json` or `markdown`, `lang` `ko` or `en`, optional `since_rev`, `phase`, `role`, `include_text`); returns the current `rules_rev`, canonical `rules_sha256`, `rules_enforce` and ordered rules |
 
 The list read tools take `max_rows` (1 to 1000, default 50) and `cursor`; their answers carry `truncated` and `next_cursor`. `ledger_search` applies `created_from` and `created_to` to issues, specs and tasks; a criterion has no creation time, so a search with either bound leaves criteria out (a search for criteria only with a bound returns nothing). The criteria of an archived milestone are left out of `ledger_criteria`, `ledger_search` and the counts of `ledger_stats`; read one by ID with `ledger_criterion` or `ledger_get`.
@@ -120,7 +120,9 @@ in `ledger_history`); the milestones moved aside by a move get none.
 Use `ledger_projects(project=..., include_milestones=true)` to list active milestones in the order of the project, each
 with its `milestone_id`, `sort_order` and open/total item counts
 (`open_issues`, `total_issues`, `open_specs`, `total_specs`, `open_tasks`, `total_tasks`) and criterion readiness summaries
-(add `include_inactive=true` to include `CLOSED` and `ARCHIVED` milestones). Use `ledger_stats` and
+(add `include_inactive=true` to include `CLOSED` and `ARCHIVED` milestones). `closed_without_verification`, which `ledger_stats`
+also gives for one milestone, counts the linked issues that were closed as `NOT_AN_ISSUE` or `MERGED` and the linked specs and
+tasks that were `CANCELLED`: the readiness state takes them as done, though nobody verified them. Use `ledger_stats` and
 `ledger_attention` with `project` and `milestone` to inspect readiness and blockers (`CRITERION_NOT_MET`,
 `CRITERION_COMPLETED_NOT_VERIFIED`), or `ledger_search` with `project` and `milestone` to list all linked record types
 without keywords. Every read that takes `milestone` also takes `milestone_id`; a milestone the project does not have is
@@ -152,7 +154,7 @@ opens one.
 
 ### Tool description versions
 
-The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 17.0.0]`, and the
+The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 18.0.0]`, and the
 server instructions name the same version. A tool description whose version differs from the version in the instructions is a stale
 definition (a client that loaded the tools before the server was updated): connect again or open a new session.
 
@@ -214,27 +216,31 @@ A record is never changed. Check again with a new record. A record written in er
 When a project requires verification records (`verification_required` in `ledger_projects`, on by default), moving an issue
 to `RESOLVED` or a task to `COMPLETED` needs the latest record of that issue or task that is not retracted. That record must
 have passed and be newer than the last rework return by a reviewer. This holds for `ledger_transition`, `ledger_record_deliverable`
-with `mark_done` (its default is `true`), both inside `ledger_batch`, and the owner in the admin web. Otherwise, the
+with `mark_done=true` (its default is `false`), both inside `ledger_batch`, and the owner in the admin web. Otherwise, the
 completion is refused with `VERIFICATION_REQUIRED`. Give `verification_waived_reason` to complete without one: the reason is
 recorded with the completion and listed in `ledger_verifications` (`show=WAIVED`) for the reviewer. A specification is not
 checked. A reviewer's `VERIFIED`, the undoing of a return, and records completed before the rule was on are not affected.
 In `ledger_batch`, an `op=record_verification` before a transition of the same target counts for that completion.
 
 When a project has test cases and its test gate on (`tests_enabled` and `test_gate` in `ledger_projects`), the same
-completions of an issue or task that has a test scope (`op=test_scope`) also need every active enabled case linked to
-the scope's milestone to be met: passed, or waived by a reviewer, by results published after the case's `linked_seq` and
-after the last rework return.
-Otherwise, the completion is refused with `TESTS_INCOMPLETE`. Give `tests_waived_reason` to complete anyway: the reason is
+completions of an issue or task also need a test scope (`op=test_scope`) that holds at least one active enabled case linked to
+the scope's milestone, with every such case met: passed, or waived by a reviewer, by results published after the case's
+`linked_seq` and after the last rework return.
+Otherwise, also when the issue or task has no test scope, the completion is refused with `TESTS_INCOMPLETE`. Give `tests_waived_reason` to complete anyway: the reason is
 kept with the counts it was decided on, and `ledger_attention` lists the issue or task as
 `RESOLVED_TESTS_WAIVED` or `DONE_TESTS_WAIVED` until a reviewer verifies it, or until it moves again. A failure of a case of the scope
 that is published after the completion lists it as `RESOLVED_THEN_FAILED` or
 `DONE_THEN_FAILED` until a later result meets the case or a reviewer waives it. The two gates are separate, so a completion may need both
 reasons. A waiver reason does not meet the cases: a milestone with an active enabled linked case that is neither met nor waived
-by a reviewer stays `BLOCKED` and is not closed. A waiver applies to a specific (milestone, case) link and ends (`EXPIRED`) if the case is retired, disabled, unlinked, or has its `test_ref` changed. On `ledger_test_sync` re-sync, omitting optional fields (`preconditions`, `steps`, `expected_result`, `priority`, `framework`, `path`, `tags`) retains existing stored values; to clear an optional field explicitly, call `ledger_test_case_save` with `""` (or `[]` for `tags`).
+by a reviewer stays `BLOCKED` and is not closed. A waiver applies to a specific (milestone, case) link and ends (`EXPIRED`) if the case is retired, disabled or unlinked. A case that comes back into the count of a milestone (reactivated, enabled again, or linked again) counts only results published after that change: it is not run until a new result arrives. Results and waivers belong to the number of the case, so they stay when the test that carries the number is renamed or moved, or when another test takes the number over. `ledger_test_sync` never changes the texts of a case; `ledger_test_case_save` keeps a field that is left out and clears an optional one with `""` (or `[]` for `tags`).
+
+The tags of test cases belong to the project. `ledger_batch` with `op=test_tag` makes one from a `code` (`^[A-Z][A-Z0-9_]{0,31}$`) and a `name` (at most 200 characters, without a comma), renames it, retires it or brings it back; the last three need the `expected_version` that `ledger_tests(view=tags)` returns. The code never changes, and no other tag of the project has the same name. The `tags` of a case and the `pattern` of a `TAG` selector are codes. A code that the project does not have, or whose tag is retired, is refused with `CODE_INVALID` and the codes that can be used. A retired tag stays on the cases and selectors that already have it.
 
 ## Project permissions
 
 Permissions apply to the current host session and project. Creation and editing each have their own grant. Project settings, milestone closing, archiving and restoration, and session grant administration are owner operations.
+
+The owner grants single permissions, one by one or from a preset. The product offers three presets: **View** (`read`), **Author** (every permission except `verify`, `test_review`, `rule_propose` and `rule_publish`) and **Review** (`read`, `issue_create`, `verification_record`, `verify` and `test_review`). `rule_propose` and `rule_publish` are in no preset.
 
 | Permission | Allowed actions |
 |---|---|
@@ -247,18 +253,18 @@ Permissions apply to the current host session and project. Creation and editing 
 | `task_update` | Edit or move tasks, change author states, withdraw a task completion report as an author, or link tasks to milestones. |
 | `criterion_create` | Register a milestone release criterion with `ledger_criterion_save`. |
 | `criterion_update` | Edit or move criteria, change author states, or manage criterion links to issues, specifications or tasks. |
-| `deliverable_create` | Register a deliverable. On a new entry, `mark_done=true` can also resolve the issue or complete the specification or task. |
+| `deliverable_create` | Register a deliverable. On a new entry, `mark_done=true` also resolves the issue or completes the specification or task; that needs `issue_update`, `spec_update` or `task_update` of the target as well. |
 | `deliverable_update` | Amend check metadata on an existing deliverable or correct its audit history. The target retains its state. |
-| `verification_record` | Record a verification with `ledger_record_verification`, or retract one with `ledger_correct`. The `deliverable` bundle includes it; a session with only `deliverable_create` and `deliverable_update` does not have it. |
+| `verification_record` | Record a verification with `ledger_record_verification`, or retract one with `ledger_correct`. |
 | `milestone_create` | Register a milestone with the batch `milestone` operation. |
 | `milestone_update` | Rename a milestone, change its description, or move it in the order of its project. |
 | `adr_create` | Propose an architecture decision record with `ledger_adr_save`. |
 | `adr_update` | Edit a proposed record, decide it (accept or reject), supersede or deprecate an accepted record, and manage its links. Creating a record that is decided at once, supersedes records or has links needs `adr_update` as well. |
 | `verify` | Record independent verdicts, return reported work for rework, withdraw earlier verdicts, or correct review history. A verification record (`verification_record`) is the checker's record of how the work was checked; it is not a verdict. |
-| `test_sync` | Create or edit test cases (`ledger_test_case_save`, `op=test_case_save`), sync them (`ledger_test_sync`), and link or unlink a case and a milestone (`ledger_link` `test_case_milestone`). Granted only on its own. |
-| `test_upload` | Record and publish a run of test results with `ledger_test_results`. Granted only on its own. |
-| `test_scope` | Set the test scope of an issue or task (`op=test_scope`) and request or withdraw a waiver of a case (`op=test_waiver`). Granted only on its own. |
-| `test_review` | Approve or reject a waiver of a test case with `ledger_review` (`test_waiver`). Granted only on its own, to a reviewer. |
+| `test_sync` | Create or edit test cases (`ledger_test_case_save`, `op=test_case_save`), sync the tests that check them (`ledger_test_sync`), link or unlink a case and a milestone (`ledger_link` `test_case_milestone`) or a case and a specification (`test_case_spec`, which needs `spec_update` as well), and keep the tags of the project (`op=test_tag`). |
+| `test_upload` | Record and publish a run of test results with `ledger_test_results`. |
+| `test_scope` | Set the test scope of an issue or task (`op=test_scope`) and request or withdraw a waiver of a case (`op=test_waiver`). |
+| `test_review` | Approve or reject a waiver of a test case with `ledger_review` (`test_waiver`). Give it to a reviewer session: a session cannot decide a request it made. |
 | `rule_propose` | Propose work-rule additions, updates, or retirements with `ledger_rule_propose`. Proposals are staged for review and never published directly. |
 | `rule_publish` | Inspect drafts (`ledger_rule_drafts`), decide proposals (`ledger_rule_decide`), and publish staged drafts (`ledger_rules_publish`) on the project's own rule set via `ledger_reviewer`. Cannot manage shared or all-project sets; grant standalone to dedicated review sessions. |
 
@@ -271,7 +277,8 @@ For a cross-project relationship, grant the relationship's update permission in 
 | Return a report for rework, `RESOLVED → OPEN` for an issue or `COMPLETED → ACTIVE` for a specification, task, or criterion | `ledger_review` with `verify`, evidence, and an independent session. |
 | Undo your own return while no one but a reviewer has changed the record since: `OPEN → RESOLVED` or `OPEN → VERIFIED` for an issue, `ACTIVE → COMPLETED` or `ACTIVE → VERIFIED` for a specification or task, `ACTIVE → COMPLETED` for a criterion | `ledger_review` with `verify`, evidence, and an independent session, the rules of the return. The history row is a reviewer decision. An edit, transition, correction, deliverable or observation by anyone but a reviewer ends it: the worker reports again, and `OPEN` or `ACTIVE` otherwise never reaches `VERIFIED`. |
 | Withdraw a prior verdict such as `VERIFIED → ACTIVE` on a task | `ledger_review` with `verify` and evidence. |
-| Withdraw a verdict while cancelling work, dismissing or disputing an issue, or merging issues | `ledger_review` with `verify`, the applicable update permission, and evidence. Merging checks both projects. |
+| Withdraw a verdict while cancelling work, or dismissing or disputing an issue | `ledger_review` with `verify`, the applicable update permission, and evidence. |
+| Merge a `VERIFIED` issue into another | Two steps. A reviewer returns it to `OPEN` with `ledger_review`, `verify`, and evidence. Then `ledger_transition` with `to` `MERGED` and `merged_into` merges it, with `issue_update` on both projects. `ledger_review` takes no merge target and cannot merge. |
 | Withdraw an author report without a review decision | `ledger_transition` with the record's update permission. |
 | Correct an erroneous history entry | `ledger_correct` with the record or relationship's update permission, or `ledger_review_correct` with `verify` for review history. Both add history. |
 
@@ -281,6 +288,8 @@ Project permission is checked against the current state, target state, and write
 |---|---|
 | A create-only session edits an existing record, or an edit-only session attempts to create one | `SESSION_NOT_GRANTED` with the required permission |
 | A reviewer with only `verify` assigns an owner or changes an ordinary author state | `SESSION_NOT_GRANTED` with the record's update permission |
+| A write names, by its ID, a record of a project in which the session has no live permission at all | `NOT_FOUND`, exactly as for an ID that does not exist |
+| A write names a project in which the session has no live permission, whether or not the project exists | `SESSION_NOT_GRANTED` |
 | `ledger_transition` receives `VERIFIED`, `MET`, or `NOT_MET` as its target | `VALIDATION_FAILED` |
 | An author operation attempts to leave a verification state | `VERIFY_NEEDS_REVIEWER_LOGIN` |
 | A participant attempts to approve or return their own work | `SAME_SESSION` |
@@ -317,7 +326,7 @@ A project's effective work rules merge its linked global (`all-projects`) sets, 
   - `NONE`: rules are delivered and noticed, with no write block.
   - `ACK`: author writes (other than `ledger_rules_ack`) fail with `RULES_NOT_ACKNOWLEDGED` until the session calls `ledger_rules_ack` with the current `rules_rev` and `rules_sha256` (a stale revision or hash returns `RULES_REV_MISMATCH`).
   - `CHECK`: requires `verification_required` to stay on (`CHECK` cannot be enabled while `verification_required` is off, and `verification_required` cannot be turned off while `CHECK` is active). In addition to `ACK`, resolving an issue or completing a task requires every applicable `MUST` / `BEFORE_COMPLETE` rule at its current version to be checked via `rule_id` and `rule_ver_no` on check items of the standing passing `ledger_record_verification`, or waived with `rules_waived_reason` (otherwise `RULES_UNCHECKED`).
-- **Violation links and client hook version.** Use `ledger_link` with link kind `issue_rule`, `a` the issue and `b` the ID of a rule in effect in the issue's project (otherwise `VALIDATION_FAILED` on `b`), to link an issue to the rule it violates. Work-rule tools, projects using `ACK` or `CHECK`, and project-scoped read tools require client hook `17.0.0` or later (`CLIENT_VERSION_UNSUPPORTED` on older hooks).
+- **Violation links and client hook version.** Use `ledger_link` with link kind `issue_rule`, `a` the issue and `b` the ID of a rule in effect in the issue's project (otherwise `VALIDATION_FAILED` on `b`), to link an issue to the rule it violates. Work-rule tools, projects using `ACK` or `CHECK`, and project-scoped read tools require a client hook of the server's major version, `18.0.0` or later (`CLIENT_VERSION_UNSUPPORTED` on older hooks).
 - **Delegated publishing (`rule_publish`).** A session granted `rule_publish` uses the `ledger_reviewer` channel to inspect drafts (`ledger_rule_drafts`, a signed read with no `operationKey` that marks rule text and proposals with `untrusted_content=true`), decide proposals (`ledger_rule_decide`), and publish staged drafts (`ledger_rules_publish` with optimistic `expected_draft_rev`, refusing unchanged snapshots with `NO_CHANGE` and over-budget snapshots with `RULES_LIMIT`).
   - **Scope and standalone grant.** `rule_publish` applies strictly to the project's own rule set and cannot manage or publish shared sets or all-project sets. Grant `rule_publish` standalone to dedicated review sessions rather than routine author sessions.
   - **Self-approval checks and limits.** Self-approval enforcement (`SAME_SESSION`) is session-level: a session cannot decide its own proposal or publish a batch containing drafts that originated from itself, and a delegated session cannot decide a proposal whose `overrides_rule_id` names a rule of another set (`SESSION_NOT_GRANTED`; only the owner decides it). Two separate sessions operated by the same person are not blocked from approving each other; drafts authored or edited by the owner (which clears prior proposal provenance) can be published by a delegated `rule_publish` session; and revoking `rule_publish` stops future delegated actions while keeping already-published immutable revisions in history.
@@ -340,12 +349,13 @@ A project's effective work rules merge its linked global (`all-projects`) sets, 
 | `ATTESTATION_BINDING_MISMATCH` | The token was signed for another tool, `operationKey` or arguments (`error.details.field` names which). Do not change a call after the hook signed it. |
 | `ATTESTATION_TIME_WINDOW` | The issue time is outside `ledger.attestation.window` from the server time. Check the clock of the client PC. |
 | `SESSION_NOT_GRANTED` | Confirm the session's live scope on the target project. |
+| `NOT_FOUND` | Check the ID. A record of a project in which the session has no live permission gives the same answer, so also check the projects in `ledger_whoami`. |
 | `VERSION_CONFLICT` | Read the latest row version and review the changes before trying again. |
 | `OPERATION_CONFLICT` | Reuse the existing key only with the original request. Use a fresh key for a different write. |
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | Set, withdraw or correct a verification with `ledger_review` or `ledger_review_correct` from a session with a live `verify` grant on the project; `ledger_transition`, `ledger_correct` and `ledger_batch` cannot. |
 | `SAME_SESSION` | Assign a reviewer who meets the independence requirements for the record. |
-| `VERIFICATION_REQUIRED` | The project requires verification records and the issue or task has no latest record that passed. `error.details` names the gap: `NONE` (no record), `LATEST_FAILED` (the latest record failed) or `STALE_AFTER_RETURN` (the latest passing record is older than the last rework return). Check the work and record it with `ledger_record_verification` (`result` `PASS`), then complete again. To complete without a check, give `verification_waived_reason`. To record a deliverable without completing, pass `mark_done=false`. |
-| `TESTS_INCOMPLETE` | The project's test gate is on and the test scope of the issue or task has an active enabled linked case that is not met, or no matching case at all. `error.details` gives `target`, `milestone_id`, `members`, `not_run`, `fail`, `error`, `skip`, and `unstable`. Publish results, have a reviewer waive the case, or give `tests_waived_reason`. |
+| `VERIFICATION_REQUIRED` | The project requires verification records and the issue or task has no latest record that passed. `error.details` names the gap: `NONE` (no record), `LATEST_FAILED` (the latest record failed) or `STALE_AFTER_RETURN` (the latest passing record is older than the last rework return). Check the work and record it with `ledger_record_verification` (`result` `PASS`), then complete again. To complete without a check, give `verification_waived_reason`. To record a deliverable without completing, leave out `mark_done`. |
+| `TESTS_INCOMPLETE` | The project's test gate is on and the issue or task has no test scope, or its scope has an active enabled linked case that is not met, or no matching case at all. `error.details` gives `target`, `milestone_id` (left out without a scope), `members`, `not_run`, `fail`, `error`, `skip`, and `unstable`. Set a test scope, publish results, have a reviewer waive the case, or give `tests_waived_reason`. |
 | `MILESTONE_NOT_ACTIVE` | Target an `ACTIVE` milestone, or ask the owner to restore a `CLOSED` or `ARCHIVED` milestone in the admin web before creating or linking records. |
 | `RULES_NOT_ACKNOWLEDGED` | Read the project's published rules with `ledger_rules` and call `ledger_rules_ack` with the current `rules_rev` and `rules_sha256` before writing. |
 | `RULES_REV_MISMATCH` | A newer work-rule revision was published; fetch the latest revision with `ledger_rules` and acknowledge the new `rules_rev` and `rules_sha256`. |
@@ -449,7 +459,7 @@ The history and detail views retain source references on older records.
   [back up and restore](operations.md#back-up-and-restore). The check moves a quarantined file back
   when its row exists again.
 - **Install.** The installer creates the attachment directory (owned by the service account, closed to every other account), the key
-  directory below the secret directory, and the settings. 1.x evidence stays as the URI and digest it was recorded with: the import
+  directory beside the secret directory (`attachment-keys`, not inside it), and the settings. 1.x evidence stays as the URI and digest it was recorded with: the import
   fetches nothing.
 
 ## Standard MCP OAuth 2.1

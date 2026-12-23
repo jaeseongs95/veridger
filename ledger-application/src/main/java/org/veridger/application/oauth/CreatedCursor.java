@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The cursor of a page of the OAuth console lists as the links carry it: an opaque text that holds the creation time and the
@@ -22,7 +23,7 @@ public final class CreatedCursor {
     }
 
     /** The cursor of the page that follows the row at {@code key}; null when there is no such page. */
-    public static String encode(CreatedPosition key) {
+    public static @Nullable String encode(@Nullable CreatedPosition key) {
         if (key == null) {
             return null;
         }
@@ -31,7 +32,7 @@ public final class CreatedCursor {
     }
 
     /** The place the cursor names; empty for the first page (no cursor, or a text that is not a cursor). */
-    public static Optional<CreatedPosition> decode(String cursor) {
+    public static Optional<CreatedPosition> decode(@Nullable String cursor) {
         if (cursor == null || !cursor.startsWith(PREFIX)) {
             return Optional.empty();
         }

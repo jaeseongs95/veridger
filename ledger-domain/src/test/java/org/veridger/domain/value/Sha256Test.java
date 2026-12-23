@@ -7,13 +7,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** HLP-001: the SHA-256 digest value. */
+@VeridgerKind("UNIT")
 class Sha256Test {
 
     @DisplayName("HLP-001: sha256 has fixed vectors and is the attestation helper")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValuesTest.hlp001_sha256HasFixedVectorsAndIsTheAttestationHelper()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2227")
     void hlp001_sha256HasFixedVectorsAndIsTheAttestationHelper() {
         assertThat(Sha256.ofText("abc").hex()).isEqualTo("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         assertThat(Sha256.ofBytes(new byte[0]).hex())

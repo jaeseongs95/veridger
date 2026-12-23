@@ -4,16 +4,17 @@ package org.veridger.domain.model;
 
 import java.time.Instant;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.AuthorId;
 
 /**
  * Single-use OAuth 2.1 authorization handoff and hashed authorization code row in {@code oauth_auth_code}. Plaintext
  * handoff and authorization codes are never persisted.
  */
-public record OAuthAuthCode(long id, String handoffHash, String codeHash, String clientId, AuthorId authorId,
-        String ownerIdentity, String redirectUri, String clientState, String codeChallenge, String resourceUri,
-        String grantedScopes, Instant issuedAt, Instant handoffExpiresAt, Instant handedOffAt, Instant expiresAt,
-        Instant consumedAt, String familyId) {
+public record OAuthAuthCode(long id, String handoffHash, @Nullable String codeHash, String clientId, AuthorId authorId,
+        String ownerIdentity, String redirectUri, @Nullable String clientState, String codeChallenge,
+        String resourceUri, String grantedScopes, Instant issuedAt, Instant handoffExpiresAt,
+        @Nullable Instant handedOffAt, Instant expiresAt, @Nullable Instant consumedAt, @Nullable String familyId) {
 
     public OAuthAuthCode {
         Objects.requireNonNull(handoffHash, "handoffHash");

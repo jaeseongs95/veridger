@@ -22,11 +22,14 @@ import org.veridger.mcp.support.RawHttp.Reply;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.WriteOutputs.Whoami;
 import org.slf4j.LoggerFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * MCC-PRN-01: the HTTP errors of the server are answered by the one advice, also the failure nobody expected. (The size
  * check through the advice, MCC-PRN-02, is run by the cases of the payload limit.)
  */
+@VeridgerKind("INT")
 @McpServerTest
 class HttpErrorsTest {
 
@@ -34,6 +37,7 @@ class HttpErrorsTest {
     private record Problem(int status, String detail, String code, String traceId) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0607")
     @Test
     @DisplayName("MCC-PRN-01: an unexpected exception inside an HTTP handler is 500 application/problem+json with the code "
             + "INTERNAL_ERROR, a trace id and the plain sentence, never its own text; it is logged at ERROR with the same "
@@ -69,6 +73,7 @@ class HttpErrorsTest {
                 .isEqualTo(Scenario.AUTHOR);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9514")
     @Test
     @DisplayName("MCC-PRN-01: the failing route needs the bearer token like the rest of the server: without it the answer "
             + "is 401, not 500")

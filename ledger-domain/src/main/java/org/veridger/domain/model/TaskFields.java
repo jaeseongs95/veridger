@@ -2,7 +2,6 @@
 
 package org.veridger.domain.model;
 
-import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.ProjectId;
@@ -21,11 +20,6 @@ public record TaskFields(Patch<ProjectId> projectId, Patch<String> title, Patch<
                 successCondition.map(TextRule.SUCCESS_CONDITION::givenOrEmpty),
                 ownerActorId.map(IssueFields::author), originRef.map(TextRule.ORIGIN_REF::optional),
                 originQuote.map(TextRule.ORIGIN_QUOTE::optional));
-    }
-
-    @Override
-    public HistoryEntity entity() {
-        return HistoryEntity.TASK;
     }
 
     @Override

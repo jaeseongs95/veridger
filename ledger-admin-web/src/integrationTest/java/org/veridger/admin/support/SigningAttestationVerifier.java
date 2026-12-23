@@ -50,16 +50,16 @@ public final class SigningAttestationVerifier implements AttestationVerifier {
     }
 
     @Override
-    public Proof prove(@Nullable String presented, ToolCall call, String operationKey) {
+    public Proof prove(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
         return check(presented, call, operationKey, false);
     }
 
     @Override
-    public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, String operationKey) {
+    public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
         return check(presented, call, operationKey, true).requireAuthor();
     }
 
-    private Proof check(@Nullable String presented, ToolCall call, String operationKey, boolean write) {
+    private Proof check(@Nullable String presented, ToolCall call, @Nullable String operationKey, boolean write) {
         if (presented == null || presented.isBlank() || isTokenLike(presented)) {
             return verifyWith(presented, call, operationKey, write);
         }
@@ -70,7 +70,7 @@ public final class SigningAttestationVerifier implements AttestationVerifier {
             case ToolCall.Named named -> new ToolCall.Digested(named.tool(), TestKeyRing.DIRECT_DIGEST);
             case ToolCall.Digested digested -> digested;
         };
-        String token = keys.token(presented, signed.tool(), operationKey,
+        String token = keys.token(presented, signed.tool(), operationKey == null ? "" : operationKey,
                 signed.argumentsDigest(), clock.instant());
         return verifyWith(token, signed, operationKey, write);
     }
@@ -82,7 +82,7 @@ public final class SigningAttestationVerifier implements AttestationVerifier {
         return dot > 0 && (colon < 0 || dot < colon);
     }
 
-    private Proof verifyWith(@Nullable String token, ToolCall call, String operationKey, boolean write) {
+    private Proof verifyWith(@Nullable String token, ToolCall call, @Nullable String operationKey, boolean write) {
         return write ? new Proof.Proven(real.verifyForWrite(token, call, operationKey))
                 : real.prove(token, call, operationKey);
     }

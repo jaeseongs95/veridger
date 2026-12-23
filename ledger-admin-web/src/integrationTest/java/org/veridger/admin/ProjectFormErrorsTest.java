@@ -29,6 +29,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -36,6 +38,7 @@ import tools.jackson.databind.ObjectMapper;
  * a failed project form names the input that is wrong, with a sentence for a person: no internal field name and
  * no pattern on the page, the input marked (aria-invalid, aria-describedby) and the rule shown before anything is typed.
  */
+@VeridgerKind("INT")
 @AdminTest
 class ProjectFormErrorsTest {
 
@@ -66,6 +69,7 @@ class ProjectFormErrorsTest {
                 .andReturn().getResponse().getContentAsString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7839")
     @Test
     @DisplayName("a code that is not in the format is marked on the code input with a sentence of the rule, in English, and the value is kept as typed")
     void codeFormatMarksTheCodeInput() throws Exception {
@@ -82,6 +86,7 @@ class ProjectFormErrorsTest {
         assertThat(html).doesNotContain("id=\"id-error\"").doesNotContain("project_code").doesNotContain("must match");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7840")
     @Test
     @DisplayName("the same failure in Korean names the code input in Korean and shows neither the field name nor the pattern")
     void codeFormatInKorean() throws Exception {
@@ -95,6 +100,7 @@ class ProjectFormErrorsTest {
         assertThat(field(html, "code")).contains("aria-invalid=\"true\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7841")
     @Test
     @DisplayName("a project id that is not in the format is marked on the id input and the code input is left alone")
     void idFormatMarksTheIdInput() throws Exception {
@@ -107,6 +113,7 @@ class ProjectFormErrorsTest {
         assertThat(field(html, "code")).doesNotContain("aria-invalid");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7842")
     @Test
     @DisplayName("a required input that is left empty is marked with the sentence of the reason, not with the name of the field")
     void missingCode() throws Exception {
@@ -116,6 +123,7 @@ class ProjectFormErrorsTest {
         assertThat(html).contains("id=\"code-error\"").contains("Enter a value.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7843")
     @Test
     @DisplayName("a text that is too long is marked on its input with the limit")
     void titleTooLong() throws Exception {
@@ -126,6 +134,7 @@ class ProjectFormErrorsTest {
                 .doesNotContain("project_title");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7844")
     @Test
     @DisplayName("the add form shows the rule of the id and the code before anything is typed, with the same pattern and length as the domain rule, and marks no input")
     void rulesBeforeInput() throws Exception {
@@ -150,6 +159,7 @@ class ProjectFormErrorsTest {
         assertThat(ProjectId.FORMAT.pattern()).isEqualTo("[A-Za-z0-9_-]{1,64}");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7845")
     @Test
     @DisplayName("a valid project is still added, and a code in upper case is kept as it is typed (the form never changes the value)")
     void validProjectIsAdded() throws Exception {
@@ -165,8 +175,10 @@ class ProjectFormErrorsTest {
                 .isEqualTo(code);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7846")
     @Test
-    @DisplayName("the edit form marks a description that is too long on its own textarea and the add form of the same page marks nothing")
+    @DisplayName("the edit form marks a description that is too long on its own textarea, says so once in its own dialog "
+            + "(not again in the alerts of the page), and the add form of the same page marks nothing")
     void editFormMarksItsInput() throws Exception {
         Seeded project = seeds.project();
         Browser browser = Browser.signedIn(mvc);
@@ -183,8 +195,12 @@ class ProjectFormErrorsTest {
         assertThat(html).contains("id=\"edit-project-description-error\"").contains("Use at most 200 characters.")
                 .doesNotContain("id=\"title-error\"").doesNotContain("project_title");
         assertThat(field(html, "edit-project-name")).doesNotContain("aria-invalid");
+        String pageAlerts = html.substring(html.indexOf("class=\"global-alerts\""), html.indexOf("id=\"passkey-status\""));
+        assertThat(pageAlerts).as("the alerts of the page above the dialog").doesNotContain("role=\"alert\"");
+        assertThat(html.split("data-project-edit-error", -1)).as("one alert in the edit dialog").hasSize(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7847")
     @Test
     @DisplayName("a script client that sends the same form still gets the problem detail with the path and the reason, unchanged")
     void scriptClientKeepsTheProblemDetail() throws Exception {
@@ -197,6 +213,7 @@ class ProjectFormErrorsTest {
         assertThat(body).contains("\"code\":\"VALIDATION_FAILED\"").contains("project_code");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7848")
     @Test
     @DisplayName("Projects page renders top active slide toggle and toggles project active state via /projects/active and /projects/edit")
     void projectsPageTogglesActiveStateAndRendersSlideFilter() throws Exception {
@@ -237,6 +254,7 @@ class ProjectFormErrorsTest {
                 .query(Integer.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7849")
     @Test
     @DisplayName("Inactive projects are excluded from console filter, version, and grant-add dropdowns while kept for direct URLs, revocation, and /projects")
     void inactiveProjectsExcludedFromFilterAndGrantAddDropdowns() throws Exception {
@@ -270,7 +288,7 @@ class ProjectFormErrorsTest {
         // Grant a dedicated session ONLY activeSeed so its card's "+ Add project permissions" button offers
         // otherActiveSeed while excluding inactiveSeed.
         String limitedAuthor = "codex:active-filter-" + activeSeed.code().toLowerCase(Locale.ROOT);
-        grants.grant(new GrantCommand(limitedAuthor, activeSeed.project(), List.of("issue"), null, null),
+        grants.grant(new GrantCommand(limitedAuthor, activeSeed.project(), List.of("issue_create"), null, null),
                 TestOwners.OWNER);
 
         // 1. Filter & milestone selectors exclude the inactive project
@@ -367,6 +385,7 @@ class ProjectFormErrorsTest {
         assertThat(projectsHtml).contains(activeName).contains(inactiveName);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7850")
     @Test
     @DisplayName("Console pages show all-inactive guidance instead of no-projects guidance when only inactive projects exist")
     void allInactiveProjectsShowEnableGuidance() throws Exception {

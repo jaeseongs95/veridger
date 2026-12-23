@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,17 +41,21 @@ import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.cli.support.RequiresOwnerOnlyStorage;
 import org.veridger.cli.support.RequiresPosixPermissions;
+import org.veridger.cli.support.SwappedFile;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
+import org.veridger.files.NewFile;
 import org.veridger.files.PosixAccess;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.testing.BroadAccess;
@@ -58,6 +63,7 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 
+@VeridgerKind("INT")
 @ExtendWith(OutputCaptureExtension.class)
 @RequiresOwnerOnlyStorage
 class HostDatabaseUpdateTest {
@@ -65,7 +71,7 @@ class HostDatabaseUpdateTest {
     private static final String APP = "ledger_app";
     private static final String OWNER = "ledger_owner";
     private static final String SERVICE_ACCOUNT = "veridger";
-    private static final int LAST_VERSION_OF_16_1 = 55;
+    private static final int LAST_VERSION_OF_17_0_2 = 56;
     private static final String MARKER = ".schema-updates";
     private static final String SETTINGS = "application.yaml";
     private static final String LOCAL = "local.yaml";
@@ -83,10 +89,11 @@ class HostDatabaseUpdateTest {
         privateDirectory = installed.resolve("schema-update");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9153")
     @Test
     void validatesTheEffectiveSettingsBeforeStoringOwnerCredentials(CapturedOutput output) throws IOException {
         Path dump = dumpProgram("exit 0", "exit /b 0");
-        writeSettings(settings.resolve(SETTINGS), URL, APP, "");
+        writeSettings(settings.resolve(SETTINGS), URL, APP, SchemaProperties.DEFAULT_NAME);
         Files.writeString(settings.resolve(LOCAL), "ledger.jdbc.username: overridden_app\n");
         String secret = UUID.randomUUID().toString();
 
@@ -115,18 +122,20 @@ class HostDatabaseUpdateTest {
         assertThat(output.getAll().contains(secret)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9154")
     @ParameterizedTest
     @ValueSource(strings = {"jdbc:h2:mem:test", "jdbc:postgresql://bad host/db", "jdbc:postgresql:///db",
         "jdbc:postgresql://user@localhost/db", "jdbc:postgresql://a,b/db", "jdbc:postgresql://localhost/db#fragment",
         "jdbc:postgresql://localhost/", "jdbc:postgresql://localhost:0/db", "jdbc:postgresql://localhost:65536/db",
         "jdbc:postgresql://localhost/db?unrecognized=invalid"})
     void refusesEndpointsThatCannotBeBackedUpSafely(String url, CapturedOutput output) throws IOException {
-        writeSettings(settings.resolve(SETTINGS), url, APP, "");
+        writeSettings(settings.resolve(SETTINGS), url, APP, SchemaProperties.DEFAULT_NAME);
         assertThat(provision(temp.resolve("unneeded"), OWNER, url, APP, "")).isOne();
         assertThat(output.getErr()).contains("single-host PostgreSQL JDBC URL");
         assertThat(privateDirectory).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9155")
     @Test
     void refusesUnsafeSettingsFilesAndInvalidDatabaseIdentifiers(CapturedOutput output) throws IOException {
         Path file = settings.resolve(SETTINGS);
@@ -149,7 +158,7 @@ class HostDatabaseUpdateTest {
                 .contains("Refused conflicting duplicate setting 'ledger.jdbc.username' across YAML documents in application.yaml")
                 .contains("one document per YAML settings file");
 
-        writeSettings(file, URL, "not an account", "");
+        writeSettings(file, URL, "not an account", SchemaProperties.DEFAULT_NAME);
         assertThat(provision(dump, OWNER, URL, "not an account", "")).isOne();
         assertThat(output.getErr()).contains("Invalid database application account or schema");
 
@@ -159,10 +168,11 @@ class HostDatabaseUpdateTest {
         assertThat(privateDirectory).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9156")
     @Test
     @RequiresPosixPermissions
     void refusesToStoreSecretsInALinkOrAnAccessibleDirectory(CapturedOutput output) throws IOException {
-        writeSettings(settings.resolve(SETTINGS), URL, APP, "");
+        writeSettings(settings.resolve(SETTINGS), URL, APP, SchemaProperties.DEFAULT_NAME);
         Path dump = dumpProgram("exit 0", "exit /b 0");
         Path other = Files.createDirectory(temp.resolve("other"));
         Files.createSymbolicLink(privateDirectory, other);
@@ -180,10 +190,11 @@ class HostDatabaseUpdateTest {
         assertThat(privateDirectory).isEmptyDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9157")
     @Test
     @DisplayName("the owner password, the settings and the pinned driver are stored where no other account reaches them, and no temporary file of the replacement stays (the permissions are those of ledger-files)")
     void storesTheOwnerPasswordWhereNoOtherAccountReachesIt() throws IOException {
-        writeSettings(settings.resolve(SETTINGS), URL, APP, "");
+        writeSettings(settings.resolve(SETTINGS), URL, APP, SchemaProperties.DEFAULT_NAME);
         Path dump = dumpProgram("exit 0", "exit /b 0");
 
         assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
@@ -220,10 +231,11 @@ class HostDatabaseUpdateTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9158")
     @Test
     void writesTheBackupUsingAnEscapedTemporaryPassfile(CapturedOutput output) throws IOException {
         String url = "jdbc:postgresql://[::1]:5440/ledger?sslmode=require";
-        writeSettings(settings.resolve(SETTINGS), url, APP, "");
+        writeSettings(settings.resolve(SETTINGS), url, APP, SchemaProperties.DEFAULT_NAME);
         Path dump = dumpProgram("""
                 printf '%s\\n' "$*" "$PGSSLMODE" "$PGCONNECT_TIMEOUT"
                 cat "$PGPASSFILE"
@@ -253,9 +265,10 @@ class HostDatabaseUpdateTest {
         assertNoTemporaryPassfiles();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9159")
     @Test
     void removesThePassfileWhenBackupFailsOrProducesAnEmptyArchive(CapturedOutput output) throws IOException {
-        writeSettings(settings.resolve(SETTINGS), URL, APP, "");
+        writeSettings(settings.resolve(SETTINGS), URL, APP, SchemaProperties.DEFAULT_NAME);
         Path dump = dumpProgram("exit 4", "exit /b 4");
         String secret = UUID.randomUUID().toString();
         assertThat(provision(dump, OWNER, URL, APP, secret)).isZero();
@@ -279,7 +292,7 @@ class HostDatabaseUpdateTest {
     }
 
     @Test
-    void startsTheCandidateToMigrateExistingVersionLinksAndPropagatesChildFailure(CapturedOutput output)
+    void startsTheCandidateToMigrateFrom1702ToLatestAndPropagatesChildFailure(CapturedOutput output)
             throws IOException {
         var database = TestDatabase.shared();
         var db = database.settings();
@@ -292,7 +305,7 @@ class HostDatabaseUpdateTest {
         try (var schema = database.newSchema()) {
             var jdbc = JdbcClient.create(schema.dataSource());
             schema.allowUsage(db.appUser());
-            installLegacySchema(schema, jdbc);
+            installBaselineSchema(schema, jdbc);
             writeSettings(settings.resolve(SETTINGS), db.url(), db.appUser(), schema.name());
             Path dump = dumpProgram("exit 0", "exit /b 0");
             assertThat(provision(dump, db.user(), db.url(), db.appUser(), secret)).isZero();
@@ -307,75 +320,76 @@ class HostDatabaseUpdateTest {
             Path jar = Path.of(Objects.requireNonNull(System.getProperty("ledger.test.cli-jar")));
             Files.copy(jar, candidate.resolve(DeployLayout.CLI_JAR));
             // CMP-17: the candidate refuses a database that skipped the last release of the previous major version (here
-            // the one at V15) before it changes anything, and the updater reports the failure of the child
-            List<String> historyBefore = jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
+            // the one at V55) before it changes anything, and the updater reports the failure of the child
+            List<@Nullable String> historyBefore = jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
                     .query(String.class).list();
             assertThat(migrate(candidate, backup)).isOne();
-            assertThat(backup.resolve("migration.log")).content().contains("V15").contains("16.1.0");
+            assertThat(backup.resolve("migration.log")).content().contains("V55").contains("17.0.2");
             assertThat(jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
                     .query(String.class).list()).isEqualTo(historyBefore);
 
-            // the step through 16.1.0 (its files up to V55), then the candidate of this major version
-            stepThroughRelease161(schema);
+            // the step through 17.0.2 (its files up to V56), then the candidate of this major version
+            stepThroughRelease1702(schema);
             int result = migrate(candidate, backup);
             assertThat(result).as("candidate migration exit code (see the migration log)").isZero();
             assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
-                    .param("script", "V16__project_version_items.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
-            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
-                    .param("script", "V32__unify_milestones.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
-            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
                     .param("script", "V56__test_case_catalog_v17.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
-            assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema.tables "
-                    + "WHERE table_schema = :schema AND table_name IN ('test_case_seq', 'test_case_milestone')")
+            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
+                    .param("script", "V57__oauth_pending_consent_state.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
+            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
+                    .param("script", "V58__enum_value_lists_from_code.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
+            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
+                    .param("script", "V59__test_case_alias_project_keys.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
+            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
+                    .param("script", "V60__test_run_publish_indexes.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
+            assertThat(jdbc.sql("SELECT character_maximum_length FROM information_schema.columns "
+                    + "WHERE table_schema = :schema AND table_name = 'oauth_pending_consent' AND column_name = 'client_state'")
+                    .param("schema", schema.name()).query(Integer.class).single()).isEqualTo(4096);
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM pg_indexes "
+                    + "WHERE schemaname = :schema AND indexname IN ('ix_trun_proj_ms_pub', 'ix_trun_proj_ms_pub_nonci')")
                     .param("schema", schema.name()).query(Long.class).single()).isEqualTo(2L);
-            assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema.tables "
-                    + "WHERE table_schema = :schema AND table_name IN ('test_plan_rev', 'test_plan_head', 'test_plan_member', 'test_plan_diff', 'test_plan_decision')")
-                    .param("schema", schema.name()).query(Long.class).single()).isZero();
-            assertThat(jdbc.sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'TEST_CASE_KIND'")
-                    .query(Long.class).single()).isEqualTo(8L);
             assertThat(jdbc.sql("SELECT id, project_id, name, status FROM milestone")
                     .query().singleRow()).containsEntry("id", "version-1").containsEntry("project_id", "legacy")
                     .containsEntry("name", "1.0.0").containsEntry("status", "ACTIVE");
             assertThat(jdbc.sql("SELECT project_id, milestone_id, item_kind, item_id FROM milestone_item")
                     .query().singleRow()).containsEntry("project_id", "legacy").containsEntry("milestone_id", "version-1")
                     .containsEntry("item_kind", "issue").containsEntry("item_id", "LEGACY-I-0001");
-            assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema.tables "
-                    + "WHERE table_schema = :schema AND table_name IN ('issue_project_version', 'project_version_item', 'project_version')")
-                    .param("schema", schema.name()).query(Long.class).single()).isZero();
             assertThat(output.getAll().contains(secret)).isFalse();
         }
     }
 
-    /** Migrates the schema with the shipped files up to the last one of release 16.1.0, as that release did. */
-    private void stepThroughRelease161(TestSchema schema) throws IOException {
-        Path migrations = Files.createDirectory(temp.resolve("step-" + LAST_VERSION_OF_16_1));
+    /** Migrates the schema with the shipped files up to the last one of release 17.0.2, as that release did. */
+    private void stepThroughRelease1702(TestSchema schema) throws IOException {
+        Path migrations = Files.createDirectory(temp.resolve("step-" + LAST_VERSION_OF_17_0_2));
         for (var source : MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)) {
-            if (source.version() <= LAST_VERSION_OF_16_1) {
+            if (source.version() <= LAST_VERSION_OF_17_0_2) {
                 Files.writeString(migrations.resolve(source.fileName()), source.text());
             }
         }
-        TestSchemaServices.migrator(schema.dataSource(), new SchemaProperties(migrations.toUri().toString(), true, null),
+        TestSchemaServices.migrator(schema.dataSource(), new SchemaProperties(migrations.toUri().toString(), true, schema.name()),
                 Clock.systemUTC()).migrate();
     }
 
-    private void installLegacySchema(TestSchema schema, JdbcClient jdbc) throws IOException {
+    private void installBaselineSchema(TestSchema schema, JdbcClient jdbc) throws IOException {
         Path migrations = Files.createDirectory(temp.resolve("baseline"));
         var sources = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
         for (var source : sources) {
-            if (source.version() <= 15) {
+            if (source.version() <= LAST_VERSION_OF_17_0_2 - 1) {
                 Files.writeString(migrations.resolve(source.fileName()), source.text());
             }
         }
-        TestSchemaServices.migrator(schema.dataSource(), new SchemaProperties(migrations.toUri().toString(), true, null),
+        TestSchemaServices.migrator(schema.dataSource(), new SchemaProperties(migrations.toUri().toString(), true, schema.name()),
                 Clock.systemUTC()).migrate();
-        jdbc.sql("INSERT INTO project (id, code, title, display_name, next_issue_no, next_spec_no, next_task_no, version, created_by) "
-                + "VALUES ('legacy', 'LEGACY', 'Legacy', 'Legacy', 1, 0, 0, 1, 'user:owner')").update();
-        jdbc.sql("INSERT INTO project_version (project_id, id, name, description) VALUES ('legacy', 'version-1', '1.0.0', NULL)")
+        jdbc.sql("INSERT INTO project (id, code, title, next_issue_no, next_spec_no, next_task_no, version, created_by) "
+                + "VALUES ('legacy', 'LEGACY', 'Legacy', 1, 0, 0, 1, 'user:owner')").update();
+        jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status, sort_order) "
+                + "VALUES ('version-1', 'legacy', '1.0.0', NULL, 'ACTIVE', 1)")
                 .update();
-        jdbc.sql("INSERT INTO issue_project_version (project_id, version_id, issue_id) VALUES "
-                + "('legacy', 'version-1', 'LEGACY-I-0001'), ('legacy', 'version-1', 'LEGACY-I-0001')").update();
+        jdbc.sql("INSERT INTO milestone_item (project_id, milestone_id, item_kind, item_id) "
+                + "VALUES ('legacy', 'version-1', 'issue', 'LEGACY-I-0001')").update();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9160")
     @Test
     void initAttachmentKeyCreatesKeyAndLocalYamlOnceAndPreservesExistingSettings() throws IOException {
         Path attDir = Files.createDirectory(temp.resolve("attachments"));
@@ -464,7 +478,7 @@ class HostDatabaseUpdateTest {
 
         // No attachment settings or blank/partial attachment settings: no-op
         Path noAttEtc = Files.createDirectory(temp.resolve("settings-no-att"));
-        writeSettings(noAttEtc.resolve(SETTINGS), URL, APP, "");
+        writeSettings(noAttEtc.resolve(SETTINGS), URL, APP, SchemaProperties.DEFAULT_NAME);
         assertThat(initKey(noAttEtc, SERVICE_ACCOUNT)).isZero();
         assertThat(noAttEtc.resolve(LOCAL)).doesNotExist();
 
@@ -487,6 +501,7 @@ class HostDatabaseUpdateTest {
         assertThat(blankKeyDirSettingEtc.resolve(LOCAL)).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9161")
     @Test
     @RequiresPosixPermissions
     void initAttachmentKeyRefusesUnknownPosixServiceAccountViaDefaultHostLookup(CapturedOutput output) throws IOException {
@@ -525,6 +540,7 @@ class HostDatabaseUpdateTest {
         assertThat(settings.resolve(LOCAL)).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9162")
     @Test
     void initAttachmentKeyAppliesServiceOnlyModeToKeyAndRootGroupReadModeToLocalYaml() throws IOException {
         Path attDir = Files.createDirectory(temp.resolve("posix-attachments"));
@@ -550,18 +566,36 @@ class HostDatabaseUpdateTest {
                 return svcGroup;
             }
         };
-        record Applied(Path parent, String mode, UserPrincipal owner, GroupPrincipal group) {}
+        record Applied(Path parent, String mode, @Nullable UserPrincipal owner, @Nullable GroupPrincipal group) {}
         List<Applied> calls = new ArrayList<>();
 
         String keyId = HostDatabaseUpdate.initAttachmentKey(settings, "veridger", true, accounts,
-                (path, mode, owner, group) -> calls.add(new Applied(path.getParent(), mode, owner, group)));
+                (folder, name, file, content) -> {
+                    calls.add(new Applied(folder, file.permissions(), file.owner(), file.group()));
+                    HostDatabaseUpdate.writePinned(folder, name, NewFile.ownerOnly(folder), content);
+                });
 
         assertThat(keyId).matches("key-[0-9a-f]{16}");
         assertThat(calls).containsExactly(
                 new Applied(keyDir, "rw-------", svcUser, svcGroup),
                 new Applied(settings, "rw-r-----", null, svcGroup));
+        assertThat(keyDir.resolve(Objects.requireNonNull(keyId))).isRegularFile().hasSize(32);
+        assertThat(settings.resolve(LOCAL)).content().contains("'" + keyId + "'");
     }
 
+    @Test
+    @DisplayName("another file that takes the path of the new local.yaml before it gets the name never becomes the settings")
+    void initAttachmentKeyNeverTakesASwappedLocalYaml() throws IOException {
+        Path attDir = Files.createDirectory(temp.resolve("swapped-attachments"));
+        Path keyDir = Files.createDirectory(settings.resolve("attachment-keys"));
+        writeAttachmentSettings(settings.resolve(SETTINGS), attDir, keyDir);
+
+        SwappedFile.assertNeverInstalled(settings,
+                etc -> HostDatabaseUpdate.initAttachmentKey(etc, "veridger", false, null, null),
+                () -> assertThat(settings.resolve(LOCAL)).content().contains("ledger.attachments.active-key-id: 'key-"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9163")
     @Test
     void initAttachmentKeyRefusesInvalidArgumentsUnsafePathsAndKeyDirInsideAttachments(CapturedOutput output)
             throws IOException {
@@ -609,6 +643,7 @@ class HostDatabaseUpdateTest {
         assertThat(output.getErr()).contains("Refused multi-document YAML with conditional activation in local.yaml");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9164")
     @Test
     void acceptsUnconditionalMultiDocumentLocalYamlWithoutConflictingTargetKeys(CapturedOutput output) throws IOException {
         Path dump = dumpProgram("exit 0", "exit /b 0");
@@ -617,7 +652,7 @@ class HostDatabaseUpdateTest {
         Files.writeString(settings.resolve(SETTINGS), """
                 ledger.jdbc.url: '%s'
                 ledger.jdbc.username: '%s'
-                ledger.schema.name: ''
+                ledger.schema.name: 'ledger'
                 ledger.attachments.directory: '%s'
                 ledger.attachments.key-directory: '%s'
                 """.formatted(URL, APP, attDir.toString().replace('\\', '/'), keyDir.toString().replace('\\', '/')));
@@ -652,6 +687,7 @@ class HostDatabaseUpdateTest {
         assertThat(privateDirectory.resolve("settings.properties")).content().contains("appAccount=overridden_app");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9165")
     @ParameterizedTest
     @ValueSource(strings = {
         "ledger.attachments.active-key-id: '   '\n",
@@ -667,7 +703,7 @@ class HostDatabaseUpdateTest {
         Files.writeString(settings.resolve(SETTINGS), """
                 ledger.jdbc.url: '%s'
                 ledger.jdbc.username: '%s'
-                ledger.schema.name: ''
+                ledger.schema.name: 'ledger'
                 ledger.attachments.directory: '%s'
                 ledger.attachments.key-directory: '%s'
                 """.formatted(URL, APP, attDir.toString().replace('\\', '/'), keyDir.toString().replace('\\', '/')));
@@ -816,7 +852,7 @@ class HostDatabaseUpdateTest {
     }
 
     private static int initKey(HostAccounts accounts, Path etc) {
-        return HostUpdateRun.run(InputStream::nullInputStream, accounts, PosixAccess::give,
+        return HostUpdateRun.run(InputStream::nullInputStream, accounts, HostDatabaseUpdate::writePinned,
                 HostUpdateRun.line("init-attachment-key", "etc", etc, "service-account", SERVICE_ACCOUNT));
     }
 

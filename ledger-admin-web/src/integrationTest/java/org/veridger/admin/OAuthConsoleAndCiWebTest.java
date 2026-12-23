@@ -29,16 +29,20 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.RefusedInput;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.ci.ProjectCiScreens.CreatedCiToken;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
+import org.veridger.application.oauth.OAuthKeyAdminService;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.UpdateSettingCommand;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
@@ -51,6 +55,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * {@code PAUSED}/{@code OFF} runtime gating on {@code /oauth/authorize*}, token step-up re-authentication, signing
  * key retire & rotation request, connection filters & bulk revoke, and {@code /projects/{id}/ci}.
  */
+@VeridgerKind("INT")
 @AdminTest
 @TestPropertySource(properties = {"ledger.admin.oauth.enabled=true", "ledger.mcp.oauth.dcr-enabled=true"})
 class OAuthConsoleAndCiWebTest {
@@ -77,6 +82,7 @@ class OAuthConsoleAndCiWebTest {
     @Autowired
     private Clock clock;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7789")
     @Test
     @DisplayName("All 7 /oauth tabs render in EN and KO without errors")
     void allSevenTabsRenderInEnAndKo() throws Exception {
@@ -94,6 +100,7 @@ class OAuthConsoleAndCiWebTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7790")
     @Test
     @DisplayName("Default /oauth (All) tab displays Step-Up re-authentication panel alongside Step-Up actions and unlocks them after token re-auth")
     void defaultOAuthTabShowsStepUpReauthAndUnlocksStepUpActions() throws Exception {
@@ -147,6 +154,7 @@ class OAuthConsoleAndCiWebTest {
                 .andExpect(status().isForbidden());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7791")
     @Test
     @DisplayName("Consent binding rejects missing/mismatched/replayed consentId with 409 without consuming live consents, and approve button displays target host")
     void consentBindingAndHostOnApproveButton() throws Exception {
@@ -224,6 +232,7 @@ class OAuthConsoleAndCiWebTest {
                 .andExpect(jsonPath("$.code").value("OAUTH_CONSENT_CHANGED"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7792")
     @Test
     @DisplayName("Operational state PAUSED returns 503 and OFF returns 404 on /oauth/authorize and consent")
     void pausedAndOffGateAuthorizeEndpoints() throws Exception {
@@ -268,6 +277,7 @@ class OAuthConsoleAndCiWebTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7793")
     @Test
     @DisplayName("Token step-up re-auth protects DCR settings, pending consent clear, unused DCR prune, and revoke-all; connection filter & revoke-selected work")
     void tokenStepUpAndConnectionsManagement() throws Exception {
@@ -375,6 +385,7 @@ class OAuthConsoleAndCiWebTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7794")
     @Test
     @DisplayName("Signing keys tab previews JWKS, retires VERIFY_ONLY key with exact ID match, and queues rotation with cooldown")
     void signingKeysRetireAndRotationRequest() throws Exception {
@@ -386,8 +397,10 @@ class OAuthConsoleAndCiWebTest {
                 VALUES (:kid, :pub, 'VERIFY_ONLY', :createdAt)
                 """).param("kid", verifyKeyId).param("pub", publicKeyBase64)
                 .param("createdAt", Timestamp.from(clock.instant().minusSeconds(60))).update();
-        // Clean any previous rotation requests so cooldown starts clean for this test
-        jdbc.sql("DELETE FROM oauth_key_request").update();
+        // the requests of other tests that would refuse this one: the open ones and those within the cooldown
+        jdbc.sql("DELETE FROM oauth_key_request WHERE fulfilled_at IS NULL OR requested_at > :cooldownStart")
+                .param("cooldownStart", Timestamp.from(clock.instant().minus(OAuthKeyAdminService.ROTATION_COOLDOWN)))
+                .update();
 
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/oauth");
@@ -427,6 +440,7 @@ class OAuthConsoleAndCiWebTest {
                 .andExpect(status().isConflict());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7795")
     @Test
     @DisplayName("/projects/{id}/ci manages CI tokens (one-time reveal, blocked on admin API) and vendor-neutral OIDC trust policies with step-up, reflected in /oauth?tab=ci and audit tab")
     void projectCiTokensAndOidcTrustLifecycle() throws Exception {
@@ -519,6 +533,34 @@ class OAuthConsoleAndCiWebTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(auditHtml).contains("CI_TOKEN_ISSUE").contains("CI_TOKEN_REVOKE").contains("OIDC_TRUST_SET")
                 .contains("TOKEN");
+    }
+
+    @Test
+    @DisplayName("a refused upload token, trust policy, runtime setting or key retirement comes back with the input to change "
+            + "marked and told what is wrong with it")
+    void refusedFormsMarkTheInputToChange() throws Exception {
+        String ciPage = "/projects/" + seeds.project().project() + "/ci";
+        Browser owner = Browser.signedIn(mvc);
+        String csrf = owner.csrfOf(ciPage);
+
+        assertThat(marked(owner, csrf, ciPage + "/tokens", "label", "Nightly", "ttlDays", "0")).containsExactly("ci-token-ttl");
+        assertThat(marked(owner, csrf, ciPage + "/tokens", "label", " ", "ttlDays", "14")).containsExactly("ci-token-label");
+        reauthenticate(owner, csrf, ciPage);
+        assertThat(marked(owner, csrf, ciPage + "/trust", "label", "Release", "issuer", "https://oidc.ci.example.test",
+                "audience", "veridger:test-server", "subjectPattern", "*")).containsExactly("ci-oidc-subject");
+        reauthenticate(owner, csrf, "/oauth?tab=settings");
+        assertThat(marked(owner, csrf, "/oauth/settings", "opState", "ON", "dcrMaxClients", "0", "returnTo",
+                "/oauth?tab=settings")).containsExactly("oauth-dcr-max");
+        assertThat(marked(owner, csrf, "/oauth/keys/retire", "keyId", "ok_one", "confirmKeyId", "ok_other", "returnTo",
+                "/oauth?tab=keys")).containsExactly("retire-key-confirm");
+    }
+
+    /** The ids of the inputs that the page of the refused form marks; each names the sentence of its error. */
+    private static List<String> marked(Browser owner, String csrf, String uri, String... fields) throws Exception {
+        List<RefusedInput> inputs = RefusedInput.of(owner.perform(owner.form(uri, Form.of(fields), csrf))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString());
+        assertThat(inputs).extracting(RefusedInput::sentence).doesNotContain("");
+        return inputs.stream().map(RefusedInput::id).toList();
     }
 
     /** Re-authenticates {@code owner} with the admin token: one proof for the next step-up action. */

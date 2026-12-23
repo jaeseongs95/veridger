@@ -13,6 +13,7 @@ import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -26,6 +27,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.TextRule;
 
 /** The values a caller gives for the attributes of a project. */
+@VeridgerKind("UNIT")
 class ProjectAttrInputTest {
 
     private static final ActorId AUTHOR = ActorId.ofStored("owner");
@@ -43,7 +45,7 @@ class ProjectAttrInputTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.model.ProjectAttributesDomainBoundaryTest.projectAttrInputValidatesEmptyNonCodeTextLengthAndCodeConstraints()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2219")
     void projectAttrInputValidatesEmptyNonCodeTextLengthAndCodeConstraints() {
         ProjectAttrInput fromNulls = new ProjectAttrInput("note", null, "   ");
         assertThat(fromNulls.values()).isEmpty();
@@ -124,6 +126,23 @@ class ProjectAttrInputTest {
     }
 
     @Test
+    @DisplayName("a value of invisible characters is no value, and one with a control or format character is refused as such on its attribute")
+    void valuesFollowTheVisibleTextPolicy() {
+        String filler = Character.toString(0x3164);
+        ProjectAttrInput input = new ProjectAttrInput("kind", List.of(filler, "\u00A0WEB" + filler), "\u00A0");
+        assertThat(input.values()).containsExactly("WEB");
+        assertThat(input.main()).isNull();
+
+        ValidationIssue value = refusal(() -> ProjectAttrInput.single("memo", "a\u202Eb"));
+        assertThat(value.path()).isEqualTo("attributes.memo");
+        assertThat(value.reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        ValidationIssue main = refusal(() -> new ProjectAttrInput("kind", List.of("WEB"), "WEB\t"));
+        assertThat(main.path()).isEqualTo("attributes.kind.main");
+        assertThat(main.reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5885")
+    @Test
     @DisplayName("codes become one row each in the order given; the main one is the one named, else the first, and only where the "
             + "definition has a main code")
     void codesBecomeRows() {
@@ -143,6 +162,7 @@ class ProjectAttrInputTest {
         assertThat(new ProjectAttrInput("kind", List.of(), null).rows(code("kind", true, true, 2), catalog, List.of())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5886")
     @Test
     @DisplayName("codes are refused when one is listed twice, when there are more than the most the definition allows (exactly the most "
             + "pass), when the main one is not among them, and when a main one is named where there is none")
@@ -170,6 +190,7 @@ class ProjectAttrInputTest {
         assertThat(noMainHere.reasonArgs()).containsExactly("main_use");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5887")
     @Test
     @DisplayName("a retired code may stay where the project holds it already, and is refused where it would be new")
     void aRetiredCodeStaysOnlyWhereItIsHeld() {
@@ -185,6 +206,7 @@ class ProjectAttrInputTest {
                 .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.code()).isEqualTo(ValidationCode.CODE_INVALID));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5888")
     @Test
     @DisplayName("a value of another format is one row of its normalised text; two values are refused; a text longer than an attribute "
             + "text is refused on the field of the attribute")

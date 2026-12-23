@@ -5,7 +5,7 @@ package org.veridger.domain.rule;
 import java.util.Objects;
 
 /**
- * The meaning that a code group gives to one attribute column of its codes ({@code atrb01} .. {@code atrb10}): the slot number
+ * The meaning that a code group gives to one attribute column of its codes ({@code atrb01}–{@code atrb10}): the slot number
  * (1 to 10), the names in Korean and English, the format of the value and whether every code of the group must have one. A slot
  * that the group does not declare takes any text of at most 200 characters and no program reads it.
  */
@@ -26,7 +26,7 @@ public record CodeAttributeSlot(int slot, String nameKo, String nameEn, Attribut
         }
     }
 
-    /** The column (and wire) name of a slot: {@code atrb01} .. {@code atrb10}. */
+    /** The column (and wire) name of a slot: {@code atrb01}–{@code atrb10}. */
     public static String column(int slot) {
         return String.format(java.util.Locale.ROOT, "atrb%02d", slot);
     }

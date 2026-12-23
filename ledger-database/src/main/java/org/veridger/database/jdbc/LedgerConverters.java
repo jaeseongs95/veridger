@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
 import org.jspecify.annotations.NullMarked;
 import org.veridger.database.time.UtcTime;
@@ -48,7 +49,8 @@ final class LedgerConverters {
         pair(converters, CriterionId.class, CriterionId::new, CriterionId::value);
         pair(converters, CodeValue.class, CodeValue::new, CodeValue::value);
         pair(converters, Sha256.class, Sha256::new, Sha256::hex);
-        pair(converters, OperationKey.class, OperationKey::parse, OperationKey::toString);
+        // the constructor, not parse: a stored key may be older than the rule on its characters
+        pair(converters, OperationKey.class, OperationKey::new, OperationKey::toString);
         pair(converters, AuthorId.class, AuthorId::new, AuthorId::value);
         pair(converters, ActorId.class, ActorId::ofStored, ActorId::value);
         pair(converters, JsonDocument.class, JsonDocument::new, JsonDocument::text);
@@ -66,7 +68,7 @@ final class LedgerConverters {
     static final class InstantWriter implements Converter<Instant, LocalDateTime> {
         @Override
         public LocalDateTime convert(Instant source) {
-            return UtcTime.toDb(source);
+            return Objects.requireNonNull(UtcTime.toDb(source));
         }
     }
 
@@ -76,7 +78,7 @@ final class LedgerConverters {
     static final class LocalDateTimeReader implements Converter<LocalDateTime, Instant> {
         @Override
         public Instant convert(LocalDateTime source) {
-            return UtcTime.fromDb(source);
+            return Objects.requireNonNull(UtcTime.fromDb(source));
         }
     }
 
@@ -90,7 +92,7 @@ final class LedgerConverters {
     static final class TimestampReader implements Converter<Timestamp, Instant> {
         @Override
         public Instant convert(Timestamp source) {
-            return UtcTime.fromDb(source.toLocalDateTime());
+            return Objects.requireNonNull(UtcTime.fromDb(source.toLocalDateTime()));
         }
     }
 }
