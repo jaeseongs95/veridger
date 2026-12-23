@@ -1493,13 +1493,15 @@
   /* Facts, Lists, Stepper & Disclosures */
   .facts {
     display: grid;
-    grid-template-columns: minmax(5.5rem, max-content) minmax(0, 1fr);
+    /* a long name wraps: enlarged text on a phone would leave no room for the value */
+    grid-template-columns: fit-content(40%) minmax(0, 1fr);
     gap: var(--space-2) var(--space-4);
     margin: 0;
     font-size: var(--text-md);
   }
 
   .facts dt {
+    min-width: 5.5rem;
     color: var(--text-muted);
     font-weight: var(--weight-medium);
   }

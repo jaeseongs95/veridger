@@ -1995,6 +1995,11 @@ class ResponsiveViewportMatrixScriptTest {
                       problems.push("details-outside-main=" + Math.round(dr.right) + ">" + Math.round(mr.right));
                     }
                   }
+                  for (const value of document.querySelectorAll(".facts > dd")) {
+                    if (value.checkVisibility() && value.clientWidth < parseFloat(getComputedStyle(value).fontSize)) {
+                      problems.push("no room for a value: " + value.previousElementSibling.textContent.trim() + " " + value.clientWidth);
+                    }
+                  }
                   // every fold of the page, one at a time: some open over the page and would cover each other
                   for (const d of document.querySelectorAll("details")) {
                     const wasOpen = d.open;
@@ -2375,6 +2380,22 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(result.path("chipCount").asInt()).as("active filter chips rendered").isGreaterThanOrEqualTo(1);
         assertThat(result.path("chipHeight").asDouble()).as("filter chip height on a touch screen").isGreaterThanOrEqualTo(43.5);
         assertThat(result.path("imePreventedSubmit").asBoolean()).as("IME Enter prevented search submit").isTrue();
+
+        // every label of these pages is wide enough by itself, so the least width shows only on a label of one letter
+        int added = browser.evaluate("""
+                (() => {
+                  const row = document.createElement("div");
+                  const link = Object.assign(document.createElement("a"), { className: "button", href: "#", textContent: "i" });
+                  const details = document.createElement("details");
+                  details.append(Object.assign(document.createElement("summary"), { className: "button", textContent: "i" }));
+                  row.append(Object.assign(document.createElement("button"), { type: "button", textContent: "i" }), link, details);
+                  document.querySelector("main").append(row);
+                  return row.children.length;
+                })()""").asInt();
+        assertThat(added).as("controls with a label of one letter").isEqualTo(3);
+        List<String> small = new ArrayList<>();
+        browser.evaluate(AUDIT_SCRIPT.formatted(true, false, false)).forEach(problem -> small.add(problem.asString()));
+        assertThat(small).as("a control with a label of one letter on a touch screen").noneMatch(problem -> problem.startsWith("target-small"));
     }
 
     private void verify200PercentZoom(DevToolsBrowser browser, String base, SeededData data) {
