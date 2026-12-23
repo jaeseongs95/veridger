@@ -83,28 +83,37 @@ final class TestTimes {
         factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
         factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
         try (InputStream in = Files.newInputStream(file)) {
-            XMLStreamReader reader = factory.createXMLStreamReader(in);
-            try {
-                while (reader.hasNext()) {
-                    if (reader.next() == XMLStreamConstants.START_ELEMENT) {
-                        if (!"testsuite".equals(reader.getLocalName())) {
-                            break;
-                        }
-                        return new ClassRun(module, suite, attribute(reader, "name", file),
-                                Integer.parseInt(attribute(reader, "tests", file)),
-                                Integer.parseInt(attribute(reader, "failures", file)) + Integer.parseInt(attribute(reader, "errors", file)),
-                                Integer.parseInt(attribute(reader, "skipped", file)),
-                                Instant.parse(attribute(reader, "timestamp", file)),
-                                Duration.ofNanos(Math.round(Double.parseDouble(attribute(reader, "time", file)) * 1e9)));
-                    }
-                }
-            } finally {
-                reader.close();
-            }
+            return readClass(module, suite, file, factory.createXMLStreamReader(in));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (XMLStreamException e) {
             throw new IllegalStateException("not a test result file: " + file, e);
+        }
+    }
+
+    /** An {@link XMLStreamReader} has a close method but is no {@link AutoCloseable}. */
+    private interface OpenReader extends AutoCloseable {
+
+        @Override
+        void close() throws XMLStreamException;
+    }
+
+    /** Reads the class and closes the reader; a failure to close it does not hide the failure to read. */
+    static ClassRun readClass(String module, String suite, Path file, XMLStreamReader reader) throws XMLStreamException {
+        try (OpenReader _ = reader::close) {
+            while (reader.hasNext()) {
+                if (reader.next() == XMLStreamConstants.START_ELEMENT) {
+                    if (!"testsuite".equals(reader.getLocalName())) {
+                        break;
+                    }
+                    return new ClassRun(module, suite, attribute(reader, "name", file),
+                            Integer.parseInt(attribute(reader, "tests", file)),
+                            Integer.parseInt(attribute(reader, "failures", file)) + Integer.parseInt(attribute(reader, "errors", file)),
+                            Integer.parseInt(attribute(reader, "skipped", file)),
+                            Instant.parse(attribute(reader, "timestamp", file)),
+                            Duration.ofNanos(Math.round(Double.parseDouble(attribute(reader, "time", file)) * 1e9)));
+                }
+            }
         }
         throw new IllegalStateException("not a test result file (no testsuite element first): " + file);
     }
