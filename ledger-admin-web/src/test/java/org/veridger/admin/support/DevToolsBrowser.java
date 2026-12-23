@@ -96,20 +96,33 @@ public final class DevToolsBrowser implements AutoCloseable {
         return start(work, width, height, "en-US", "en-US,en;q=0.9");
     }
 
+    /** The same for a page in files of the test, whose script is a tree of modules ({@link HeadlessBrowser#dumpDom}). */
+    public static DevToolsBrowser startForFiles(Path work, int width, int height) throws IOException, InterruptedException,
+            ExecutionException, TimeoutException {
+        return start(work, width, height, "en-US", "en-US,en;q=0.9", List.of("--allow-file-access-from-files"));
+    }
+
     /** Starts the browser with an explicit browser locale and {@code Accept-Language} header. */
     public static DevToolsBrowser start(Path work, int width, int height, String locale, String acceptLanguage)
             throws IOException, InterruptedException, ExecutionException, TimeoutException {
+        return start(work, width, height, locale, acceptLanguage, List.of());
+    }
+
+    private static DevToolsBrowser start(Path work, int width, int height, String locale, String acceptLanguage,
+            List<String> switches) throws IOException, InterruptedException, ExecutionException, TimeoutException {
         Path profile = work.resolve("profile");
         Files.createDirectories(profile);
-        List<String> command = List.of(HeadlessBrowser.executable(), "--headless=new", "--disable-gpu",
+        List<String> command = new ArrayList<>(List.of(HeadlessBrowser.executable(), "--headless=new", "--disable-gpu",
                 "--hide-scrollbars", "--force-device-scale-factor=1", "--force-color-profile=srgb",
                 "--lang=" + locale,
                 "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
                 "--window-size=" + width + "," + height, "--remote-debugging-address=127.0.0.1",
-                "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank");
+                "--remote-debugging-port=0", "--user-data-dir=" + profile));
+        command.addAll(switches);
+        command.add("about:blank");
         CompletableFuture<Void> process = CompletableFuture.runAsync(() -> {
             try {
-                HeadlessBrowser.run(command, work.resolve("browser.out"), work.resolve("browser.err"), profile, LIFETIME);
+                HeadlessBrowser.run(List.copyOf(command), work.resolve("browser.out"), work.resolve("browser.err"), profile, LIFETIME);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             } catch (InterruptedException e) {
