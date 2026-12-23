@@ -174,7 +174,7 @@ class DeployScriptsBoundaryTest {
 
     @ParameterizedTest
     @MethodSource("installers")
-    @DisplayName("a folder of JARs behind a link is refused")
+    @DisplayName("a folder of JARs behind a link, or relative to the current directory of a drive, is refused")
     void linkedFolder(Installer installer, Shell shell) throws Exception {
         Path script = sandbox.copy(shell, installer.script);
         Path link = sandbox.root().resolve("link");
@@ -183,6 +183,7 @@ class DeployScriptsBoundaryTest {
         Result result = sandbox.run(shell, script, baseArguments(installer, link));
         assertRefused(result);
         assertThat(result.output()).contains("link");
+        assertRefused(sandbox.run(shell, script, baseArguments(installer, Path.of("C:rel"))));
     }
 
     @ParameterizedTest
@@ -342,7 +343,7 @@ class DeployScriptsBoundaryTest {
         assertThat(result.arguments()).startsWith("host-update", "apply").containsAll(base);
 
         List<String> refused = new ArrayList<>(List.of("--name=X", "--name=x-", "--name=x-admin", "--name=" + "a".repeat(24),
-                "--name=", "--lib=", "--java=", "--unknown=1", "--mcp-port=65536", "--admin-port=65536"));
+                "--name=", "--lib=", "--java=", "--lib=C:rel", "--java=C:rel", "--unknown=1", "--mcp-port=65536", "--admin-port=65536"));
         ReleaseOptionVectors.INVALID_REPOSITORIES.forEach(value -> refused.add("--repo=" + value));
         for (String value : ReleaseOptionVectors.INVALID_HEALTH_CEILINGS) {
             refused.addAll(List.of("--health-ceiling=" + value, "--mcp-port=" + value, "--admin-port=" + value));

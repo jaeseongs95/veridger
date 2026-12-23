@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -17,11 +18,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.application.support.TestRuns;
+import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.application.write.TestIngestFlow;
 import org.veridger.application.write.TestIngestReaper;
 import org.veridger.application.write.TestResultsCommand;
@@ -35,10 +38,13 @@ import org.veridger.database.repository.LinkedTestRepository;
 import org.veridger.database.repository.LinkedTestRepository.LinkedTest;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.TestOwners;
 
 /**
  * A manifest that comes as a file over HTTP: staging it with {@code upload} of {@code ledger_test_sync}, receiving its chunks
@@ -395,6 +401,30 @@ class TestManifestIngestTest {
         assertThat(column(s, "error_text", ingestId)).isEqualTo("WRONG_FORMAT");
         assertThat(s.ctx().jdbc().sql("SELECT state FROM test_run WHERE id = ?")
                 .param(stagedRes.runId()).query(String.class).single()).isEqualTo("FAILED_IMPORT");
+    }
+
+    @Test
+    @DisplayName("a refusal that is not about the file, too many milestones or one that is closed, leaves the manifest staged, and the same file is synced afterwards")
+    void aRefusedArgumentLeavesTheManifestStaged(Scenario s) {
+        enable(s);
+        String author = s.actorWith("test_sync");
+        String ingestId = staged(s, author, manifest(List.of(linked(s, "acme::one"))));
+        MilestoneService milestones = s.bean(MilestoneService.class);
+        String milestoneId = milestones.list(s.projectId(), true).stream()
+                .filter(m -> MILESTONE.equals(m.name())).findFirst().orElseThrow().id();
+
+        List<String> tooMany = Collections.nCopies(TestCaseSaveCommand.MAX_MILESTONES + 1, MILESTONE);
+        Expect.refused(() -> s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(UUID.randomUUID().toString(),
+                s.projectId(), null, null, null, tooMany, null, null, null, ingestId, null, Scenario.REASON)),
+                "milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "0", Integer.toString(TestCaseSaveCommand.MAX_MILESTONES));
+        assertThat(column(s, "state", ingestId)).isEqualTo("STAGED");
+        milestones.changeStatus(s.projectId(), milestoneId, MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        Expect.fails(() -> sync(s, author, ingestId), TransitionCode.MILESTONE_NOT_ACTIVE);
+        assertThat(column(s, "state", ingestId)).isEqualTo("STAGED");
+
+        milestones.changeStatus(s.projectId(), milestoneId, MilestoneStatus.ACTIVE, true, TestOwners.OWNER);
+        assertThat(sync(s, author, ingestId).linkedCases()).isEqualTo(1);
+        assertThat(column(s, "state", ingestId)).isEqualTo("PARSED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7401")

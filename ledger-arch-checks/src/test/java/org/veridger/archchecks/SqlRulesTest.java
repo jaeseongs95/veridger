@@ -293,7 +293,7 @@ class SqlRulesTest {
                 mainDirs.toArray(Path[]::new));
         assertThat(catchProblems).isEmpty();
         List<String> stringProblems = CodingScan.stringProblems(
-                Set.of("PageCursor.java", "SystemServiceControl.java"),
+                Set.of("PageCursor.java"),
                 mainDirs.toArray(Path[]::new));
         assertThat(stringProblems).isEmpty();
     }
