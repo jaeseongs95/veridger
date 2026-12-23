@@ -13,7 +13,6 @@ from unittest.mock import patch
 
 import sonar_badges
 import sonar_quality_criteria as criteria
-from veridger_sdk import veridger_kind
 
 
 SHA = "a" * 40
@@ -51,7 +50,6 @@ def failures(results):
     return [description for passed, description in results if passed is False]
 
 
-@veridger_kind("UNIT")
 class JudgeTest(unittest.TestCase):
     @staticmethod
     def failed(**changes):
@@ -148,7 +146,6 @@ class JudgeTest(unittest.TestCase):
                          failures(self.without("duplicated_lines_density", new_lines="0")))
 
 
-@veridger_kind("UNIT")
 class CheckTest(unittest.TestCase):
     def setUp(self):
         self.sonar = sonar_badges.Sonar(
@@ -418,7 +415,6 @@ class CheckTest(unittest.TestCase):
         self.assertIn(("api/settings/values", None), seen)
 
 
-@veridger_kind("UNIT")
 class CommandTest(unittest.TestCase):
     def setUp(self):
         self.environment = self.enterContext(patch.dict(os.environ, {

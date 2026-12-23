@@ -19,7 +19,6 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import sonar_badges as badges
-from veridger_sdk import veridger_kind
 
 
 VALUES = ("passed", "A", "B", "C", "91.3%", "0%", "38k")
@@ -36,7 +35,6 @@ def svg(name, anchor=None):
     return f'<svg xmlns="http://www.w3.org/2000/svg">{text}{label}</text>{text}{VALUES[index]}</text></svg>'.encode()
 
 
-@veridger_kind("UNIT")
 class PublicationTest(unittest.TestCase):
     def setUp(self):
         temporary = self.enterContext(tempfile.TemporaryDirectory())
@@ -321,7 +319,6 @@ class PublicationTest(unittest.TestCase):
         self.github.publish.assert_called_once()
 
 
-@veridger_kind("UNIT")
 class ValidationTest(unittest.TestCase):
     def test_badge_error_active_content_and_credentials(self):
         good = svg("coverage")
@@ -392,7 +389,6 @@ class FakeResponse(io.BytesIO):
         self.headers["Content-Type"] = content_type
 
 
-@veridger_kind("UNIT")
 class HttpRequestTest(unittest.TestCase):
     BASE = "https://sonar.example.invalid"
 
@@ -444,7 +440,6 @@ class HttpRequestTest(unittest.TestCase):
             refused.exception.close()
 
 
-@veridger_kind("UNIT")
 class CliTest(unittest.TestCase):
     def setUp(self):
         self.env = {
