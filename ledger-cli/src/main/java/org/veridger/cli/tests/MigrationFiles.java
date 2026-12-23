@@ -49,14 +49,14 @@ final class MigrationFiles {
     record Cases(String format, @JsonProperty("format_version") int formatVersion, @JsonProperty("project_id") String projectId,
             List<StoredCase> cases) {
 
-        static final String FORMAT = "veridger-migrate-cases";
+        static final String FILE_FORMAT = "veridger-migrate-cases";
 
         /** @throws IllegalArgumentException when the file holds something else, or one number or one name twice */
         @JsonCreator
         static Cases read(@JsonProperty("format") @Nullable String format, @JsonProperty("format_version") int version,
                 @JsonProperty("project_id") @Nullable String projectId,
                 @JsonProperty("cases") @Nullable List<@Nullable StoredCase> cases) {
-            requireFormat(FORMAT, format, version);
+            requireFormat(FILE_FORMAT, format, version);
             Cases read = of(required(projectId, "project_id"), required(cases, "cases"));
             Set<String> seen = new HashSet<>();
             for (StoredCase stored : read.cases) {
@@ -68,7 +68,7 @@ final class MigrationFiles {
         }
 
         static Cases of(String projectId, List<StoredCase> cases) {
-            return new Cases(FORMAT, VERSION, projectId, cases);
+            return new Cases(FILE_FORMAT, VERSION, projectId, cases);
         }
     }
 
@@ -87,19 +87,19 @@ final class MigrationFiles {
     record Renumber(String format, @JsonProperty("format_version") int formatVersion, @JsonProperty("project_id") String projectId,
             List<NewKind> cases) {
 
-        static final String FORMAT = "veridger-migrate-renumber";
+        static final String FILE_FORMAT = "veridger-migrate-renumber";
 
         /** @throws IllegalArgumentException when the file holds something else */
         @JsonCreator
         static Renumber read(@JsonProperty("format") @Nullable String format, @JsonProperty("format_version") int version,
                 @JsonProperty("project_id") @Nullable String projectId,
                 @JsonProperty("cases") @Nullable List<@Nullable NewKind> cases) {
-            requireFormat(FORMAT, format, version);
+            requireFormat(FILE_FORMAT, format, version);
             return of(required(projectId, "project_id"), required(cases, "cases"));
         }
 
         static Renumber of(String projectId, List<NewKind> cases) {
-            return new Renumber(FORMAT, VERSION, projectId, cases);
+            return new Renumber(FILE_FORMAT, VERSION, projectId, cases);
         }
     }
 
@@ -116,13 +116,13 @@ final class MigrationFiles {
     /** What {@code apply} changes, with the report on which it was decided. */
     record Plan(String format, @JsonProperty("format_version") int formatVersion, Report report, List<FileChange> files) {
 
-        static final String FORMAT = "veridger-migrate-plan";
+        static final String FILE_FORMAT = "veridger-migrate-plan";
 
         /** @throws IllegalArgumentException when the file holds something else */
         @JsonCreator
         static Plan read(@JsonProperty("format") @Nullable String format, @JsonProperty("format_version") int version,
                 @JsonProperty("report") @Nullable Report report, @JsonProperty("files") @Nullable List<@Nullable FileChange> files) {
-            requireFormat(FORMAT, format, version);
+            requireFormat(FILE_FORMAT, format, version);
             if (report == null) {
                 throw new IllegalArgumentException("report is missing");
             }
@@ -131,7 +131,7 @@ final class MigrationFiles {
         }
 
         static Plan of(Report report, List<FileChange> files) {
-            return new Plan(FORMAT, VERSION, report, files);
+            return new Plan(FILE_FORMAT, VERSION, report, files);
         }
     }
 

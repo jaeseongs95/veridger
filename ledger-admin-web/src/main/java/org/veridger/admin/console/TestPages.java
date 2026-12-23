@@ -39,7 +39,7 @@ import org.veridger.domain.rule.TestWaiverState;
 public class TestPages {
 
     private static final String CASES = "/tests";
-    static final String TAGS = "/tests/tags";
+    static final String TAGS_PATH = "/tests/tags";
     private static final String WAIVERS = "/tests/waivers";
     private static final String RUNS = "/tests/runs";
     private static final int PURPOSE_PREVIEW_MAX = 80;
@@ -193,14 +193,14 @@ public class TestPages {
     PageModel tags(TagsFilter filter, ListView<TagView> view) {
         Map<String, @Nullable Object> model = listModel(filter, view);
         model.put("page", view.page());
-        Paging.putLinks(model, TAGS, tagsParameters(view.choice().selected()), filter.limit(), filter.cursor(), filter.back(),
+        Paging.putLinks(model, TAGS_PATH, tagsParameters(view.choice().selected()), filter.limit(), filter.cursor(), filter.back(),
                 view.page().nextCursor());
         return new PageModel(model, view.sessions());
     }
 
     /** The address of a page of the tags. */
     String tagsHref(TagsFilter filter) {
-        return Paging.currentHref(TAGS, tagsParameters(filter.project()), filter.limit(), filter.cursor(), filter.back());
+        return Paging.currentHref(TAGS_PATH, tagsParameters(filter.project()), filter.limit(), filter.cursor(), filter.back());
     }
 
     private static Map<String, @Nullable String> tagsParameters(@Nullable String project) {

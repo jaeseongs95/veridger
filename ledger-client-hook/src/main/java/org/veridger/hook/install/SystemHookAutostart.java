@@ -382,6 +382,7 @@ public final class SystemHookAutostart implements HookAutostart {
                     failure = readError;
                 }
             } catch (InterruptedException impossible) {
+                Thread.currentThread().interrupt();
                 throw new IllegalStateException("nothing interrupts " + reader.getName(), impossible);
             }
         }

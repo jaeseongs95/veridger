@@ -302,11 +302,14 @@ class InstallPlatformAndMetadataTest {
                 .containsExactly("acme");
         assertThat(windowsPlatform(_ -> failed(1060)).queryRunningServices(plan)).isEmpty();
 
-        assertThatThrownBy(() -> windowsPlatform(_ -> failed(5)).queryRunningServices(plan))
+        SystemInstallPlatform refused = windowsPlatform(_ -> failed(5));
+        SystemInstallPlatform slow = windowsPlatform(_ -> new CommandResult(-1, "", "", true));
+        SystemInstallPlatform silent = windowsPlatform(_ -> ok("SERVICE_NAME: acme\r\n"));
+        assertThatThrownBy(() -> refused.queryRunningServices(plan))
                 .isInstanceOf(IOException.class).hasMessage("sc.exe query acme failed (exit 5)");
-        assertThatThrownBy(() -> windowsPlatform(_ -> new CommandResult(-1, "", "", true)).queryRunningServices(plan))
+        assertThatThrownBy(() -> slow.queryRunningServices(plan))
                 .isInstanceOf(IOException.class).hasMessage("sc.exe query acme timed out");
-        assertThatThrownBy(() -> windowsPlatform(_ -> ok("SERVICE_NAME: acme\r\n")).queryRunningServices(plan))
+        assertThatThrownBy(() -> silent.queryRunningServices(plan))
                 .isInstanceOf(IOException.class).hasMessage("sc.exe query acme names no state of the service");
     }
 
@@ -325,11 +328,13 @@ class InstallPlatformAndMetadataTest {
         }).stopServices(plan);
         assertThat(stops).containsExactly(List.of(wrapper.toString(), "stop", "/stopwait"));
 
-        assertThatThrownBy(() -> windowsPlatform(spec -> spec.arguments().contains("query")
-                ? ok("        STATE : 4  RUNNING\r\n") : failed(3)).stopServices(plan))
+        SystemInstallPlatform failing = windowsPlatform(spec -> spec.arguments().contains("query")
+                ? ok("        STATE : 4  RUNNING\r\n") : failed(3));
+        SystemInstallPlatform withoutWrapper = windowsPlatform(spec -> isFor(spec, "acme-admin")
+                ? ok("        STATE : 4  RUNNING\r\n") : failed(1060));
+        assertThatThrownBy(() -> failing.stopServices(plan))
                 .isInstanceOf(IOException.class).hasMessage("acme.exe stop failed (exit 3)");
-        assertThatThrownBy(() -> windowsPlatform(spec -> isFor(spec, "acme-admin")
-                ? ok("        STATE : 4  RUNNING\r\n") : failed(1060)).stopServices(plan))
+        assertThatThrownBy(() -> withoutWrapper.stopServices(plan))
                 .isInstanceOf(IOException.class).hasMessageStartingWith("the service acme-admin runs, but its wrapper is missing: ");
     }
 
@@ -353,7 +358,8 @@ class InstallPlatformAndMetadataTest {
             assertThat(stopped).as(word).containsExactly("stop");
         }
         for (String word : List.of("ABSENT", "BETWEEN", "HALTED", "running")) {
-            assertThatThrownBy(() -> windowsPlatform(_ -> ok("        STATE : 4  " + word + "\r\n")).queryRunningServices(plan))
+            SystemInstallPlatform platform = windowsPlatform(_ -> ok("        STATE : 4  " + word + "\r\n"));
+            assertThatThrownBy(() -> platform.queryRunningServices(plan))
                     .as(word).isInstanceOf(IOException.class).hasMessage("sc.exe query acme names no state of the service");
         }
     }
@@ -369,11 +375,13 @@ class InstallPlatformAndMetadataTest {
         }).stopServices(plan);
         assertThat(stopped).containsExactly("acme", "acme-admin");
 
-        assertThatThrownBy(() -> linuxPlatform(spec -> failed(isFor(spec, "acme") ? 0 : 1)).stopServices(plan))
+        SystemInstallPlatform failing = linuxPlatform(spec -> failed(isFor(spec, "acme") ? 0 : 1));
+        SystemInstallPlatform slow = linuxPlatform(_ -> new CommandResult(-1, "", "", true));
+        assertThatThrownBy(() -> failing.stopServices(plan))
                 .isInstanceOf(IOException.class).hasMessage("systemctl stop acme-admin failed (exit 1)");
-        assertThatThrownBy(() -> linuxPlatform(_ -> new CommandResult(-1, "", "", true)).stopServices(plan))
+        assertThatThrownBy(() -> slow.stopServices(plan))
                 .isInstanceOf(IOException.class).hasMessage("systemctl stop acme timed out");
-        assertThatThrownBy(() -> linuxPlatform(_ -> new CommandResult(-1, "", "", true)).queryRunningServices(plan))
+        assertThatThrownBy(() -> slow.queryRunningServices(plan))
                 .isInstanceOf(IOException.class).hasMessage("systemctl is-active acme timed out");
     }
 

@@ -91,9 +91,12 @@ public class IssueQueryRepository {
     }
 
     public long count(ProjectId project, Filter filter, DateQuery dates, @Nullable String milestoneId) {
-        String sql = COUNT_BASE + conditions(filter, dates, milestoneId);
-        return bindMatching(jdbc.sql(sql), project, filter, dates, milestoneId)
+        return bindMatching(jdbc.sql(countSql(filter, dates, milestoneId)), project, filter, dates, milestoneId)
                 .query(Long.class).single();
+    }
+
+    private static String countSql(Filter filter, DateQuery dates, @Nullable String milestoneId) {
+        return COUNT_BASE + conditions(filter, dates, milestoneId);
     }
 
     /**

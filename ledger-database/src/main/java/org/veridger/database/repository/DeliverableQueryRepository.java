@@ -68,6 +68,7 @@ public class DeliverableQueryRepository {
             + "LEFT JOIN issue i ON d.target_entity = " + StateParameters.of(DeliverableTarget.ISSUE) + " AND i.id = d.target_id "
             + "LEFT JOIN spec s ON d.target_entity = " + StateParameters.of(DeliverableTarget.SPEC) + " AND s.id = d.target_id "
             + "LEFT JOIN task t ON d.target_entity = " + StateParameters.of(DeliverableTarget.TASK) + " AND t.id = d.target_id";
+    private static final String BY_ID = COLUMNS + TARGETS + " WHERE d.id = :id";
 
     /**
      * The columns of a list of one project, with the place of the row: the newest deliverable comes first. In the order of the id
@@ -133,6 +134,10 @@ public class DeliverableQueryRepository {
 
     /** A statement without its order, and its parameters. */
     private record Statement(String sql, Map<String, Object> params) {
+
+        String countSql() {
+            return "SELECT COUNT(*) FROM (" + sql + ") matching";
+        }
     }
 
     private final JdbcClient jdbc;
@@ -159,13 +164,13 @@ public class DeliverableQueryRepository {
         ProjectId project = filter.project();
         Statement matching = project == null ? ofEveryProject("SELECT d.id FROM deliverable d", filter, null)
                 : ofProject("SELECT d.id", filter, project, null);
-        return jdbc.sql("SELECT COUNT(*) FROM (" + matching.sql() + ") matching").params(matching.params())
+        return jdbc.sql(matching.countSql()).params(matching.params())
                 .query(Long.class).single();
     }
 
     /** One deliverable by its id. */
     public Optional<Row> find(long id) {
-        return jdbc.sql(COLUMNS + TARGETS + " WHERE d.id = :id").param("id", id)
+        return jdbc.sql(BY_ID).param("id", id)
                 .query((rs, _) -> row(rs)).optional();
     }
 

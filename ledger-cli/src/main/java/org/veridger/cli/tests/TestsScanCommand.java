@@ -126,7 +126,7 @@ public class TestsScanCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(SourceFiles.ROOT, OUT, SourceFiles.LANG, FRAMEWORK, SourceFiles.EXCLUDE, SUITE, UNNUMBERED, CI, PROJECT,
+        return Set.of(SourceFiles.ROOT_OPTION, OUT, SourceFiles.LANG, FRAMEWORK, SourceFiles.EXCLUDE, SUITE, UNNUMBERED, CI, PROJECT,
                 MILESTONE, MILESTONE_ID, OIDC, OIDC_TOKEN_FILE, URL, OPERATION_KEY);
     }
 

@@ -58,8 +58,7 @@ class SqlRulesTest {
             "\"[^\"]*\"|(?<![\\w.])[A-Za-z_]\\w*+(?!\\s*\\()(?!\\s*=[^=])");
     private static final Pattern CONCATENATION = Pattern.compile("\"\\s*\\+\\s*\"");
     private static final Pattern SQL_TEXT_OR_COMMENT = Pattern.compile("(?s)'[^']*'|/\\*.*?\\*/|--[^\\n]*");
-    private static final Pattern GRANT_ON_TABLES = Pattern.compile(
-            "(?is)^\\s*grant\\s+(.+?)\\s+on\\s+(?:table\\s+)?(?!(?:schema|sequence|database|function|all)\\s)(.+?)\\s+to\\s");
+    private static final Pattern NOT_ON_TABLES = Pattern.compile("^(?:schema|sequence|database|function|all) ");
     private static final Pattern COMMENTS = Pattern.compile("/\\*[\\s\\S]*?\\*/|//[^\\n]*");
     private static final Pattern INCLUDE_CALL = Pattern.compile("\\binclude\\s*\\(([^)]*)\\)");
     private static final Pattern QUOTED_MODULE = Pattern.compile("\"([^\"]+)\"");
@@ -88,14 +87,20 @@ class SqlRulesTest {
         Set<String> granted = new LinkedHashSet<>();
         Set<String> changeable = new LinkedHashSet<>();
         for (String statement : withoutSqlComments(dmlGrantsSql).split(";")) {
-            Matcher grant = GRANT_ON_TABLES.matcher(statement);
-            if (!grant.find()) {
+            String grant = String.join(" ", statement.strip().split("\\s+")).toLowerCase(Locale.ROOT);
+            int on = grant.indexOf(" on ");
+            int to = grant.indexOf(" to ", Math.max(on, 0));
+            if (!grant.startsWith("grant ") || on < 0 || to < 0) {
                 continue;
             }
-            String privileges = grant.group(1).toUpperCase(Locale.ROOT);
+            String tables = grant.substring(on + " on ".length(), to).replaceFirst("^table ", "");
+            if (NOT_ON_TABLES.matcher(tables).find()) {
+                continue;
+            }
+            String privileges = grant.substring("grant ".length(), on).toUpperCase(Locale.ROOT);
             boolean changes = privileges.contains("UPDATE") || privileges.contains("DELETE") || privileges.startsWith("ALL");
-            for (String name : grant.group(2).split(",")) {
-                String table = name.substring(name.lastIndexOf('.') + 1).strip().toLowerCase(Locale.ROOT);
+            for (String name : tables.split(",")) {
+                String table = name.substring(name.lastIndexOf('.') + 1).strip();
                 granted.add(table);
                 if (changes) {
                     changeable.add(table);

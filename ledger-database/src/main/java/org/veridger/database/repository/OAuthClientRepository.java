@@ -241,7 +241,8 @@ public class OAuthClientRepository {
     }
 
     public boolean revoke(String clientId, Instant revokedAt, String revokedBy) {
-        return jdbc.sql("UPDATE oauth_client SET revoked_at = " + EndTime.of("created_at", ":at") + ", revoked_by = :by "
+        // the end is never before the beginning: the clock may have been set back in between
+        return jdbc.sql("UPDATE oauth_client SET revoked_at = CASE WHEN created_at > :at THEN created_at ELSE :at END, revoked_by = :by "
                 + "WHERE client_id = :id AND revoked_at IS NULL")
                 .param("at", UtcTime.toDb(revokedAt))
                 .param("by", revokedBy)

@@ -125,12 +125,14 @@ public class TestRunRepository {
             + "AND tcm.case_id IN (:ids)";
 
     /** The newest results of each case read from the results of the case itself, so its cost is the number of those results. */
-    private static final String FLAKY_OWN_RESULTS = "SELECT o.case_id, o.flaky_flag FROM (SELECT r.case_id, r.flaky_flag, "
+    private static final String FLAKY_OWN_BASE = "SELECT o.case_id, o.flaky_flag FROM (SELECT r.case_id, r.flaky_flag, "
             + "ROW_NUMBER() OVER (PARTITION BY r.case_id ORDER BY u.publish_seq DESC) AS recency "
             + "FROM test_case_milestone tcm JOIN test_result r ON r.case_id = tcm.case_id "
             + "JOIN test_run u ON u.id = r.run_id AND u.project_id = tcm.project_id AND u.milestone_id = tcm.milestone_id "
             + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone AND tcm.case_id IN (:ids) "
             + "AND %s) o WHERE o.recency <= :window";
+    private static final String FLAKY_OWN_RESULTS = FLAKY_OWN_BASE.formatted(COUNTED_RUN);
+    private static final String FLAKY_OWN_RESULTS_WITHOUT_CI = FLAKY_OWN_BASE.formatted(COUNTED_NON_CI_RUN);
 
     private static final int BATCH = 1000;
 
@@ -727,7 +729,7 @@ public class TestRunRepository {
         String probe = sqlBuilder.wrapLateralLimit(FLAKY_RECENT_PROBE_PREFIX, FLAKY_RECENT_RUNS.formatted(counted),
                 ":recent_runs", FLAKY_RECENT_PROBE_SUFFIX);
         String recentSql = sqlBuilder.wrapLateralLimit(FLAKY_RECENT_PREFIX, probe, ":window", FLAKY_RECENT_SUFFIX);
-        String ownSql = FLAKY_OWN_RESULTS.formatted(counted);
+        String ownSql = includeCi ? FLAKY_OWN_RESULTS : FLAKY_OWN_RESULTS_WITHOUT_CI;
         Map<String, Integer> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(caseIds)) {
             Map<String, List<Integer>> recent = flakyFlags(jdbc.sql(recentSql).param("recent_runs", RECENT_RUNS),

@@ -91,7 +91,7 @@ public class TestsController {
          * them ({@link ReturnTo#parse}), else their first page.
          */
         static TagsFilter returnedTo(@Nullable String returnTo, @Nullable String project) {
-            return ReturnTo.parse(returnTo, TestPages.TAGS, PARAMETERS)
+            return ReturnTo.parse(returnTo, TestPages.TAGS_PATH, PARAMETERS)
                     .filter(page -> Objects.equals(page.first("project"), project))
                     .map(page -> new TagsFilter(project, page.limit(), page.first("cursor"), page.first("back")))
                     .orElse(new TagsFilter(project, null, null, null));

@@ -108,7 +108,7 @@ public class TestsMigrateCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(PROJECT, SourceFiles.ROOT, OUT, CASES, KIND, JS_SDK, SourceFiles.LANG, SourceFiles.EXCLUDE);
+        return Set.of(PROJECT, SourceFiles.ROOT_OPTION, OUT, CASES, KIND, JS_SDK, SourceFiles.LANG, SourceFiles.EXCLUDE);
     }
 
     @Override
@@ -134,9 +134,9 @@ public class TestsMigrateCommand implements Command {
     private static Set<String> optionsOf(MigrationStep step) {
         return switch (step) {
             case EXPORT -> Set.of(PROJECT, OUT);
-            case PLAN -> Set.of(SourceFiles.ROOT, OUT, CASES, KIND, JS_SDK, SourceFiles.LANG, SourceFiles.EXCLUDE);
+            case PLAN -> Set.of(SourceFiles.ROOT_OPTION, OUT, CASES, KIND, JS_SDK, SourceFiles.LANG, SourceFiles.EXCLUDE);
             case RENUMBER -> Set.of(OUT);
-            case APPLY -> Set.of(SourceFiles.ROOT);
+            case APPLY -> Set.of(SourceFiles.ROOT_OPTION);
         };
     }
 

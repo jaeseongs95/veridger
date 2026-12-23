@@ -84,8 +84,9 @@ public class OAuthSigningKeyRepository {
 
     public boolean transitionState(String keyId, OAuthKeyState fromState, OAuthKeyState toState,
             @Nullable Instant retiredAt) {
-        return jdbc.sql("UPDATE oauth_signing_key SET key_state = :toState, retired_at = "
-                + EndTime.of("created_at", ":retiredAt") + " "
+        // the end is never before the beginning: the clock may have been set back in between
+        return jdbc.sql("UPDATE oauth_signing_key SET key_state = :toState, "
+                + "retired_at = CASE WHEN created_at > :retiredAt THEN created_at ELSE :retiredAt END "
                 + "WHERE key_id = :keyId AND key_state = :fromState")
                 .param("toState", toState.name())
                 .param("retiredAt", UtcTime.toDb(retiredAt))

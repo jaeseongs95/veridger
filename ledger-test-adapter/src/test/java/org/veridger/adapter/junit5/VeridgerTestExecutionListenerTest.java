@@ -78,6 +78,11 @@ class VeridgerTestExecutionListenerTest {
         return TRIES.get().incrementAndGet();
     }
 
+    /** A value that cannot be read. */
+    private static String broken(RuntimeException failure) {
+        throw failure;
+    }
+
     @Tag("veridger-fixture")
     static class OutcomesTestCase {
 
@@ -85,6 +90,7 @@ class VeridgerTestExecutionListenerTest {
         @VeridgerCase("SHOP-TC-UNIT-0101")
         void passes() {
             System.out.println(STDOUT_MARKER);
+            assertThat(STDOUT_MARKER).isNotEmpty();
         }
 
         @Test
@@ -96,13 +102,13 @@ class VeridgerTestExecutionListenerTest {
         @Test
         @VeridgerCase("SHOP-TC-UNIT-0103")
         void breaks() {
-            throw new IllegalStateException("broken state");
+            assertThat(broken(new IllegalStateException("broken state"))).isNull();
         }
 
         @Test
         @VeridgerCase("SHOP-TC-UNIT-0104")
         void breaksWithoutMessage() {
-            throw new UnsupportedOperationException();
+            assertThat(broken(new UnsupportedOperationException())).isNull();
         }
 
         @Test
@@ -115,7 +121,8 @@ class VeridgerTestExecutionListenerTest {
         @Test
         @VeridgerCase("SHOP-TC-UNIT-0106")
         void isAborted() {
-            abort("no local db");
+            String value = abort("no local db");
+            assertThat(value).isNull();
         }
 
         @Test

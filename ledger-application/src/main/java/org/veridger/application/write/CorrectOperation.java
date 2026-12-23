@@ -65,7 +65,7 @@ import org.springframework.stereotype.Component;
 public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResult> {
 
     /** How a refusal names an entry of the history. */
-    private static final String HISTORY = "history";
+    private static final String HISTORY_ENTRY = "history";
 
     private final WriteGate gate;
     private final Rows rows;
@@ -132,7 +132,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         long id = c.requireHistoryId();
         // the caller names the entry: what it is about is answered under the id of the entry
         return historyRows.findById(id).map(row -> inspect(row).resolution()).orElseGet(() -> Resolution.failed(
-                Rows.notFound(HISTORY, Long.toString(id)))).namedAs(HISTORY, Long.toString(id));
+                Rows.notFound(HISTORY_ENTRY, Long.toString(id)))).namedAs(HISTORY_ENTRY, Long.toString(id));
     }
 
     private ResolvedPlan inspect(HistoryEntry row) {
@@ -356,7 +356,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     /** An entry that no correction is for: its project is that of the row, which decides whether the caller is told why. */
     private static void refuse(HistoryEntry origin, ValidationException failure, List<Resolution> parts) {
         if (origin.projectId() != null) {
-            parts.add(Resolution.found(ProjectId.of(origin.projectId()), HISTORY, String.valueOf(origin.id())));
+            parts.add(Resolution.found(ProjectId.of(origin.projectId()), HISTORY_ENTRY, String.valueOf(origin.id())));
         }
         parts.add(Resolution.failed(failure));
     }
@@ -392,7 +392,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         return new Prepared<>(payload, ctx -> {
             attachments.requireOwnedBy(c.attachmentId(), ctx.author());
             HistoryEntry row = historyRows.findById(id)
-                    .orElseThrow(() -> Rows.notFound(HISTORY, Long.toString(id)));
+                    .orElseThrow(() -> Rows.notFound(HISTORY_ENTRY, Long.toString(id)));
             ResolvedPlan plan = inspect(row);
             LedgerException failure = plan.resolution().failure();
             if (failure != null) {

@@ -15,8 +15,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -47,9 +45,10 @@ public class HistoryMilestoneFillRepository {
     private static final String MILESTONE = "milestone";
     private static final String MILESTONE_ID = "milestone_id";
 
-    /** The detail of the owner's audit row of a rename that wrote no history row. */
-    private static final Pattern AUDITED_RENAME =
-            Pattern.compile("(?s)milestone_id=(?<id>.*?) old_name=\"(?<before>.*)\" new_name=\"(?<after>.*)\"");
+    /** The detail of the owner's audit row of a rename that wrote no history row: these three, each with its value behind it. */
+    private static final String RENAMED_ID = "milestone_id=";
+    private static final String RENAMED_FROM = " old_name=\"";
+    private static final String RENAMED_TO = "\" new_name=\"";
 
     /** The kinds of rows that can be of a milestone; the others (work rules) are of none. */
     private static final List<String> KINDS = List.of(HistoryEntity.ISSUE.name(), HistoryEntity.SPEC.name(),
@@ -504,10 +503,14 @@ public class HistoryMilestoneFillRepository {
         jdbc.sql("SELECT occurred_at, detail FROM owner_audit WHERE operation = :operation AND detail IS NOT NULL ORDER BY id")
                 .param("operation", OwnerAction.MILESTONE_RENAMED.name())
                 .query(rs -> {
-                    Matcher detail = AUDITED_RENAME.matcher(rs.getString("detail"));
-                    if (detail.matches()) {
-                        renames.add(new Rename(detail.group("id"), UtcTime.readPresent(rs, "occurred_at"), detail.group("before"),
-                                detail.group("after")));
+                    String detail = rs.getString("detail");
+                    int from = detail.indexOf(RENAMED_FROM);
+                    int to = detail.lastIndexOf(RENAMED_TO);
+                    int before = from + RENAMED_FROM.length();
+                    int after = to + RENAMED_TO.length();
+                    if (detail.startsWith(RENAMED_ID) && from > 0 && before <= to && after < detail.length() && detail.endsWith("\"")) {
+                        renames.add(new Rename(detail.substring(RENAMED_ID.length(), from), UtcTime.readPresent(rs, "occurred_at"),
+                                detail.substring(before, to), detail.substring(after, detail.length() - 1)));
                     }
                 });
         renames.sort(Comparator.comparing(Rename::at));

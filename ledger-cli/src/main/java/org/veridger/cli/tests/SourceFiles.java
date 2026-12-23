@@ -39,7 +39,7 @@ import org.veridger.files.PathGuards;
  */
 final class SourceFiles {
 
-    static final String ROOT = "root";
+    static final String ROOT_OPTION = "root";
     static final String LANG = "lang";
     static final String EXCLUDE = "exclude";
 
@@ -121,7 +121,7 @@ final class SourceFiles {
 
     /** The plain folder that {@code --root} names, or the current one. */
     static Path root(ApplicationArguments arguments) {
-        String raw = CliOptions.valueOrNull(arguments, ROOT);
+        String raw = CliOptions.valueOrNull(arguments, ROOT_OPTION);
         if (raw == null) {
             return Path.of("").toAbsolutePath().normalize();
         }
