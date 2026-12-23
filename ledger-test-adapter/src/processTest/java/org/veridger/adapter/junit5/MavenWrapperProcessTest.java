@@ -3,6 +3,7 @@
 package org.veridger.adapter.junit5;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -170,6 +171,7 @@ class MavenWrapperProcessTest {
     @EnumSource(MavenWrapper.class)
     @DisplayName("a relative output of a run inside a link to a folder is refused before Maven runs, and the file behind the link stays")
     void aRelativeOutputInsideALinkIsRefused(MavenWrapper wrapper) throws Exception {
+        assumeTrue(wrapper.seesTheLinkOfItsFolder(), "the system names the folder behind the link: no path holds a link");
         Path folder = Files.createDirectory(tmp.resolve("kept"));
         Files.createDirectory(folder.resolve("sub"));
         Path manifest = Files.writeString(folder.resolve("manifest.ndjson"), STALE, StandardCharsets.UTF_8);

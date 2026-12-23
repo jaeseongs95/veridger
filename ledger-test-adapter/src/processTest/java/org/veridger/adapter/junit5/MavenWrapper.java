@@ -33,6 +33,11 @@ enum MavenWrapper {
             return slashes(output);
         }
 
+        @Override
+        boolean seesTheLinkOfItsFolder() {
+            return true;
+        }
+
         /** The tools that the script calls (rm) are next to the shell, which a Windows PATH need not name. */
         @Override
         void prepare(Map<String, String> environment) {
@@ -81,6 +86,12 @@ enum MavenWrapper {
         boolean startsBatchFiles() {
             return HostShells.hasCmdExe();
         }
+
+        /** Only Windows starts a process in a folder under the name that was given; a POSIX system resolves it. */
+        @Override
+        boolean seesTheLinkOfItsFolder() {
+            return HostShells.hasCmdExe();
+        }
     };
 
     private static final long RUN_MINUTES = 5;
@@ -94,6 +105,9 @@ enum MavenWrapper {
 
     /** An output as it is named on the command line. */
     abstract String text(Path output);
+
+    /** Whether the wrapper is told a folder that it was started in by the name with the link, as a person entered it. */
+    abstract boolean seesTheLinkOfItsFolder();
 
     abstract void prepare(Map<String, String> environment);
 

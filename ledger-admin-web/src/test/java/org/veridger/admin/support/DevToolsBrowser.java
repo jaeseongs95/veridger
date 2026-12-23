@@ -80,6 +80,8 @@ public final class DevToolsBrowser implements AutoCloseable {
     private volatile int failingStatus = SERVER_FAULT;
     /** The address of the last document the server answered. */
     private volatile String documentUrl = "";
+    /** Whether the page that is waited for was answered: a load before that is the late one of the page before it. */
+    private volatile boolean answered;
 
     private DevToolsBrowser(CompletableFuture<Void> process, HttpClient http, URI browserSocket, URI page, int width)
             throws InterruptedException, ExecutionException, TimeoutException {
@@ -480,6 +482,7 @@ public final class DevToolsBrowser implements AutoCloseable {
     private CompletableFuture<JsonNode> nextLoad(int failsFrom) {
         CompletableFuture<JsonNode> future = new CompletableFuture<>();
         failingStatus = failsFrom;
+        answered = false;
         events.put(LOADED, future);
         return future;
     }
@@ -492,6 +495,7 @@ public final class DevToolsBrowser implements AutoCloseable {
         if ("Network.responseReceived".equals(method)) {
             JsonNode response = params.path("response");
             documentUrl = response.path("url").asString("");
+            answered = true;
             int status = response.path("status").asInt();
             if (status >= failingStatus) {
                 failLoad("HTTP " + status + " for " + documentUrl);
@@ -578,7 +582,7 @@ public final class DevToolsBrowser implements AutoCloseable {
                     String method = message.path("method").asString("");
                     recordObservedEvent(method, message.path("params"));
                     checkDocument(method, message.path("params"));
-                    CompletableFuture<JsonNode> waiting = events.remove(method);
+                    CompletableFuture<JsonNode> waiting = LOADED.equals(method) && !answered ? null : events.remove(method);
                     if (waiting != null) {
                         waiting.complete(message);
                     }
