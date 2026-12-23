@@ -516,8 +516,8 @@ class OperationKeyTest {
 
     // ---------------------------------------------------------------------------------------------- OPK-008
 
-    /** A call that sends an object or an array as text, and the refusal that is the answer. */
-    private record TextForm(String name, String tool, BiFunction<McpSession, Scenario, Args> call, ToolError.Issue issue) {
+    /** A call of the batch tool that sends an object or an array as text, and the refusal that is the answer. */
+    private record TextForm(String name, BiFunction<McpSession, Scenario, Args> call, ToolError.Issue issue) {
 
         @Override
         public String toString() {
@@ -541,17 +541,17 @@ class OperationKeyTest {
         ToolError.Issue fields = new ToolError.Issue("ops[0].fields", "must be of type SaveFields", List.of());
         ToolError.Issue ops = new ToolError.Issue("ops", "must be of type List", List.of());
         return Stream.of(
-                new TextForm("ops[0].fields as a JSON object text", "ledger_batch",
+                new TextForm("ops[0].fields as a JSON object text",
                         (session, scenario) -> batchSaveWithFields(session,
                                 session.mapper().writeValueAsString(Fields.issue(scenario.projectId(), "as text"))),
                         fields),
-                new TextForm("ops[0].fields as the text null", "ledger_batch",
+                new TextForm("ops[0].fields as the text null",
                         (session, _) -> batchSaveWithFields(session, "null"), fields),
-                new TextForm("ops as a JSON array text", "ledger_batch", (session, scenario) -> batchWith(session,
+                new TextForm("ops as a JSON array text", (session, scenario) -> batchWith(session,
                         scenario, session.mapper().writeValueAsString(
                                 List.of(Calls.Op.save("issue", Fields.issue(scenario.projectId(), "as text"))))),
                         ops),
-                new TextForm("ops as the text null", "ledger_batch",
+                new TextForm("ops as the text null",
                         (session, scenario) -> batchWith(session, scenario, "null"), ops));
     }
 
@@ -563,7 +563,7 @@ class OperationKeyTest {
     void anObjectAsTextIsTheWrongType(TextForm form, McpSession session, Scenario scenario) {
         Args call = form.call().apply(session, scenario);
 
-        ToolError error = session.failed(form.tool(), call);
+        ToolError error = session.failed("ledger_batch", call);
 
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(error.issues()).containsExactly(form.issue());

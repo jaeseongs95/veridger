@@ -86,16 +86,8 @@ public class WriteGate {
      * @param answered     the targets of the call that this author already got an answer to under the key of the call, if
      *                     any: a replay needs the grants of that call and not those the entities need now (see
      *                     {@link AnsweredCall})
-     */
-    public GateSession open(@Nullable String actor, String operationKey, Channel channel, Supplier<Resolution> lookup,
-            AnsweredCall answered) {
-        return open(actor, operationKey, channel, lookup, answered, null);
-    }
-
-    /**
-     * Variant of {@link #open(String, String, Channel, Supplier, AnsweredCall)} for batched operations: any target
-     * accepted by {@code preAuthorized} was already locked and verified live by {@code BatchLockPlanner} in Phase 1.5,
-     * avoiding redundant {@code session_grant} pre-check queries per operation.
+     * @param preAuthorized the targets of an operation of a batch that {@code BatchLockPlanner} already locked and found
+     *                     live, which need no second look at the grants; null outside a batch
      */
     public GateSession open(@Nullable String actor, String operationKey, Channel channel, Supplier<Resolution> lookup,
             AnsweredCall answered, @Nullable Predicate<Target> preAuthorized) {

@@ -632,26 +632,24 @@ public class OAuthScreens {
         model.put("authMethods", List.of(OAuthClientAuthMethod.values()));
         model.put("manualClientForm", form);
         StoredTokenPolicy storedPolicy = tokenPolicyService.currentStoredPolicy();
-        Duration storedAccessTtl = storedPolicy.accessTokenTtl();
-        Duration storedRefreshTtl = storedPolicy.refreshTokenTtl();
-        boolean policyOverridden = storedAccessTtl != null && storedRefreshTtl != null;
-        TokenPolicyInput policyForm = tokenPolicyOverrideForm != null
-                ? tokenPolicyOverrideForm
-                : new TokenPolicyInput(
-                        policyOverridden
-                                ? DurationText.format(storedAccessTtl)
-                                : DurationText.format(OAuthTokenPolicyService.DEFAULT_ACCESS_TTL),
-                        policyOverridden
-                                ? DurationText.format(storedRefreshTtl)
-                                : DurationText.format(OAuthTokenPolicyService.DEFAULT_REFRESH_TTL));
         model.put("tokenPolicy", storedPolicy);
-        model.put("tokenPolicyForm", policyForm);
+        model.put("tokenPolicyForm", tokenPolicyOverrideForm != null ? tokenPolicyOverrideForm : formOf(storedPolicy));
         model.put("tokenPolicyAccessRange", DurationText.format(OAuthTokenLifetimes.MIN_ACCESS)
                 + " – " + DurationText.format(OAuthTokenLifetimes.MAX_ACCESS));
         model.put("tokenPolicyRefreshRange", DurationText.format(OAuthTokenLifetimes.MIN_REFRESH)
                 + " – " + DurationText.format(OAuthTokenLifetimes.MAX_REFRESH));
         putExtendedConsoleModel(model, query, settingOverrideForm, ceiling);
         return new PageModel(model, sessions);
+    }
+
+    /** The form of the stored policy, which shows the defaults while none is stored. */
+    private static TokenPolicyInput formOf(StoredTokenPolicy stored) {
+        Duration access = stored.accessTokenTtl();
+        Duration refresh = stored.refreshTokenTtl();
+        return access == null || refresh == null
+                ? new TokenPolicyInput(DurationText.format(OAuthTokenPolicyService.DEFAULT_ACCESS_TTL),
+                        DurationText.format(OAuthTokenPolicyService.DEFAULT_REFRESH_TTL))
+                : new TokenPolicyInput(DurationText.format(access), DurationText.format(refresh));
     }
 
     private ConsolePage<OAuthTokenFamily> loadFamilies(ConsoleQuery query, Instant now) {

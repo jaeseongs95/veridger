@@ -230,7 +230,7 @@ public class TestsScanCommand implements Command {
     /** The name that {@code option} gives a suite or a variant, or null when it is not given. */
     static @Nullable String label(ApplicationArguments arguments, String option) {
         String name = CliOptions.valueOrNull(arguments, option);
-        if (name != null && !TestNames.isLabel(name)) {
+        if (name != null && TestNames.isInvalidLabel(name)) {
             throw new UsageException(ErrorCode.TESTS_SUITE_INVALID, "--" + option, name);
         }
         return name;
@@ -377,7 +377,7 @@ public class TestsScanCommand implements Command {
         }
     }
 
-    static void assertOutTargetClear(Path target) throws IOException {
+    static void assertOutTargetClear(Path target) {
         Path parent = target.getParent();
         if (parent != null) {
             rejectLinksAlongAncestors(parent, target.toString(), ErrorCode.TESTS_OUT_INVALID, false);
@@ -418,7 +418,7 @@ public class TestsScanCommand implements Command {
         String onlyFramework() {
             List<String> frameworks = tests.stream().map(TestEntry::framework).filter(Objects::nonNull).distinct().sorted()
                     .toList();
-            if (frameworks.size() != 1 || !TestNames.isLabel(frameworks.getFirst())) {
+            if (frameworks.size() != 1 || TestNames.isInvalidLabel(frameworks.getFirst())) {
                 throw new UsageException(ErrorCode.TESTS_SUITE_REQUIRED, String.join(", ", frameworks));
             }
             return frameworks.getFirst();

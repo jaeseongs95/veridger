@@ -63,7 +63,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
 
     @FunctionalInterface
     interface HealthProbe {
-        boolean isUp(URI uri) throws IOException, InterruptedException;
+        boolean isUp(URI uri) throws InterruptedException;
     }
 
     private final HostCommands commands;
@@ -255,18 +255,12 @@ final class SystemInstallStepRunner implements InstallStepRunner {
     private void waitUntilUp(URI endpoint, String label, Instant deadline)
             throws IOException, InterruptedException {
         Semaphore sleeper = new Semaphore(0);
-        IOException lastError = null;
         while (true) {
-            try {
-                if (healthProbe.isUp(endpoint)) {
-                    return;
-                }
-            } catch (IOException probeFailure) {
-                lastError = probeFailure;
+            if (healthProbe.isUp(endpoint)) {
+                return;
             }
             if (!Instant.now(clock).isBefore(deadline)) {
-                throw new IOException(label + " server at " + endpoint
-                        + " did not report UP before timeout", lastError);
+                throw new IOException(label + " server at " + endpoint + " did not report UP before timeout");
             }
             if (sleeper.tryAcquire(HEALTH_POLL_INTERVAL.toMillis(), TimeUnit.MILLISECONDS)) {
                 return;

@@ -182,19 +182,36 @@ class ErrorTextArgumentsTest {
         }
     }
 
+    private static final String WRITTEN = """
+            class Written {
+                void run(String raw) {
+                    new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project"));
+                    new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, java.util.List.of("project", "p1"), cause);
+                    new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, madeElsewhere);
+                    new ValidationIssue("a", ValidationReason.MUST_MATCH, List.of());
+                    ValidationException.invalid("a", ValidationReason.MUST_MATCH);
+                    ValidationException.invalid("a", ValidationReason.MUST_MATCH, raw);
+                    ValidationException.invalid("a", ValidationReason.UNKNOWN_VALUE, List.of("x"));
+                    try {
+                        parse(raw);
+                    } catch (RuntimeException e) {
+                        ValidationException.invalid("a", ValidationReason.MUST_MATCH, e);
+                        ValidationException.invalid("a", ValidationReason.MUST_MATCH, e, "a form");
+                    }
+                }
+            }
+            """;
+
     /** A source that a test writes itself. */
     private static final class WrittenSource extends SimpleJavaFileObject {
 
-        private final String text;
-
-        WrittenSource(String text) {
+        WrittenSource() {
             super(URI.create("string:///Written.java"), Kind.SOURCE);
-            this.text = text;
         }
 
         @Override
         public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-            return text;
+            return WRITTEN;
         }
     }
 
@@ -226,25 +243,7 @@ class ErrorTextArgumentsTest {
     @Test
     @DisplayName("a text that gets too few arguments is found in an exception, an issue and a refusal of a field, and a cause or a list of allowed values is no argument")
     void tooFewArgumentsAreFound() throws IOException {
-        Found found = scan(List.of(new WrittenSource("""
-                class Written {
-                    void run(String raw) {
-                        new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project"));
-                        new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, java.util.List.of("project", "p1"), cause);
-                        new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, madeElsewhere);
-                        new ValidationIssue("a", ValidationReason.MUST_MATCH, List.of());
-                        ValidationException.invalid("a", ValidationReason.MUST_MATCH);
-                        ValidationException.invalid("a", ValidationReason.MUST_MATCH, raw);
-                        ValidationException.invalid("a", ValidationReason.UNKNOWN_VALUE, List.of("x"));
-                        try {
-                            parse(raw);
-                        } catch (RuntimeException e) {
-                            ValidationException.invalid("a", ValidationReason.MUST_MATCH, e);
-                            ValidationException.invalid("a", ValidationReason.MUST_MATCH, e, "a form");
-                        }
-                    }
-                }
-                """)));
+        Found found = scan(List.of(new WrittenSource()));
 
         assertThat(found.places()).isEqualTo(8);
         assertThat(found.tooFew()).extracting(place -> place.substring(place.indexOf(':'))).containsExactly(

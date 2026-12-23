@@ -63,10 +63,10 @@ public class VerificationGate {
         this.clock = clock;
     }
 
-    /** Whether moving {@code entity} to {@code to} is a completion that the rule covers. */
-    public static boolean covers(HistoryEntity entity, LifecycleState to) {
-        return (entity == HistoryEntity.ISSUE && to == IssueStatus.RESOLVED)
-                || (entity == HistoryEntity.TASK && to == TaskState.COMPLETED);
+    /** Whether moving {@code entity} to {@code to} is no completion that the rule covers. */
+    public static boolean isExempt(HistoryEntity entity, LifecycleState to) {
+        return (entity != HistoryEntity.ISSUE || to != IssueStatus.RESOLVED)
+                && (entity != HistoryEntity.TASK || to != TaskState.COMPLETED);
     }
 
     /** The status of the completion of an issue or task of {@code project} as it is now (the console shows it before a move). */
@@ -127,7 +127,7 @@ public class VerificationGate {
      */
     @Nullable String waiverOf(WriteContext ctx, HistoryEntity entity, String id, ProjectId project, LifecycleState to,
             @Nullable String waiverReason) {
-        if (!covers(entity, to)) {
+        if (isExempt(entity, to)) {
             return null;
         }
         Status status = status(entity, id, project, ctx);

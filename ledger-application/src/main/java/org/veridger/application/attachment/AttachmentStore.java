@@ -804,11 +804,7 @@ public class AttachmentStore {
 
     /** Moves a quarantined file back to its place (its row exists again, for instance after a restore). */
     public void restore(StorageKey key) {
-        try {
-            prepareFolder(key);
-        } catch (IOException failure) {
-            throw failed(failure);
-        }
+        prepareFolder(key);
         move(quarantined(key), pathOf(key));
     }
 
@@ -888,7 +884,7 @@ public class AttachmentStore {
         return directory.resolve(QUARANTINE).resolve(key.hex());
     }
 
-    private void prepareFolder(StorageKey key) throws IOException {
+    private void prepareFolder(StorageKey key) {
         prepareRoot();
         files.ensureDirectory(directory.resolve(key.folder()));
     }

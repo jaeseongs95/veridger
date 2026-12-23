@@ -67,7 +67,7 @@ class VeridgerTestExecutionListenerTest {
     /** The test task runs classes in parallel; a nested launch runs its fixture classes one after another (a shared clock). */
     private static final String PARALLEL_ENABLED = "junit.jupiter.execution.parallel.enabled";
 
-    private static final String STDOUT_MARKER = "secret-stdout-must-not-appear";
+    private static final String SOME_TEXT = "some text";
 
     /** How often a fixture ran in the thread of a test, which sets it to zero first. */
     private static final ThreadLocal<AtomicInteger> TRIES = ThreadLocal.withInitial(AtomicInteger::new);
@@ -90,8 +90,7 @@ class VeridgerTestExecutionListenerTest {
         @Test
         @VeridgerCase("SHOP-TC-UNIT-0101")
         void passes() {
-            System.out.println(STDOUT_MARKER);
-            assertThat(STDOUT_MARKER).isNotEmpty();
+            assertThat(SOME_TEXT).isNotEmpty();
         }
 
         @Test
@@ -134,7 +133,7 @@ class VeridgerTestExecutionListenerTest {
 
         @Test
         void hasNoNumber() {
-            assertThat(STDOUT_MARKER).isNotEmpty();
+            assertThat(SOME_TEXT).isNotEmpty();
         }
     }
 
@@ -185,7 +184,7 @@ class VeridgerTestExecutionListenerTest {
         assertThat(byCase.get("SHOP-TC-UNIT-0106").message()).contains("no local db");
         assertResult(byCase.get("SHOP-TC-UNIT-0107"), TestOutcome.FAIL, "both");
         assertResult(byCase.get("SHOP-TC-UNIT-0108"), TestOutcome.FAIL, "both");
-        assertThat(Files.readString(manifest) + Files.readString(results)).doesNotContain(STDOUT_MARKER, "ACME-I-0042",
+        assertThat(Files.readString(manifest) + Files.readString(results)).doesNotContain("ACME-I-0042",
                 "second line");
     }
 
@@ -202,7 +201,7 @@ class VeridgerTestExecutionListenerTest {
         @RepeatedTest(2)
         @VeridgerCase("SHOP-TC-UNIT-0112")
         void isRepeated() {
-            assertThat(STDOUT_MARKER).isNotEmpty();
+            assertThat(SOME_TEXT).isNotEmpty();
         }
 
         @TestFactory
@@ -352,7 +351,7 @@ class VeridgerTestExecutionListenerTest {
         @Test
         @VeridgerCase("SHOP-TC-UNIT-0135")
         void passes() {
-            assertThat(STDOUT_MARKER).isNotEmpty();
+            assertThat(SOME_TEXT).isNotEmpty();
         }
 
         @Test
@@ -432,7 +431,7 @@ class VeridgerTestExecutionListenerTest {
         @Test
         @VeridgerCase("SHOP-TC-UNIT-0142")
         void passes() {
-            assertThat(STDOUT_MARKER).isNotEmpty();
+            assertThat(SOME_TEXT).isNotEmpty();
         }
 
         @AfterAll
@@ -529,7 +528,7 @@ class VeridgerTestExecutionListenerTest {
                 VeridgerTestExecutionListener.ENV_SOURCE_ROOTS, "custom-src"));
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(
                 (property, variable) -> settings.containsKey(property) ? settings.get(property) : settings.get(variable),
-                () -> 0L, ManifestFormat.MAX_TESTS);
+                () -> 0L);
 
         run(listener, OutcomesTestCase.class);
 

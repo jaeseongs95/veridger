@@ -44,7 +44,7 @@ record SuiteTests(String suite, List<SuiteTest> tests) {
         if (suite == null || suite.isBlank()) {
             throw ValidationException.invalid("suite", ValidationReason.REQUIRED);
         }
-        if (!TestNames.isLabel(suite)) {
+        if (TestNames.isInvalidLabel(suite)) {
             throw ValidationException.invalid("suite", ValidationReason.MUST_MATCH, TestNames.LABEL_FORMAT);
         }
         if (input == null || input.isEmpty() || input.size() > max) {

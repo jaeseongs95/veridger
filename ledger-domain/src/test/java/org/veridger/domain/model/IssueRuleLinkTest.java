@@ -52,7 +52,6 @@ class IssueRuleLinkTest {
     @DisplayName("IssueRuleLink exposes structural token issue_rule and ISSUE_RULE_LINK history entity")
     void issueRuleLinkContract() {
         IssueRuleLink link = new IssueRuleLink(IssueId.of("DEMO-I-0001"), WorkRuleId.of("DEMO-R-0001"), AuthorId.OWNER);
-        assertThat(link.kind()).isEqualTo(LinkKind.ISSUE_RULE);
         assertThat(LinkKind.ofToken("issue_rule")).isEqualTo(LinkKind.ISSUE_RULE);
         assertThat(link.historyEntity()).isEqualTo(HistoryEntity.ISSUE_RULE_LINK);
     }

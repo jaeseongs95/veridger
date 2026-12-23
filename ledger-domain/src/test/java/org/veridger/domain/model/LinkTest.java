@@ -34,7 +34,6 @@ class LinkTest {
         IssueRelation ab = IssueRelation.between(I1, I2, kind, CodeDirection.CANONICAL, AuthorId.OWNER);
         IssueRelation ba = IssueRelation.between(I2, I1, kind, CodeDirection.CANONICAL, AuthorId.OWNER);
         assertThat(ab).isEqualTo(ba);
-        assertThat(ba.kind()).isEqualTo(LinkKind.RELATION);
         Expect.assertNotStorable(new IssueRelation(I1, I1, kind, AuthorId.OWNER));
 
         CriterionLink toTask = CriterionLink.toTask(CriterionId.of("C1"), TaskId.of("X"), AuthorId.OWNER);

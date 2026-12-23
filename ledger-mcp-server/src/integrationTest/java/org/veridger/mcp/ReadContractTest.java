@@ -506,6 +506,17 @@ class ReadContractTest {
         session.mapper().valueToTree(listed.structuredContent()).path("data").path("items").get(0).path("milestones")
                 .forEach(milestone -> milestones.put(milestone.path("name").asString(), milestone));
         assertThat(milestones).containsOnlyKeys("M1", name);
+        Map<String, Long> expected = countsOfTheMilestone();
+        expected.forEach((field, _) -> assertThat(milestones.get(name).path(field).isNumber()).as(field).isTrue());
+        expected.forEach((field, count) -> assertThat(milestones.get(name).path(field).asLong()).as(field).isEqualTo(count));
+        // M1 holds the seed's criterion (UNKNOWN) and no item
+        expected.replaceAll((field, _) -> "criteria_total".equals(field) ? 1L : 0L);
+        expected.forEach((field, count) -> assertThat(milestones.get("M1").path(field).asLong()).as("M1 " + field)
+                .isEqualTo(count));
+    }
+
+    /** The counts that the items linked above add up to. */
+    private static Map<String, Long> countsOfTheMilestone() {
         Map<String, Long> expected = new LinkedHashMap<>();
         expected.put("open_issues", 1L);
         expected.put("total_issues", 2L);
@@ -518,12 +529,7 @@ class ReadContractTest {
         expected.put("criteria_not_met", 0L);
         expected.put("criteria_awaiting_verification", 0L);
         expected.put("closed_without_verification", 2L);
-        expected.forEach((field, _) -> assertThat(milestones.get(name).path(field).isNumber()).as(field).isTrue());
-        expected.forEach((field, count) -> assertThat(milestones.get(name).path(field).asLong()).as(field).isEqualTo(count));
-        // M1 holds the seed's criterion (UNKNOWN) and no item
-        expected.replaceAll((field, _) -> "criteria_total".equals(field) ? 1L : 0L);
-        expected.forEach((field, count) -> assertThat(milestones.get("M1").path(field).asLong()).as("M1 " + field)
-                .isEqualTo(count));
+        return expected;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0532")

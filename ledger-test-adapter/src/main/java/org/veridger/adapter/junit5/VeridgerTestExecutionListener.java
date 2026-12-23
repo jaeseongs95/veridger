@@ -182,8 +182,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     /** A listener that reads {@code settings} at the start of each test plan, as the default one reads the JVM. */
-    VeridgerTestExecutionListener(Settings settings, LongSupplier nanoClock, int maxTests) {
-        this(null, settings, nanoClock, maxTests, new AtomicReference<>());
+    VeridgerTestExecutionListener(Settings settings, LongSupplier nanoClock) {
+        this(null, settings, nanoClock, ManifestFormat.MAX_TESTS, new AtomicReference<>());
     }
 
     private VeridgerTestExecutionListener(@Nullable Config config, Settings settings, LongSupplier nanoClock, int maxTests,

@@ -33,9 +33,9 @@ public final class TestNames {
     private TestNames() {
     }
 
-    /** Whether {@code text} may name a suite or a variant. */
-    public static boolean isLabel(String text) {
-        return LABEL.matcher(text).matches();
+    /** Whether {@code text} may not name a suite or a variant. */
+    public static boolean isInvalidLabel(String text) {
+        return !LABEL.matcher(text).matches();
     }
 
     /** Whether {@code name} is a name as a producer writes it: {@link #clean} would not change it. */

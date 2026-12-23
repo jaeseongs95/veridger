@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.net.Authenticator;
 import java.net.CookieHandler;
 import java.net.ProxySelector;
+import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
@@ -36,11 +37,11 @@ final class StubHttpClient extends HttpClient {
         Reply answer(URI uri) throws IOException;
     }
 
-    /** One answer of the server. */
-    record Reply(int status, Map<String, List<String>> headers, byte[] body) {
+    /** One answer of the server, always with the status 200. */
+    record Reply(Map<String, List<String>> headers, byte[] body) {
 
         static Reply ok(byte[] body) {
-            return new Reply(200, Map.of(), body);
+            return new Reply(Map.of(), body);
         }
     }
 
@@ -54,14 +55,14 @@ final class StubHttpClient extends HttpClient {
     public <T> HttpResponse<T> send(HttpRequest request, BodyHandler<T> handler) throws IOException {
         Reply reply = responder.answer(request.uri());
         HttpHeaders headers = HttpHeaders.of(reply.headers(), (_, _) -> true);
-        BodySubscriber<T> subscriber = handler.apply(new Info(reply.status(), headers));
+        BodySubscriber<T> subscriber = handler.apply(new Info(HttpURLConnection.HTTP_OK, headers));
         try (SubmissionPublisher<List<ByteBuffer>> publisher = new SubmissionPublisher<>(Runnable::run, 1)) {
             publisher.subscribe(subscriber);
             if (reply.body().length > 0) {
                 publisher.submit(List.of(ByteBuffer.wrap(reply.body())));
             }
         }
-        return new Response<>(request, reply.status(), headers, subscriber.getBody().toCompletableFuture().join());
+        return new Response<>(request, HttpURLConnection.HTTP_OK, headers, subscriber.getBody().toCompletableFuture().join());
     }
 
     @Override

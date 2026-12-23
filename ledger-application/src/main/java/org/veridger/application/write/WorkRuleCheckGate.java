@@ -135,7 +135,7 @@ public class WorkRuleCheckGate {
      */
     @Nullable WaiverPlan waiverOf(@Nullable WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId,
             LifecycleState to, @Nullable String waiverReason) {
-        if (!VerificationGate.covers(entity, to)) {
+        if (VerificationGate.isExempt(entity, to)) {
             return null;
         }
         if (ctx != null && ctx.session().console()) {

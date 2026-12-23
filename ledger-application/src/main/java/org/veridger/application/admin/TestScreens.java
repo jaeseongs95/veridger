@@ -294,25 +294,20 @@ public class TestScreens {
             Page<T> page, List<LedgerSession> sessions) {
     }
 
-    private record CasesFilterKey(String kind, String project, TestCaseRepository.CaseFilter filter) {
+    /** What a cursor of these lists belongs to: the list and what narrows it, so a cursor of another list or filter is refused. */
+    private record FilterKey(String list, Object filter) {
     }
 
-    private record TagsFilterKey(String kind, String project) {
+    private record CasesFilter(String project, TestCaseRepository.CaseFilter filter) {
     }
 
-    private record CaseResultsFilterKey(String kind, String caseId) {
+    private record WaiversFilter(String project, @Nullable String milestoneId, @Nullable String state) {
     }
 
-    private record WaiversFilterKey(String kind, String project, @Nullable String milestoneId,
-            @Nullable String state) {
+    private record RunsFilter(String project, @Nullable String milestoneId, @Nullable String state, @Nullable String source) {
     }
 
-    private record RunsFilterKey(String kind, String project, @Nullable String milestoneId, @Nullable String state,
-            @Nullable String source) {
-    }
-
-    private record RunResultsFilterKey(String kind, String runId, boolean unmetOnly, @Nullable String outcome,
-            @Nullable String q) {
+    private record RunResultsFilter(String runId, boolean unmetOnly, @Nullable String outcome, @Nullable String q) {
     }
 
     private final ChoiceLists choices;
@@ -376,7 +371,7 @@ public class TestScreens {
 
         TestCaseRepository.CaseFilter filter = new TestCaseRepository.CaseFilter(milestoneId, caseKind, state, priority,
                 null, req.withoutTest(), q);
-        CasesFilterKey key = new CasesFilterKey("cases", project, filter);
+        FilterKey key = new FilterKey("cases", new CasesFilter(project, filter));
         long afterNo = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).map(Cursors.Position::number)
                 .orElse(0L);
         List<TestCaseRepository.Case> found = caseRepo.casePage(project, filter, afterNo, req.limit() + 1);
@@ -467,7 +462,7 @@ public class TestScreens {
         List<TestScopeRepository.Owner> rawOwners = scopes.ownersOfCase(project, canonical, DETAIL_LIST_LIMIT);
         List<TestWaiverRepository.Waiver> rawWaivers = waivers.ofCase(project, canonical, DETAIL_LIST_LIMIT);
 
-        CaseResultsFilterKey key = new CaseResultsFilterKey("case_results", canonical);
+        FilterKey key = new FilterKey("case_results", canonical);
         long beforeRunNo = cursors.decode(cursor, PageCursor.Kind.TESTS, key).map(Cursors.Position::number)
                 .orElse(Long.MAX_VALUE);
         List<Map.Entry<TestRunRepository.Run, TestRunRepository.Result>> rawResults = runs.caseResultsPage(project,
@@ -646,7 +641,7 @@ public class TestScreens {
     private ListView<TagView> tagsPage(TagListRequest req, ListHead head, @Nullable NewTagForm failedNew,
             @Nullable RenameTagForm failedRename) {
         String project = head.project();
-        TagsFilterKey key = new TagsFilterKey("tags", project);
+        FilterKey key = new FilterKey("tags", project);
         String after = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).map(Cursors.Position::id).orElse("");
         List<TestTagRepository.Tag> found = testTags.page(project, after, req.limit() + 1);
         boolean truncated = found.size() > req.limit();
@@ -751,8 +746,8 @@ public class TestScreens {
         }
         TestWaiverState waiverState = parseWaiverState(req.waiverState());
 
-        WaiversFilterKey waiverKey = new WaiversFilterKey("waivers", project, milestoneId,
-                waiverState == null ? null : waiverState.name());
+        FilterKey waiverKey = new FilterKey("waivers", new WaiversFilter(project, milestoneId,
+                waiverState == null ? null : waiverState.name()));
         Optional<Cursors.Position> waiverPos = cursors.decode(req.waiverCursor(), PageCursor.Kind.TESTS, waiverKey);
         Instant beforeAt = waiverPos.isPresent() ? parseCursorInstant(waiverPos.orElseThrow().sortKey()) : null;
         String beforeWaiverId = waiverPos.isPresent() ? waiverPos.orElseThrow().id() : null;
@@ -810,8 +805,8 @@ public class TestScreens {
         TestRunState state = parseRunState(req.state());
         TestRunSource source = parseRunSource(req.source());
 
-        RunsFilterKey key = new RunsFilterKey("runs", project, milestoneId, state == null ? null : state.name(),
-                source == null ? null : source.name());
+        FilterKey key = new FilterKey("runs", new RunsFilter(project, milestoneId, state == null ? null : state.name(),
+                source == null ? null : source.name()));
         long beforeNo = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).map(Cursors.Position::number)
                 .orElse(Long.MAX_VALUE);
         List<TestRunRepository.Run> found = runs.runPage(project, milestoneId, state, source, beforeNo,
@@ -851,8 +846,8 @@ public class TestScreens {
         List<ShardView> shards = runs.shardsOf(runId).stream()
                 .map(s -> new ShardView(s.shardNo(), s.payloadSha256(), s.rowCount())).toList();
 
-        RunResultsFilterKey key = new RunResultsFilterKey("run_results", runId, req.unmetOnly(),
-                outcome == null ? null : outcome.name(), q);
+        FilterKey key = new FilterKey("run_results", new RunResultsFilter(runId, req.unmetOnly(),
+                outcome == null ? null : outcome.name(), q));
         String after = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).map(Cursors.Position::id).orElse("");
         List<TestRunRepository.Result> rawResults = runs.resultPage(runId, after, req.unmetOnly(), outcome, q,
                 req.limit() + 1);

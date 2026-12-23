@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -26,7 +27,6 @@ import org.veridger.database.repository.DriverAuditKeyRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
-import org.veridger.domain.model.OwnerAuditEntry;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 
@@ -87,27 +87,12 @@ class DriverAuditServiceTest {
     }
 
     /** A trail that never shows a row: what a run sees that looked before the other run committed. */
-    private static final OwnerAuditRepository BLIND_TRAIL = new OwnerAuditRepository() {
-        @Override
-        public OwnerAuditEntry insert(OwnerAuditEntry aggregate) {
+    private static final OwnerAuditRepository BLIND_TRAIL = mock(OwnerAuditRepository.class, call -> {
+        if (!List.class.equals(call.getMethod().getReturnType())) {
             throw new UnsupportedOperationException("the blind trail is read only");
         }
-
-        @Override
-        public void insertAll(List<OwnerAuditEntry> aggregates) {
-            throw new UnsupportedOperationException("the blind trail is read only");
-        }
-
-        @Override
-        public List<OwnerAuditEntry> findBySubjectOrderById(String subject) {
-            return List.of();
-        }
-
-        @Override
-        public List<OwnerAuditEntry> findByActorOrderById(String actor) {
-            return List.of();
-        }
-    };
+        return List.of();
+    });
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8227")
     @Test

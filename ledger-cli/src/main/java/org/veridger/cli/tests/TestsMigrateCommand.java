@@ -42,6 +42,7 @@ import org.veridger.cli.tests.MigrationFiles.FileChange;
 import org.veridger.cli.tests.MigrationFiles.Plan;
 import org.veridger.cli.tests.MigrationFiles.Renumber;
 import org.veridger.cli.tests.MigrationFiles.Report;
+import org.veridger.cli.tests.MigrationFiles.StepFile;
 import org.veridger.cli.tests.MigrationFiles.StoredCase;
 import org.veridger.cli.tests.MigrationSource.Edit;
 import org.veridger.cli.tests.SourceEdits.ByteEdit;
@@ -55,6 +56,7 @@ import org.veridger.files.PosixAccess;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * {@code tests-migrate export --project=<id> --out=<file>}, {@code tests-migrate plan <path>... --out=<file> [--cases=<file>]
@@ -167,7 +169,7 @@ public class TestsMigrateCommand implements Command {
         List<StoredCase> cases = new ArrayList<>();
         TestsScanCommand.writeNew(target, out -> {
             asked.get().forEach(found -> cases.add(new StoredCase(found.caseId(), found.testRef())));
-            out.write(bytesOf(Cases.of(projectId, cases)));
+            out.write(bytesOf(new Cases(projectId, cases)));
         });
         output.info(json.writeValueAsString(new Exported(projectId, cases.size(), target.toString())));
     }
@@ -215,9 +217,9 @@ public class TestsMigrateCommand implements Command {
                 changes.add(change(path, Objects.requireNonNull(texts.get(path)), edits, readByJava.contains(path))));
         boolean renumbers = cases != null && !decision.renumber().isEmpty();
         if (renumbers) {
-            write(renumberTarget, Renumber.of(cases.projectId(), decision.renumber()));
+            write(renumberTarget, new Renumber(cases.projectId(), decision.renumber()));
         }
-        write(target, Plan.of(decision.report(), changes));
+        write(target, new Plan(decision.report(), changes));
         output.info(json.writeValueAsString(Summary.of(found, changes.size(), decision.report(), target,
                 renumbers ? renumberTarget : null)));
     }
@@ -274,12 +276,14 @@ public class TestsMigrateCommand implements Command {
         return new FileChange(path, Sha256.ofBytes(before).hex(), Sha256.ofBytes(SourceEdits.apply(before, inBytes)).hex(), inBytes);
     }
 
-    private void write(Path target, Object content) {
+    private void write(Path target, StepFile content) {
         TestsScanCommand.writeNew(target, out -> out.write(bytesOf(content)));
     }
 
-    private byte[] bytesOf(Object content) {
-        return json.writerWithDefaultPrettyPrinter().writeValueAsBytes(content);
+    private byte[] bytesOf(StepFile content) {
+        ObjectNode file = json.createObjectNode().put("format", content.format()).put("format_version", MigrationFiles.VERSION);
+        json.valueToTree(content).properties().forEach(field -> file.set(field.getKey(), field.getValue()));
+        return json.writerWithDefaultPrettyPrinter().writeValueAsBytes(file);
     }
 
     private <T> T readStep(String raw, Class<T> type) {

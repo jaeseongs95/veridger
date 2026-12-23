@@ -8,7 +8,6 @@ import org.springframework.data.annotation.CreatedBy;
 import org.springframework.data.relational.core.mapping.InsertOnlyProperty;
 import org.springframework.data.relational.core.mapping.Table;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.workrule.WorkRuleId;
@@ -25,10 +24,6 @@ public record IssueRuleLink(IssueId issueId, WorkRuleId ruleId,
 
     public IssueRuleLink(IssueId issueId, WorkRuleId ruleId) {
         this(issueId, ruleId, null);
-    }
-
-    public LinkKind kind() {
-        return LinkKind.ISSUE_RULE;
     }
 
     @Override

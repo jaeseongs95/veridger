@@ -485,7 +485,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 throw ValidationException.invalid(at, ValidationReason.REQUIRED);
             }
             String variant = p.variant() == null || p.variant().isBlank() ? null : p.variant();
-            if (variant != null && !TestNames.isLabel(variant)) {
+            if (variant != null && TestNames.isInvalidLabel(variant)) {
                 throw ValidationException.invalid(at + ".variant", ValidationReason.MUST_MATCH, TestNames.LABEL_FORMAT);
             }
             String name = p.name() == null || p.name().isBlank() ? null : TestNames.clean(p.name());

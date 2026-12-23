@@ -23,6 +23,10 @@ public final class WorkRuleModels {
     private WorkRuleModels() {
     }
 
+    private static <T> List<T> listOf(@Nullable List<T> given) {
+        return given == null ? List.of() : List.copyOf(given);
+    }
+
     public record RuleSetView(String setCode, WorkRuleSetKind kind, @Nullable String projectId, String name,
             boolean allProjects, long draftRev, WorkRuleSetState state, long version, @Nullable Long latestRevNo,
             @Nullable String latestSha256, int linkedProjectCount) {
@@ -45,7 +49,7 @@ public final class WorkRuleModels {
             this.setCode = setCode;
             this.verNo = verNo;
             this.level = level;
-            this.phases = phases == null ? List.of() : List.copyOf(phases);
+            this.phases = listOf(phases);
             this.role = role;
             this.kindCode = kindCode;
             this.sortOrder = sortOrder;
@@ -69,9 +73,9 @@ public final class WorkRuleModels {
 
         public RuleChanges(@Nullable List<RuleItemView> added, @Nullable List<RuleChangePair> changed,
                 @Nullable List<RuleItemView> retired) {
-            this.added = added == null ? List.of() : List.copyOf(added);
-            this.changed = changed == null ? List.of() : List.copyOf(changed);
-            this.retired = retired == null ? List.of() : List.copyOf(retired);
+            this.added = listOf(added);
+            this.changed = listOf(changed);
+            this.retired = listOf(retired);
         }
     }
 
@@ -86,8 +90,8 @@ public final class WorkRuleModels {
             this.rulesRev = rulesRev;
             this.rulesSha256 = rulesSha256;
             this.rulesEnforce = rulesEnforce;
-            this.composition = composition == null ? List.of() : List.copyOf(composition);
-            this.rules = rules == null ? List.of() : List.copyOf(rules);
+            this.composition = listOf(composition);
+            this.rules = listOf(rules);
             this.changes = changes;
             this.markdown = markdown;
         }
@@ -109,7 +113,7 @@ public final class WorkRuleModels {
             this.setCode = setCode;
             this.action = action;
             this.level = level;
-            this.phases = phases == null ? List.of() : List.copyOf(phases);
+            this.phases = listOf(phases);
             this.role = role;
             this.kindCode = kindCode;
             this.adrRef = adrRef;
@@ -150,7 +154,7 @@ public final class WorkRuleModels {
             this.stale = stale;
             this.ownerOnlyOverride = ownerOnlyOverride;
             this.level = level;
-            this.phases = phases == null ? List.of() : List.copyOf(phases);
+            this.phases = listOf(phases);
             this.role = role;
             this.kindCode = kindCode;
             this.adrRef = adrRef;
@@ -177,9 +181,9 @@ public final class WorkRuleModels {
 
         public DraftDiff(@Nullable List<DraftItemView> added, @Nullable List<DraftItemView> changed,
                 @Nullable List<String> retired) {
-            this.added = added == null ? List.of() : List.copyOf(added);
-            this.changed = changed == null ? List.of() : List.copyOf(changed);
-            this.retired = retired == null ? List.of() : List.copyOf(retired);
+            this.added = listOf(added);
+            this.changed = listOf(changed);
+            this.retired = listOf(retired);
         }
     }
 
@@ -202,8 +206,8 @@ public final class WorkRuleModels {
             this.maxObservedBytes = maxObservedBytes;
             this.limitExceeded = limitExceeded;
             this.diff = diff;
-            this.affectedProjects = affectedProjects == null ? List.of() : List.copyOf(affectedProjects);
-            this.exceededProjects = exceededProjects == null ? List.of() : List.copyOf(exceededProjects);
+            this.affectedProjects = listOf(affectedProjects);
+            this.exceededProjects = listOf(exceededProjects);
         }
     }
 
@@ -221,8 +225,8 @@ public final class WorkRuleModels {
             this.setCode = setCode;
             this.setRevNo = setRevNo;
             this.setSha256 = setSha256;
-            this.affectedProjects = affectedProjects == null ? List.of() : List.copyOf(affectedProjects);
-            this.newVersions = newVersions == null ? List.of() : List.copyOf(newVersions);
+            this.affectedProjects = listOf(affectedProjects);
+            this.newVersions = listOf(newVersions);
         }
     }
 
@@ -240,7 +244,7 @@ public final class WorkRuleModels {
             this.ruleId = ruleId;
             this.setCode = setCode;
             this.title = title;
-            this.issueIds = issueIds == null ? List.of() : List.copyOf(issueIds);
+            this.issueIds = listOf(issueIds);
         }
     }
 
@@ -254,13 +258,13 @@ public final class WorkRuleModels {
             this.projectId = projectId;
             this.setCode = setCode;
             this.draftRev = draftRev;
-            this.items = items == null ? List.of() : List.copyOf(items);
+            this.items = listOf(items);
             this.diff = diff;
             this.activeRuleCount = activeRuleCount;
             this.maxActiveRules = maxActiveRules;
             this.projectCanonicalBytes = projectCanonicalBytes;
             this.maxCanonicalBytes = maxCanonicalBytes;
-            this.pendingProposals = pendingProposals == null ? List.of() : List.copyOf(pendingProposals);
+            this.pendingProposals = listOf(pendingProposals);
             this.untrustedContent = untrustedContent;
         }
     }
@@ -271,7 +275,7 @@ public final class WorkRuleModels {
             @Nullable String title, @Nullable String body) {
 
         public DraftInput {
-            phases = phases == null ? List.of() : List.copyOf(phases);
+            phases = listOf(phases);
         }
     }
 
@@ -286,7 +290,7 @@ public final class WorkRuleModels {
         public RuleCheckStatus(boolean enforced, long rulesRev, @Nullable List<MissingRule> missing) {
             this.enforced = enforced;
             this.rulesRev = rulesRev;
-            this.missing = missing == null ? List.of() : List.copyOf(missing);
+            this.missing = listOf(missing);
         }
 
         public boolean hasMissing() {

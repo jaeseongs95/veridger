@@ -129,7 +129,7 @@ public class TestGate {
      */
     @Nullable Status waiverOf(HistoryEntity entity, String id, ProjectId project, LifecycleState to,
             @Nullable String waiverReason) {
-        if (!VerificationGate.covers(entity, to)) {
+        if (VerificationGate.isExempt(entity, to)) {
             return null;
         }
         Status status = status(entity, id, project, true);

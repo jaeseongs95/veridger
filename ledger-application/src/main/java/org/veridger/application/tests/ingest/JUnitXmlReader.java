@@ -235,16 +235,15 @@ public final class JUnitXmlReader {
         }
 
         void child(String element, @Nullable String messageAttribute, int at) {
-            boolean last;
-            if ("failure".equals(element)) {
-                last = outcome(TestOutcome.FAIL);
-            } else if ("error".equals(element)) {
-                last = outcome(TestOutcome.ERROR);
-            } else if ("skipped".equals(element)) {
-                last = outcome(TestOutcome.SKIP);
-            } else if (RETRIES.contains(element)) {
+            boolean last = !RETRIES.contains(element);
+            if (!last) {
                 failedAttempts++;
-                last = false;
+            } else if ("failure".equals(element)) {
+                outcome(TestOutcome.FAIL);
+            } else if ("error".equals(element)) {
+                outcome(TestOutcome.ERROR);
+            } else if ("skipped".equals(element)) {
+                outcome(TestOutcome.SKIP);
             } else {
                 return;
             }
@@ -258,11 +257,10 @@ public final class JUnitXmlReader {
             }
         }
 
-        private boolean outcome(TestOutcome found) {
+        private void outcome(TestOutcome found) {
             if (outcome == TestOutcome.PASS || rank(found) > rank(outcome)) {
                 outcome = found;
             }
-            return true;
         }
 
         void append(char[] chars, int start, int length) {

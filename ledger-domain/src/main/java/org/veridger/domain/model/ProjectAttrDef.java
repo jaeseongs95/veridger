@@ -54,7 +54,7 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
 
     private static final Pattern NAME_PATTERN = Pattern.compile("[a-z][a-z0-9_]{0,29}");
 
-    public ProjectAttrDef(String name, String nameKo, @Nullable String nameEn, AttributeFormat type,
+    public ProjectAttrDef(String name, @Nullable String nameKo, @Nullable String nameEn, AttributeFormat type,
             @Nullable CodeGroup codeGroup, int multiUse, int mainUse, int requiredFlag, int systemFlag, int maxCount,
             @Nullable String defaultValue, @Nullable String showWhen, int sortOrder, @Nullable CodeState state,
             long version, ActorId createdBy, @Nullable Instant createdAt) {

@@ -288,7 +288,7 @@ public final class TestNdjsonReader {
         /** The name of a suite or of a variant; null when the field is not there. */
         @Nullable String label(String name) {
             String value = text(name);
-            if (value != null && !TestNames.isLabel(value)) {
+            if (value != null && TestNames.isInvalidLabel(value)) {
                 throw bad(name);
             }
             return value;

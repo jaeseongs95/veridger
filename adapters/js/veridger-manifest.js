@@ -985,7 +985,6 @@ module.exports = {
   checkCaseIds,
   checkKind,
   displayName,
-  maskLedgerIds,
   warn,
   sanitizeFreeText,
   sanitizeFramework,

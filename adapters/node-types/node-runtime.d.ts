@@ -125,7 +125,6 @@ declare module 'node:fs' {
   function readdirSync(path: string, options: { withFileTypes: true }): Dirent[];
   function renameSync(from: string, to: string): void;
   function rmSync(path: string, options?: { force?: boolean; recursive?: boolean }): void;
-  function rmdirSync(path: string): void;
   function symlinkSync(target: string, path: string, type?: 'dir' | 'file' | 'junction'): void;
   function unlinkSync(path: string): void;
   function writeFileSync(file: string | number, data: string | Uint8Array, encoding?: 'utf8'): void;

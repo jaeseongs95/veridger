@@ -214,7 +214,7 @@ class ToolDescriptionFingerprintsTest {
 
         @McpTool(name = "fixture_wire", description = "tool.fixture_wire", generateOutputSchema = true)
         public List<? extends WireAnnotatedBefore> call() {
-            return List.of(new WireAnnotatedBefore("{}", "patch", "secret"));
+            return List.of();
         }
     }
 
@@ -226,7 +226,7 @@ class ToolDescriptionFingerprintsTest {
 
         @McpTool(name = "fixture_wire", description = "tool.fixture_wire", generateOutputSchema = true)
         public List<? extends WireAnnotatedAfter> call() {
-            return List.of(new WireAnnotatedAfter("{}", "patch", "secret"));
+            return List.of();
         }
     }
 

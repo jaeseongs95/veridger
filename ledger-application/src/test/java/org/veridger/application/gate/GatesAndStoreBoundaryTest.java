@@ -163,7 +163,7 @@ class GatesAndStoreBoundaryTest {
         assertThatThrownBy(() -> gate.open("bad-actor", "op-v", Channel.AUTHOR, () -> {
             lookups.incrementAndGet();
             return Resolution.found(ProjectId.of("P1"), "issue", "P1-I-0001", Scope.VERIFY);
-        }, (_, _) -> Optional.empty())).isSameAs(unproven);
+        }, (_, _) -> Optional.empty(), null)).isSameAs(unproven);
 
         assertThat(lookups).hasValue(0);
         verifyNoInteractions(grants);
@@ -181,12 +181,12 @@ class GatesAndStoreBoundaryTest {
         when(grants.hasLive(eq(author), eq(project), eq(Scope.ISSUE_UPDATE), any())).thenReturn(true);
         Resolution issue = Resolution.found(project, "issue", "P1-I-0001", Scope.ISSUE_UPDATE);
 
-        gate.open("actor", "op", Channel.AUTHOR, () -> issue, (_, _) -> Optional.empty());
+        gate.open("actor", "op", Channel.AUTHOR, () -> issue, (_, _) -> Optional.empty(), null);
 
         verify(grants, never()).findLive(any(), any());
         assertThatThrownBy(() -> gate.open("actor", "op", Channel.AUTHOR,
                 () -> issue.and(Resolution.found(ProjectId.of("P2"), "task", "P2-T-0001", Scope.ISSUE_UPDATE)),
-                (_, _) -> Optional.empty())).isInstanceOfSatisfying(LookupException.class,
+                (_, _) -> Optional.empty(), null)).isInstanceOfSatisfying(LookupException.class,
                         hidden -> assertThat(hidden.args()).containsExactly("issue", "P1-I-0001"));
         verify(grants, times(1)).findLive(any(), any());
     }

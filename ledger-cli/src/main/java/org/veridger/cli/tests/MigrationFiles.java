@@ -19,7 +19,12 @@ import org.veridger.cli.tests.SourceEdits.ByteEdit;
  */
 final class MigrationFiles {
 
-    private static final int VERSION = 1;
+    static final int VERSION = 1;
+
+    /** One file; {@code format} names what it holds. */
+    sealed interface StepFile permits Cases, Renumber, Plan {
+        String format();
+    }
 
     private MigrationFiles() {
     }
@@ -46,8 +51,7 @@ final class MigrationFiles {
     }
 
     /** The test cases of a project with the names that Veridger 17 stored for their tests. */
-    record Cases(String format, @JsonProperty("format_version") int formatVersion, @JsonProperty("project_id") String projectId,
-            List<StoredCase> cases) {
+    record Cases(@JsonProperty("project_id") String projectId, List<StoredCase> cases) implements StepFile {
 
         static final String FILE_FORMAT = "veridger-migrate-cases";
 
@@ -57,7 +61,7 @@ final class MigrationFiles {
                 @JsonProperty("project_id") @Nullable String projectId,
                 @JsonProperty("cases") @Nullable List<@Nullable StoredCase> cases) {
             requireFormat(FILE_FORMAT, format, version);
-            Cases read = of(required(projectId, "project_id"), required(cases, "cases"));
+            Cases read = new Cases(required(projectId, "project_id"), required(cases, "cases"));
             Set<String> seen = new HashSet<>();
             for (StoredCase stored : read.cases) {
                 if (!seen.add(stored.caseId) || !seen.add(stored.testRef)) {
@@ -67,8 +71,9 @@ final class MigrationFiles {
             return read;
         }
 
-        static Cases of(String projectId, List<StoredCase> cases) {
-            return new Cases(FILE_FORMAT, VERSION, projectId, cases);
+        @Override
+        public String format() {
+            return FILE_FORMAT;
         }
     }
 
@@ -84,8 +89,7 @@ final class MigrationFiles {
     }
 
     /** The test cases that need a number of another kind, for the server. */
-    record Renumber(String format, @JsonProperty("format_version") int formatVersion, @JsonProperty("project_id") String projectId,
-            List<NewKind> cases) {
+    record Renumber(@JsonProperty("project_id") String projectId, List<NewKind> cases) implements StepFile {
 
         static final String FILE_FORMAT = "veridger-migrate-renumber";
 
@@ -95,11 +99,12 @@ final class MigrationFiles {
                 @JsonProperty("project_id") @Nullable String projectId,
                 @JsonProperty("cases") @Nullable List<@Nullable NewKind> cases) {
             requireFormat(FILE_FORMAT, format, version);
-            return of(required(projectId, "project_id"), required(cases, "cases"));
+            return new Renumber(required(projectId, "project_id"), required(cases, "cases"));
         }
 
-        static Renumber of(String projectId, List<NewKind> cases) {
-            return new Renumber(FILE_FORMAT, VERSION, projectId, cases);
+        @Override
+        public String format() {
+            return FILE_FORMAT;
         }
     }
 
@@ -114,7 +119,7 @@ final class MigrationFiles {
     }
 
     /** What {@code apply} changes, with the report on which it was decided. */
-    record Plan(String format, @JsonProperty("format_version") int formatVersion, Report report, List<FileChange> files) {
+    record Plan(Report report, List<FileChange> files) implements StepFile {
 
         static final String FILE_FORMAT = "veridger-migrate-plan";
 
@@ -127,11 +132,12 @@ final class MigrationFiles {
                 throw new IllegalArgumentException("report is missing");
             }
             required(report.undecidedKinds, "undecided_kinds");
-            return of(report, required(files, "files"));
+            return new Plan(report, required(files, "files"));
         }
 
-        static Plan of(Report report, List<FileChange> files) {
-            return new Plan(FILE_FORMAT, VERSION, report, files);
+        @Override
+        public String format() {
+            return FILE_FORMAT;
         }
     }
 

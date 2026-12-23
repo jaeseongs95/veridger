@@ -382,9 +382,9 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
     }
 
     /** Runs a link/unlink from the authenticated owner console, recording console evidence in history. */
-    LinkResult runAsConsole(org.veridger.domain.value.OwnerIdentity owner, LinkCommand command) {
-        return ScopedValue.where(CONSOLE_EVIDENCE, ConsoleTransitionService.EVIDENCE_PREFIX + owner.value())
-                .call(() -> runAsConsole(command));
+    void runAsConsole(org.veridger.domain.value.OwnerIdentity owner, LinkCommand command) {
+        ScopedValue.where(CONSOLE_EVIDENCE, ConsoleTransitionService.EVIDENCE_PREFIX + owner.value())
+                .run(() -> runAsConsole(command));
     }
 
     /** Links a case to a specification of its project that it checks, or takes the link away. */

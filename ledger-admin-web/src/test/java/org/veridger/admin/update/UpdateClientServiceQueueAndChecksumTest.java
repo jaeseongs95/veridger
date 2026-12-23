@@ -146,7 +146,7 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         // Content-Length header exceeding 4 MiB is rejected before streaming
         GitHubReleaseClient oversizedHeaderClient = new GitHubReleaseClient(p,
-                new StubHttpClient(_ -> new StubHttpClient.Reply(200,
+                new StubHttpClient(_ -> new StubHttpClient.Reply(
                         Map.of("Content-Length", List.of(Long.toString(4L * 1024L * 1024L + 1L))), new byte[0])), MAPPER);
         assertThatThrownBy(oversizedHeaderClient::fetchLatest)
                 .isInstanceOf(IOException.class)
@@ -233,7 +233,9 @@ class UpdateClientServiceQueueAndChecksumTest {
                 {"id": 7, "name": "ledger-cli.jar", "label": null, "size": 42,
                  "browser_download_url": "http://127.0.0.1/ledger-cli.jar"}
                 """, GitHubReleaseClient.GitHubAssetDto.class))
-                .isEqualTo(new GitHubReleaseClient.GitHubAssetDto("ledger-cli.jar", "http://127.0.0.1/ledger-cli.jar", 42));
+                .extracting(GitHubReleaseClient.GitHubAssetDto::name, GitHubReleaseClient.GitHubAssetDto::browser_download_url,
+                        GitHubReleaseClient.GitHubAssetDto::size)
+                .containsExactly("ledger-cli.jar", "http://127.0.0.1/ledger-cli.jar", 42L);
     }
 
     @Test

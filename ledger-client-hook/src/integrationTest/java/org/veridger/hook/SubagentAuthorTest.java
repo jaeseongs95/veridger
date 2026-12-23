@@ -18,6 +18,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.AntigravityHost.Envelope;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Whom the hook signs a call of an Antigravity subagent for: the root conversation when the call only reads, the subagent
@@ -100,19 +101,15 @@ class SubagentAuthorTest {
         assertSignedFor(fixture, form, op, INPUT, Json.text(ROOT), CHILD);
     }
 
-    /** What the host reports of a subagent of a subagent: the direct parent is there too, and is not the one that counts. */
-    private record NestedEvent(AntigravityHost.Call toolCall, String conversationId, String parentConversationId,
-            String rootConversationId) {}
-
     @ParameterizedTest
     @MethodSource("reads")
     @DisplayName("a read of a subagent of a subagent is signed for the root conversation and not for its direct parent")
     void nestedReadIsSignedForTheRoot(Form form, String op, HookFixture fixture) {
-        JsonNode call = Json.MAPPER.readTree(form.event(op, INPUT, null, null)).path("toolCall");
-        byte[] event = Json.bytes(new NestedEvent(
-                new AntigravityHost.Call(call.path("name").stringValue(), call.path("args")), "grandchild-0003", CHILD, ROOT));
+        // the host reports the direct parent too, which is not the one that counts
+        ObjectNode event = (ObjectNode) Json.MAPPER.readTree(form.event(op, INPUT, Json.text("grandchild-0003"), Json.text(ROOT)));
+        event.put("parentConversationId", CHILD);
 
-        Run run = fixture.runClean(HOST, event);
+        Run run = fixture.runClean(HOST, Json.bytes(event));
         fixture.stampCarrier(HOST.server(), HOST.author(ROOT), op, INPUT, form.carrier(run));
     }
 

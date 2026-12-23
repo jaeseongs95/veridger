@@ -8,7 +8,6 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.IssueId;
@@ -49,10 +48,6 @@ public record IssueRelation(IssueId a, IssueId b, @Column("kind") CodeValue rela
 
     public static IssueRelation between(IssueId a, IssueId b, CodeValue relation, CodeDirection direction) {
         return between(a, b, relation, direction, null);
-    }
-
-    public LinkKind kind() {
-        return LinkKind.RELATION;
     }
 
     @Override
