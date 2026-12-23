@@ -145,7 +145,20 @@ public class SafeMarkdown {
         if (text == null || text.isBlank()) {
             return "";
         }
-        String normalized = withLineFeeds(text);
+        return withoutDisallowed(html(withLineFeeds(text), headingLevel));
+    }
+
+    /**
+     * {@code html} without the characters that no field of the ledger may hold: the parser has decoded the entities that spell
+     * them.
+     */
+    private static String withoutDisallowed(String html) {
+        StringBuilder kept = new StringBuilder(html.length());
+        html.codePoints().filter(cp -> !VisibleText.isDisallowedMultiLine(cp)).forEach(kept::appendCodePoint);
+        return kept.toString();
+    }
+
+    private static String html(String normalized, int headingLevel) {
         Node document = parse(normalized);
         if (document == null) {
             return renderPlainText(normalized);
@@ -421,11 +434,8 @@ public class SafeMarkdown {
             return false;
         }
         String trimmed = destination.strip();
-        for (int i = 0; i < trimmed.length(); i++) {
-            char ch = trimmed.charAt(i);
-            if (ch <= 0x1F || ch == 0x7F || ch == '\\') {
-                return false;
-            }
+        if (trimmed.indexOf('\\') >= 0 || VisibleText.firstDisallowed(trimmed, false) >= 0) {
+            return false;
         }
         int schemeEnd = httpSchemeEnd(trimmed);
         if (schemeEnd > 0) {
