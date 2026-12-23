@@ -404,7 +404,8 @@ class DeclaredTests:
 
 def _joined(part: str, runs: Iterable[Run]) -> Run:
     """One result of several runs that are no retries of each other: a failing one is never hidden as a flaky PASS. The worst
-    FAIL/ERROR wins; else PASS, flaky when a run passed only on a retry; else SKIP. Attempts and durations add up."""
+    FAIL/ERROR wins; else PASS, flaky when a run passed only on a retry; else SKIP. The message is the first one that a run
+    with this outcome has. Attempts and durations add up."""
     attempts = 0
     duration: int | None = None
     worst: Run | None = None
@@ -418,7 +419,8 @@ def _joined(part: str, runs: Iterable[Run]) -> Run:
             passed.append(run)
         elif run.outcome == "SKIP":
             skipped.append(run)
-        elif worst is None or _OUTCOME_RANK[run.outcome] > _OUTCOME_RANK[worst.outcome]:
+        elif (worst is None or _OUTCOME_RANK[run.outcome] > _OUTCOME_RANK[worst.outcome]
+              or (run.outcome == worst.outcome and not worst.message)):
             worst = run
     tries = max(1, attempts)
     if worst is not None:

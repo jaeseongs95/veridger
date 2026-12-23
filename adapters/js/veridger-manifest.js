@@ -344,7 +344,8 @@ function finalizeFold(fold) {
 
 /**
  * One result of several runs that are no retries of each other: a failing one is never hidden as a flaky PASS. The worst
- * FAIL/ERROR wins, else PASS (flaky when a run passed only on a retry), else SKIP. Attempts and durations add up.
+ * FAIL/ERROR wins, else PASS (flaky when a run passed only on a retry), else SKIP; the message is the first one that a run with this
+ * outcome has. Attempts and durations add up.
  */
 function joinRuns(runs) {
   let attempts = 0;
@@ -367,7 +368,8 @@ function joinRuns(runs) {
       if (skipMessage === null && run.message) {
         skipMessage = run.message;
       }
-    } else if (worst === null || OUTCOME_RANK[run.outcome] > OUTCOME_RANK[worst.outcome]) {
+    } else if (worst === null || OUTCOME_RANK[run.outcome] > OUTCOME_RANK[worst.outcome]
+      || (run.outcome === worst.outcome && !worst.message)) {
       worst = run;
     }
   }

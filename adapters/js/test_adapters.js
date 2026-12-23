@@ -667,6 +667,13 @@ try {
       [`${path.join(tmpRoot, 'out.ndjson')}\r\n`, /white space/], ['a\u202Eb.ndjson', /direction of text/],
       ['CLOCK$', /reserved device name/], ['nul .txt', /reserved device name/]
     ], (given) => manifest.validateOutputPath(given));
+    const { givenPaths } = VECTORS;
+    for (const given of givenPaths.refused) {
+      assert.throws(() => manifest.validateOutputPath(given), undefined, given);
+    }
+    for (const given of givenPaths.accepted) {
+      assert.doesNotThrow(() => manifest.validateOutputPath(given), given);
+    }
     const projectRoot = newProject('guarded-root');
     const outside = newProject('guarded-outside');
     writeFile(outside, 'secret.test.js', `test('LEAKED', veridgerCase('${caseNo(1)}', () => {}));\n`);

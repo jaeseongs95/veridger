@@ -1,6 +1,6 @@
 {
   "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
-  "description": "Contract vectors of the test manifest, format version 3, that every producer and the server share: the Java static scanner of the command line tool, the JUnit 5 adapter, the JavaScript adapter, the pytest adapter and the ingest of the server each test against this file, so their rules cannot drift apart unnoticed. caseIds and kinds: what a test and its class may declare. sources: which tests each language finds in a source, and which sources it refuses. names, paths and messages: how a producer cleans these texts. results: how the results of one test become one result line, and how result lines of one case from several files become one result. suites: the names of a suite and of a variant. limits: the bounds of a manifest. A text value written as {\"before\": b, \"repeat\": s, \"count\": n, \"then\": t} stands for b, then s repeated n times, then t (b and t may be left out).",
+  "description": "Contract vectors of the test manifest, format version 3, that every producer and the server share: the Java static scanner of the command line tool, the JUnit 5 adapter, the JavaScript adapter, the pytest adapter and the ingest of the server each test against this file, so their rules cannot drift apart unnoticed. caseIds and kinds: what a test and its class may declare. sources: which tests each language finds in a source, and which sources it refuses. names, paths and messages: how a producer cleans these texts. givenPaths: which paths a person may give to a program. results: how the results of one test become one result line, and how result lines of one case from several files become one result. suites: the names of a suite and of a variant. limits: the bounds of a manifest. A text value written as {\"before\": b, \"repeat\": s, \"count\": n, \"then\": t} stands for b, then s repeated n times, then t (b and t may be left out).",
   "caseIds": {
     "description": "The numbers that one test declares: '<PROJECT>-TC-<KIND>-<number>', exactly as the server issued them. Nothing is trimmed or changed in letter case. A list has at least one number and at most maxCaseIds, and none twice.",
     "valid": [
@@ -388,6 +388,15 @@
       { "name": "1001 code points", "input": { "repeat": "a", "count": 1001 }, "expect": null }
     ]
   },
+  "givenPaths": {
+    "description": "Which paths that a person gives to a program are refused from their text alone, on every operating system: white space at an edge, a character that changes the direction of text, a UNC or device path, a path relative to the current directory of a drive, a device name in any segment, and an alternate data stream. A folder whose name starts with two dots is a folder like any other.",
+    "refused": [
+      " out.ndjson", "out.ndjson ", "out.ndjson\n", "\tout.ndjson", "a\u202eb.ndjson",
+      "\\\\host\\share\\out.ndjson", "//host/share/out.ndjson", "\\/host/share/out.ndjson", "\\\\?\\C:\\out.ndjson", "\\??\\C:\\out.ndjson",
+      "C:out.ndjson", "NUL", "sub/NUL.txt", "nul .txt", "sub/COM1.log", "CLOCK$", "report.txt:hidden"
+    ],
+    "accepted": ["out.ndjson", "sub/COM10.txt", "CONSOLE.txt", "..dir/out.ndjson"]
+  },
   "messages": {
     "description": "How the message of a result is cleaned: the first line that is not blank, without terminal escape sequences and characters a name may not hold; a number of the ledger becomes '[id]'; clipped to maxMessageChars code points (the message of a part to maxPartMessageChars). An empty message is null and the field is left out.",
     "cases": [
@@ -400,7 +409,7 @@
     ]
   },
   "results": {
-    "description": "How the results of one test become the result line of each of its cases. A run gives the results of one part (a row, a repetition, an inheriting class, or the test itself) as its attempts: only a retry of the same run is an attempt, and a run that passes after a failure is a flaky PASS. The outcome of the test is ERROR when a part is ERROR, else FAIL when one is FAIL, else PASS when one is PASS, else SKIP; a part that passed never hides one that failed. Two runs with one part name are one part with the worse outcome by the same rule. 'message' is the one of the first part with the outcome; for a PASS it is there only when a part is flaky and is then the first failure of that part. 'attempts' and 'duration_ms' add up over all runs; 'attempts' is left out when it is 1. 'part_count' and 'parts' are there only when the test has two parts or more: the ERROR parts first, then the FAIL parts, then the others in the order they ran, at most maxParts of them, while 'part_count' counts all.",
+    "description": "How the results of one test become the result line of each of its cases. A run gives the results of one part (a row, a repetition, an inheriting class, or the test itself) as its attempts: only a retry of the same run is an attempt, and a run that passes after a failure is a flaky PASS. The outcome of the test is ERROR when a part is ERROR, else FAIL when one is FAIL, else PASS when one is PASS, else SKIP; a part that passed never hides one that failed. Two runs with one part name are one part with the worse outcome by the same rule. 'message' is the first one that a part with the outcome has; for a PASS it is there only when a part is flaky and is then the first failure of that part. 'attempts' and 'duration_ms' add up over all runs; 'attempts' is left out when it is 1. 'part_count' and 'parts' are there only when the test has two parts or more: the ERROR parts first, then the FAIL parts, then the others in the order they ran, at most maxParts of them, while 'part_count' counts all.",
     "combinations": [
       { "outcomes": ["PASS"], "expect": "PASS" },
       { "outcomes": ["SKIP"], "expect": "SKIP" },
@@ -491,6 +500,20 @@
             { "name": "b", "outcome": "FAIL", "message": "wrong" },
             { "name": "a", "outcome": "SKIP", "message": "no database" },
             { "name": "c", "outcome": "PASS" }
+          ]
+        }
+      },
+      {
+        "name": "the message comes from the first row that has one",
+        "runs": [
+          { "part": "one", "attempts": [{ "outcome": "FAIL" }] },
+          { "part": "two", "attempts": [{ "outcome": "FAIL", "message": "wrong" }] }
+        ],
+        "expect": {
+          "outcome": "FAIL", "attempts": 2, "message": "wrong", "part_count": 2,
+          "parts": [
+            { "name": "one", "outcome": "FAIL" },
+            { "name": "two", "outcome": "FAIL", "message": "wrong" }
           ]
         }
       },

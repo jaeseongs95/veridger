@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.InvalidPathException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -18,6 +19,7 @@ import org.veridger.adapter.junit5.TestEntry;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
+import org.veridger.files.PathGuards;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -92,6 +94,18 @@ class ManifestContractVectorsTest {
                     .contains(texts(entry.required("mentions")));
         }
         assertThat(entries).isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("a path that a person gives is refused or taken as the vectors say")
+    void theGivenPathsFollowTheVectors() throws IOException {
+        JsonNode paths = vectors().required("givenPaths");
+        for (String refused : texts(paths.required("refused"))) {
+            assertThatThrownBy(() -> PathGuards.userPath(refused)).as(refused).isInstanceOf(InvalidPathException.class);
+        }
+        for (String accepted : texts(paths.required("accepted"))) {
+            assertThat(PathGuards.userPath(accepted)).as(accepted).isRelative();
+        }
     }
 
     @Test

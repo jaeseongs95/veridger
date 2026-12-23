@@ -81,7 +81,8 @@ public final class PathGuards {
 
     /**
      * Checks the text of a path (or of a pattern of paths, which is no path of the host) that a person gave, and gives it back:
-     * refused ({@link InvalidPathException}) when it is blank, holds a NUL or a character that changes the direction of text, is
+     * refused ({@link InvalidPathException}) when it is blank, starts or ends with white space (which one program would cut
+     * and another keep), holds a NUL or a character that changes the direction of text, is
      * a UNC or device path (two leading separators in any mix of {@code /} and {@code \\}, or the prefix {@code \??\}), is
      * relative to the current directory of a drive ({@code C:foo}), or names a device ({@link #RESERVED_NAME}) or an alternate
      * data stream (a colon anywhere but in the drive of the first segment, {@code file.txt:stream}) in any segment.
@@ -96,11 +97,13 @@ public final class PathGuards {
         if (hasDirectionControl(raw)) {
             throw new InvalidPathException(raw, "text direction control");
         }
-        String trimmed = raw.strip();
-        if (isUncOrDevicePrefix(raw) || isUncOrDevicePrefix(trimmed) || OBJECT_MANAGER_PREFIX.matcher(trimmed).find()) {
+        if (!raw.equals(raw.strip())) {
+            throw new InvalidPathException(raw, "white space at the start or the end");
+        }
+        if (isUncOrDevicePrefix(raw) || OBJECT_MANAGER_PREFIX.matcher(raw).find()) {
             throw new InvalidPathException(raw, "UNC or device path");
         }
-        if (isDriveRelative(raw) || isDriveRelative(trimmed)) {
+        if (isDriveRelative(raw)) {
             throw new InvalidPathException(raw, "path relative to the current directory of a drive");
         }
         String[] segments = raw.split("[\\\\/]+");

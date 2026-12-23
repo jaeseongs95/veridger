@@ -36,7 +36,8 @@ record RunResult(Outcome outcome, boolean flaky, int attempts, @Nullable Long du
 
     /**
      * One result of several runs that are no retries of each other, so that a pass never hides a failure: the gravest failure,
-     * else a pass (flaky when a run passed only on a retry), else a skip. The attempts and the durations add up.
+     * else a pass (flaky when a run passed only on a retry), else a skip. Its message is the first one that a run with this
+     * outcome has. The attempts and the durations add up.
      */
     static RunResult join(List<RunResult> runs) {
         int attempts = 0;
@@ -49,7 +50,8 @@ record RunResult(Outcome outcome, boolean flaky, int attempts, @Nullable Long du
             attempts = Math.min(ManifestFormat.MAX_ATTEMPTS, attempts + run.attempts);
             durationMs = sum(durationMs, run.durationMs);
             if (run.outcome.isFailure()) {
-                worst = worst == null || run.outcome.compareTo(worst.outcome) > 0 ? run : worst;
+                worst = worst == null || run.outcome.compareTo(worst.outcome) > 0
+                        || run.outcome == worst.outcome && worst.message == null ? run : worst;
             } else if (run.outcome == Outcome.PASS) {
                 passed = true;
                 flaky = flaky == null && run.flaky ? run : flaky;

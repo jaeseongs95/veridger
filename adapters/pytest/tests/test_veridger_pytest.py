@@ -1280,6 +1280,11 @@ def test_a_path_is_checked_as_it_is_given(tmp_path: Path) -> None:
     ):
         with pytest.raises(OSError, match=expected):
             vp.validate_output_path(given)
+    for given in VECTORS["givenPaths"]["refused"]:
+        with pytest.raises(OSError):
+            vp.validate_output_path(given)
+    for given in VECTORS["givenPaths"]["accepted"]:
+        vp.validate_output_path(given)
     _write(tmp_path, "plain.txt", "x")
     with pytest.raises(OSError, match="step back over a file"):
         vp.validate_output_path(f"{tmp_path / 'plain.txt'}{os.sep}..{os.sep}out.ndjson")

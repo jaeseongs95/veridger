@@ -97,7 +97,7 @@ class PathGuardsTest {
                 "dir/LPT9   ", "a\\COM1.log", "CONIN$", "out/conout$.txt", "COM¹", "lpt³.log", "NUL:stream",
                 "nul.", "x/AUX . log", "report.txt:hidden", "dir:stream/x", "out/file.ndjson:$DATA", "x/C:y", "COM0", "lpt0.txt",
                 "\\??\\C:\\x", "/??/UNC/host/share", "\\??", "CLOCK$", "x/clock$.txt", "report\u202Etxt.exe", "\u2066a/b",
-                "a\u200F", "\u061Cx"}) {
+                "a\u200F", "\u061Cx", " x", "x\n"}) {
             assertThatThrownBy(() -> PathGuards.userPath(refused)).as("%s", refused)
                     .isInstanceOf(java.nio.file.InvalidPathException.class);
             assertThatThrownBy(() -> PathGuards.requireSafeText(refused)).as("%s", refused)
