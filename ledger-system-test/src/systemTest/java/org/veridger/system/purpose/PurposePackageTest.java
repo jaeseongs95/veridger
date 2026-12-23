@@ -34,19 +34,23 @@ class PurposePackageTest {
     /** A class of the product, or one that leads to its database, as compiled code names it. */
     private static final Pattern INSIDE = Pattern.compile("org/veridger/[\\w/$]+|javax?/sql/\\w+|org/postgresql/\\w+");
 
+    /** The marks that any test with a test case carries: its kind and its number. They are for the tests of the users too. */
+    private static final Set<String> MARKS = Set.of("org/veridger/adapter/junit5/VeridgerKind",
+            "org/veridger/adapter/junit5/VeridgerCase");
+
     /** What turns a test off, or lets it end without a result, as compiled code names it. */
     private static final Pattern TURNS_OFF = Pattern.compile("org/junit/jupiter/api/(?:Disabled|condition/|Assumptions)[\\w/$]*"
             + "|org/junit/jupiter/api/extension/\\w*Condition\\w*|org/opentest4j/(?:TestAborted|TestSkipped)\\w*"
             + "|org/assertj/core/api/\\w*Assumptions\\w*");
 
     @Test
-    @DisplayName("the tests of the purposes use no class of the product and no database")
+    @DisplayName("the tests of the purposes use no class of the product but the marks of a test case, and no database")
     void theTestsStayOutsideTheProduct() throws IOException, URISyntaxException {
         String own = PurposePackageTest.class.getPackageName().replace('.', '/') + "/";
         Set<String> used = named(INSIDE);
 
         assertThat(used).as("the scan reads the classes").contains(own + "Session");
-        assertThat(used.stream().filter(name -> !name.startsWith(own)))
+        assertThat(used.stream().filter(name -> !name.startsWith(own) && !MARKS.contains(name)))
                 .containsExactly(InstalledProduct.class.getName().replace('.', '/'));
     }
 
