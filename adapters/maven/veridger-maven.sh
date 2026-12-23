@@ -13,8 +13,8 @@
 # suites. --variant names the environment of the run when the same tests run in several ones, such as ubuntu and windows.
 # The wrapper only passes the settings: the adapter must be on the Maven test class path, for example with the
 # veridger-tests profile (pass -Pveridger-tests after --). It deletes the named files before Maven runs and fails when
-# Maven ends without writing them, so a file of an earlier run never passes for this one. A path below a link is refused
-# before anything is deleted, as the adapter refuses to write there.
+# Maven ends without writing them, so a file of an earlier run never passes for this one. A path below a link, a UNC or
+# device path and a path with white space at an edge are refused before anything is deleted, as the adapter refuses them.
 
 set -eu
 
@@ -83,21 +83,42 @@ refuse_link_above() {
   done
 }
 
-# Deletes the file of an earlier run (a link is removed, never followed); a directory in its place is refused.
-clear_output() {
-  if [ -n "$1" ]; then
-    refuse_link_above "$1"
-    # a shell on Windows takes a backslash as a separator too
-    refuse_link_above "$(printf '%s\n' "$1" | tr '\\' '/')"
-    if [ -d "$1" ] && [ ! -L "$1" ]; then
-      echo "veridger-maven: the output path is a directory: $1" >&2
+# Refuses an output that may not be deleted. The text of the path is judged before any file is looked at.
+check_output() {
+  if [ -z "$1" ]; then
+    return 0
+  fi
+  case "$1" in
+    [[:space:][:cntrl:]]* | *[[:space:][:cntrl:]])
+      echo "veridger-maven: white space or a control character at an edge of the output path: '$1'" >&2
       exit 2
-    fi
-    rm -f -- "$1"
+      ;;
+    [\\/][\\/]* | [\\/]'??' | [\\/]'??'[\\/]*)
+      echo "veridger-maven: the output is a UNC or device path: $1" >&2
+      exit 2
+      ;;
+  esac
+  # the links above the current folder count for a relative path; pwd names the folder as it was entered
+  case "$1" in
+    [\\/]* | [A-Za-z]:[\\/]*) base="" ;;
+    *) base="$(pwd)/" ;;
+  esac
+  refuse_link_above "$base$1"
+  # a shell on Windows takes a backslash as a separator too
+  refuse_link_above "$base$(printf '%s\n' "$1" | tr '\\' '/')"
+  if [ -d "$1" ] && [ ! -L "$1" ]; then
+    echo "veridger-maven: the output path is a directory: $1" >&2
+    exit 2
   fi
 }
-clear_output "$MANIFEST_OUT"
-clear_output "$RESULTS_OUT"
+check_output "$MANIFEST_OUT"
+check_output "$RESULTS_OUT"
+# Deletes the files of an earlier run; a link is removed itself, never followed.
+for output in "$MANIFEST_OUT" "$RESULTS_OUT"; do
+  if [ -n "$output" ]; then
+    rm -f -- "$output"
+  fi
+done
 
 set -- \
   "-Dveridger.project.root=$PROJECT_ROOT" \

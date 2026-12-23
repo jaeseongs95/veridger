@@ -203,7 +203,7 @@ mvn test-compile exec:java@veridger-discover -Pveridger-discover
 - 목록 수집은 빌드에 선언된 JUnit에 맞는 JUnit Platform launcher를 씁니다. 빌드에 launcher가 선언되지 않았으면 Maven이 가져오므로 JUnit BOM도 버전 지정도 필요 없습니다.
 - 프로파일은 JVM 하나를 재사용해 시험을 실행합니다. 그래야 `rerunFailingTestsCount`의 재시도를 한 시험의 시도로 셉니다.
 
-래퍼 스크립트 `adapters/maven/veridger-maven.sh`와 `adapters/maven/veridger-maven.ps1`은 설정을 넣어 Maven을 실행합니다. 지정한 파일을 먼저 지우고, Maven이 그 파일을 쓰지 않고 끝나면 실패합니다. 그래서 이전 실행의 파일이 이번 실행의 파일로 통과하지 않습니다. 링크나 정션 아래의 경로는 거부하고 아무것도 지우지 않습니다. 어댑터는 추가하지 않으므로 `--` 뒤에 프로파일을 지정합니다.
+래퍼 스크립트 `adapters/maven/veridger-maven.sh`와 `adapters/maven/veridger-maven.ps1`은 설정을 넣어 Maven을 실행합니다. 지정한 파일을 먼저 지우고, Maven이 그 파일을 쓰지 않고 끝나면 실패합니다. 그래서 이전 실행의 파일이 이번 실행의 파일로 통과하지 않습니다. 링크나 정션 아래의 경로, UNC 경로와 장치 경로, 공백으로 시작하거나 끝나는 경로는 거부하고 아무것도 지우지 않습니다. 어댑터는 추가하지 않으므로 `--` 뒤에 프로파일을 지정합니다.
 
 ```sh
 sh adapters/maven/veridger-maven.sh \
@@ -276,8 +276,8 @@ test('refuses a guest', veridgerCase(['SHOP-TC-UNIT-0002', 'SHOP-TC-UNIT-0007'],
 - 시험과 그 하위 시험(`t.test`) 양쪽에 번호를 붙일 수 없습니다. 번호가 있는 시험의 하위 시험은 그 결과의 부분입니다.
 - 시험의 이름은 파일 경로, 감싸는 `describe` 블록의 제목, 자기 제목입니다. 예: `src/cart.test.js > Cart > adds an item`.
 - `skip`, `todo`, `xit`, `xtest`, `xdescribe`는 시험을 끕니다. `node:test`의 옵션에서는 `skip`이나 `todo`에 적은 값이 `false`, `undefined`, 빈 글이 아니면 마찬가지로 끕니다.
-- 시험 본문 밖에서 두 이름을 다른 방식으로 쓰면 파일과 줄을 알리며 거부합니다. 옵션의 계산된 키는 `['skip']`처럼 문자열 하나로 적어야 합니다.
-- 실패한 시험이 없는데도 실행이 실패했거나 중단되면 리포터가 그 시험들을 `ERROR`로 기록합니다. 통과한 뒤의 시도가 실패하면 실패입니다.
+- 시험 본문 밖에서 두 이름을 다른 방식으로 쓰면 파일과 줄을 알리며 거부합니다. 옵션은 이름과 값으로 적습니다. 펼침(`...`), 메서드, 값 없는 `skip`·`todo`, `['skip']`처럼 문자열 하나가 아닌 계산된 키는 거부합니다. 옵션이나 호출 뒤에는 `as Fn` 같은 단순한 타입 단언만 올 수 있습니다.
+- 실행이 중단되었거나, 실패한 시험이 없는데도 실행 자체가 실패하면 리포터가 실패하지 않은 시험들을 `ERROR`로 기록합니다. 통과한 뒤의 시도가 실패하면 실패입니다.
 
 ### 설정
 
@@ -356,7 +356,7 @@ node --test --test-reporter=./adapters/js/veridger-node-reporter.js
 
 ## Python
 
-플러그인은 `adapters/pytest/`에 있으며 표준 라이브러리와 pytest만 씁니다.
+플러그인은 `adapters/pytest/`에 있으며 표준 라이브러리와 pytest만 씁니다. Python 3.10 이상과 pytest 8.0 이상이 필요합니다.
 
 ```python
 import pytest
@@ -447,7 +447,7 @@ java -jar ledger-cli.jar tests-scan src/test adapters/pytest \
 - 시험의 프레임워크가 여럿이면 `--suite`가 필수입니다. `--framework`는 모든 시험에 프레임워크 하나를 줍니다.
 - `--unnumbered`는 파일을 쓰지 않고 번호 없는 시험을 나열합니다. `--out`과 `--unnumbered`가 모두 없으면 개수와 앞쪽 시험을 출력합니다.
 - JUnit 5, JUnit 4, TestNG는 Java 파일의 import로 구분합니다.
-- JavaScript와 Python 파일은 그 언어로 읽습니다. 스캐너가 자신이 담고 있는 `veridger-js-discover.js`를 `node`(18 이상)로, `veridger_discover.py`를 `python3`이나 `python`(3.9 이상)으로 실행합니다. 런타임이 없으면 무엇을 시도했는지 알립니다. 그 언어는 `--lang`으로 뺄 수 있습니다.
+- JavaScript와 Python 파일은 그 언어로 읽습니다. 스캐너가 자신이 담고 있는 `veridger-js-discover.js`를 `node`(18 이상)로, `veridger_discover.py`를 `python3`이나 `python`(3.10 이상)으로 실행합니다. 런타임이 없으면 무엇을 시도했는지 알립니다. 그 언어는 `--lang`으로 뺄 수 있습니다.
 - `.git`, `node_modules`, `build`, `target`, `.venv` 같은 도구와 빌드의 폴더, 2 MiB보다 큰 파일은 건너뛰고 링크는 따라가지 않습니다.
 - `--ci --project=<id> --operation-key=<key>`는 CI 자격 증명으로 매니페스트를 동기화합니다. 키는 CI 작업 ID처럼 실행마다 하나를 정합니다. 실패 뒤 같은 키로 같은 명령을 다시 실행해도 두 번 동기화하지 않습니다.
 

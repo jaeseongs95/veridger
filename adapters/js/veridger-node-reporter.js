@@ -3,7 +3,7 @@
 
 const path = require('node:path');
 const manifest = require('./veridger-manifest.js');
-const { RunRecorder, durationOf, reporterSettings, writeRun } = require('./veridger-run-recorder.js');
+const { RunFailure, RunRecorder, durationOf, reporterSettings, writeRun } = require('./veridger-run-recorder.js');
 
 function classifyNodeError(details) {
   const err = details && details.error ? details.error : null;
@@ -88,9 +88,7 @@ class NodeTestCollector {
 
   /** Ends the run: a failure that reached no test is one of the whole run. */
   finish() {
-    if (this._hasFailed) {
-      this._recorder.addRunFailure('the run failed outside its tests');
-    }
+    this._recorder.endRun(this._hasFailed ? { kind: RunFailure.OF_TESTS, message: 'the run failed outside its tests' } : null);
   }
 
   _finish(type, data, file, titles, frame) {
@@ -110,7 +108,9 @@ class NodeTestCollector {
     const testTitles = this._titlesOfTest(file, titles);
     const hasChildren = Boolean(frame) && frame.hasChildren;
     // a suite whose hook failed may end before a test in it has started, and older versions of Node.js do not call it a suite
-    if (testTitles === null && (hasChildren || (data.details || {}).type === 'suite' || this._recorder.declaresTestsIn(file, titles))) {
+    const { type: reportedType } = data.details || {};
+    const isSuite = reportedType === 'suite' || (reportedType === undefined && isHookFailure);
+    if (testTitles === null && (hasChildren || isSuite || this._recorder.declaresTestsIn(file, titles))) {
       if (attempt.outcome === 'SKIP') {
         this._recorder.addSkippedSuite(file, titles, attempt.message);
       } else if (!isExplained) {

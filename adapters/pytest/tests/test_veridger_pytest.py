@@ -293,6 +293,16 @@ def test_the_runs_of_one_test_become_one_result_as_the_contract_vectors_say() ->
     assert len(json.loads(text)["parts"][0]["message"]) == vp.MAX_PART_MESSAGE_CHARS
 
 
+def test_an_attempt_without_an_outcome_of_the_files_is_refused_and_changes_nothing() -> None:
+    fold: Any = vp.ResultFold()
+    for _ in range(2):
+        with pytest.raises(ValueError, match="invalid outcome: passed"):
+            fold.add_attempt("passed")
+        fold.add_attempt(vp.Outcome.ERROR)
+    run = fold.to_run("row")
+    assert (run.outcome, run.attempts) == (vp.Outcome.ERROR, 2)
+
+
 def test_the_numbers_of_all_tests_together_are_limited_as_on_the_server() -> None:
     def declare(groups: list[dict[str, int]]) -> None:
         declared, number = vp.DeclaredTests(), itertools.count(1)
@@ -979,12 +989,14 @@ def test_a_failure_around_the_call_makes_the_test_an_error_whatever_the_call_did
         "test_skipped": [("setup", "skipped", "later"), ("teardown", "failed", teardown)],
         "test_only_a_rerun": [("setup", "rerun", setup)],
         "test_without_a_call": [("setup", "passed", None), ("teardown", "passed", None)],
+        "test_only_a_setup": [("setup", "passed", None)],
     })
     assert {name: (r["outcome"], r["message"]) for name, r in results.items()} == {
         "test_passed": ("ERROR", "RuntimeError: teardown"), "test_failed": ("ERROR", "RuntimeError: teardown"),
         "test_setup": ("ERROR", "OSError: setup [id]"), "test_skipped": ("ERROR", "RuntimeError: teardown"),
         "test_only_a_rerun": ("ERROR", "OSError: setup [id]"),
-        "test_without_a_call": ("ERROR", "pytest did not report the call of the test")}
+        "test_without_a_call": ("ERROR", "pytest did not report the call of the test"),
+        "test_only_a_setup": ("ERROR", "pytest did not report the call of the test")}
 
 
 def test_a_skip_in_the_teardown_leaves_the_outcome_of_the_call(tmp_path: Path) -> None:

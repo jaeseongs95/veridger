@@ -2,7 +2,7 @@
 'use strict';
 
 const manifest = require('./veridger-manifest.js');
-const { RunRecorder, durationOf, reporterSettings, writeRun } = require('./veridger-run-recorder.js');
+const { RunFailure, RunRecorder, durationOf, reporterSettings, writeRun } = require('./veridger-run-recorder.js');
 
 const NO_ERROR_GIVEN = 'failed without an error (a hook, the setup or the module itself)';
 
@@ -145,6 +145,21 @@ function failedItself(entity) {
  * @property {string} [note] the reason given to a skipped test
  */
 
+/** What the end of a run tells of a failure, or null; `errors` are the ones that belong to no test, a list or one alone. */
+function runFailure(files, errors, reason) {
+  const list = Array.isArray(errors) ? errors : [errors].filter(Boolean);
+  if (list.length > 0) {
+    // an error that no test made may have stopped any of them
+    return { kind: RunFailure.STOPPED, message: classifyVitestError(list).message || NO_ERROR_GIVEN };
+  }
+  if (reason === 'interrupted') {
+    return { kind: RunFailure.STOPPED, message: 'the run was interrupted' };
+  }
+  const hasFailed = (typeof reason === 'string' && reason !== 'passed')
+    || files.some((file) => file && file.result && file.result.state === 'fail');
+  return hasFailed ? { kind: RunFailure.OF_TESTS, message: NO_ERROR_GIVEN } : null;
+}
+
 /** Dormant unless a manifest or a results file is set, by an option or an environment variable. */
 class VeridgerVitestReporter {
   constructor(options) {
@@ -180,15 +195,7 @@ class VeridgerVitestReporter {
     }
     this._recorder = new RunRecorder(this._projectRoot || process.cwd(), this._settings.framework);
     files.filter(Boolean).forEach(collect);
-    // the errors of the run that belong to no test, and a run that did not pass though nothing failed, stand around every test
-    const list = Array.isArray(errors) ? errors : [];
-    if (list.length > 0) {
-      this._addFailure(null, [], list, null);
-    } else if (reason === 'interrupted') {
-      this._recorder.addRunFailure('the run was interrupted');
-    } else if ((typeof reason === 'string' && reason !== 'passed') || files.some((file) => file && file.result && file.result.state === 'fail')) {
-      this._recorder.addRunFailure(NO_ERROR_GIVEN);
-    }
+    this._recorder.endRun(runFailure(files, errors, reason));
     writeRun(this._recorder, this._settings);
     this._flushed = true;
   }

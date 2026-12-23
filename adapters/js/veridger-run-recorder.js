@@ -7,9 +7,21 @@ const discover = require('./veridger-js-discover.js');
 /** The part of a test that a failure around it makes: a hook, or the file itself. */
 const OUTSIDE_PART = '(outside the test)';
 
+/** What a runner says of a run as a whole that did not pass (see RunRecorder.endRun). */
+const RunFailure = Object.freeze({ STOPPED: 'stopped', OWN: 'own', OF_TESTS: 'ofTests' });
+
+function hasNumber(entry) {
+  return entry.caseIds.length > 0;
+}
+
 /** The first of the values that is a text with something in it, or null. */
 function firstSet(...values) {
   return values.find((value) => typeof value === 'string' && value.trim().length > 0) || null;
+}
+
+function warnOfLost(message, rawFile) {
+  manifest.warn(`a failure outside the tests reaches no test with a number, so no result holds it: ${
+    [firstSet(rawFile), manifest.sanitizeMessage(message)].filter(Boolean).join(': ')}`);
 }
 
 /** A duration that a runner gives, or null when it is no duration. */
@@ -56,6 +68,8 @@ class RunRecorder {
     /** the runs of each test, and the source file and titles it ran under */
     this._runs = new Map();
     this._runCount = 0;
+    /** the message of the first failure outside the tests that no test could take, or null */
+    this._lostFailure = null;
   }
 
   /** Adds something that keeps the files from being written; the run goes on. */
@@ -134,7 +148,7 @@ class RunRecorder {
   /**
    * Records a failure outside the tests: a hook, or a file or a suite that could not run. Every test it stands around gets it
    * as an ERROR, also one that never ran, so that none of them looks passed. `rawFile` null means the whole run; `titles` are
-   * the ones of the suite.
+   * the ones of the suite. A test that skipped itself keeps that result, unless no test with a number would show the failure.
    */
   addFailureAround(rawFile, titles, { message, durationMs = null }) {
     const file = firstSet(rawFile);
@@ -152,8 +166,20 @@ class RunRecorder {
       }
     }
     const isSkipped = ({ runs }) => runs.length > 0 && runs.every(({ outcome }) => outcome === 'SKIP');
-    const failed = Array.from(new Set(reached)).filter((entry) => !entry.disabled && !isSkipped(this._runs.get(entry)));
-    for (const entry of failed) {
+    const enabled = Array.from(new Set(reached)).filter((entry) => !entry.disabled);
+    const ran = enabled.filter((entry) => !isSkipped(this._runs.get(entry)));
+    const failed = ran.some(hasNumber) ? ran : enabled;
+    if (failed.length === 0 && this._lostFailure === null) {
+      this._lostFailure = message || 'a failure outside the tests';
+    }
+    this._addErrors(failed, message, durationMs);
+    if (!failed.some(hasNumber)) {
+      warnOfLost(message, rawFile);
+    }
+  }
+
+  _addErrors(entries, message, durationMs) {
+    for (const entry of entries) {
       this._runs.get(entry).runs.push({
         part: OUTSIDE_PART,
         outcome: 'ERROR',
@@ -163,24 +189,35 @@ class RunRecorder {
         message: manifest.sanitizeMessage(message)
       });
     }
-    if (!failed.some((entry) => entry.caseIds.length > 0)) {
-      manifest.warn(`a failure outside the tests reaches no test with a number, so no result holds it: ${
-        [firstSet(rawFile), manifest.sanitizeMessage(message)].filter(Boolean).join(': ')}`);
-    }
   }
 
   /**
-   * Records that the run as a whole failed or was stopped, around every test, when no result says so yet: it never ends as a run
-   * in which everything passed.
+   * Ends the run, so that one that failed or was stopped never looks like one in which everything passed. `failure` is what the
+   * runner says of the run as a whole, or null:
+   *  - RunFailure.STOPPED: the run is not complete, so every test that did not fail is an ERROR,
+   *  - RunFailure.OWN: the run itself failed, so the same holds unless a test with a number failed,
+   *  - RunFailure.OF_TESTS: something in the run failed, which any failed test explains, also one without a number.
+   * A failure that reached no test counts as one of the run itself.
+   * @param {?{kind: string, message: string}} failure
    */
-  addRunFailure(message) {
-    if (!this._hasFailed()) {
-      this.addFailureAround(null, [], { message });
+  endRun(failure) {
+    let ending = failure;
+    if (this._lostFailure !== null && (failure === null || failure.kind === RunFailure.OF_TESTS)) {
+      ending = { kind: RunFailure.OWN, message: this._lostFailure };
     }
-  }
-
-  _hasFailed() {
-    return Array.from(this._runs.values()).some(({ runs }) => runs.some(({ outcome }) => outcome === 'FAIL' || outcome === 'ERROR'));
+    if (ending === null) {
+      return;
+    }
+    const { kind, message } = ending;
+    const enabled = Array.from(this._runs.keys()).filter((entry) => !entry.disabled);
+    const hasFailed = (entry) => this._runs.get(entry).runs.some(({ outcome }) => outcome === 'FAIL' || outcome === 'ERROR');
+    const isExplained = enabled.some((entry) => hasFailed(entry) && (kind === RunFailure.OF_TESTS || hasNumber(entry)));
+    if (kind === RunFailure.STOPPED || !isExplained) {
+      this._addErrors(enabled.filter((entry) => !hasFailed(entry)), message, null);
+      if (!enabled.some(hasNumber)) {
+        warnOfLost(message, null);
+      }
+    }
   }
 
   /** Whether the source declares a test in the suite with these titles. */
@@ -244,4 +281,4 @@ function writeRun(recorder, settings) {
   }
 }
 
-module.exports = { RunRecorder, reporterSettings, durationOf, writeRun };
+module.exports = { RunFailure, RunRecorder, reporterSettings, durationOf, writeRun };

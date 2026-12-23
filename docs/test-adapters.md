@@ -203,7 +203,7 @@ mvn test-compile exec:java@veridger-discover -Pveridger-discover
 - The discovery uses the JUnit Platform launcher that matches the JUnit declared in the build. Maven fetches it unless the build declares it, so neither the JUnit BOM nor a version is needed.
 - The profile runs the tests in one reused JVM, so that the retries of `rerunFailingTestsCount` count as attempts of one test.
 
-The wrapper scripts `adapters/maven/veridger-maven.sh` and `adapters/maven/veridger-maven.ps1` run Maven with the settings. They delete the named files first and fail when Maven ends without writing them, so a file of an earlier run never passes for this one. A path below a link or a junction is refused, and nothing is deleted. They do not add the adapter; name the profile after `--`:
+The wrapper scripts `adapters/maven/veridger-maven.sh` and `adapters/maven/veridger-maven.ps1` run Maven with the settings. They delete the named files first and fail when Maven ends without writing them, so a file of an earlier run never passes for this one. A path below a link or a junction, a UNC or device path, and a path that starts or ends with white space are refused, and nothing is deleted. They do not add the adapter; name the profile after `--`:
 
 ```sh
 sh adapters/maven/veridger-maven.sh \
@@ -276,8 +276,8 @@ The reporters, the discovery, and `tests-scan` read these calls in the source of
 - A test and its subtests (`t.test`) cannot both have numbers. The subtests of a numbered test are parts of its result.
 - A test is named by the path of its file, the titles of the `describe` blocks around it, and its own title: `src/cart.test.js > Cart > adds an item`.
 - `skip`, `todo`, `xit`, `xtest`, and `xdescribe` turn a test off. In the options of `node:test`, any value written for `skip` or `todo` other than `false`, `undefined`, and an empty text does so too.
-- Any other use of the two names outside the body of a test is refused with its file and line. A computed key in the options must be one plain text, such as `['skip']`.
-- When a run failed or was interrupted although no test failed, the reporters record `ERROR` for its tests; a pass that a failing attempt follows is a failure.
+- Any other use of the two names outside the body of a test is refused with its file and line. Write the options as names with values: a spread (`...`), a method, `skip` or `todo` without a value, and a computed key that is not one plain text such as `['skip']` are refused. After the options or the call only a plain type assertion such as `as Fn` may stand.
+- When a run was interrupted, or failed by itself although no test failed, the reporters record `ERROR` for its tests that did not fail; a pass that a failing attempt follows is a failure.
 
 ### Settings
 
@@ -356,7 +356,7 @@ node --test --test-reporter=./adapters/js/veridger-node-reporter.js
 
 ## Python
 
-The plugin is in `adapters/pytest/` and uses the standard library and pytest only.
+The plugin is in `adapters/pytest/` and uses the standard library and pytest only. It needs Python 3.10 or later and pytest 8.0 or later.
 
 ```python
 import pytest
@@ -447,7 +447,7 @@ java -jar ledger-cli.jar tests-scan src/test adapters/pytest \
 - `--suite` is required when the tests belong to several frameworks. `--framework` gives all tests one framework.
 - `--unnumbered` writes no file and lists the tests without a number. Without `--out` and `--unnumbered` the command prints the counts and the first tests.
 - JUnit 5, JUnit 4, and TestNG are told apart by the imports of a Java file.
-- JavaScript and Python files are read by their own languages: the scanner runs its copies of `veridger-js-discover.js` with `node` (18 or later) and of `veridger_discover.py` with `python3` or `python` (3.9 or later). When a runtime is missing, the command says what it tried; leave that language out with `--lang`.
+- JavaScript and Python files are read by their own languages: the scanner runs its copies of `veridger-js-discover.js` with `node` (18 or later) and of `veridger_discover.py` with `python3` or `python` (3.10 or later). When a runtime is missing, the command says what it tried; leave that language out with `--lang`.
 - It skips folders of tools and builds, such as `.git`, `node_modules`, `build`, `target`, and `.venv`, and files larger than 2 MiB, and follows no links.
 - `--ci --project=<id> --operation-key=<key>` syncs the manifest with CI credentials. Choose one key for each run, such as the id of the CI job. The same command with the same key, run again after a failure, does not sync twice.
 

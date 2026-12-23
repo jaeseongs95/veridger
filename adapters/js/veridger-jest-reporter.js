@@ -2,7 +2,7 @@
 'use strict';
 
 const manifest = require('./veridger-manifest.js');
-const { RunRecorder, durationOf, reporterSettings, writeRun } = require('./veridger-run-recorder.js');
+const { RunFailure, RunRecorder, durationOf, reporterSettings, writeRun } = require('./veridger-run-recorder.js');
 
 function isDisabledStatus(status) {
   return status === 'pending' || status === 'disabled' || status === 'todo';
@@ -68,7 +68,7 @@ function attemptOf(assertion) {
       message: firstOf(assertion.failureMessages)
     };
   }
-  return { outcome: 'SKIP', durationMs, message: isDisabledStatus(status) ? `disabled (${status})` : null };
+  return { outcome: 'SKIP', durationMs, message: isDisabledStatus(status) ? `skipped (${status})` : null };
 }
 
 /**
@@ -88,21 +88,27 @@ function fileFailure(testResult, assertions) {
 
 /**
  * What the end of a run tells of a failure, or null: Jest counts the failed tests and files, and names the run that it broke off.
- * Its `success` says nothing here: it is false in every run until the reporters are done.
+ * Its `success` says nothing here: it is false in every run until the reporters are done. A snapshot that does not match fails
+ * its test, but obsolete snapshots fail the run alone.
  */
 function runFailure(results) {
   if (!results) {
     return null;
   }
-  if (results.runExecError) {
-    return manifest.errorText(results.runExecError, 'the run failed without an error message');
-  }
   if (results.wasInterrupted) {
-    return 'the run was interrupted';
+    return { kind: RunFailure.STOPPED, message: 'the run was interrupted' };
+  }
+  if (results.runExecError) {
+    return { kind: RunFailure.OWN, message: manifest.errorText(results.runExecError, 'the run failed without an error message') };
+  }
+  const message = 'the run failed, and no test says why';
+  const { snapshot } = results;
+  if (snapshot && snapshot.failure && !(snapshot.unmatched > 0)) {
+    return { kind: RunFailure.OWN, message };
   }
   const hasFailed = results.numFailedTests > 0 || results.numFailedTestSuites > 0 || results.numRuntimeErrorTestSuites > 0
-    || Boolean(results.snapshot && results.snapshot.failure);
-  return hasFailed ? 'the run failed, and no test says why' : null;
+    || Boolean(snapshot && snapshot.failure);
+  return hasFailed ? { kind: RunFailure.OF_TESTS, message } : null;
 }
 
 /** Dormant unless a manifest or a results file is set, by an option or an environment variable. */
@@ -142,10 +148,7 @@ class VeridgerJestReporter {
 
   onRunComplete(_contexts, results) {
     if (this._enabled) {
-      const failure = runFailure(results);
-      if (failure !== null) {
-        this._recorder.addRunFailure(failure);
-      }
+      this._recorder.endRun(runFailure(results));
       this._lastError = writeRun(this._recorder, this._settings);
     }
   }
