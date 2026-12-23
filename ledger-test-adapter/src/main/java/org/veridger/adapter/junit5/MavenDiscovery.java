@@ -55,7 +55,7 @@ public final class MavenDiscovery implements Runnable {
             if (platformVersion(project, LAUNCHER) == null) {
                 classPath.add(resolveLauncher(project));
             }
-            start(classPath, options(project));
+            start(Path.of(get(get(project, "getBuild"), "getDirectory").toString()), classPath, options(project));
         } catch (InvocationTargetException refused) {
             throw new IllegalStateException("Maven refused what the discovery asked for: " + refused.getCause(), refused);
         } catch (ReflectiveOperationException unknown) {
@@ -133,12 +133,16 @@ public final class MavenDiscovery implements Runnable {
         return Objects.requireNonNull(target.getClass().getMethod(getter).invoke(target), getter);
     }
 
-    /** Runs the discovery to its end. The arguments go through a file, for a class path may be longer than a command line. */
-    private static void start(List<String> classPath, List<String> options) throws IOException, InterruptedException {
+    /**
+     * Runs the discovery to its end. The arguments go through a file in the folder that Maven builds in, for a class path may be
+     * longer than a command line.
+     */
+    private static void start(Path buildFolder, List<String> classPath, List<String> options)
+            throws IOException, InterruptedException {
         List<String> arguments = new ArrayList<>(List.of("-cp", String.join(File.pathSeparator, classPath),
                 VeridgerJUnitDiscovery.class.getName()));
         arguments.addAll(options);
-        Path file = Files.createTempFile("veridger-discovery-", ".args");
+        Path file = Files.createTempFile(Files.createDirectories(buildFolder), "veridger-discovery-", ".args");
         try {
             Files.writeString(file, arguments.stream().map(MavenDiscovery::quoted).collect(Collectors.joining("\n")),
                     Charset.forName(System.getProperty("native.encoding", StandardCharsets.UTF_8.name())));

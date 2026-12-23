@@ -195,11 +195,13 @@ class OwnerOnlyFilesTest {
 
     @Test
     @DisplayName("a new folder that stays open to another account is deleted again, and its private parent is kept")
-    void anExposedNewFolderIsDeleted() {
+    void anExposedNewFolderIsDeleted() throws IOException {
         FaultFileSystem exposing = new FaultFileSystem(FileSystems.getDefault()).exposed(path -> path.endsWith("exposed"));
         Path folder = root.resolve("parent").resolve("exposed");
+        Path exposed = exposing.wrap(folder);
+        OwnerOnlyFiles ownerFiles = files();
 
-        assertThatThrownBy(() -> files().createDirectories(exposing.wrap(folder))).isInstanceOf(IOException.class)
+        assertThatThrownBy(() -> ownerFiles.createDirectories(exposed)).isInstanceOf(IOException.class)
                 .hasMessageContaining("could not be made private");
         assertThat(folder).doesNotExist();
         assertThat(folder.getParent()).isDirectory();
