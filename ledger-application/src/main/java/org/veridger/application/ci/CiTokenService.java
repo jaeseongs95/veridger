@@ -27,6 +27,7 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Owner management and live database verification of project-scoped CI upload tokens ({@code vdu_}).
@@ -171,15 +172,11 @@ public class CiTokenService {
     }
 
     private static String validateLabel(String label) {
-        if (label.isBlank()) {
+        String text = VisibleText.text("label", label, false, true, MAX_LABEL_LENGTH);
+        if (text == null) {
             throw ValidationException.invalid("label", ValidationReason.REQUIRED);
         }
-        String trimmed = label.strip();
-        if (trimmed.length() > MAX_LABEL_LENGTH) {
-            throw ValidationException.invalid("label", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    Integer.toString(MAX_LABEL_LENGTH));
-        }
-        return trimmed;
+        return text;
     }
 
     private String randomTokenId() {

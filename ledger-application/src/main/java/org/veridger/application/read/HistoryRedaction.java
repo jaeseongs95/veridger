@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.history.ChangeSet;
@@ -28,8 +29,9 @@ import org.veridger.domain.value.ProjectId;
 /**
  * Takes the ids of other projects out of history rows. A row belongs to one project and is always shown to whoever reads that
  * project, but it can name a record of another one: the far end of a link, the issue that an issue was merged into, the project
- * that a record came from. A reader who may not read that project sees {@link #HIDDEN} in the place of the id. Only the fields
- * that hold ids are changed, never a text that somebody wrote.
+ * that a record came from. A reader who may not read that project sees {@link #HIDDEN} in the place of the id. The name of a
+ * milestone of that project is hidden like its id. Only the fields that name a record are changed, never a text that somebody
+ * wrote about it.
  */
 @Component
 public class HistoryRedaction {
@@ -39,7 +41,12 @@ public class HistoryRedaction {
 
     private static final String MERGED_INTO = "merged_into";
     private static final String PROJECT_ID = "project_id";
-    private static final String MILESTONE_ID = "milestone_id";
+    /**
+     * The fields of a specification or criterion that name a record of its own project: its parent, and its milestone by the id and
+     * by the name, which the changes and {@code before_data} call differently.
+     */
+    private static final List<String> OF_ITS_PROJECT = List.of("parent_id", "milestone_id", "milestone", "milestone_name");
+    private static final List<String> REDACTED = Stream.concat(Stream.of(MERGED_INTO, PROJECT_ID), OF_ITS_PROJECT.stream()).toList();
     /** The fields of {@code before_data} that name the far end of a link, by the kind of the row. */
     private static final Map<HistoryEntity, List<String>> FAR_END = Map.of(
             HistoryEntity.ISSUE_TASK, List.of("task_id"),
@@ -112,8 +119,8 @@ public class HistoryRedaction {
                         .forEach(hidden::add);
                 JsonDocument stored = row.beforeData();
                 if (stored != null && json.texts(stored, PROJECT_ID).stream().anyMatch(hidden::contains)) {
-                    // the milestone that a criterion had there is a record of that project too
-                    hidden.addAll(json.texts(stored, MILESTONE_ID));
+                    // the parent or milestone that the record had there is a record of that project too
+                    OF_ITS_PROJECT.forEach(field -> hidden.addAll(json.texts(stored, field)));
                 }
                 shown.put(id, new Shown(row.entityId(), without(row.changes(), hidden),
                         before == null ? null : without(before, hidden)));
@@ -131,7 +138,7 @@ public class HistoryRedaction {
     }
 
     private JsonDocument without(JsonDocument document, Set<String> hidden) {
-        return hidden.isEmpty() ? document : json.replaceTexts(document, List.of(MERGED_INTO, PROJECT_ID, MILESTONE_ID),
+        return hidden.isEmpty() ? document : json.replaceTexts(document, REDACTED,
                 text -> hidden.contains(text) ? HIDDEN : text);
     }
 

@@ -35,6 +35,7 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.UtcInstant;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
 /**
@@ -77,7 +78,7 @@ public class RecordCaseOperation extends WriteOperation<RecordCaseCommand, Recor
         String observation = TextRule.OBSERVATION.required(c.observation());
         String evidence = TextRule.EVIDENCE.optional(c.evidence());
         String quote = TextRule.SOURCE_QUOTE.optional(c.sourceQuote());
-        Instant observedAt = c.observedAt() == null || c.observedAt().isBlank() ? null
+        Instant observedAt = VisibleText.isBlank("observed_at", c.observedAt()) ? null
                 : UtcInstant.parse("observed_at", c.observedAt()).value();
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("issue", issueId.value())
                 .text("observation", observation).text("evidence", evidence).text("source_quote", quote)

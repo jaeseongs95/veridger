@@ -160,14 +160,15 @@ public sealed interface BatchOpInput {
     record TestScope(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String entity,
             @NotNull(message = REQUIRED) String id, @NotNull(message = REQUIRED) String action,
             @Nullable String milestoneId, @Nullable String milestone, @Nullable String mode, @Nullable String kind,
-            @Nullable String pattern, @Nullable Integer selectorNo, @Nullable String reason) implements BatchOpInput {
+            @Nullable String pattern, @Nullable Integer selectorNo,
+            @NotNull(message = REQUIRED) @Nullable String reason) implements BatchOpInput {
     }
 
     /** A waiver of a test case asked or taken back ({@link TestWaiverCommand}). */
     record TestWaiver(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String action,
             @Nullable String milestoneId, @Nullable String milestone, @Nullable String caseId,
             @Nullable String kind, @Nullable String waiverId,
-            @Nullable Long expectedVersion, @Nullable String reason) implements BatchOpInput {
+            @Nullable Long expectedVersion, @NotNull(message = REQUIRED) @Nullable String reason) implements BatchOpInput {
     }
 
     /** A tag of the test cases of a project made or changed ({@link TestTagCommand}). */

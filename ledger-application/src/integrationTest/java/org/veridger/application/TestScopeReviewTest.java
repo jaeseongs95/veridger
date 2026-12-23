@@ -287,6 +287,21 @@ class TestScopeReviewTest {
                 .containsExactly("APPROVED");
     }
 
+    @Test
+    @DisplayName("a request for a waiver is not taken back without a reason: the call is refused at the reason and the request stays")
+    void aWaiverIsNotTakenBackWithoutAReason(Scenario s) {
+        enable(s);
+        sync(s, "a::one");
+        TestWaiverResult asked = waiver(s, request(s, TestRuns.caseId(s, "a::one"), "NOT_RUN"));
+
+        assertThatThrownBy(() -> waiver(s, new BatchOpInput.TestWaiver(s.projectId(), "withdraw", null, null, null, null,
+                asked.waiverId(), asked.version(), null)))
+                .satisfies(refusal("ops[0].reason", ValidationReason.REQUIRED));
+
+        assertThat(view(s, "waivers", null).waivers()).extracting(TestReadService.WaiverRow::state)
+                .containsExactly("REQUESTED");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7403")
     @Test
     @DisplayName("TCM-APP-09: a waiver survives adding new cases to the milestone, expires when the case is unlinked or disabled, and approving a waiver whose case became inactive is refused with TEST_WAIVER_CASE_INACTIVE")

@@ -49,6 +49,7 @@ import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.UtcInstant;
 import org.veridger.domain.value.VerificationId;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
 /**
@@ -117,7 +118,7 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
                     throw ValidationException.invalid("result", ValidationReason.VERDICT_CONTRADICTS_ITEMS,
                             Integer.toString(failed.no()));
                 });
-        Instant performedAt = c.performedAt() == null || c.performedAt().isBlank() ? null
+        Instant performedAt = VisibleText.isBlank("performed_at", c.performedAt()) ? null
                 : UtcInstant.parse("performed_at", c.performedAt()).value().truncatedTo(ChronoUnit.MICROS);
         String environment = TextRule.ENVIRONMENT.optional(c.environment());
         List<String> evidence = attachmentIds(c.attachmentIds());
@@ -215,7 +216,7 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
             }
             HistoryEntity kind = Tokens.parse(path + ".entity", target.entity(), BatchLockPlanner.VERIFICATION_TARGETS);
             String raw = target.id();
-            if (raw == null || raw.isBlank()) {
+            if (VisibleText.isBlank(path + ".id", raw)) {
                 throw ValidationException.invalid(path + ".id", ValidationReason.REQUIRED);
             }
             String id = switch (kind) {
@@ -248,9 +249,9 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
             }
             CheckOutcome outcome = Tokens.parse(path + ".outcome", item.outcome(), CheckOutcome.values());
             String actual = text(path + ".actual", TextRule.CHECK_DETAIL, item.actual(), false);
-            String ruleId = null;
-            if (item.ruleId() != null && !item.ruleId().isBlank()) {
-                ruleId = WorkRuleId.of(item.ruleId().trim()).value();
+            String ruleId = VisibleText.text(path + ".rule_id", item.ruleId(), false, true);
+            if (ruleId != null) {
+                ruleId = WorkRuleId.of(ruleId).value();
                 if (outcome == CheckOutcome.NA && actual == null) {
                     throw ValidationException.invalid(path + ".actual", ValidationReason.WORK_RULE_NA_REASON_REQUIRED,
                             ruleId);
@@ -322,7 +323,7 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
         Set<String> seen = new HashSet<>();
         for (int i = 0; i < input.size(); i++) {
             String id = input.get(i);
-            if (id == null || id.isBlank()) {
+            if (id == null || VisibleText.isBlank("attachment_ids[" + i + "]", id)) {
                 throw ValidationException.invalid("attachment_ids[" + i + "]", ValidationReason.REQUIRED);
             }
             if (!seen.add(id)) {

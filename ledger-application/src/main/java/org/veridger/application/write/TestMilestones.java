@@ -22,6 +22,7 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
 /**
@@ -57,15 +58,17 @@ public class TestMilestones {
     }
 
     private MilestoneRepository.Stored stored(String project, @Nullable String id, @Nullable String name) {
-        if (id != null && !id.isBlank()) {
-            return milestones.findById(project, id.strip())
-                    .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", id.strip())));
+        String givenId = VisibleText.text("milestone_id", id, false, true);
+        if (givenId != null) {
+            return milestones.findById(project, givenId)
+                    .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", givenId)));
         }
-        if (name == null || name.isBlank()) {
+        String givenName = VisibleText.text("milestone", name, false, true);
+        if (givenName == null) {
             throw ValidationException.invalid("milestone_id", ValidationReason.REQUIRED);
         }
-        return milestones.find(project, name.strip())
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", name.strip())));
+        return milestones.find(project, givenName)
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", givenName)));
     }
 
     /** As {@link #milestone}, refusing a milestone that no longer accepts work. */
@@ -87,17 +90,17 @@ public class TestMilestones {
             @Nullable List<? extends @Nullable String> milestoneIds,
             @Nullable List<? extends @Nullable String> milestoneNames) {
         Map<String, Milestone> byId = new LinkedHashMap<>();
-        if (milestoneId != null && !milestoneId.isBlank()) {
+        if (!VisibleText.isBlank("milestone_id", milestoneId)) {
             Milestone m = activeMilestone(project, milestoneId, null);
             byId.put(m.id(), m);
         }
-        if (milestone != null && !milestone.isBlank()) {
+        if (!VisibleText.isBlank("milestone", milestone)) {
             Milestone m = activeMilestone(project, null, milestone);
             byId.put(m.id(), m);
         }
         if (milestoneIds != null) {
             for (String raw : milestoneIds) {
-                if (raw == null || raw.isBlank()) {
+                if (VisibleText.isBlank("milestone_ids", raw)) {
                     throw ValidationException.invalid("milestone_ids", ValidationReason.REQUIRED);
                 }
                 Milestone m = activeMilestone(project, raw, null);
@@ -106,36 +109,11 @@ public class TestMilestones {
         }
         if (milestoneNames != null) {
             for (String raw : milestoneNames) {
-                if (raw == null || raw.isBlank()) {
+                if (VisibleText.isBlank("milestones", raw)) {
                     throw ValidationException.invalid("milestones", ValidationReason.REQUIRED);
                 }
                 Milestone m = activeMilestone(project, null, raw);
                 byId.put(m.id(), m);
-            }
-        }
-        List<Milestone> sorted = new ArrayList<>(byId.values());
-        sorted.sort(Comparator.comparing(Milestone::id));
-        return List.copyOf(sorted);
-    }
-
-    /**
-     * Resolves active milestones ({@code status().acceptsWork()}) matching {@code ids} in {@code project}, ignoring
-     * closed or missing ids and returning them in canonical ascending milestone id order.
-     */
-    public List<Milestone> activeMilestonesByIds(String project,
-            @Nullable Collection<? extends @Nullable String> ids) {
-        if (ids == null || ids.isEmpty()) {
-            return List.of();
-        }
-        Map<String, Milestone> byId = new LinkedHashMap<>();
-        for (String id : ids) {
-            if (id == null || id.isBlank() || byId.containsKey(id)) {
-                continue;
-            }
-            Optional<MilestoneRepository.Stored> found = milestones.findById(project, id);
-            if (found.isPresent() && found.orElseThrow().status().acceptsWork()) {
-                MilestoneRepository.Stored ms = found.orElseThrow();
-                byId.put(ms.id(), new Milestone(ms.id(), ms.name()));
             }
         }
         List<Milestone> sorted = new ArrayList<>(byId.values());

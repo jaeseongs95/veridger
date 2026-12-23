@@ -34,6 +34,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestIngestKind;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.value.OperationKey;
+import org.veridger.domain.value.VisibleText;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.mcp.upload.TestIngestTickets;
 
@@ -254,11 +255,12 @@ public class CiTestsController {
         String projectId = effectiveProject(caller, req.projectId());
         String opKey = requireOperationKey(req.operationKey());
         String reason = defaultReason(req.reason());
+        String ingestId = VisibleText.text("ingest_id", req.ingestId(), false, true);
         List<TestResultsCommand.ResultInput> items = mapResults(req.results());
         TestResultsCommand cmd = new TestResultsCommand(opKey, projectId, req.milestoneId(), req.milestone(),
-                req.runKey(), req.environment(), items, null, req.ingestId(), reason);
+                req.runKey(), req.environment(), items, null, ingestId, reason);
         WriteResult.TestResultsResult res;
-        if (req.ingestId() != null && !req.ingestId().isBlank()) {
+        if (ingestId != null) {
             TestIngestService ingest = ingestService.getIfAvailable();
             if (ingest == null) {
                 throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_OFF);
@@ -286,11 +288,12 @@ public class CiTestsController {
         String projectId = effectiveProject(caller, req.projectId());
         String opKey = requireOperationKey(req.operationKey());
         String reason = defaultReason(req.reason());
+        String ingestId = VisibleText.text("ingest_id", req.ingestId(), false, true);
         TestSyncCommand cmd = new TestSyncCommand(opKey, projectId, req.milestoneId(), req.milestone(),
-                req.milestoneIds(), req.milestones(), req.suite(), mapTests(req.tests()), null, req.ingestId(),
+                req.milestoneIds(), req.milestones(), req.suite(), mapTests(req.tests()), null, ingestId,
                 req.sourceRef(), reason);
         WriteResult.TestSyncResult res;
-        if (req.ingestId() != null && !req.ingestId().isBlank()) {
+        if (ingestId != null) {
             TestManifestService manifest = manifestService.getIfAvailable();
             if (manifest == null) {
                 throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_OFF);
@@ -314,10 +317,8 @@ public class CiTestsController {
     }
 
     private static String effectiveProject(CiCaller caller, @Nullable String requestedProject) {
-        if (requestedProject == null || requestedProject.isBlank()) {
-            return caller.projectId();
-        }
-        return requestedProject.strip();
+        String given = VisibleText.text("project_id", requestedProject, false, true);
+        return given == null ? caller.projectId() : given;
     }
 
     /**
@@ -336,7 +337,8 @@ public class CiTestsController {
     }
 
     private static String defaultReason(@Nullable String given) {
-        return given == null || given.isBlank() ? DEFAULT_CI_REASON : given.strip();
+        String reason = VisibleText.text("reason", given, true, true);
+        return reason == null ? DEFAULT_CI_REASON : reason;
     }
 
     private static @Nullable List<TestResultsCommand.ResultInput> mapResults(@Nullable List<@Nullable ResultItem> raw) {

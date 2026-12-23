@@ -65,6 +65,7 @@ import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
 /**
@@ -183,7 +184,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
 
     /** The issue that a merge names; none for any other move, whose rules refuse the field. */
     private static Optional<IssueId> mergeTarget(LifecycleState to, TransitionCommand c) {
-        return Optional.ofNullable(c.mergedInto()).filter(text -> to == IssueStatus.MERGED && !text.isBlank()).map(IssueId::of);
+        return Optional.ofNullable(c.mergedInto()).filter(text -> to == IssueStatus.MERGED && !VisibleText.isBlank("merged_into", text)).map(IssueId::of);
     }
 
     private List<Target> withMergeTarget(List<Target> own, LifecycleState to, TransitionCommand c) {
@@ -222,7 +223,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         Waivers waiver = new Waivers(TextRule.VERIFICATION_WAIVED_REASON.optional(c.verificationWaivedReason()),
                 TextRule.TESTS_WAIVED_REASON.optional(c.testsWaivedReason()),
                 TextRule.RULES_WAIVED_REASON.optional(c.rulesWaivedReason()));
-        IssueId mergedInto = c.mergedInto() == null || c.mergedInto().isBlank() ? null
+        IssueId mergedInto = VisibleText.isBlank("merged_into", c.mergedInto()) ? null
                 : IssueId.of(c.mergedInto());
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("entity", entity.token())
                 .text("id", c.id()).text("v", Long.toString(c.expectedVersion())).text("to", c.to())

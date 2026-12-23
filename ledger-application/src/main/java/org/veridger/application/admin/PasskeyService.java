@@ -10,6 +10,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -30,6 +31,7 @@ import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -266,12 +268,8 @@ public class PasskeyService {
     }
 
     private static String label(@Nullable String given) {
-        String label = given == null || given.isBlank() ? PASSKEY_SUBJECT : given.strip();
-        if (label.length() > OwnerPasskey.LABEL_MAX_LENGTH || label.chars().anyMatch(Character::isISOControl)) {
-            throw ValidationException.invalid("label", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    String.valueOf(OwnerPasskey.LABEL_MAX_LENGTH));
-        }
-        return label;
+        return Objects.requireNonNullElse(VisibleText.text("label", given, false, true, OwnerPasskey.LABEL_MAX_LENGTH),
+                PASSKEY_SUBJECT);
     }
 
     /** The code as it is stored: its SHA-256 over the characters of the alphabet in upper case (dashes and blanks ignored). */

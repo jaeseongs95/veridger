@@ -35,6 +35,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TestCaseText;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Keeps the tags that the test cases of a project can carry: a tag is made with its code and its name, renamed, retired and
@@ -161,7 +162,7 @@ public class TestTagOperation extends WriteOperation<TestTagCommand, TestTagResu
     }
 
     private static Request request(TestTagCommand c) {
-        Action action = Tokens.parse("action", c.action() == null ? null : c.action().strip().toLowerCase(Locale.ROOT),
+        Action action = Tokens.parse("action", VisibleText.token(c.action()).toLowerCase(Locale.ROOT),
                 Action.values());
         String code = TestCaseText.requiredTagCode(c.code(), "code");
         boolean names = action == Action.CREATE || action == Action.RENAME;

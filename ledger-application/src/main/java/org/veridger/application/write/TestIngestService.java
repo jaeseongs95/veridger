@@ -63,7 +63,7 @@ public class TestIngestService {
                     "ingest_id");
         }
         Start start = steps.start(actor, command.operationKey(), ProjectId.of(command.projectId()),
-                command.ingestId().strip());
+                TestResultsOperation.ingestId(command.ingestId()));
         if (!start.read()) {
             write(start, read(start));
         }
@@ -76,7 +76,7 @@ public class TestIngestService {
             throw ValidationException.invalid("ingest_id", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "results, upload",
                     "ingest_id");
         }
-        Start start = steps.startAsCi(caller, ProjectId.of(command.projectId()), command.ingestId().strip());
+        Start start = steps.startAsCi(caller, ProjectId.of(command.projectId()), TestResultsOperation.ingestId(command.ingestId()));
         if (!start.read()) {
             write(start, read(start));
         }

@@ -276,6 +276,7 @@ class TestSyncOperationBoundaryUnitTest {
     @DisplayName("a test is refused at its place: no name, no kind or a wrong one, a name given twice, a number of a wrong form, one twice, of another kind, and more than a test may have")
     void aWrongTestIsRefusedAtItsPlace() {
         refused(inline(null, test(" ")), "tests[0].name", ValidationReason.REQUIRED);
+        refused(inline(null, test("\u202E")), "tests[0].name", ValidationReason.REQUIRED);
         refused(inline(null, new TestInput("t", null, null, null, null, null)), "tests[0].case_kind",
                 ValidationReason.REQUIRED);
         refused(inline(null, new TestInput("t", "unit", null, null, null, null)), "tests[0].case_kind",

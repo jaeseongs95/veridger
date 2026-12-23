@@ -55,6 +55,7 @@ import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.UtcInstant;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 
@@ -162,9 +163,9 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         String location = TextRule.LOCATION.optional(c.location());
         String summary = TextRule.DELIVERABLE_SUMMARY.required(c.summary());
         String checkRef = TextRule.CHECK_REF.optional(c.checkRef());
-        CheckResult checkResult = c.checkResult() == null || c.checkResult().isBlank() ? null
+        CheckResult checkResult = VisibleText.isBlank("check_result", c.checkResult()) ? null
                 : Tokens.parse("check_result", c.checkResult(), CheckResult.values());
-        Instant checkedAt = c.checkedAt() == null || c.checkedAt().isBlank() ? null
+        Instant checkedAt = VisibleText.isBlank("checked_at", c.checkedAt()) ? null
                 : UtcInstant.parse("checked_at", c.checkedAt()).value();
         if (checkResult != null && checkRef == null) {
             throw ValidationException.invalid("check_ref", ValidationReason.REQUIRED_WHEN_SET, "check_result");

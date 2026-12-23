@@ -48,7 +48,7 @@ class FlakyWindowQueryPlanTest {
     private static final Pattern RESULT_PROBES = Pattern.compile("Scan using \\w+ on test_result\\b.*\\bloops=(\\d+)\\)");
     /** What only the statement has that finds the results from the runs, and only the one that reads those of the cases. */
     private static final String FROM_RUNS = "r.run_id = n.id";
-    private static final String OWN_RESULTS = "u.id = o.run_id";
+    private static final String OWN_RESULTS = "u.id = r.run_id";
     private static final Pattern BUFFERS = Pattern.compile("Buffers: shared hit=(\\d+)(?: read=(\\d+))?");
 
     @Test
@@ -196,6 +196,51 @@ class FlakyWindowQueryPlanTest {
         }
     }
 
+    @Test
+    @DisplayName("flakyInWindow does not walk all the runs of a milestone for a case whose long history is in another milestone or in runs that do not count, and reads no history at all while the milestone has only the newest runs")
+    void aLongHistoryElsewhereDoesNotWalkTheRuns(LedgerTestContext ctx) {
+        Project project = new Seed(ctx).project();
+        String pid = project.id().value();
+        String code = project.code().value();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String earlier = "ms-flaky-earlier-" + suffix;
+        String msId = "ms-flaky-now-" + suffix;
+        TestRunRepository runs = ctx.bean(TestRunRepository.class);
+        List<String> ids = seedCases(ctx, project, msId, 3);
+        String elsewhere = ids.get(0);
+        String mostlyCi = ids.get(1);
+        String always = ids.get(2);
+        List<String> asked = List.of(elsewhere, mostlyCi);
+        int many = TestRunRepository.RECENT_RUNS + 10;
+        ctx.txVoid(() -> {
+            ctx.bean(MilestoneRepository.class).insert(pid, earlier, "0.9", "the milestone before");
+            runs.ensureSummary(pid, earlier);
+            for (int no = 1; no <= many; no++) {
+                publishRun(runs, pid, earlier, code, no, TestRunSource.LOCAL, List.of(flaky(elsewhere)));
+            }
+            publishRun(runs, pid, msId, code, many + 1, TestRunSource.LOCAL, List.of(flaky(elsewhere), flaky(mostlyCi)));
+        });
+
+        ctx.spy().clear();
+        assertThat(runs.flakyInWindow(pid, msId, asked, 5, false)).isEqualTo(Map.of(elsewhere, 1, mostlyCi, 1));
+        assertThat(ctx.spy().statements()).as("the newest runs are all there are").noneMatch(s -> s.contains(OWN_RESULTS));
+
+        ctx.txVoid(() -> {
+            for (int no = many + 2; no <= 2 * many + 1; no++) {
+                publishRun(runs, pid, msId, code, no, TestRunSource.CI, List.of(flaky(mostlyCi)));
+            }
+            for (int no = 2 * many + 2; no <= 3 * many + 1; no++) {
+                publishRun(runs, pid, msId, code, no, TestRunSource.LOCAL, List.of(pass(always)));
+            }
+        });
+
+        ctx.spy().clear();
+        assertThat(runs.flakyInWindow(pid, msId, asked, 5, false)).isEqualTo(Map.of(elsewhere, 1, mostlyCi, 1));
+        assertThat(ctx.spy().statements()).as("only the newest runs are looked into").filteredOn(s -> s.contains(FROM_RUNS))
+                .hasSize(1);
+        assertThat(ctx.spy().statements()).filteredOn(s -> s.contains(OWN_RESULTS)).hasSize(1);
+    }
+
     /** Which cases have a result in which run of the large test, by the number of the run and of the case. */
     private static final int RUNS = 1000;
     private static final int CASES = 2000;
@@ -251,6 +296,8 @@ class FlakyWindowQueryPlanTest {
                 + "OR (tc.case_no > :old AND MOD(r + tc.case_no, :sparse) = 0))")
                 .param("project", pid).param("runs", RUNS).param("dense", LAST_DENSE).param("old", LAST_OLD)
                 .param("oldRun", LAST_OLD_RUN).param("sparse", SPARSE).update();
+        // the milestone published them all
+        ctx.bean(TestRunRepository.class).putSummary(new TestRunRepository.Summary(pid, "ms-" + pid, 0, 0, 0, 0, 0, RUNS, 0));
         return ids;
     }
 
@@ -296,14 +343,16 @@ class FlakyWindowQueryPlanTest {
         // each of them binds the number of results, the project and the milestone besides the ids
         assertThat(ownResults.stream().mapToLong(s -> s.chars().filter(c -> c == '?').count() - 3).sum())
                 .as("only the cases without a full window are read from their own results").isEqualTo(old + sparse);
-        // a dense case fills its window; an old one reads one result more than the limit and then its window; a sparse one has a
-        // result in at most two of the newest runs and then all its own
+        // an old case reads one counted result more than the limit, and without the runs of CI each second one does not count
+        int ownOfOld = (includeCi ? 1 : 2) * (recent + 1);
+        // a dense case fills its window; an old one reads its own results and then its window; a sparse one has a result in at
+        // most two of the newest runs and then all its own
         assertThat(results).as("rows of test_result read, includeCi=%s", includeCi).isLessThanOrEqualTo(
-                (long) LAST_DENSE * window + (long) old * (recent + 1 + window) + (long) sparse * (2 + RUNS / SPARSE));
+                (long) LAST_DENSE * window + (long) old * (ownOfOld + window) + (long) sparse * (2 + RUNS / SPARSE));
         // the newest runs of each case, the run of each own result, and the runs back to the last ones of the old cases
         int walked = RUNS - LAST_OLD_RUN + window;
         assertThat(runs).as("rows of test_run read, includeCi=%s", includeCi).isLessThanOrEqualTo(
-                (long) CASES * recent + (long) old * (recent + 1) + (long) sparse * RUNS / SPARSE + (long) old * walked);
+                (long) CASES * recent + (long) old * ownOfOld + (long) sparse * RUNS / SPARSE + (long) old * walked);
 
         String runIndex = includeCi ? "ix_trun_proj_ms_pub" : "ix_trun_proj_ms_pub_nonci";
         String label = "includeCi=" + includeCi;
@@ -317,7 +366,7 @@ class FlakyWindowQueryPlanTest {
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) own results, {}:\n{}", label, String.join("\n", ownPlan));
         assertThat(String.join("\n", ownPlan)).as("own results, %s", label).contains("ix_tres_case", "pk_test_run")
                 .doesNotContain("Seq Scan on test_result", "Seq Scan on test_run", "Sort Key:");
-        long ownRows = (long) old * (recent + 1) + (long) (InLists.CHUNK_SIZE - LAST_OLD) * RUNS / SPARSE;
+        long ownRows = (long) old * ownOfOld + (long) (InLists.CHUNK_SIZE - LAST_OLD) * RUNS / SPARSE;
         assertThat(rootSharedBuffers(ownPlan)).as("shared buffers for %d own results, %s", ownRows, label)
                 .isLessThanOrEqualTo(ownRows * 10L);
     }

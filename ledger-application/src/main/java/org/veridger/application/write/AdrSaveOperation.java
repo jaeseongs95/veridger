@@ -53,6 +53,7 @@ import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 import org.veridger.database.validation.ViolationTranslator;
 import org.veridger.domain.error.ValidationIssue;
@@ -175,7 +176,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     }
 
     private static ProjectId requiredProject(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (VisibleText.isBlank("project_id", raw)) {
             throw ValidationException.invalid("project_id", ValidationReason.REQUIRED);
         }
         return ProjectId.of(raw);
@@ -234,11 +235,11 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
             throw ValidationException.invalid("expected_version", ValidationReason.MUST_NOT_BE_NEGATIVE);
         }
         ProjectId project = create ? requiredProject(c.projectId())
-                : c.projectId() == null || c.projectId().isBlank() ? null : ProjectId.of(c.projectId());
+                : VisibleText.isBlank("project_id", c.projectId()) ? null : ProjectId.of(c.projectId());
         String title = create || c.title() != null ? TextRule.TITLE.required(c.title()) : null;
         AdrStatus status = c.status() == null ? null : Tokens.parse("status", c.status(), AdrStatus.values());
         List<AdrId> supersedes = supersedes(c, id);
-        AdrId supersededBy = c.supersededBy() == null || c.supersededBy().isBlank() ? null
+        AdrId supersededBy = VisibleText.isBlank("superseded_by", c.supersededBy()) ? null
                 : AdrId.of(c.supersededBy());
         if (!supersedes.isEmpty() && status != null && status != AdrStatus.ACCEPTED) {
             throw ValidationException.invalid("supersedes", ValidationReason.EXISTS_ONLY_FOR,
@@ -258,7 +259,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         if (raw == null) {
             return Text.ABSENT;
         }
-        return new Text(true, raw.isBlank() ? null : AuthorId.of(raw).value());
+        return new Text(true, VisibleText.isBlank("owner_actor_id", raw) ? null : AuthorId.of(raw).value());
     }
 
     private static List<AdrId> supersedes(AdrSaveCommand c, @Nullable AdrId self) {
@@ -288,7 +289,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         }
         Map<String, LinkChange> out = new LinkedHashMap<>();
         for (AdrSaveCommand.LinkInput link : raw) {
-            if (link == null || link.kind() == null || link.id() == null || link.id().isBlank()) {
+            if (link == null || link.kind() == null || link.id() == null || VisibleText.isBlank("links.id", link.id())) {
                 throw ValidationException.invalid("links", ValidationReason.REQUIRED);
             }
             String id = linkTarget(link.kind(), link.id());
@@ -548,11 +549,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     }
 
     private Optional<MilestoneRepository.Stored> findMilestoneByName(String project, String raw) {
-        String trimmed = raw.strip();
-        if (trimmed.isEmpty() || trimmed.codePointCount(0, trimmed.length()) > TextRule.MILESTONE_NAME.max()) {
-            return Optional.empty();
-        }
-        return milestones.find(project, trimmed);
+        return Optional.ofNullable(TextRule.MILESTONE_NAME.normalized(raw)).flatMap(name -> milestones.find(project, name));
     }
 
     private void authorize(WriteContext ctx, ProjectId project, Input in) {

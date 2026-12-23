@@ -34,6 +34,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Asks a reviewer to let one active enabled case linked to a milestone count as met without a met result, or withdraws
@@ -68,7 +69,7 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
 
     /** The request as read. */
     record Request(Action action, @Nullable String caseId, @Nullable TestWaiverKind kind,
-            @Nullable String waiverId, @Nullable Long expectedVersion, @Nullable String reason) {
+            @Nullable String waiverId, @Nullable Long expectedVersion, String reason) {
     }
 
     @Override
@@ -111,7 +112,7 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         String id = UUID.randomUUID().toString();
         TestWaiverKind kind = Objects.requireNonNull(r.kind());
-        String reason = Objects.requireNonNull(r.reason());
+        String reason = r.reason();
         waivers.insert(new TestWaiverRepository.Waiver(id, project.value(), milestone.id(), kase.id(), kind,
                 reason, TestWaiverState.REQUESTED, ctx.author().value(), now, null, null, null, 0));
         ChangeSet changes = ChangeSet.empty()
@@ -144,7 +145,7 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
         milestones.requireAccepting(project.value(), List.of(w.milestoneId()));
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         if (!waivers.decide(w.id(), w.version(), new TestWaiverRepository.Decision(TestWaiverState.WITHDRAWN, ctx.author().value(), now,
-                Objects.requireNonNull(r.reason())))) {
+                r.reason()))) {
             long current = waivers.find(w.id()).map(TestWaiverRepository.Waiver::version).orElse(-1L);
             throw Rows.versionConflict("test_waiver", w.id(), expectedVersion, current);
         }
@@ -171,28 +172,28 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
     }
 
     private static Request request(TestWaiverCommand c) {
-        return switch (Tokens.parse("action", c.action() == null ? null : c.action().strip().toLowerCase(Locale.ROOT),
+        return switch (Tokens.parse("action", VisibleText.token(c.action()).toLowerCase(Locale.ROOT),
                 Action.values())) {
             case REQUEST -> {
-                if (c.caseId() == null || c.caseId().isBlank()) {
+                String caseId = VisibleText.text("case_id", c.caseId(), false, true);
+                if (caseId == null) {
                     throw ValidationException.invalid("case_id", ValidationReason.REQUIRED);
                 }
                 if (c.waiverId() != null || c.expectedVersion() != null) {
                     throw ValidationException.invalid(c.waiverId() != null ? "waiver_id" : "expected_version",
                             ValidationReason.EXISTS_ONLY_FOR, Action.WITHDRAW.token());
                 }
-                if (c.kind() == null || c.kind().isBlank()) {
+                if (VisibleText.isBlank("kind", c.kind())) {
                     throw ValidationException.invalid("kind", ValidationReason.REQUIRED);
                 }
                 TestWaiverKind kind = Tokens.parse("kind", c.kind(), TestWaiverKind.values());
-                String reason = reason(c.reason());
-                yield new Request(Action.REQUEST, TestCaseId.of(c.caseId().strip()).value(), kind, null, null, reason);
+                yield new Request(Action.REQUEST, TestCaseId.of(caseId).value(), kind, null, null, reason(c.reason()));
             }
             case WITHDRAW -> {
-                if (c.waiverId() == null || c.waiverId().isBlank()) {
+                String waiverId = VisibleText.text("waiver_id", c.waiverId(), false, true);
+                if (waiverId == null) {
                     throw ValidationException.invalid("waiver_id", ValidationReason.REQUIRED);
                 }
-                String waiverId = c.waiverId().strip();
                 try {
                     UUID.fromString(waiverId);
                 } catch (IllegalArgumentException e) {
@@ -206,12 +207,12 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
                             ValidationReason.EXISTS_ONLY_FOR, Action.REQUEST.token());
                 }
                 yield new Request(Action.WITHDRAW, null, null, waiverId.toLowerCase(Locale.ROOT),
-                        c.expectedVersion(), TestSyncOperation.limited("reason", c.reason(), MAX_REASON));
+                        c.expectedVersion(), reason(c.reason()));
             }
         };
     }
 
-    /** The reason of a request: required, at most {@value #MAX_REASON} characters. */
+    /** The reason of a request, of its withdrawal or of a decision: required, at most {@value #MAX_REASON} characters. */
     static String reason(@Nullable String raw) {
         String value = TestSyncOperation.limited("reason", raw, MAX_REASON);
         if (value == null) {

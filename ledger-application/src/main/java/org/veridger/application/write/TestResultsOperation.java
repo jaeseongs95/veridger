@@ -158,7 +158,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                     ctx -> begin(ctx, project, c, upload, runKey, environment, params));
         }
         if (c.ingestId() != null) {
-            String ingestId = c.ingestId().strip();
+            String ingestId = ingestId(c.ingestId());
             return new Prepared<>(payload.text("ingest_id", ingestId), ctx -> publishIngest(ctx, project, ingestId));
         }
         List<CaseResult> entries = entries(c.results());
@@ -350,6 +350,10 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         if (runs.shards(run.id()) != run.expectedShards()) {
             throw new IllegalStateException("a sealed run lacks shards: " + run.id());
         }
+        // the results were checked before the lock: a case may have been retired, unlinked or switched off since
+        runs.caseNotInMilestone(project.value(), milestone.id(), run.id()).ifPresent(caseId -> {
+            throw ValidationException.invalid("ingest_id", ValidationReason.TEST_CASE_NOT_IN_MILESTONE, caseId);
+        });
         TestRunRepository.Summary summary = runs.ensureSummary(project.value(), milestone.id());
         milestonePin.pin(project.value(), milestone.id());
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
@@ -383,18 +387,28 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         return result(ctx, project, milestone, published, false, tally, historyId, parsed);
     }
 
+    /** The {@code ingest_id} of a call that publishes a file. */
+    static String ingestId(@Nullable String given) {
+        String id = VisibleText.text("ingest_id", given, false, true);
+        if (id == null) {
+            throw ValidationException.invalid("ingest_id", ValidationReason.REQUIRED);
+        }
+        return id;
+    }
+
     /** The file as {@code upload} declares it: 1 byte to the largest file, a SHA-256, and a format of results. */
     static Upload upload(TestResultsCommand.UploadInput input) {
         if (input.size() == null || input.size() < 1 || input.size() > IngestLimits.MAX_FILE_BYTES) {
             throw ValidationException.invalid("upload.size", ValidationReason.OUT_OF_RANGE, "1",
                     Long.toString(IngestLimits.MAX_FILE_BYTES));
         }
-        if (input.sha256() == null) {
+        String given = VisibleText.text("upload.sha256", input.sha256(), false, true);
+        if (given == null) {
             throw ValidationException.invalid("upload.sha256", ValidationReason.REQUIRED);
         }
         Sha256 sha;
         try {
-            sha = Sha256.of(input.sha256().strip());
+            sha = Sha256.of(given);
         } catch (ValidationException invalid) {
             throw ValidationException.invalid("upload.sha256", ValidationReason.MUST_BE_LOWER_CASE_HEX, invalid, "64");
         }
@@ -491,7 +505,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             if (variant != null && TestNames.isInvalidLabel(variant)) {
                 throw ValidationException.invalid(at + ".variant", ValidationReason.MUST_MATCH, TestNames.LABEL_FORMAT);
             }
-            String name = p.name() == null || p.name().isBlank() ? null : TestNames.clean(p.name());
+            String name = VisibleText.clipped(p.name(), false, Integer.MAX_VALUE) == null ? null : TestNames.clean(p.name());
             TestOutcome partOutcome = Tokens.parse(at + ".outcome", p.outcome(), TestOutcome.values());
             parts.add(new TestResultPart(variant, name, partOutcome, flaky(at, p.flaky(), partOutcome),
                     duration(at, p.durationMs()), ResultMessage.of(p.message(), ResultMessage.MAX_PART_CHARS)));

@@ -226,7 +226,7 @@ public class WorkRuleDraftService {
     public long decideProposalAsOwner(String proposalId, boolean accept, @Nullable String rawReason,
             long expectedVersion, OwnerIdentity actor) {
         String reason = accept
-                ? (rawReason == null || rawReason.isBlank() ? "Proposal accepted by owner"
+                ? (VisibleText.text("reason", rawReason, true, true) == null ? "Proposal accepted by owner"
                         : Reason.validated(rawReason))
                 : Reason.validated(rawReason);
         ProposalRow initial = read.findProposal(proposalId)
@@ -362,7 +362,7 @@ public class WorkRuleDraftService {
     private DraftRow saveAddDraft(SetRow set, DraftInput input) {
         ValidatedFields f = validateFields(set, input, null);
         int sortOrder = input.sortOrder() != null ? input.sortOrder() : nextSortOrder(set.setCode());
-        if (input.ruleId() == null || input.ruleId().isBlank()) {
+        if (VisibleText.isBlank("rule_id", input.ruleId())) {
             long seq = mut.nextRuleNo(set.setCode());
             String ruleId = WorkRuleId.of(WorkRuleSetCode.of(set.setCode()), seq).value();
             mut.insertDraft(ruleId, set.setCode(), WorkRuleDraftAction.ADD, f.level(), f.role(), f.kindCode(),
@@ -450,9 +450,9 @@ public class WorkRuleDraftService {
         codes.catalog(CodeGroup.WORK_RULE_KIND).check("kind_code", kind, null);
         String adrRef = validateAdrRefRow(set, input.adrRef());
         String sourceQuote = WorkRuleText.optionalSourceQuote(input.sourceQuote());
-        String overridesRuleId = null;
-        if (input.overridesRuleId() != null && !input.overridesRuleId().isBlank()) {
-            overridesRuleId = WorkRuleId.of(input.overridesRuleId().trim()).value();
+        String overridesRuleId = VisibleText.text("overrides_rule_id", input.overridesRuleId(), false, true);
+        if (overridesRuleId != null) {
+            overridesRuleId = WorkRuleId.of(overridesRuleId).value();
             if (Objects.equals(selfRuleId, overridesRuleId)) {
                 throw ValidationException.invalid("overrides_rule_id", ValidationReason.WORK_RULE_OVERRIDE_INVALID,
                         overridesRuleId);

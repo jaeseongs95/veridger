@@ -318,6 +318,17 @@ class CiControllersBoundaryTest {
                             badKind, "rk", "linux", "TEST_NDJSON", 10L, "a".repeat(64), "op-bad", "r")));
         }
 
+        // A control character is refused for what it is, never taken for a value that was left out
+        assertValidation400("ingest_id", ValidationReason.CONTAINS_CONTROL_CHAR,
+                () -> controller.results("Bearer vdc_ok", new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", "\t",
+                        null, "op-tab", "r")));
+        assertValidation400("ingest_id", ValidationReason.CONTAINS_CONTROL_CHAR,
+                () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, null, "\t",
+                        null, "op-tab", "r")));
+        assertValidation400("project_id", ValidationReason.CONTAINS_CONTROL_CHAR,
+                () -> controller.results("Bearer vdc_ok", new ResultsRequest("\t", "ms_1", null, "rk", "linux", null,
+                        List.of(validResult), "op-tab", "r")));
+
         verifyNoInteractions(syncService, ingestService, manifestService);
 
         // Valid ingest kinds: results / RESULTS / null / blank -> resultsAsCi; manifest / MANIFEST -> syncAsCi

@@ -32,6 +32,7 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Owner console mutations for project-owned test cases and their multi-milestone links: single creation/editing,
@@ -107,16 +108,16 @@ public class ConsoleTestCaseOperation {
         List<String> msIds = given(cmd.milestoneIds());
         List<String> specIds = given(cmd.specIds());
         return saveOp.runAsConsole(new TestCaseSaveCommand(cmd.operationKey(), cmd.projectId(), null, null,
-                cmd.kind(), cmd.title(), cmd.purpose(), blankToNull(cmd.preconditions()), blankToNull(cmd.inputs()),
-                blankToNull(cmd.steps()), blankToNull(cmd.expectedResult()), blankToNull(cmd.postconditions()),
-                blankToNull(cmd.environment()), blankToNull(cmd.priority()), tags.isEmpty() ? null : tags, null,
+                cmd.kind(), cmd.title(), cmd.purpose(), cmd.preconditions(), cmd.inputs(), cmd.steps(),
+                cmd.expectedResult(), cmd.postconditions(), cmd.environment(), cmd.priority(),
+                tags.isEmpty() ? null : tags, null,
                 msIds.isEmpty() ? null : msIds, null, specIds.isEmpty() ? null : specIds, REASON_CREATE));
     }
 
     /** The ids or codes that a form sends, each once; an option left empty sends a blank one. */
     private static List<String> given(@Nullable List<@Nullable String> ids) {
         return ids == null ? List.of()
-                : ids.stream().filter(s -> s != null && !s.isBlank()).map(String::strip).distinct().toList();
+                : ids.stream().map(VisibleText::token).filter(s -> !s.isEmpty()).distinct().toList();
     }
 
     /**
@@ -127,7 +128,7 @@ public class ConsoleTestCaseOperation {
     public TestCaseSaveResult edit(OwnerIdentity owner, EditCaseCommand cmd) {
         Objects.requireNonNull(owner);
         Objects.requireNonNull(cmd);
-        String reason = cmd.reason() == null || cmd.reason().isBlank() ? REASON_EDIT : cmd.reason().strip();
+        String reason = Objects.requireNonNullElse(VisibleText.text("reason", cmd.reason(), true, true), REASON_EDIT);
         List<String> tags = given(cmd.tags());
         return saveOp.runAsConsole(new TestCaseSaveCommand(cmd.operationKey(), cmd.projectId(), cmd.id(),
                 cmd.expectedVersion(), null, cmd.title(), cmd.purpose(),
@@ -221,9 +222,5 @@ public class ConsoleTestCaseOperation {
                     .withOwner(target.id()).withProject(project.value()).ofMilestone(target.id()))).toList());
         }
         return new BulkLinkResult(project.value(), target.id(), toAdd.size(), skipped);
-    }
-
-    private static @Nullable String blankToNull(@Nullable String s) {
-        return s == null || s.isBlank() ? null : s.strip();
     }
 }

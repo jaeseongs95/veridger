@@ -240,6 +240,8 @@ class PasskeyServiceTest {
         Expect.refused(() -> service.save(new NewPasskey(base.credentialId(), USER, base.publicKey(), 0, 1, 0, 0, "",
                 base.attestationObject(), "l".repeat(OwnerPasskey.LABEL_MAX_LENGTH + 1)), WEB), "label",
                 ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(OwnerPasskey.LABEL_MAX_LENGTH));
+        Expect.refused(() -> service.save(new NewPasskey(base.credentialId(), USER, base.publicKey(), 0, 1, 0, 0, "",
+                base.attestationObject(), "pho\u202Ene"), WEB), "label", ValidationReason.CONTAINS_CONTROL_CHAR, "U+202E");
         Expect.refused(() -> service.save(new NewPasskey("c".repeat(OwnerPasskey.CREDENTIAL_ID_MAX_LENGTH + 1), USER,
                 base.publicKey(), 0, 1, 0, 0, "", base.attestationObject(), "x"), WEB), "credentialId",
                 ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(OwnerPasskey.CREDENTIAL_ID_MAX_LENGTH));

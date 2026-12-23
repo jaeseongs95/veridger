@@ -36,6 +36,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleId;
 import org.veridger.domain.workrule.WorkRuleLevel;
@@ -91,7 +92,7 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
         String reason = Reason.validated(c.reason());
         String targetRuleId = null;
         if (action == WorkRuleDraftAction.ADD) {
-            if (c.targetRuleId() != null && !c.targetRuleId().isBlank()) {
+            if (!VisibleText.isBlank("target_rule_id", c.targetRuleId())) {
                 throw ValidationException.invalid("target_rule_id", ValidationReason.EXISTS_ONLY_FOR, "CHANGE, RETIRE");
             }
         } else {
@@ -152,7 +153,7 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
             kindCode = kind.value();
             adrRef = draftService.validateAdrRef(set.setCode(), c.adrRef());
             sourceQuote = WorkRuleText.optionalSourceQuote(c.sourceQuote());
-            if (c.overridesRuleId() != null && !c.overridesRuleId().isBlank()) {
+            if (!VisibleText.isBlank("overrides_rule_id", c.overridesRuleId())) {
                 overridesRuleId = WorkRuleId.of(c.overridesRuleId()).value();
                 if (isForeign(overridesRuleId, projectId.value())) {
                     throw ValidationException.invalid("overrides_rule_id", ValidationReason.WORK_RULE_OVERRIDE_INVALID,
@@ -183,19 +184,13 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
                     codes.catalog(CodeGroup.WORK_RULE_KIND).check("kind", kind, null);
                     kindCode = kind.value();
                 }
-                if (c.adrRef() == null) {
-                    adrRef = latest.adrRef();
-                } else if (!c.adrRef().isBlank()) { // a blank value clears it: adrRef stays null
-                    adrRef = draftService.validateAdrRef(set.setCode(), c.adrRef());
-                }
-                if (c.sourceQuote() == null) {
-                    sourceQuote = latest.sourceQuote();
-                } else if (!c.sourceQuote().isBlank()) { // a blank value clears it: sourceQuote stays null
-                    sourceQuote = WorkRuleText.optionalSourceQuote(c.sourceQuote());
-                }
+                // a blank value clears one of the next three fields
+                adrRef = c.adrRef() == null ? latest.adrRef() : draftService.validateAdrRef(set.setCode(), c.adrRef());
+                sourceQuote = c.sourceQuote() == null ? latest.sourceQuote()
+                        : WorkRuleText.optionalSourceQuote(c.sourceQuote());
                 if (c.overridesRuleId() == null) {
                     overridesRuleId = latest.overridesRuleId();
-                } else if (!c.overridesRuleId().isBlank()) { // a blank value clears it: overridesRuleId stays null
+                } else if (!VisibleText.isBlank("overrides_rule_id", c.overridesRuleId())) {
                     overridesRuleId = WorkRuleId.of(c.overridesRuleId()).value();
                     if (Objects.equals(overridesRuleId, targetRuleId) || isForeign(overridesRuleId, projectId.value())) {
                         throw ValidationException.invalid("overrides_rule_id",
