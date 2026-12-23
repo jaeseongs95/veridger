@@ -35,7 +35,9 @@ import org.veridger.adapter.junit5.StrictNdjson.JsonObject;
  *
  * <p>Every input line is read with the rules of the server reader of the format ({@link StrictNdjson}). Another
  * {@code format_version}, a test or a number twice in one file and values that the server refuses are refused with the line
- * number; a value is never converted to another type or clipped.
+ * number; a value is never converted to another type, cleaned or clipped. Only the ledger IDs in a message, a path and a framework
+ * are masked, as the server masks them when it reads the file. A joined result whose line is longer than the server reads is
+ * refused.
  */
 public final class VeridgerNdjsonMerger {
 
@@ -134,8 +136,16 @@ public final class VeridgerNdjsonMerger {
                 return tests.tests().stream().map(ManifestFormat::formatTest).toList();
             }
             String variant = commonVariant();
-            return results.entrySet().stream()
-                    .map(result -> ManifestFormat.formatResult(result.getKey(), result.getValue(), variant)).toList();
+            return results.entrySet().stream().map(result -> resultLine(result.getKey(), result.getValue(), variant)).toList();
+        }
+
+        private static String resultLine(String caseId, CaseResult result, @Nullable String variant) {
+            String line = ManifestFormat.formatResult(caseId, result, variant);
+            if (ManifestText.utf8Length(line) > StrictNdjson.MAX_LINE_BYTES) {
+                throw new IllegalArgumentException("the joined result of " + caseId + " is longer than "
+                        + StrictNdjson.MAX_LINE_BYTES + " bytes");
+            }
+            return line;
         }
     }
 
@@ -217,8 +227,10 @@ public final class VeridgerNdjsonMerger {
     }
 
     private static void checkHeaderText(Map<String, @Nullable Object> obj, String field, long lineNo) {
-        String value = optionalString(obj, field, lineNo);
-        if (value != null && ManifestText.length(ManifestFormat.maskLedgerIds(value.strip())) > ManifestFormat.MAX_TOOL_CHARS) {
+        String raw = optionalString(obj, field, lineNo);
+        String value = raw == null ? null
+                : refusing(lineNo, () -> ManifestText.strict("field '" + field + "'", ManifestFormat.maskLedgerIds(raw)));
+        if (value != null && ManifestText.length(value) > ManifestFormat.MAX_TOOL_CHARS) {
             throw new IllegalArgumentException("field '" + field + "' is longer than " + ManifestFormat.MAX_TOOL_CHARS
                     + " characters at line " + lineNo);
         }
@@ -267,7 +279,7 @@ public final class VeridgerNdjsonMerger {
         if (merge.results.size() >= ManifestFormat.MAX_TESTS && !merge.results.containsKey(caseId)) {
             throw new IllegalArgumentException("the files hold results of more than " + ManifestFormat.MAX_TESTS + " test cases");
         }
-        RunResult total = runResult(obj, lineNo);
+        RunResult total = runResult(obj, lineNo, true);
         List<CaseResult.Part> parts = partsOf(obj, lineNo, state.variant);
         Long partCount = optionalLong(obj, "part_count", lineNo);
         CaseResult result;
@@ -285,24 +297,30 @@ public final class VeridgerNdjsonMerger {
         merge.results.merge(caseId, result, CaseResult::mergedWith);
     }
 
-    /** The fields that a result and a part share. */
-    private static RunResult runResult(Map<String, @Nullable Object> obj, long lineNo) {
+    /** The fields that a result and a part share; only a whole result has {@code attempts}, which a part does not know. */
+    private static RunResult runResult(Map<String, @Nullable Object> obj, long lineNo, boolean whole) {
         Outcome outcome = parseOutcome(requireToken(obj, "outcome", lineNo), lineNo);
         boolean flaky = optionalBoolean(obj, "flaky", lineNo);
         if (flaky && outcome != Outcome.PASS) {
             throw new IllegalArgumentException("flaky requires PASS outcome at line " + lineNo);
         }
+        int attempts = whole ? attemptsOf(obj, flaky, lineNo) : 1;
+        Long durationMs = optionalLong(obj, "duration_ms", lineNo);
+        if (durationMs != null && durationMs < 0L) {
+            throw new IllegalArgumentException("negative duration_ms at line " + lineNo);
+        }
+        String message = optionalString(obj, "message", lineNo);
+        return new RunResult(outcome, flaky, attempts, durationMs,
+                message == null || message.isBlank() ? null : ManifestFormat.maskLedgerIds(message));
+    }
+
+    private static int attemptsOf(Map<String, @Nullable Object> obj, boolean flaky, long lineNo) {
         long least = flaky ? 2 : 1;
         long attempts = Objects.requireNonNullElse(optionalLong(obj, "attempts", lineNo), least);
         if (attempts < least || attempts > ManifestFormat.MAX_ATTEMPTS) {
             throw new IllegalArgumentException("attempts out of range at line " + lineNo);
         }
-        Long durationMs = optionalLong(obj, "duration_ms", lineNo);
-        if (durationMs != null && durationMs < 0L) {
-            throw new IllegalArgumentException("negative duration_ms at line " + lineNo);
-        }
-        return new RunResult(outcome, flaky, (int) attempts, durationMs,
-                ManifestFormat.sanitizeMessage(optionalString(obj, "message", lineNo)));
+        return (int) attempts;
     }
 
     private static List<CaseResult.Part> partsOf(Map<String, @Nullable Object> obj, long lineNo, @Nullable String variant) {
@@ -318,7 +336,7 @@ public final class VeridgerNdjsonMerger {
             }
             String own = label(fields, "variant", lineNo);
             CaseResult.Part part = new CaseResult.Part(own == null ? variant : own, cleanName(fields, lineNo),
-                    runResult(fields, lineNo));
+                    runResult(fields, lineNo, false));
             if (!seen.add(part.key())) {
                 throw new IllegalArgumentException("a part appears twice in one result at line " + lineNo);
             }

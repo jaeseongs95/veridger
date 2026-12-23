@@ -168,6 +168,8 @@ class TestsUploadCommandTest {
         assertThat(casesRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(casesRefused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
                 ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.NOT_RESULTS));
+        assertThat(casesRefused.refusal().orElseThrow().arguments()).containsExactly(cases.toString(),
+                "a line of a file of results is a test of a manifest, not a result", "2");
         Outcome missingManifest = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
                 "--operation-key=sync-run-1", tmp.resolve("missing-manifest.ndjson").toString());
         assertThat(missingManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
@@ -181,6 +183,8 @@ class TestsUploadCommandTest {
         assertThat(wrongManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(wrongManifest.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
                 ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.NOT_MANIFEST));
+        assertThat(wrongManifest.refusal().orElseThrow().arguments()).containsExactly(resultsAsManifest.toString(),
+                "a line of a manifest is a result, not a test", "2");
 
         assertThatThrownBy(() -> TestStagingFile.read("bad\u0000path", mapper))
                 .isInstanceOfSatisfying(UsageException.class, e -> {

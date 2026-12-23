@@ -180,10 +180,14 @@ class VeridgerVitestReporter {
     }
     this._recorder = new RunRecorder(this._projectRoot || process.cwd(), this._settings.framework);
     files.filter(Boolean).forEach(collect);
-    // the errors of the run that belong to no test, and a failed run in which nothing failed, stand around every test
+    // the errors of the run that belong to no test, and a run that did not pass though nothing failed, stand around every test
     const list = Array.isArray(errors) ? errors : [];
-    if (list.length > 0 || (reason === 'failed' && !this._recorder.hasFailed)) {
+    if (list.length > 0) {
       this._addFailure(null, [], list, null);
+    } else if (reason === 'interrupted') {
+      this._recorder.addRunFailure('the run was interrupted');
+    } else if ((typeof reason === 'string' && reason !== 'passed') || files.some((file) => file && file.result && file.result.state === 'fail')) {
+      this._recorder.addRunFailure(NO_ERROR_GIVEN);
     }
     writeRun(this._recorder, this._settings);
     this._flushed = true;
@@ -235,6 +239,11 @@ class VeridgerVitestReporter {
       return;
     }
     if (task.type !== 'test' && task.type !== 'custom') {
+      // no test that this reporter knows: only its failure counts, for the tests beside it
+      const errors = v2ErrorsOf(task);
+      if (errors.length > 0 || (task.result && task.result.state === 'fail')) {
+        this._addFailure(rawFile, ancestors, errors, task.result.duration);
+      }
       return;
     }
     const result = task.result || {};

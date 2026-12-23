@@ -14,6 +14,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -149,6 +151,25 @@ class VeridgerNdjsonMergerTest {
         Path again = Files.copy(out(), tmp.resolve("again.ndjson"));
         merge("results", again);
         assertThat(ManifestFiles.results(out())).as("a joined file can be joined again").isEqualTo(results);
+    }
+
+    @Test
+    @DisplayName("A joined result that is longer than a line the server reads is refused, never cut")
+    void refusesAJoinedResultThatIsTooLong() throws IOException {
+        String text = "m".repeat(StrictNdjson.MAX_JSON_STRING);
+        String parts = IntStream.range(0, 10).mapToObj(i -> "{\"name\":\"%d\",\"outcome\":\"FAIL\",\"message\":\"%s\"}"
+                .formatted(i, text)).collect(Collectors.joining(","));
+        List<Path> inputs = new ArrayList<>();
+        for (String variant : List.of("ubuntu", "windows")) {
+            inputs.add(Files.writeString(tmp.resolve(variant), ManifestFormat.formatHeader("t", null, "backend", variant) + "\n"
+                    + RESULT + "\"outcome\":\"FAIL\",\"part_count\":10,\"parts\":[" + parts + "]}\n"));
+        }
+
+        assertThat(merge("results", inputs.getFirst())).isEqualTo(1);
+        Files.delete(out());
+        assertThatIllegalArgumentException().isThrownBy(() -> merge("results", inputs.toArray(Path[]::new)))
+                .withMessage("the joined result of SHOP-TC-UNIT-0001 is longer than " + StrictNdjson.MAX_LINE_BYTES + " bytes");
+        assertThat(out()).doesNotExist();
     }
 
     @Test

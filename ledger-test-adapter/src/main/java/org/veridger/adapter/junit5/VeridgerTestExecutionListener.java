@@ -5,6 +5,7 @@ package org.veridger.adapter.junit5;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -125,8 +126,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         }
 
         private static @Nullable String blankToNull(@Nullable String raw) {
-            String trimmed = raw == null ? "" : raw.strip();
-            return trimmed.isEmpty() ? null : trimmed;
+            return raw == null || raw.isBlank() ? null : raw;
         }
 
         private String header() {
@@ -141,8 +141,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     private final Object lock = new Object();
     private final AtomicReference<@Nullable FinishedPlan> finishedPlan;
     private final Map<String, Long> startNanosByUniqueId = new ConcurrentHashMap<>();
-    /** The unique ids of the tests that have a result in the current test plan. */
-    private final Set<String> recordedIdsInCurrentPlan = new HashSet<>();
+    /** The outcomes of the tests that have a result in the current test plan, by their unique ids. */
+    private final Map<String, Outcome> outcomesInCurrentPlan = new HashMap<>();
     private RunRecorder recorder;
 
     /**
@@ -230,7 +230,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             }
             lastManifestOut = manifestOut;
             lastResultsOut = resultsOut;
-            recordedIdsInCurrentPlan.clear();
+            outcomesInCurrentPlan.clear();
             startNanosByUniqueId.clear();
             try {
                 Config config = fixed != null ? fixed : Config.from(settings);
@@ -292,7 +292,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     private void recordSkip(ActivePlan running, TestIdentifier skipped, @Nullable String reason) {
         for (TestIdentifier id : JUnitTests.testsBelow(running.plan(), skipped)) {
             TestEntry test = running.tests().add(id, running.plan());
-            if (recordedIdsInCurrentPlan.add(id.getUniqueId())) {
+            if (outcomesInCurrentPlan.putIfAbsent(id.getUniqueId(), Outcome.SKIP) == null) {
                 recorder.addAttempt(test, id, running.plan(), Outcome.SKIP, null, reason);
             }
         }
@@ -305,13 +305,13 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         recordLocked(running -> {
             if (testIdentifier.isTest()) {
                 TestEntry test = running.tests().add(testIdentifier, running.plan());
-                recordedIdsInCurrentPlan.add(testIdentifier.getUniqueId());
-                recorder.addAttempt(test, testIdentifier, running.plan(), outcomeOf(testExecutionResult.getStatus(), thrown),
-                        durationMs, messageOf(thrown));
+                Outcome outcome = outcomeOf(testExecutionResult.getStatus(), thrown);
+                outcomesInCurrentPlan.put(testIdentifier.getUniqueId(), outcome);
+                recorder.addAttempt(test, testIdentifier, running.plan(), outcome, durationMs, messageOf(thrown));
                 return;
             }
             switch (testExecutionResult.getStatus()) {
-                case SUCCESSFUL -> recorder.addSuccessAround(testIdentifier);
+                case SUCCESSFUL -> recorder.addSuccessAround(testIdentifier, passedIn(running, testIdentifier));
                 case ABORTED -> recordSkip(running, testIdentifier, messageOf(thrown));
                 case FAILED -> recorder.addFailureAround(testIdentifier, testsOf(running, testIdentifier), messageOf(thrown));
             }
@@ -330,6 +330,32 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         return names;
     }
 
+    /** The names of the tests that ran in the container in this plan and passed: a run of them passed, and none failed. */
+    private Set<String> passedIn(ActivePlan running, TestIdentifier container) {
+        // the outcome of a run is the one of its last try
+        Map<String, Outcome> outcomeOfRun = new HashMap<>();
+        Map<String, String> testOfRun = new HashMap<>();
+        for (TestIdentifier id : JUnitTests.testsBelow(running.plan(), container)) {
+            Outcome outcome = outcomesInCurrentPlan.get(id.getUniqueId());
+            if (outcome != null) {
+                String run = JUnitTests.runOf(id, running.plan());
+                outcomeOfRun.put(run, outcome);
+                testOfRun.put(run, running.tests().add(id, running.plan()).name());
+            }
+        }
+        Set<String> passed = new HashSet<>();
+        Set<String> failed = new HashSet<>();
+        outcomeOfRun.forEach((run, outcome) -> {
+            if (outcome == Outcome.PASS) {
+                passed.add(testOfRun.get(run));
+            } else if (outcome.isFailure()) {
+                failed.add(testOfRun.get(run));
+            }
+        });
+        passed.removeAll(failed);
+        return passed;
+    }
+
     private @Nullable Long elapsedMillis(TestIdentifier testIdentifier) {
         Long startedAt = startNanosByUniqueId.remove(testIdentifier.getUniqueId());
         return startedAt == null ? null : Math.max(0L, (nanoClock.getAsLong() - startedAt) / 1_000_000L);
@@ -343,7 +369,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 return;
             }
             active = null;
-            recordedIdsInCurrentPlan.clear();
+            outcomesInCurrentPlan.clear();
             startNanosByUniqueId.clear();
             finishedPlan.set(new FinishedPlan(lastManifestOut, lastResultsOut, recorder, fatalError));
             RuntimeException recordedFatal = fatalError;

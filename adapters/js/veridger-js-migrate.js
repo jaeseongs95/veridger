@@ -6,7 +6,6 @@
 // test belong now. It changes nothing. A place counts UTF-16 units from the start of the text, without a byte order mark; in the
 // text of an edit, $KIND and $CASE stand for the kind and the number.
 
-const fs = require('node:fs');
 const path = require('node:path');
 const manifest = require('./veridger-manifest.js');
 const {
@@ -256,18 +255,38 @@ function readFile(file, projectRoot, sdkFile) {
   };
 }
 
-/** The value of the option in the arguments, or an empty text. */
-function option(argv, name) {
-  const prefix = `--${name}=`;
-  const found = argv.find((arg) => arg.startsWith(prefix));
-  return found === undefined ? '' : found.slice(prefix.length);
+/** The options in the arguments, by name. */
+function readOptions(argv) {
+  const options = new Map();
+  for (const arg of argv) {
+    const [, name, value] = /^--(root|files0-from|out|sdk)=([^]*)$/.exec(arg) || [];
+    if (name === undefined || options.has(name)) {
+      throw new Error(`${name === undefined ? 'unknown argument' : 'an option given twice'}: ${JSON.stringify(arg)}`);
+    }
+    options.set(name, value);
+  }
+  for (const name of ['root', 'files0-from', 'out']) {
+    if (!options.has(name)) {
+      throw new Error(`--${name}=<path> is required`);
+    }
+  }
+  return options;
+}
+
+/** The absolute path of a file that a person gave, which no link leads to. */
+function givenFile(rawPath, label) {
+  const file = manifest.validateSafePath(rawPath, label);
+  manifest.rejectLinksAlongPath(file);
+  return file;
 }
 
 function run(argv) {
-  const projectRoot = manifest.validateSafePath(option(argv, 'root'), 'root path');
-  const files = readNulSeparatedList(option(argv, 'files0-from'));
-  const sources = files.map((file) => readFile(file, projectRoot, option(argv, 'sdk') || null));
-  fs.writeFileSync(option(argv, 'out'), JSON.stringify(sources));
+  const options = readOptions(argv);
+  const projectRoot = manifest.validateProjectRoot(options.get('root'));
+  const sdkFile = options.has('sdk') ? givenFile(options.get('sdk'), '--sdk path') : null;
+  const files = readNulSeparatedList(options.get('files0-from')).map((file) => givenFile(file, 'source file path'));
+  const sources = files.map((file) => readFile(file, projectRoot, sdkFile));
+  manifest.writeTextAtomically(options.get('out'), JSON.stringify(sources));
 }
 
 if (require.main === module) {

@@ -107,8 +107,8 @@ final class JUnitTests {
     TestEntry add(TestIdentifier identifier, TestPlan plan) {
         TestIdentifier node = declaringNode(identifier, plan);
         String name = ManifestFormat.displayName(nameOf(node, plan));
-        return collection.add(new TestEntry(name, kindOf(node, plan, name), caseIdsOf(node, name), framework, pathOf(node, plan),
-                isDisabledInSource(identifier, plan)));
+        return collection.add(new TestEntry(name, kindOf(node, plan, name), caseIdsOf(node, name), framework,
+                ManifestFormat.sanitizePath(pathOf(node, plan)), isDisabledInSource(identifier, plan)));
     }
 
     /**

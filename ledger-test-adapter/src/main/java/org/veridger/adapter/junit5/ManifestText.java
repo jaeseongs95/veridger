@@ -38,15 +38,16 @@ final class ManifestText {
     }
 
     /**
-     * The text as a producer writes it: line breaks and tabs as spaces, Unicode NFC, without the characters that the field may
-     * not hold and without its invisible edges; null when nothing visible is left.
+     * The text as a producer writes it: line breaks and tabs as spaces, without the characters that the field may not hold, then
+     * in Unicode NFC (a dropped character may have kept two others apart) and without its invisible edges; null when nothing
+     * visible is left.
      */
     static @Nullable String cleaned(@Nullable String raw) {
         if (raw == null) {
             return null;
         }
         String line = raw.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ').replace('\t', ' ');
-        return visibleOrNull(withoutDisallowed(Normalizer.normalize(line, Normalizer.Form.NFC)));
+        return visibleOrNull(Normalizer.normalize(withoutDisallowed(line), Normalizer.Form.NFC));
     }
 
     /** The text without the characters that the field may not hold. */

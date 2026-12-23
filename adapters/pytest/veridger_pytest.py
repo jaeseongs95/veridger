@@ -17,6 +17,7 @@ import stat
 import sys
 import tempfile
 from contextlib import contextmanager
+from enum import Enum
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Iterable, Iterator, Sequence
 
@@ -52,6 +53,7 @@ _UNNAMED_TEST = "(unnamed test)"
 _OUTSIDE_PART = "(outside the test)"
 _KIND_MARK = "veridger_kind"
 _WORKER_PROPERTY = "_veridger_test"
+_FOLDER_ATTRIBUTE = "_veridger_files"
 
 _RESERVED_WINDOWS_NAMES = frozenset(
     {
@@ -72,14 +74,24 @@ _RESERVED_WINDOWS_NAMES = frozenset(
 # The characters that embed, override or isolate the direction of text, so that a name reads as another one.
 _DIRECTION_CONTROL_RE = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
+
+class Outcome(str, Enum):
+    """The outcome of a test, a part or an attempt, as the files name it."""
+
+    PASS = "PASS"
+    SKIP = "SKIP"
+    FAIL = "FAIL"
+    ERROR = "ERROR"
+
+
 _OUTCOME_RANK = {
-    "PASS": 0,
-    "SKIP": 1,
-    "FAIL": 2,
-    "ERROR": 3,
+    Outcome.PASS: 0,
+    Outcome.SKIP: 1,
+    Outcome.FAIL: 2,
+    Outcome.ERROR: 3,
 }
 # Where the parts of an outcome stand in a result line; one that is not named here keeps its place behind them.
-_PART_ORDER = {"ERROR": 0, "FAIL": 1}
+_PART_ORDER = {Outcome.ERROR: 0, Outcome.FAIL: 1}
 
 _FILE_ATTRIBUTE_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
 
@@ -206,31 +218,54 @@ def display_name(raw: str) -> str:
         return name
     digest = "~" + hashlib.sha256(encoded).hexdigest()[:16]
     # "ignore" drops the bytes of a code point that the cut went through, and only those
-    return veridger_sdk.strip_edges(encoded[:MAX_NAME_BYTES - len(digest)].decode("utf-8", "ignore")) + digest
+    return encoded[:MAX_NAME_BYTES - len(digest)].decode("utf-8", "ignore") + digest
 
 
-# The parameters of a class or another node above the test: a closed group that a further name of Python follows.
-_INNER_PARAMETERS_RE = re.compile(r"\[[^\[\]]*\](?=::[^\W\d]\w*(?:::|\[|$))")
-
-
-def split_nodeid(nodeid: str) -> tuple[str, list[str]]:
-    """The file of a nodeid and the names below it, without the parameters of a parametrized test. The file comes off
-    first, since a folder may have a '[' in its name; and a parameter may hold a '::', a '[' or a ']'."""
-    in_python = nodeid.find(".py::")
-    file_end = in_python + len(".py") if in_python >= 0 else nodeid.find("::")
-    if file_end < 0:
-        file_part, names = nodeid, ""
-    else:
-        file_part, names = nodeid[:file_end], nodeid[file_end + len("::"):]
-    file_part = file_part.replace("\\", "/")
+def split_nodeid(nodeid: str) -> tuple[str, str]:
+    """The Python file of a nodeid, and the names below it with their parameters. The names stay one text, since a parameter
+    may hold a '::', a '[' or a ']': only the names that the file declares tell where one ends (``is_run_of``)."""
+    file_part, below, names = nodeid.partition(".py::")
+    file_part = (file_part + ".py" if below else file_part).replace("\\", "/")
     while file_part.startswith("./"):
         file_part = file_part[2:]
-    if in_python >= 0:
-        # no name of Python holds a '[', so whatever starts there is no part of the name
-        names = _INNER_PARAMETERS_RE.sub("", names).partition("[")[0]
-    elif names.endswith("]"):
-        names = names.partition("[")[0]
-    return file_part, names.split("::") if names else []
+    return file_part, names
+
+
+def is_run_of(names: str, place: Sequence[str]) -> bool:
+    """Whether the names of a nodeid are those of ``place``, each with whatever parameters it has. A group of xdist may stand
+    behind them, after an '@'."""
+    parameters = r"(?:\[.*\])?"
+    declared = f"{parameters}::".join(re.escape(name) for name in place)
+    return re.fullmatch(rf"{declared}{parameters}(?:@.*)?", names, re.DOTALL) is not None
+
+
+def _tests_below(names: str, tests: list[SourceTest]) -> list[SourceTest]:
+    """The tests of the class or the function that the names of a nodeid lead to; all of them when it names the file alone."""
+    if not names:
+        return tests
+    depths = [max((depth for depth in range(1, len(test.place) + 1) if is_run_of(names, test.place[:depth])), default=0)
+              for test in tests]
+    deepest = max(depths, default=0)
+    return [test for test, depth in zip(tests, depths) if depth == deepest > 0]
+
+
+def _files_below(folder: Any) -> list[str] | str:
+    """The nodeids of the files that pytest would collect below a folder, whose conftest.py it could not load; or, as a text,
+    why they are not known. Listing a folder runs neither a test module nor a conftest.py."""
+    import pytest
+
+    files: dict[str, None] = {}
+    pending = [folder]
+    try:
+        while pending:
+            for node in pending.pop().collect():
+                if isinstance(node, pytest.Directory):
+                    pending.append(node)
+                else:
+                    files[node.nodeid] = None
+    except Exception as unlisted:
+        return f"{type(unlisted).__name__}: {unlisted}"
+    return list(files)
 
 
 class Problem:
@@ -296,7 +331,7 @@ class Run:
     def __init__(
         self,
         part: str,
-        outcome: str,
+        outcome: Outcome,
         flaky: bool = False,
         attempts: int = 1,
         duration_ms: int | None = None,
@@ -394,6 +429,8 @@ class DeclaredTests:
             if other is not entry:
                 self.add_problem(Problem(f"the number {case_id} is on two tests, and a test case belongs to one: {other.name} and "
                                          f"{entry.name}"))
+        if len(self._test_of_case) > MAX_TESTS:
+            raise RuntimeError(f"the tests have more than {MAX_TESTS} test case numbers in all")
 
     def require_no_problems(self, *, with_manifest: bool) -> None:
         """Raises one ``ValueError`` with every problem that keeps these files from being written."""
@@ -415,9 +452,9 @@ def _joined(part: str, runs: Iterable[Run]) -> Run:
         attempts = min(MAX_ATTEMPTS, attempts + run.attempts)
         if run.duration_ms is not None:
             duration = min(_MAX_DURATION_MS, (duration or 0) + run.duration_ms)
-        if run.outcome == "PASS":
+        if run.outcome == Outcome.PASS:
             passed.append(run)
-        elif run.outcome == "SKIP":
+        elif run.outcome == Outcome.SKIP:
             skipped.append(run)
         elif (worst is None or _OUTCOME_RANK[run.outcome] > _OUTCOME_RANK[worst.outcome]
               or (run.outcome == worst.outcome and not worst.message)):
@@ -428,9 +465,10 @@ def _joined(part: str, runs: Iterable[Run]) -> Run:
     if passed:
         flaky = next((run for run in passed if run.flaky), None)
         if flaky is None:
-            return Run(part, "PASS", attempts=tries, duration_ms=duration)
-        return Run(part, "PASS", True, max(2, tries), duration, flaky.message)
-    return Run(part, "SKIP", attempts=tries, duration_ms=duration, message=next((r.message for r in skipped if r.message), None))
+            return Run(part, Outcome.PASS, attempts=tries, duration_ms=duration)
+        return Run(part, Outcome.PASS, True, max(2, tries), duration, flaky.message)
+    return Run(part, Outcome.SKIP, attempts=tries, duration_ms=duration,
+               message=next((r.message for r in skipped if r.message), None))
 
 
 def result_of_runs(runs: Sequence[Run]) -> JoinedResult:
@@ -444,31 +482,32 @@ def result_of_runs(runs: Sequence[Run]) -> JoinedResult:
 
 
 class ResultFold:
-    """Folds the attempts of one run: the same test with the same values, which the runner tried again."""
+    """Folds the attempts of one run: the same test with the same values, which the runner tried again. A pass at the end after a
+    failure is a flaky PASS; a failure that no later pass follows makes the gravest attempt count."""
 
     def __init__(self):
         self.attempts = 0
         self.passed = False
+        self.last_passed = False
         self.failed = False
-        self.worst: str | None = None
+        self.worst: Outcome | None = None
         self.worst_message: str | None = None
         self.fail_message: str | None = None
         self.duration_ms: int | None = None
 
     def add_attempt(
         self,
-        outcome: str,
+        outcome: Outcome,
         duration_ms: int | None = None,
         message: str | None = None,
     ) -> None:
-        if outcome not in _OUTCOME_RANK:
-            raise ValueError(f"invalid outcome: {outcome}")
         self.attempts = min(MAX_ATTEMPTS, self.attempts + 1)
         msg = sanitize_message(message)
-        if outcome == "PASS":
+        self.last_passed = outcome == Outcome.PASS
+        if self.last_passed:
             self.passed = True
         else:
-            if outcome != "SKIP":
+            if outcome != Outcome.SKIP:
                 self.failed = True
                 if self.fail_message is None and msg is not None:
                     self.fail_message = msg
@@ -482,11 +521,11 @@ class ResultFold:
 
     def to_run(self, part: str) -> Run:
         tries = max(1, self.attempts)
-        if self.passed and self.failed:
-            return Run(part, "PASS", True, max(2, tries), self.duration_ms, self.fail_message)
-        if self.passed:
-            return Run(part, "PASS", attempts=tries, duration_ms=self.duration_ms)
-        return Run(part, self.worst or "SKIP", attempts=tries, duration_ms=self.duration_ms, message=self.worst_message)
+        if self.last_passed and self.failed:
+            return Run(part, Outcome.PASS, True, max(2, tries), self.duration_ms, self.fail_message)
+        if self.passed and not self.failed:
+            return Run(part, Outcome.PASS, attempts=tries, duration_ms=self.duration_ms)
+        return Run(part, self.worst or Outcome.SKIP, attempts=tries, duration_ms=self.duration_ms, message=self.worst_message)
 
 
 def _json_line(obj: dict[str, Any]) -> str:
@@ -615,11 +654,16 @@ def _is_reserved_windows_name(segment: str) -> bool:
     return base.upper() in _RESERVED_WINDOWS_NAMES
 
 
+# White space and control characters, as every program of the product knows them at the edge of a path.
+_PATH_EDGE = r"\x00-\x20\x7f-\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+_PATH_EDGE_RE = re.compile(rf"\A[{_PATH_EDGE}]|[{_PATH_EDGE}]\Z")
+
+
 def validate_user_path(raw_path: str, label: str) -> Path:
     """The absolute path of ``raw_path``, a path a person gave: refused (``OSError``) when it is blank, starts or ends with
-    white space (which one program would cut and another keep, so that they would open two files), holds a NUL or a
-    character that changes the direction of text, is a UNC or device path, is relative to the current directory of a drive,
-    or names a Windows device or an alternate data stream (a colon outside the drive) in any segment. The text is checked
+    white space or a control character (which one program would cut and another keep, so that they would open two files), holds
+    a NUL or a character that changes the direction of text, is a UNC or device path, is relative to the current directory of a
+    drive, or names a Windows device or an alternate data stream (a colon outside the drive) in any segment. The text is checked
     as given, before anything resolves it. Refused on every system, so a path names the same thing everywhere. Links are
     looked at by the caller."""
     if not isinstance(raw_path, str) or not raw_path.strip():
@@ -627,8 +671,8 @@ def validate_user_path(raw_path: str, label: str) -> Path:
     raw = raw_path
     if "\0" in raw:
         raise OSError(f"{label} must not contain NUL character")
-    if raw != raw.strip():
-        raise OSError(f"{label} must not start or end with white space")
+    if _PATH_EDGE_RE.search(raw):
+        raise OSError(f"{label} must not start or end with white space or a control character")
     if _DIRECTION_CONTROL_RE.search(raw):
         raise OSError(f"{label} must not contain a character that changes the direction of text")
     if _is_unc_or_device_path(raw) or _is_object_manager_path(raw):
@@ -882,7 +926,7 @@ class _AttemptState:
 
     def __init__(self, nodeid: str):
         self.nodeid = nodeid
-        self.outcome: str | None = None
+        self.outcome: Outcome | None = None
         self.message: str | None = None
         self.duration_sec = 0.0
         # reported as "rerun": it failed and the test runs again
@@ -892,11 +936,11 @@ class _AttemptState:
         """A failure of the call is a FAIL, whose first message (the one of a failed subtest) is kept; one around it an ERROR,
         the worst outcome, whatever the call did; an ERROR of the setup keeps its message."""
         if when == "call":
-            if self.outcome != "FAIL":
-                self.outcome = "FAIL"
+            if self.outcome != Outcome.FAIL:
+                self.outcome = Outcome.FAIL
                 self.message = message
-        elif self.outcome != "ERROR":
-            self.outcome = "ERROR"
+        elif self.outcome != Outcome.ERROR:
+            self.outcome = Outcome.ERROR
             self.message = message
 
 
@@ -952,6 +996,7 @@ class VeridgerPytestPlugin:
         self._folds: dict[str, _Folded] = {}
         self._outside: list[tuple[str, Run]] = []
         self._uncollected: set[str] = set()
+        self._folders: dict[str, Any] = {}
         self._in_progress: dict[str, _AttemptState] = {}
         self._relative_paths: dict[str, str | None] = {}
         self._sources: dict[str, list[SourceTest]] = {}
@@ -1029,46 +1074,78 @@ class VeridgerPytestPlugin:
             return None
         return self._relative(file)
 
-    def _source_tests(self, nodeid: str) -> list[SourceTest]:
-        """The tests that the source shows below a nodeid whose items pytest does not give, by the static discovery."""
+    def _source_tests(self, file_part: str) -> list[SourceTest]:
+        """The tests that the source of a file shows, by the static discovery: for a file whose items pytest does not give."""
         # imported here: the discovery is built on this module, and most runs never need it
         import veridger_discover
 
-        file_part, names = split_nodeid(nodeid)
         if not file_part.endswith(".py"):
             return []
         if file_part not in self._sources:
             self._sources[file_part] = veridger_discover.read_tests(
                 self._nodeid_root / file_part, self._relative(self._nodeid_root / file_part) or file_part, self.framework)
-        return [test for test in self._sources[file_part] if test.place[:len(names)] == tuple(names)]
+        return self._sources[file_part]
+
+    def pytest_collectstart(self, collector: Any) -> None:
+        import pytest
+
+        # pytest 7 has no node for a folder
+        if self.enabled and isinstance(collector, getattr(pytest, "Directory", ())):
+            self._folders[collector.nodeid] = collector
 
     def pytest_collectreport(self, report: Any) -> None:
-        """A module or a class that cannot be collected runs no test at all: each test in it is an ERROR, never a missing
-        result, and a SKIP when the module skips itself."""
+        """A folder, a module or a class that cannot be collected runs no test at all: each test in it is an ERROR, never a
+        missing result, and a SKIP when it skips itself."""
         failed = getattr(report, "failed", False)
         skipped = getattr(report, "skipped", False)
+        if not self.enabled or not (failed or skipped):
+            return
         nodeid = str(report.nodeid)
+        files = getattr(report, _FOLDER_ATTRIBUTE, None)
+        if files is None and nodeid in self._folders:
+            files = _files_below(self._folders[nodeid])
+        if self.is_xdist_worker:
+            # the controller collects nothing itself, so the report takes the files of the folder to it
+            setattr(report, _FOLDER_ATTRIBUTE, files)
+            return
         # every worker of xdist says it again
-        if not self.enabled or self.is_xdist_worker or not (failed or skipped) or nodeid in self._uncollected:
+        if nodeid in self._uncollected:
             return
         self._uncollected.add(nodeid)
-        try:
-            found = self._source_tests(nodeid)
-        except ValueError as unreadable:
-            self._declared.add_problem(Problem(f"the tests of a file that was not collected are not known: {unreadable}", skipped))
+        found = self._uncollected_tests(nodeid, files, skipped)
+        if found is None:
             return
         message = _extract_failure_message(report) if failed else _extract_skip_reason(report)
         reached = False
         for test in found:
             entry = self._declared.add(test.declaration)
             if skipped:
-                self._outside.append((entry.name, Run(test.declaration.part, "SKIP", message=message)))
+                self._outside.append((entry.name, Run(test.declaration.part, Outcome.SKIP, message=message)))
             elif not test.declaration.disabled:
-                self._outside.append((entry.name, Run(_OUTSIDE_PART, "ERROR", attempts=0, message=message)))
+                self._outside.append((entry.name, Run(_OUTSIDE_PART, Outcome.ERROR, attempts=0, message=message)))
                 reached = reached or bool(entry.case_ids)
         if failed and not reached:
             warn("a failure outside the tests reaches no test with a number, so no result holds it: "
                  + ": ".join(part for part in (nodeid, message) if part))
+
+    def _uncollected_tests(self, nodeid: str, files: list[str] | str | None, skipped: bool) -> list[SourceTest] | None:
+        """The tests below a nodeid that was not collected, in ``files`` when it is a folder; None, with a problem for each
+        place, when not all of them are known."""
+        if isinstance(files, str):
+            self._declared.add_problem(Problem(
+                f"the tests of a folder that was not collected are not known: {nodeid}: {files}", skipped))
+            return None
+        file_part, names = split_nodeid(nodeid)
+        found: list[SourceTest] = []
+        is_known = True
+        for file in [file_part] if files is None else files:
+            try:
+                found.extend(_tests_below(names, self._source_tests(file)))
+            except ValueError as unreadable:
+                is_known = False
+                self._declared.add_problem(Problem(
+                    f"the tests of a file that was not collected are not known: {unreadable}", skipped))
+        return found if is_known else None
 
     def _known_run(self, report: Any) -> tuple[str, str] | None:
         """The test and the part that a report is about, or None when it is about none that is listed."""
@@ -1078,8 +1155,9 @@ class VeridgerPytestPlugin:
             self._add_run(nodeid, Declaration.from_json(carried) if carried else None)
         if nodeid not in self._items:
             # a worker of xdist that crashed gives no more than the nodeid
+            file_part, names = split_nodeid(nodeid)
             try:
-                source = self._source_tests(nodeid)
+                source = [test for test in _tests_below(names, self._source_tests(file_part)) if is_run_of(names, test.place)]
             except ValueError as unreadable:
                 warn(str(unreadable))
                 source = []
@@ -1116,16 +1194,19 @@ class VeridgerPytestPlugin:
         if outcome in ("failed", "rerun"):
             state.fail(when, _extract_failure_message(report))
             state.rerun = state.rerun or outcome == "rerun"
-        elif outcome == "skipped" and when != "teardown":
-            state.outcome = "SKIP"
+        elif outcome == "skipped" and when != "teardown" and state.outcome is None:
+            state.outcome = Outcome.SKIP
             state.message = _extract_skip_reason(report)
         elif outcome == "passed" and when == "call" and state.outcome is None:
-            state.outcome = "PASS"
+            state.outcome = Outcome.PASS
         if when == "teardown" and not state.rerun:
             self._finish_attempt(state)
 
     def _finish_attempt(self, state: _AttemptState) -> None:
         self._in_progress.pop(state.nodeid, None)
+        if state.outcome is None:
+            state.outcome = Outcome.ERROR
+            state.message = "pytest did not report the call of the test"
         run = self._items.get(state.nodeid)
         if run is None:
             return
@@ -1133,17 +1214,19 @@ class VeridgerPytestPlugin:
         folded = self._folds.get(state.nodeid)
         if folded is None:
             folded = self._folds[state.nodeid] = _Folded(*run)
-        folded.fold.add_attempt(state.outcome or "PASS", int(round(state.duration_sec * 1000.0)), state.message)
+        folded.fold.add_attempt(state.outcome, int(round(state.duration_sec * 1000.0)), state.message)
 
     @property
     def results(self) -> list[tuple[str, JoinedResult]]:
-        """The result of every test case that ran, in the order of the tests."""
+        """The result of every test case that ran, in the order of the tests. A test that the source disables is in the manifest
+        alone: the server takes no result for it."""
         runs: dict[str, list[Run]] = {}
         for folded in self._folds.values():
             runs.setdefault(folded.name, []).append(folded.fold.to_run(folded.part))
         for name, run in self._outside:
             runs.setdefault(name, []).append(run)
-        return [(case_id, result_of_runs(runs[test.name])) for test in self.tests if test.name in runs for case_id in test.case_ids]
+        return [(case_id, result_of_runs(runs[test.name]))
+                for test in self.tests if test.name in runs and not test.disabled for case_id in test.case_ids]
 
     def write(self, *, with_results: bool) -> None:
         """Writes the files that are set. Raises, and writes neither, when what the tests declare has a problem."""

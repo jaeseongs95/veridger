@@ -19,8 +19,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -49,6 +51,7 @@ import org.junit.jupiter.api.extension.TestTemplateInvocationContextProvider;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.platform.engine.DiscoverySelector;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
 import org.junit.platform.launcher.LauncherDiscoveryRequest;
@@ -60,6 +63,7 @@ import org.veridger.adapter.junit5.VeridgerTestExecutionListener.Config;
 import org.veridger.application.tests.ingest.TestRecord.TestLine;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
+import tools.jackson.databind.JsonNode;
 
 @VeridgerKind("UNIT")
 class VeridgerTestExecutionListenerTest {
@@ -71,6 +75,9 @@ class VeridgerTestExecutionListenerTest {
 
     /** How often a fixture ran in the thread of a test, which sets it to zero first. */
     private static final ThreadLocal<AtomicInteger> TRIES = ThreadLocal.withInitial(AtomicInteger::new);
+
+    /** The fixtures that passed in the thread of a test, which clears it first. */
+    private static final ThreadLocal<Set<String>> PASSED = ThreadLocal.withInitial(HashSet::new);
 
     @TempDir
     Path tmp;
@@ -166,7 +173,8 @@ class VeridgerTestExecutionListenerTest {
                 .containsExactly(OutcomesTestCase.class.getName() + ".isDisabled()");
 
         Map<String, TestCaseResult> byCase = ManifestFiles.results(results);
-        assertThat(byCase).hasSize(8);
+        assertThat(byCase).as("a test that the source switches off stands in the manifest alone").hasSize(7)
+                .doesNotContainKey("SHOP-TC-UNIT-0105");
         assertThat(byCase.get("SHOP-TC-UNIT-0101")).satisfies(result -> {
             assertResult(result, TestOutcome.PASS, null);
             assertThat(result.durationMs()).isEqualTo(5L);
@@ -179,13 +187,33 @@ class VeridgerTestExecutionListenerTest {
         assertResult(byCase.get("SHOP-TC-UNIT-0102"), TestOutcome.FAIL, "expected 2 but got 1 for [id]");
         assertResult(byCase.get("SHOP-TC-UNIT-0103"), TestOutcome.ERROR, "broken state");
         assertResult(byCase.get("SHOP-TC-UNIT-0104"), TestOutcome.ERROR, "UnsupportedOperationException");
-        assertResult(byCase.get("SHOP-TC-UNIT-0105"), TestOutcome.SKIP, "disabled in source");
         assertThat(byCase.get("SHOP-TC-UNIT-0106").outcome()).isEqualTo(TestOutcome.SKIP);
         assertThat(byCase.get("SHOP-TC-UNIT-0106").message()).contains("no local db");
         assertResult(byCase.get("SHOP-TC-UNIT-0107"), TestOutcome.FAIL, "both");
         assertResult(byCase.get("SHOP-TC-UNIT-0108"), TestOutcome.FAIL, "both");
         assertThat(Files.readString(manifest) + Files.readString(results)).doesNotContain("ACME-I-0042",
                 "second line");
+    }
+
+    @Test
+    @DisplayName("The tests that the vectors switch off have no line in the results, and those that are skipped while they run have one")
+    void switchedOff() throws IOException {
+        Path manifest = tmp.resolve("manifest.ndjson");
+        Path results = tmp.resolve("results.ndjson");
+        run(listener(manifest, results), OutcomesTestCase.class);
+        Map<String, TestLine> tests = ManifestFiles.tests(manifest);
+        Map<String, TestCaseResult> byCase = ManifestFiles.results(results);
+
+        for (JsonNode vector : ContractVectors.of("switchedOff").required("tests")) {
+            boolean disabled = vector.required("disabled").asBoolean();
+            TestLine test = tests.get(OutcomesTestCase.class.getName() + (disabled ? ".isDisabled()" : ".isAborted()"));
+            assertThat(test.disabled()).as(vector.required("name").asString()).isEqualTo(disabled);
+            if (vector.required("resultLine").asBoolean()) {
+                assertThat(byCase.get(test.caseIds().getFirst()).outcome().name()).isEqualTo(vector.required("outcome").asString());
+            } else {
+                assertThat(byCase).doesNotContainKeys(test.caseIds().toArray(String[]::new));
+            }
+        }
     }
 
     @Tag("veridger-fixture")
@@ -233,7 +261,7 @@ class VeridgerTestExecutionListenerTest {
     void parts() throws IOException {
         Map<String, TestCaseResult> byCase = resultsOf(1, PartsTestCase.class);
 
-        assertThat(byCase).hasSize(5);
+        assertThat(byCase).containsOnlyKeys("SHOP-TC-UNIT-0111", "SHOP-TC-UNIT-0112", "SHOP-TC-UNIT-0113", "SHOP-TC-UNIT-0114");
         assertThat(byCase.get("SHOP-TC-UNIT-0111")).satisfies(result -> {
             assertThat(result.outcome()).isEqualTo(TestOutcome.FAIL);
             assertThat(result.flaky()).isFalse();
@@ -248,7 +276,6 @@ class VeridgerTestExecutionListenerTest {
             assertThat(result.partCount()).isEqualTo(1);
             assertThat(result.attempts()).isEqualTo(2);
         });
-        assertResult(byCase.get("SHOP-TC-UNIT-0115"), TestOutcome.SKIP, "rows disabled");
     }
 
     abstract static class StoreContractCases {
@@ -409,7 +436,7 @@ class VeridgerTestExecutionListenerTest {
         assertResult(byCase.get("SHOP-TC-UNIT-0135"), TestOutcome.ERROR, "tear-down exploded");
         assertThat(partsOf(byCase.get("SHOP-TC-UNIT-0135"))).containsExactly("(outside the test) ERROR", "passes() PASS");
         assertThat(byCase.get("SHOP-TC-UNIT-0135").attempts()).as("a tear-down is no try of the test").isEqualTo(1);
-        assertResult(byCase.get("SHOP-TC-UNIT-0136"), TestOutcome.SKIP, "disabled in source");
+        assertThat(byCase).doesNotContainKey("SHOP-TC-UNIT-0136");
         assertResult(byCase.get("SHOP-TC-UNIT-0137"), TestOutcome.ERROR, "source exploded");
         assertResult(byCase.get("SHOP-TC-UNIT-0138"), TestOutcome.ERROR, "source exploded");
     }
@@ -440,6 +467,76 @@ class VeridgerTestExecutionListenerTest {
                 throw new IllegalStateException("tear-down exploded once");
             }
         }
+    }
+
+    abstract static class SharedTestCase {
+        @Test
+        @VeridgerCase("SHOP-TC-UNIT-0147")
+        void isShared() {
+            assertThat(SOME_TEXT).isNotEmpty();
+        }
+    }
+
+    /** The set-up fails in the first plan of a thread and succeeds in the next ones; so does one test in the second plan. */
+    @Tag("veridger-fixture")
+    static class FlakySetUpTestCase extends SharedTestCase {
+        @BeforeAll
+        static void setUp() {
+            if (nextTry() == 1) {
+                throw new IllegalStateException("set-up exploded once");
+            }
+        }
+
+        @Test
+        @VeridgerCase("SHOP-TC-UNIT-0145")
+        void first() {
+            assertThat(SOME_TEXT).isNotEmpty();
+        }
+
+        @Test
+        @VeridgerCase("SHOP-TC-UNIT-0146")
+        void second() {
+            assertThat(SOME_TEXT).isNotEmpty();
+        }
+
+        @Test
+        @VeridgerCase("SHOP-TC-UNIT-0148")
+        void failsInTheSecondPlan() {
+            assertThat(TRIES.get()).as("the plan").doesNotHaveValue(2);
+        }
+    }
+
+    @Tag("veridger-fixture")
+    static class SteadySetUpTestCase extends SharedTestCase {
+    }
+
+    @Test
+    @DisplayName("A set-up that succeeds in a later plan clears its failure only for the tests that ran in it and passed")
+    void aLaterPlanClearsOnlyWhatRanAndPassed() throws IOException {
+        TRIES.get().set(0);
+        Path results = tmp.resolve("results.ndjson");
+        VeridgerTestExecutionListener listener = listener(null, results);
+        run(listener, FlakySetUpTestCase.class);
+
+        LauncherFactory.create().execute(request(DiscoverySelectors.selectMethod(FlakySetUpTestCase.class, "second"),
+                DiscoverySelectors.selectMethod(FlakySetUpTestCase.class, "failsInTheSecondPlan"),
+                DiscoverySelectors.selectClass(SteadySetUpTestCase.class)), listener);
+
+        Map<String, TestCaseResult> byCase = ManifestFiles.results(results);
+        assertResult(byCase.get("SHOP-TC-UNIT-0145"), TestOutcome.ERROR, "set-up exploded once");
+        assertThat(byCase.get("SHOP-TC-UNIT-0146").outcome()).isEqualTo(TestOutcome.PASS);
+        assertThat(byCase.get("SHOP-TC-UNIT-0146").flaky()).isTrue();
+        assertThat(partsOf(byCase.get("SHOP-TC-UNIT-0147"))).as("the test passed in another class alone").containsExactlyInAnyOrder(
+                "(outside the test) ERROR", SteadySetUpTestCase.class.getName() + " > isShared() PASS");
+        assertThat(partsOf(byCase.get("SHOP-TC-UNIT-0148"))).containsExactlyInAnyOrder("(outside the test) ERROR",
+                "failsInTheSecondPlan() FAIL");
+
+        run(listener, FlakySetUpTestCase.class);
+
+        assertThat(ManifestFiles.results(results)).hasSize(4).allSatisfy((caseId, result) -> {
+            assertThat(result.outcome()).as(caseId).isEqualTo(TestOutcome.PASS);
+            assertThat(result.flaky()).as(caseId).isTrue();
+        });
     }
 
     /** Runs the template it extends twice. */
@@ -477,6 +574,13 @@ class VeridgerTestExecutionListenerTest {
         }
 
         @RetryingTest
+        @VeridgerCase("SHOP-TC-UNIT-0149")
+        void failsAfterAPass() {
+            boolean firstTry = PASSED.get().add("failsAfterAPass");
+            assertThat(firstTry).as("first try").isTrue();
+        }
+
+        @RetryingTest
         @VeridgerCase("SHOP-TC-UNIT-0144")
         void failsEveryTime() {
             fail("fails every time");
@@ -498,7 +602,14 @@ class VeridgerTestExecutionListenerTest {
         }
 
         TRIES.get().set(0);
+        PASSED.get().clear();
         Map<String, TestCaseResult> byCase = resultsOf(1, RetryTemplateTestCase.class);
+        assertThat(byCase.get("SHOP-TC-UNIT-0149")).as("a pass hides no failure that comes after it").satisfies(result -> {
+            assertThat(result.outcome()).isEqualTo(TestOutcome.FAIL);
+            assertThat(result.flaky()).isFalse();
+            assertThat(result.attempts()).isEqualTo(2);
+            assertThat(result.message()).contains("first try");
+        });
         assertThat(byCase.get("SHOP-TC-UNIT-0143")).satisfies(result -> {
             assertThat(result.outcome()).isEqualTo(TestOutcome.PASS);
             assertThat(result.flaky()).isTrue();
@@ -539,7 +650,7 @@ class VeridgerTestExecutionListenerTest {
         });
         assertThat(ManifestFiles.tests(manifest).values()).extracting(TestLine::path)
                 .containsOnly(tmp.relativize(source).toString().replace('\\', '/'));
-        assertThat(ManifestFiles.results(first)).hasSize(8);
+        assertThat(ManifestFiles.results(first)).hasSize(7);
 
         settings.remove(VeridgerTestExecutionListener.PROP_MANIFEST_OUT);
         settings.put(VeridgerTestExecutionListener.PROP_RESULTS_OUT, second.toString());
@@ -557,6 +668,8 @@ class VeridgerTestExecutionListenerTest {
     void configuration() {
         Config defaults = new Config(" ", null, null, " ", " ", " ", " ", " ", null);
         assertThat(defaults.manifestOut()).isNull();
+        assertThat(new Config(" out.ndjson", null, null, null, null, null, null, null, null).manifestOut())
+                .as("a path is not trimmed: the writer refuses it").isEqualTo(" out.ndjson");
         assertThat(defaults.projectRoot()).isAbsolute();
         assertThat(defaults.framework()).isEqualTo("junit5");
         assertThat(defaults.suite()).isEqualTo("junit5");
@@ -599,7 +712,7 @@ class VeridgerTestExecutionListenerTest {
         listener.testPlanExecutionFinished(plan);
 
         assertThat(ManifestFiles.tests(manifest)).hasSize(tests.size());
-        assertThat(ManifestFiles.results(results)).hasSize(8).allSatisfy((_, result) ->
+        assertThat(ManifestFiles.results(results)).hasSize(7).allSatisfy((_, result) ->
                 assertThat(result.outcome()).isEqualTo(TestOutcome.PASS));
     }
 
@@ -661,7 +774,11 @@ class VeridgerTestExecutionListenerTest {
     }
 
     private static LauncherDiscoveryRequest request(Class<?>... suites) {
-        return LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                .selectors(Stream.of(suites).map(DiscoverySelectors::selectClass).toList()).build();
+        return request(Stream.of(suites).map(DiscoverySelectors::selectClass).toArray(DiscoverySelector[]::new));
+    }
+
+    private static LauncherDiscoveryRequest request(DiscoverySelector... selectors) {
+        return LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false").selectors(selectors)
+                .build();
     }
 }

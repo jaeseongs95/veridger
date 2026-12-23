@@ -56,6 +56,22 @@ final class ContractVectors {
         return texts;
     }
 
+    /** The tests that an entry of {@code linkedCases} stands for. */
+    static List<TestEntry> linkedTests(JsonNode entry) {
+        List<TestEntry> tests = new ArrayList<>();
+        int number = 0;
+        for (JsonNode group : entry.required("groups")) {
+            for (int i = 0; i < group.required("tests").asInt(); i++) {
+                List<String> caseIds = new ArrayList<>();
+                for (int each = 0; each < group.required("caseIdsEach").asInt(); each++) {
+                    caseIds.add("SHOP-TC-UNIT-%06d".formatted(++number));
+                }
+                tests.add(new TestEntry("test " + tests.size(), "UNIT", caseIds, null, null, false));
+            }
+        }
+        return tests;
+    }
+
     /**
      * Writes the source files of a vector below {@code root}, compiles them and answers the loader of their classes, which
      * stand in {@link #classesOf}.

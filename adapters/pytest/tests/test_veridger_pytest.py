@@ -73,9 +73,9 @@ def _run_pytest(root: Path, *args: str, env: dict[str, str] | None = None) -> su
     )
 
 
-def _run_discover(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _run_discover(root: Path, *args: str, script: str = "veridger_discover.py") -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"), *args],
+        [sys.executable, "-I", "-B", str(ADAPTER_DIR / script), *args],
         cwd=str(root), capture_output=True, encoding="utf-8", errors="replace", check=False, stdin=subprocess.DEVNULL,
     )
 
@@ -264,7 +264,7 @@ def test_names_paths_messages_suites_and_limits_follow_the_contract_vectors() ->
 def _run_of(part: str, attempts: list[dict[str, Any]]) -> vp.Run:
     fold = vp.ResultFold()
     for attempt in attempts:
-        fold.add_attempt(attempt["outcome"], attempt.get("duration_ms"), attempt.get("message"))
+        fold.add_attempt(vp.Outcome(attempt["outcome"]), attempt.get("duration_ms"), attempt.get("message"))
     return fold.to_run(part)
 
 
@@ -282,9 +282,6 @@ def test_the_runs_of_one_test_become_one_result_as_the_contract_vectors_say() ->
     for entry in VECTORS["results"]["tests"]:
         line = _result_line([_run_of(run["part"], run["attempts"]) for run in entry["runs"]])
         assert line == {"format_version": 3, "kind": "result", "case_id": _case(1), **entry["expect"]}, entry["name"]
-    with pytest.raises(ValueError, match="invalid outcome"):
-        vp.ResultFold().add_attempt("passed")
-
     # more parts than a line holds: the failed ones are all there, and the count tells that others are left out
     line = _result_line([_run_of(f"row {i}", [{"outcome": "FAIL" if i >= 400 else "PASS"}]) for i in range(450)])
     assert (line["part_count"], len(line["parts"]), line["attempts"]) == (450, vp.MAX_PARTS, vp.MAX_ATTEMPTS)
@@ -294,6 +291,22 @@ def test_the_runs_of_one_test_become_one_result_as_the_contract_vectors_say() ->
     text = vp.format_result_line(_case(1), vp.result_of_runs(widest))
     assert len(text.encode("utf-8")) < 1024 * 1024
     assert len(json.loads(text)["parts"][0]["message"]) == vp.MAX_PART_MESSAGE_CHARS
+
+
+def test_the_numbers_of_all_tests_together_are_limited_as_on_the_server() -> None:
+    def declare(groups: list[dict[str, int]]) -> None:
+        declared, number = vp.DeclaredTests(), itertools.count(1)
+        for group in groups:
+            for _ in range(group["tests"]):
+                case_ids = [_case(next(number)) for _ in range(group["caseIdsEach"])]
+                declared.add(vp.Declaration(name=f"test of {case_ids[0]}", case_ids=case_ids, kind="UNIT", framework="pytest",
+                                            path=None, disabled=False, part=""))
+
+    for entry in VECTORS["linkedCases"]["accepted"]:
+        declare(entry["groups"])
+    for entry in VECTORS["linkedCases"]["refused"]:
+        with pytest.raises(RuntimeError, match="more than 100000 test case numbers in all"):
+            declare(entry["groups"])
 
 
 def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -425,10 +438,9 @@ def test_without_a_number():
     assert ran.exists()
     assert run.tests == collected.tests
     assert run.outcomes == {_case(1, "INT"): "PASS", _case(2, "INT"): "FAIL", _case(3, "INT"): "FAIL", _case(4, "INT"): "ERROR",
-                            _case(5, "INT"): "SKIP", _case(6, "INT"): "SKIP", _case(7, "INT"): "SKIP", _case(8, "INT"): "FAIL"}
+                            _case(7, "INT"): "SKIP", _case(8, "INT"): "FAIL"}, "a test that the source disables has no result"
     assert run.results is not None
     assert run.results[_case(2, "INT")]["message"] == "AssertionError: mismatch [id]"
-    assert run.results[_case(5, "INT")]["message"] == "disabled in source"
     assert run.results[_case(7, "INT")]["message"] == "missing env"
     rows = run.results[_case(8, "INT")]
     assert (rows["part_count"], rows["attempts"], rows.get("flaky")) == (3, 3, None)
@@ -704,6 +716,12 @@ pytestmark = veridger_kind("UNIT")
 @veridger_case("SHOP-TC-UNIT-0004")
 def test_there():
     pass
+
+
+@pytest.mark.skip
+@veridger_case("SHOP-TC-UNIT-0006")
+def test_off_there():
+    pass
 """)
     _write(tmp_path, "test_fine.py", f'{UNIT_MODULE}@veridger_case("SHOP-TC-UNIT-0005")\ndef test_fine():\n    pass\n')
     run = _run(tmp_path, "--continue-on-collection-errors")
@@ -754,11 +772,19 @@ class TestSub(unittest.TestCase):
     def test_one_row_skipped(self):
         with self.subTest(row=1):
             self.skipTest("not this row")
+
+    @veridger_case("SHOP-TC-UNIT-0003")
+    def test_skips_the_rest(self):
+        with self.subTest(row=1):
+            self.fail("row one failed")
+        self.skipTest("the rest")
 ''')
     run = _run(tmp_path, "--doctest-modules")
     assert run.returncode == 1, run.stdout + run.stderr
-    assert sorted(run.kept) == ["test_mixed.TestSub.test_one_row_skipped", "test_mixed.TestSub.test_rows"]
-    assert run.outcomes == {_case(1): "FAIL", _case(2): "PASS"}
+    assert sorted(run.kept) == ["test_mixed.TestSub.test_one_row_skipped", "test_mixed.TestSub.test_rows",
+                                "test_mixed.TestSub.test_skips_the_rest"]
+    assert run.outcomes == {_case(1): "FAIL", _case(2): "PASS", _case(3): "FAIL"}
+    assert run.results is not None and "row one failed" in run.results[_case(3)]["message"]
     assert run.results is not None and "row one" in run.results[_case(1)]["message"]
 
 
@@ -856,7 +882,8 @@ def helper():
     tests = _keyed(_read_ndjson(manifest_out)[1:], "name")
     assert tests == _static_tests(tmp_path, tmp_path / "test_worker_a.py", tmp_path / "test_worker_b.py")
     results = _keyed(_read_ndjson(results_out)[1:], "case_id")
-    assert {case_id: row["outcome"] for case_id, row in results.items()} == {_case(1): "FAIL", _case(2): "SKIP", _case(3): "PASS"}
+    assert {case_id: row["outcome"] for case_id, row in results.items()} == {_case(1): "FAIL", _case(3): "PASS"}
+    assert tests["test_worker_a.test_off"]["disabled"] is True
     assert [part["name"] for part in results[_case(1)]["parts"]] == ["test_rows[2]", "test_rows[1]"]
 
     # a worker that crashed names the nodeid alone; a file that no worker could collect is told by each of them
@@ -951,11 +978,36 @@ def test_a_failure_around_the_call_makes_the_test_an_error_whatever_the_call_did
         "test_setup": [("setup", "failed", setup), ("teardown", "failed", teardown)],
         "test_skipped": [("setup", "skipped", "later"), ("teardown", "failed", teardown)],
         "test_only_a_rerun": [("setup", "rerun", setup)],
+        "test_without_a_call": [("setup", "passed", None), ("teardown", "passed", None)],
     })
     assert {name: (r["outcome"], r["message"]) for name, r in results.items()} == {
         "test_passed": ("ERROR", "RuntimeError: teardown"), "test_failed": ("ERROR", "RuntimeError: teardown"),
         "test_setup": ("ERROR", "OSError: setup [id]"), "test_skipped": ("ERROR", "RuntimeError: teardown"),
-        "test_only_a_rerun": ("ERROR", "OSError: setup [id]")}
+        "test_only_a_rerun": ("ERROR", "OSError: setup [id]"),
+        "test_without_a_call": ("ERROR", "pytest did not report the call of the test")}
+
+
+def test_a_skip_in_the_teardown_leaves_the_outcome_of_the_call(tmp_path: Path) -> None:
+    source = f"""import pytest
+{UNIT_MODULE}@pytest.fixture
+def skips_at_the_end():
+    yield
+    pytest.skip("nothing to clean")
+
+
+@veridger_case("SHOP-TC-UNIT-0001")
+def test_passes(skips_at_the_end):
+    pass
+
+
+@veridger_case("SHOP-TC-UNIT-0002")
+def test_fails(skips_at_the_end):
+    assert False, "the call"
+"""
+    _write(tmp_path, "test_t.py", source)
+    run = _run(tmp_path)
+    assert run.outcomes == {_case(1): "PASS", _case(2): "FAIL"}
+    assert run.results is not None and run.results[_case(2)]["message"].startswith("AssertionError: the call")
 
 
 def test_a_report_of_no_known_test_is_said_and_the_number_of_tests_is_limited(
@@ -1342,6 +1394,70 @@ def test_a_folder_swapped_for_a_link_after_the_check_never_gives_a_file_from_out
         assert swapped and not out.exists(), trigger
 
 
+def test_a_file_is_read_only_as_the_one_that_was_looked_at_and_below_plain_folders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = _write(tmp_path, "sub/plain.txt", "looked at")
+    other = _write(tmp_path, "other.txt", "another")
+    real_open = os.open
+
+    def another_file() -> None:
+        os.replace(other, file)
+
+    def the_same_file_through_a_link() -> None:
+        file.parent.rename(tmp_path / "aside")
+        _link_or_junction(file.parent, tmp_path / "aside")
+
+    assert vp.read_plain_file(file, 100) == b"looked at"
+    # each change happens between the look at the file and its opening, and one check alone can see it
+    for change, refusal in ((another_file, "changed while it was read"), (the_same_file_through_a_link, "symlink or reparse point")):
+        def changing_open(path: Any, *args: Any, **kwargs: Any) -> int:
+            if Path(path) == file:
+                change()
+            return real_open(path, *args, **kwargs)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(os, "open", changing_open)
+            with pytest.raises(OSError, match=refusal):
+                vp.read_plain_file(file, 100)
+
+
+def test_the_reader_for_the_migration_takes_the_paths_as_the_discovery_does_and_says_what_is_wrong_in_one_line(tmp_path: Path) -> None:
+    project, outside = tmp_path / "project", tmp_path / "outside"
+    suite = _write(project, "test_old.py", "from veridger_sdk import veridger_case\n\n\n"
+                   "@veridger_case(kind='UNIT', test_ref='cart.adds')\ndef test_adds():\n    pass\n")
+    outside.mkdir()
+    linked = project / "linked"
+    _link_or_junction(linked, outside)
+    listing = _write(project, "files.list", f"{suite}\0")
+    _write(outside, "files.list", f"{suite}\0")
+
+    def migrate(*given: str) -> subprocess.CompletedProcess[str]:
+        return _run_discover(project, *given, script="veridger_migrate.py")
+
+    root, files, out = f"--root={project}", f"--files0-from={listing}", project / "out.json"
+    for args, why in (
+        (("badarg",), "unknown option: 'badarg'"), ((root, files, f"--out={out}", "--sdk=x"), "unknown option: '--sdk=x'"),
+        ((), "--root=<path> is required"), ((root, f"--out={out}"), "--files0-from=<path> is required"),
+        ((root, files), "--out=<path> is required"), ((root, files, "--out"), "--out=<path> is required"),
+        ((root, files, f"--out={linked / 'out.json'}"), "symlink or reparse point"),
+        ((root, files, f"--out={linked}{os.sep}..{os.sep}out.json"), "step back out"),
+        ((root, files, f"--out={out} "), "white space"), ((root, files, f"--out={project / 'NUL.json'}"), "reserved device name"),
+        ((f"--root={linked}", files, f"--out={out}"), "invalid --root"),
+        ((root, f"--files0-from={linked / 'files.list'}", f"--out={out}"), "invalid --files0-from"),
+    ):
+        refused = migrate(*args)
+        assert (refused.returncode, refused.stdout, refused.stderr.count("\n")) == (2, "", 1), (args, refused.stderr)
+        assert refused.stderr.startswith("veridger-migrate: ") and why in refused.stderr, (args, refused.stderr)
+        assert [p.name for p in outside.iterdir()] == ["files.list"] and not out.exists(), args
+
+    done = migrate(root, files, f"--out={out}")
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+    [source] = json.loads(out.read_text(encoding="utf-8"))
+    assert (source["path"], source["tests"][0]["refs"], source["tests"][0]["kind"]) == ("test_old.py", ["cart.adds"], "UNIT")
+    assert sorted(p.name for p in project.iterdir()) == ["files.list", "linked", "out.json", "test_old.py"], "no temporary file is left"
+
+
 def test_what_fails_afterwards_never_replaces_the_first_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     class BrokenStream(io.TextIOBase):
         def write(self, _text: str) -> int:
@@ -1405,20 +1521,37 @@ def test_a_name_that_is_long_or_holds_a_number_of_a_ledger_never_costs_the_outpu
 
 def test_the_file_of_a_nodeid_comes_off_before_the_parameters_do(tmp_path: Path) -> None:
     for nodeid, expected in {
-        "pkg/route[v1]/test_api.py::test_get": ("pkg/route[v1]/test_api.py", ["test_get"]),
-        "pkg/route[v1]/test_api.py::test_post[a]": ("pkg/route[v1]/test_api.py", ["test_post"]),
-        "./pkg/test_cart.py::TestCart::test_add[1-2]": ("pkg/test_cart.py", ["TestCart", "test_add"]),
-        "a/test_p.py::test_ip[fe80::1]": ("a/test_p.py", ["test_ip"]),
-        "a/test_p.py::test_x[a]extra": ("a/test_p.py", ["test_x"]),
-        "a/test_p.py::TestCls[1]::test_m": ("a/test_p.py", ["TestCls", "test_m"]),
-        "a/test_p.py::TestCls[1]::test_m[x::y]": ("a/test_p.py", ["TestCls", "test_m"]),
-        "a/test_p.py::test_x[b.py::c]": ("a/test_p.py", ["test_x"]),
-        "a/test_p.py::test_x[[1]]": ("a/test_p.py", ["test_x"]),
-        "a/test_p.py": ("a/test_p.py", []),
-        "data/case[1].yaml::step[2]": ("data/case[1].yaml", ["step"]),
-        "data/case[1].yaml": ("data/case[1].yaml", []),
+        "pkg/route[v1]/test_api.py::test_get": ("pkg/route[v1]/test_api.py", "test_get"),
+        "pkg/route[v1]/test_api.py::test_post[a]": ("pkg/route[v1]/test_api.py", "test_post[a]"),
+        "./pkg/test_cart.py::TestCart::test_add[1-2]": ("pkg/test_cart.py", "TestCart::test_add[1-2]"),
+        "a/test_p.py::test_x[b.py::c]": ("a/test_p.py", "test_x[b.py::c]"),
+        "a/test_p.py": ("a/test_p.py", ""),
+        "data/case[1].yaml": ("data/case[1].yaml", ""),
     }.items():
         assert vp.split_nodeid(nodeid) == expected, nodeid
+
+    places = [("test_x",), ("test_ip",), ("TestCls", "test_m"), ("TestCls", "test_m1"), ("TestCls", "test_foo"),
+              ("TestCls", "TestIn", "test_m")]
+    tests = [SimpleNamespace(place=place) for place in places]
+    for names, place in {
+        "test_ip[fe80::1]": ("test_ip",),
+        "test_x[[1]]": ("test_x",),
+        "test_x[a\nb]": ("test_x",),
+        "test_x@group": ("test_x",),
+        "test_x[a]@group": ("test_x",),
+        "TestCls[1]::test_m": ("TestCls", "test_m"),
+        "TestCls[a[0]]::test_m1": ("TestCls", "test_m1"),
+        "TestCls[[1]]::test_m1": ("TestCls", "test_m1"),
+        "TestCls[a]::test_foo]::test_m1": ("TestCls", "test_m1"),
+        "TestCls[a]::test_foo[b]::test_m1": ("TestCls", "test_m1"),
+        "TestCls[]]::TestIn[[]::test_m[x::y]": ("TestCls", "TestIn", "test_m"),
+        "test_other": None, "test_x2": None, "xtest_x": None,
+    }.items():
+        assert [test.place for test in vp._tests_below(names, tests)] == ([] if place is None else [place]), names
+        assert place is None or vp.is_run_of(names, place), names
+    in_class = places[2:]
+    assert [[test.place for test in vp._tests_below(names, tests)] for names in ("", "TestCls", "TestCls[a[0]]", "TestCls[1]::TestIn")
+            ] == [places, in_class, in_class, in_class[-1:]]
 
     suite = _write(tmp_path, "route[v1]/test_api.py", f"import pytest\n{UNIT_MODULE}"
                    "@pytest.mark.parametrize('ip', ['fe80::1', 'a]::b', '[1]::c'])\n"
@@ -1431,6 +1564,88 @@ def test_the_file_of_a_nodeid_comes_off_before_the_parameters_do(tmp_path: Path)
     assert run.results is not None
     assert [p["name"] for p in run.results[_case(1)]["parts"]] == ["test_get[fe80::1]", "test_get[a]::b]", "test_get[[1]::c]"]
     assert _static_tests(tmp_path, suite) == run.tests
+
+
+def test_a_class_with_brackets_in_its_parameters_keeps_its_methods_apart(tmp_path: Path) -> None:
+    body = "".join(f'    @veridger_case("{_case(i)}")\n    def {name}(self):\n        pass\n\n'
+                   for i, name in enumerate(("test_m1", "test_foo"), 1))
+    _write(tmp_path, "test_p.py", f"{UNIT_MODULE}class TestParam:\n{body}")
+    for class_name in ("TestParam", "TestParam[a[0]]", "TestParam[[1]]", "TestParam[a]::test_foo]"):
+        # a worker that crashed names the nodeid alone
+        crashed = _plugin(tmp_path)
+        crashed.pytest_runtest_logreport(_report(f"test_p.py::{class_name}::test_m1", "???", "failed", "worker 'gw0' crashed"))
+        assert _finish(crashed) == 0
+        assert [(case_id, result.joined.outcome) for case_id, result in crashed.results] == [(_case(1), "ERROR")], class_name
+        for below, expected in (("", [_case(1), _case(2)]), ("::test_m1", [_case(1)])):
+            broken = _plugin(tmp_path)
+            broken.pytest_collectreport(SimpleNamespace(nodeid=f"test_p.py::{class_name}{below}", failed=True, longreprtext="E   x"))
+            assert [case_id for case_id, _ in broken.results] == expected, (class_name, below)
+
+
+def test_a_folder_whose_conftest_cannot_be_loaded_is_an_error_of_every_test_below_it(tmp_path: Path) -> None:
+    test = UNIT_MODULE + '@veridger_case("{}")\ndef test_{}():\n    pass\n'
+    _write(tmp_path, "test_ok.py", test.format(_case(1), "ok"))
+    conftest = _write(tmp_path, "sub/conftest.py", "import no_such_module_anywhere\n")
+    _write(tmp_path, "sub/test_inner.py", test.format(_case(2), "inner"))
+    _write(tmp_path, "sub/deep/er/test_deep.py", test.format(_case(3), "deep"))
+    _write(tmp_path, "sub/package/__init__.py", "")
+    _write(tmp_path, "sub/package/test_packed.py", test.format(_case(4), "packed"))
+    # neither of these is a file that pytest would collect
+    _write(tmp_path, "sub/helpers.py", test.format(_case(5), "helper"))
+    _write(tmp_path, "sub/node_modules/test_foreign.py", test.format(_case(6), "foreign"))
+
+    expected = {_case(1): "PASS", _case(2): "ERROR", _case(3): "ERROR", _case(4): "ERROR"}
+    run = _run(tmp_path, "--continue-on-collection-errors")
+    assert (run.returncode, run.outcomes) == (1, expected), run.stdout + run.stderr
+    assert run.results is not None
+    assert "No module named 'no_such_module_anywhere'" in run.results[_case(3)]["message"]
+    assert run.kept["sub.deep.er.test_deep.test_deep"]["path"] == "sub/deep/er/test_deep.py"
+
+    conftest.write_text("import pytest\n\npytest.skip('not on this system', allow_module_level=True)\n", encoding="utf-8")
+    assert _run(tmp_path).outcomes == {case_id: "PASS" if case_id == _case(1) else "SKIP" for case_id in expected}
+
+    # a file below that shows no tests, or a folder that cannot be listed, would lose them without a word
+    conftest.write_text("import no_such_module_anywhere\n", encoding="utf-8")
+    broken = _write(tmp_path, "sub/test_syntax.py", "def test_x(:\n")
+    run = _run(tmp_path, "--continue-on-collection-errors")
+    assert (run.tests, run.results) == (None, None)
+    assert "sub/test_syntax.py:1: Python cannot parse it" in run.stderr
+    broken.unlink()
+    _write(tmp_path, "listed_folders.py", """import pytest
+
+
+class Listed(pytest.Directory):
+    def collect(self):
+        raise ValueError("the list of tests is broken")
+
+
+def pytest_collect_directory(path, parent):
+    return Listed.from_parent(parent, path=path) if path.name == "deep" else None
+""")
+    run = _run(tmp_path, "-p", "listed_folders", "--continue-on-collection-errors",
+               env={"PYTHONPATH": f"{ADAPTER_DIR}{os.pathsep}{tmp_path}"})
+    assert (run.tests, run.results) == (None, None)
+    assert "not known: sub: ValueError: the list of tests is broken" in run.stderr
+
+
+def test_a_worker_hands_over_the_files_of_a_folder_that_it_could_not_collect(tmp_path: Path) -> None:
+    _write(tmp_path, "sub/test_inner.py", _numbered_functions(["test_inner"]))
+
+    class Folder(pytest.Directory):
+        nodeid = "sub"
+
+        def collect(self) -> Any:
+            return [SimpleNamespace(nodeid=f"{self.nodeid}/test_inner.py")]
+
+    report = SimpleNamespace(nodeid="sub", failed=True, skipped=False, longreprtext="E   ImportError: missing dep")
+    worker, controller = _plugin(tmp_path, is_xdist_worker=True), _plugin(tmp_path)
+    worker.pytest_collectstart(Folder.__new__(Folder))
+    worker.pytest_collectreport(report)
+    sent = SimpleNamespace(**json.loads(json.dumps(vars(report))))
+    for _ in range(2):
+        controller.pytest_collectreport(sent)
+    assert _finish(controller) == 0
+    assert [(case_id, result.joined.outcome, len(result.parts)) for case_id, result in controller.results] == [(_case(1), "ERROR", 1)]
 
 
 def test_the_folder_of_the_nodeids_may_be_another_one_than_the_project_root(tmp_path: Path) -> None:
@@ -1452,6 +1667,8 @@ _DISABLED = {
     "pytest.mark.skipif(reason='r')": True, "pytest.mark.skipif(True, condition=False, reason='r')": False,
     "pytest.mark.skipif('True', reason='r')": False, "pytest.mark.skipif(not 0, reason='r')": True,
     "named_skip": True,
+    "unittest.case.skip('r')": True, "unittest.case.skipIf(True, 'r')": True, "unittest.case.skipIf(condition=False, reason='r')": False,
+    "unittest.case.skipUnless(False, 'r')": True, "case.skip('r')": True,
 }
 
 
@@ -1463,7 +1680,7 @@ def test_static_discovery_and_a_run_agree_on_what_a_literal_condition_disables(t
     shared = ("class Shared:\n    def test_s(self):\n        pass\n\n\n@pytest.mark.skip\nclass TestOff(Shared):\n    pass\n\n\n"
               "class TestOn(Shared):\n    pass\n\n\nclass Off:\n    def test_o(self):\n        pass\n\n\n"
               "@pytest.mark.skip\nclass TestOffToo(Off):\n    pass\n")
-    suite = _write(tmp_path, "test_conditions.py", f"import unittest\n\nimport pytest\n{UNIT_MODULE}"
+    suite = _write(tmp_path, "test_conditions.py", f"import unittest\nfrom unittest import case\n\nimport pytest\n{UNIT_MODULE}"
                    f"named_skip = pytest.mark.skipif(True, reason='r')\n\n\n{functions}{methods}{shared}")
     runtime, static = _collect_runtime_and_static(tmp_path, suite)
     assert static == runtime
@@ -1491,7 +1708,8 @@ _MARKS_READ = {
 _MARKS_REFUSED_BY_PYTHON = (
     "pytestmark = mark.a\npytestmark += [mark.b]", "pytestmark = [mark.a]\npytestmark += mark.b", "pytestmark = (mark.a, mark.b)",
     "pytestmark = [mark.a] + (mark.b,)", "pytestmark = [[mark.a]]", "pytestmark = [*mark.a]", "pytestmark += [mark.a]",
-    "del pytestmark", "pytestmark = [*pytestmark]",
+    "del pytestmark", "pytestmark = [*pytestmark]", "pytestmark = [mark.a]\ndel pytestmark, pytestmark",
+    "pytestmark = [mark.a]\ndel pytestmark, pytestmark[0]",
 )
 _MARKS_ONLY_A_RUN_TELLS = (
     "if True:\n    pytestmark = [mark.a]", "pytestmark = [mark.a]\npytestmark.append(mark.b)", "pytestmark = [mark.a][:1]",
@@ -1599,6 +1817,16 @@ class TestInheritsInit(WithInit):
     proc = _run_pytest(tmp_path, "--collect-only", "-q", str(tmp_path / "refused"))
     assert proc.returncode == 2, proc.stdout + proc.stderr
     assert "test_one" not in proc.stdout.partition("ERRORS")[0]
+    # a name of the module has no value above the statement that gives it one
+    late = "late_skip = mark.skip\n"
+    for i, (source, used_at) in enumerate(((f"{head}pytestmark = [late_skip]\n{late}\n\n{test}", 5),
+                                           (f"{head}@late_skip\n{test}\n\n{late}", 5),
+                                           (f"{head}{in_class('pytestmark = late_skip').removeprefix(head)}\n\n{late}", 7))):
+        suite = _write(tmp_path, f"late/test_late_{i}.py", source)
+        with pytest.raises(vd.DiscoveryError, match=rf"^late/test_late_{i}\.py:{used_at}: late_skip is used before line \d+ defines it"):
+            _static_tests(tmp_path, suite)
+        proc = _run_pytest(tmp_path, "--collect-only", "-q", str(suite))
+        assert proc.returncode == 2 and "NameError: name 'late_skip' is not defined" in proc.stdout, proc.stdout + proc.stderr
     # a function that only reads the name of its own scope says nothing of the module
     harmless = _write(tmp_path, "test_harmless.py", f"{UNIT_MODULE}def helper(pytestmark):\n    return pytestmark\n\n\n"
                       "def test_one():\n    pytestmark = 1\n    assert pytestmark\n")

@@ -24,7 +24,7 @@ _CASE_IDS_ATTR = "__veridger_case_ids__"
 _KIND_ATTR = "__veridger_kind__"
 
 LEDGER_ID_PATTERN = re.compile(
-    r"(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])"
+    r"(?<![A-Za-z0-9])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])"
 )
 _CASE_ID_RE = re.compile(r"[A-Z][A-Z0-9_]{0,31}-TC-([A-Z][A-Z0-9_]{0,31})-[0-9]{4,18}")
 _KIND_RE = re.compile(r"[A-Z][A-Z0-9_]{0,31}")
@@ -66,9 +66,10 @@ def visible_or_none(text: str) -> str | None:
 
 
 def single_line(raw: str) -> str:
-    """One line: line breaks and tabs become spaces, characters that a field may not hold are dropped."""
-    spaced = unicodedata.normalize("NFC", re.sub(r"\r\n|[\r\n\t]", " ", raw))
-    return "".join(ch for ch in spaced if not is_controlling(ch))
+    """One line in Unicode NFC: line breaks and tabs become spaces, and the characters that a field may not hold are dropped
+    first, as one of them may have kept two others from being composed."""
+    spaced = re.sub(r"\r\n|[\r\n\t]", " ", raw)
+    return unicodedata.normalize("NFC", "".join(ch for ch in spaced if not is_controlling(ch)))
 
 
 def check_case_ids(case_ids: Sequence[object]) -> tuple[str, ...]:

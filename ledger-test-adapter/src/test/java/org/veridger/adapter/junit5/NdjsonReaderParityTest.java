@@ -21,6 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
+import org.veridger.application.tests.ingest.TestRecord;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -73,6 +74,13 @@ class NdjsonReaderParityTest {
                         + "p".repeat(ManifestFormat.MAX_PATH_CHARS + 1) + "\""),
                 test("a path with a line break", false, "\"name\":\"a\",\"path\":\"a\\nb\""),
                 test("an integer of sixty digits", false, "\"name\":\"a\",\"x\":" + "1".repeat(60)),
+                test("a fraction of forty digits", true, "\"name\":\"a\",\"x\":-0." + "1".repeat(39)),
+                test("a fraction of forty-one digits", false, "\"name\":\"a\",\"x\":0." + "1".repeat(40)),
+                test("an exponent within forty digits", true, "\"name\":\"a\",\"x\":1." + "1".repeat(37) + "e-10"),
+                test("an exponent beyond forty digits", false, "\"name\":\"a\",\"x\":1." + "1".repeat(37) + "e-100"),
+                test("a path with other separators and a leading dot", true, "\"name\":\"a\",\"path\":\"./src\\\\A.java\""),
+                test("a path and a framework that name a ledger ID", true,
+                        "\"name\":\"a\",\"path\":\"src/test_ACME-I-0001.java\",\"framework\":\"ACME-I-0001\""),
                 test("nesting deeper than the limit", false, "\"name\":\"a\",\"x\":" + "[".repeat(20) + "]".repeat(20)),
                 test("a lone surrogate escape", false, "\"name\":\"k\\uD800\""),
                 test("a signed unicode escape", false, "\"name\":\"k\\u+041\""),
@@ -98,6 +106,7 @@ class NdjsonReaderParityTest {
                 header("a tool that is not a string", false, ",\"suite\":\"web\",\"tool\":5"),
                 header("a tool longer than the limit", false, ",\"suite\":\"web\",\"tool\":\""
                         + "x".repeat(ManifestFormat.MAX_TOOL_CHARS + 1) + "\""),
+                header("a tool with a control character", false, ",\"suite\":\"web\",\"tool\":\"t\\u0007\""),
                 file("version 2", true, false, "{\"format_version\":2,\"kind\":\"header\",\"suite\":\"web\"}\n"),
                 file("a version that is a text", true, false, "{\"format_version\":\"3\",\"kind\":\"header\",\"suite\":\"web\"}\n"),
                 file("no version", true, false, "{\"kind\":\"header\",\"suite\":\"web\"}\n"),
@@ -109,6 +118,20 @@ class NdjsonReaderParityTest {
                 .collect(Collectors.joining(","));
         return Stream.of(
                 result("a plain result", true, "\"outcome\":\"FAIL\",\"attempts\":2,\"duration_ms\":5,\"message\":\"m\""),
+                result("a message of several lines", true, "\"outcome\":\"FAIL\",\"message\":\"first\\nsecond\""),
+                result("a message with terminal colors", true,
+                        "\"outcome\":\"FAIL\",\"message\":\"\\u001b[31mred\\u001b[0m\""),
+                result("a message with a character that cannot be stored", true,
+                        "\"outcome\":\"FAIL\",\"message\":\"a\\u0000b\""),
+                result("a blank message", true, "\"outcome\":\"FAIL\",\"message\":\" \\n\""),
+                result("messages longer than the limits, with a ledger ID at the cut", true, "\"outcome\":\"FAIL\",\"message\":\""
+                        + "m".repeat(ManifestFormat.MAX_MESSAGE_CHARS - 5) + " ACME-I-0001\",\"part_count\":2,\"parts\":["
+                        + "{\"name\":\"a\",\"outcome\":\"FAIL\",\"message\":\""
+                        + "p".repeat(ManifestFormat.MAX_PART_MESSAGE_CHARS - 5) + " ACME-I-0001\"},"
+                        + "{\"name\":\"b\",\"outcome\":\"PASS\"}]"),
+                result("attempts of a part, which a part does not have", true, "\"outcome\":\"PASS\",\"part_count\":2,\"parts\":["
+                        + "{\"name\":\"a\",\"outcome\":\"PASS\",\"attempts\":0},"
+                        + "{\"name\":\"b\",\"outcome\":\"PASS\",\"attempts\":\"bad\"}]"),
                 result("two parts, one of another environment", true, "\"outcome\":\"FAIL\",\"part_count\":2,\"parts\":["
                         + "{\"name\":\"a\",\"outcome\":\"FAIL\"},{\"name\":\"a\",\"variant\":\"x\",\"outcome\":\"PASS\"}]"),
                 result("more parts counted than listed", true,
@@ -144,7 +167,7 @@ class NdjsonReaderParityTest {
                         ManifestFiles.HEADER + "{\"format_version\":3,\"kind\":\"result\",\"outcome\":\"PASS\"}\n"));
     }
 
-    /** What the shared contract vectors say of numbers, kinds and suites, as fields of a file. */
+    /** What the shared contract vectors say of numbers, kinds, suites and names, as fields of a file. */
     static Stream<Sample> vectors() throws IOException {
         List<Sample> samples = new ArrayList<>();
         JsonNode caseIds = ContractVectors.of("caseIds");
@@ -158,6 +181,18 @@ class NdjsonReaderParityTest {
             samples.add(test("kind: " + kind, false, "\"name\":\"a\"",
                     TEST.replace("\"UNIT\"", kind.toString())));
         }
+        JsonNode linked = ContractVectors.of("linkedCases");
+        for (JsonNode entry : linked.required("accepted")) {
+            samples.add(linked(entry.required("name").asString(), true, entry));
+        }
+        for (JsonNode entry : linked.required("refused")) {
+            samples.add(linked(entry.required("why").asString(), false, entry));
+        }
+        for (JsonNode name : ContractVectors.of("names").required("cases")) {
+            samples.add(file("the cleaned name of: " + name.required("name").asString(), true, true, ManifestFiles.HEADER
+                    + ManifestFormat.formatTest(new TestEntry(ContractVectors.text(name.required("input")), "UNIT", List.of(), null,
+                            null, false)) + "\n"));
+        }
         JsonNode suites = ContractVectors.of("suites");
         for (String suite : ContractVectors.texts(suites.required("valid"))) {
             samples.add(header("suite: " + suite, true, ",\"suite\":\"" + suite + "\""));
@@ -170,7 +205,7 @@ class NdjsonReaderParityTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource({ "tests", "headers", "results", "vectors" })
-    @DisplayName("The merger and the server reader take and refuse the same files")
+    @DisplayName("The merger and the server reader take and refuse the same files, and the server reads the same from a merged file")
     void mergerAndServerReaderAgree(Sample sample) throws IOException {
         Throwable server = catchThrowable(() -> read(sample.bytes()));
         assertThat(server == null).as("the server takes %s (%s)", sample, server).isEqualTo(sample.accepted());
@@ -182,14 +217,22 @@ class NdjsonReaderParityTest {
 
         assertThat(merger == null).as("the merger takes %s (%s)", sample, merger).isEqualTo(sample.accepted());
         if (sample.accepted()) {
-            read(Files.readAllBytes(out));
+            assertThat(read(Files.readAllBytes(out))).as("what the server reads from the merged file").isEqualTo(read(sample.bytes()));
         } else {
             assertThat(merger).isInstanceOfAny(IllegalArgumentException.class, IllegalStateException.class);
         }
     }
 
-    private static void read(byte[] file) throws IOException {
-        TestNdjsonReader.read(new ByteArrayInputStream(file), _ -> { });
+    /** The tests and results that the server reads; the header tells which tool wrote the file. */
+    private static List<TestRecord> read(byte[] file) throws IOException {
+        List<TestRecord> records = new ArrayList<>();
+        TestNdjsonReader.read(new ByteArrayInputStream(file), records::add);
+        return records.stream().filter(line -> !(line instanceof TestRecord.Header)).toList();
+    }
+
+    private static Sample linked(String name, boolean accepted, JsonNode entry) {
+        return file("linked: " + name, true, accepted, ManifestFiles.HEADER + ContractVectors.linkedTests(entry).stream()
+                .map(test -> ManifestFormat.formatTest(test) + "\n").collect(Collectors.joining()));
     }
 
     private static Sample test(String name, boolean accepted, String fields) {

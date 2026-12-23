@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -147,24 +148,27 @@ class TestsCliCommandsBoundaryTest {
         assertThat(TestFileSet.expand(List.of(base + "/**/*.xml"))).containsExactly(f2);
         assertThat(TestFileSet.expand(List.of(base + "/**.xml"))).containsExactly(f1, f2);
 
-        // Missing regular file and directory rejected as TESTS_NO_FILES.
-        assertThatThrownBy(() -> TestFileSet.expand(List.of(tmp.resolve("missing.xml").toString())))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
-        assertThatThrownBy(() -> TestFileSet.expand(List.of(base)))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
+        // A missing file, a folder, a broken glob, a text that is no path and a glob without a match: each names the operand.
+        for (String operand : List.of(tmp.resolve("missing.xml").toString(), base, base + "/[unclosed", "bad\0path.xml",
+                "*.veridger-nonexistent-glob-xyz")) {
+            assertThatThrownBy(() -> TestFileSet.expand(List.of(operand))).as(operand)
+                    .isInstanceOfSatisfying(UsageException.class, e -> {
+                        assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES);
+                        assertThat(e.arguments()).containsExactly(operand);
+                    });
+        }
+    }
 
-        // Invalid glob syntax, invalid path (NUL), and relative non-matching glob with empty base.
-        assertThatThrownBy(() -> TestFileSet.expand(List.of(base + "/[unclosed")))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
-        assertThatThrownBy(() -> TestFileSet.expand(List.of("bad\0path.xml")))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
-        assertThatThrownBy(() -> TestFileSet.expand(List.of("*.veridger-nonexistent-glob-xyz")))
-                .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
+    @Test
+    @DisplayName("a glob with many wildcards that matches nothing is answered at once")
+    void aGlobWithManyWildcardsIsAnsweredAtOnce() throws Exception {
+        Files.writeString(tmp.resolve("a".repeat(100) + "c"), "", StandardCharsets.UTF_8);
+        String glob = tmp + "/" + "*a".repeat(40) + "b";
+
+        assertThatThrownBy(() -> TestFileSet.expand(List.of(glob))).isInstanceOfSatisfying(UsageException.class, e -> {
+            assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES);
+            assertThat(e.arguments()).containsExactly(glob);
+        });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9315")
@@ -247,18 +251,19 @@ class TestsCliCommandsBoundaryTest {
                 assertThat(badSync.exitCode()).isEqualTo(ExitStatus.USAGE.code());
                 assertThat(badSync.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
             }
-            Map<Path, String> expectedProblems = Map.of(
-                    xml, "the file is not written in the format that was declared for it",
-                    manifestWithResult, "a line of a manifest is a result, not a test",
-                    emptyManifest, "there is no test",
-                    tmp.resolve("does-not-exist.ndjson"), "the file cannot be read");
-            for (Map.Entry<Path, String> entry : expectedProblems.entrySet()) {
+            Map<Path, List<String>> expectedProblems = Map.of(
+                    xml, List.of("the file is not written in the format that was declared for it", "1"),
+                    manifestWithResult, List.of("a line of a manifest is a result, not a test", "2"),
+                    emptyManifest, List.of("there is no test", "0"),
+                    tmp.resolve("does-not-exist.ndjson"), List.of("the file cannot be read", "0"));
+            for (Map.Entry<Path, List<String>> entry : expectedProblems.entrySet()) {
                 Outcome bad = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))
                         .run(tmp.resolve("s-badm"), null, new RecordingOutput(),
                                 "tests-upload", "--ci", "--sync", entry.getKey().toString(), "--project=demo", url,
                                 "--operation-key=sync-run-2");
                 assertThat(bad.code()).contains(ErrorCode.TESTS_FILE_INVALID);
-                assertThat(bad.refusal().orElseThrow().arguments()).contains(entry.getValue());
+                assertThat(bad.refusal().orElseThrow().arguments()).containsExactly(entry.getKey().toString(),
+                        entry.getValue().getFirst(), entry.getValue().getLast());
             }
 
             // --ci with single XML and explicit --out merges to --out before upload attempt (401 -> ATTACHMENTS_TRANSFER_FAILED).

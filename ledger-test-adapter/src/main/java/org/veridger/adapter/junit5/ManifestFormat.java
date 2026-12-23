@@ -61,7 +61,7 @@ public final class ManifestFormat {
     /** The most attempts that are counted for one result. */
     public static final int MAX_ATTEMPTS = 100;
 
-    /** The most test lines or result lines of one file, as the server reads them. */
+    /** The most test lines or result lines of one file, and the most test case numbers that its tests link in all. */
     public static final int MAX_TESTS = 100_000;
 
     /** The name of a test or a part whose own name has no visible character. */
@@ -70,7 +70,7 @@ public final class ManifestFormat {
     private static final String EXAMPLE = "such as \"SHOP-TC-UNIT-0001\"";
 
     private static final Pattern LEDGER_ID = Pattern.compile(
-            "(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])");
+            "(?<![A-Za-z0-9])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])");
 
     /** The number of a test case, as the server issues it; the group is its kind. */
     private static final Pattern CASE_ID = Pattern.compile("[A-Z][A-Z0-9_]{0,31}-TC-([A-Z][A-Z0-9_]{0,31})-[0-9]{4,18}");
@@ -183,7 +183,8 @@ public final class ManifestFormat {
      * The name of a test or a part as the manifest holds it. A name is there to be read and to tell two tests apart, so whatever
      * it holds, it never costs the file of the whole run: line breaks and tabs become spaces, characters that a name may not
      * hold are dropped, and a name of more than {@value #MAX_NAME_BYTES} bytes keeps its start and ends with {@code ~} and the
-     * first 16 hexadecimal digits of the SHA-256 of the whole, so that two long names stay two.
+     * first 16 hexadecimal digits of the SHA-256 of the whole, so that two long names stay two. Nothing is trimmed after the
+     * cut, as the server does not.
      */
     public static String displayName(@Nullable String raw) {
         String name = Objects.requireNonNullElse(ManifestText.cleaned(raw), UNNAMED_TEST);
@@ -191,7 +192,7 @@ public final class ManifestFormat {
             return name;
         }
         String digest = "~" + HexFormat.of().formatHex(sha256(name), 0, 8);
-        return ManifestText.stripEdges(ManifestText.clipUtf8(name, MAX_NAME_BYTES - digest.length())) + digest;
+        return ManifestText.clipUtf8(name, MAX_NAME_BYTES - digest.length()) + digest;
     }
 
     private static byte[] sha256(String text) {
@@ -202,7 +203,7 @@ public final class ManifestFormat {
         }
     }
 
-    /** The path of a source file with {@code /}, without a leading {@code ./} and with ledger IDs masked; null when too long. */
+    /** The path of a source file as a producer writes it: {@link #pathText} with {@code /} and without a leading {@code ./}. */
     public static @Nullable String sanitizePath(@Nullable String raw) {
         String cleaned = ManifestText.cleaned(raw);
         if (cleaned == null) {
@@ -212,8 +213,14 @@ public final class ManifestFormat {
         while (normalized.startsWith("./")) {
             normalized = normalized.substring(2);
         }
-        String masked = maskLedgerIds(ManifestText.stripEdges(normalized));
-        return masked.isEmpty() || ManifestText.length(masked) > MAX_PATH_CHARS ? null : masked;
+        return pathText(normalized);
+    }
+
+    /** A path with its separators as they are, on one line and with ledger IDs masked; null when it is blank or too long. */
+    static @Nullable String pathText(@Nullable String raw) {
+        String cleaned = ManifestText.cleaned(raw);
+        String masked = cleaned == null ? null : maskLedgerIds(cleaned);
+        return masked == null || ManifestText.length(masked) > MAX_PATH_CHARS ? null : masked;
     }
 
     /**
@@ -306,7 +313,7 @@ public final class ManifestFormat {
         if (result.total().attempts() != 1) {
             line.append(",\"attempts\":").append(result.total().attempts());
         }
-        appendMeasures(line, result.total(), MAX_MESSAGE_CHARS);
+        appendMeasures(line, result.total());
         if (result.partCount() > 1 || !Objects.equals(result.parts().getFirst().variant(), headerVariant)) {
             line.append(",\"part_count\":").append(result.partCount()).append(",\"parts\":[");
             for (int i = 0; i < result.parts().size(); i++) {
@@ -328,16 +335,15 @@ public final class ManifestFormat {
         if (part.result().flaky()) {
             line.append(",\"flaky\":true");
         }
-        appendMeasures(line, part.result(), MAX_PART_MESSAGE_CHARS);
+        appendMeasures(line, part.result());
         line.append('}');
     }
 
-    private static void appendMeasures(StringBuilder line, RunResult result, int maxMessageChars) {
+    private static void appendMeasures(StringBuilder line, RunResult result) {
         if (result.durationMs() != null) {
             line.append(",\"duration_ms\":").append(result.durationMs().longValue());
         }
-        String message = result.message();
-        appendText(line, "message", message == null ? null : ManifestText.clip(message, maxMessageChars));
+        appendText(line, "message", result.message());
     }
 
     private static StringBuilder startOfLine(String kind) {

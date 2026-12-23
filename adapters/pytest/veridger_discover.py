@@ -130,7 +130,8 @@ def _marker_skips(marker: str, call: ast.Call | None) -> bool:
 
 def _unittest_skips(callee: str, call: ast.Call | None) -> bool:
     """Whether a decorator of unittest marks its target as skipped."""
-    name = callee.removeprefix("unittest.")
+    # unittest takes them from its module "case"
+    name = callee.removeprefix("unittest.").removeprefix("case.")
     if name == "skip":
         return True
     if name not in ("skipIf", "skipUnless") or call is None:
@@ -152,10 +153,6 @@ def mark_aliases(tree: ast.Module) -> dict[str, ast.expr]:
             and stmt.targets[0].id != "pytestmark" and bound[stmt.targets[0].id] == 1 and is_mark(stmt.value)}
 
 
-def named_mark(node: ast.expr, aliases: dict[str, ast.expr]) -> ast.expr:
-    return aliases.get(node.id, node) if isinstance(node, ast.Name) else node
-
-
 class MarkReader:
     """Reads the decorators and the marks of one file, and remembers which calls of the SDK it has read."""
 
@@ -164,6 +161,16 @@ class MarkReader:
         self.aliases = aliases
         # the names of the SDK in the calls that were read; any other one would be lost without a word
         self.read_names: set[ast.expr] = set()
+
+    def named_mark(self, node: ast.expr) -> ast.expr:
+        """The mark that a name of the module stands for, or the node itself. The marks that are read are all evaluated while
+        the module is loaded, from its top to its end, so a name has no value above the statement that gives it one."""
+        mark = self.aliases.get(node.id) if isinstance(node, ast.Name) else None
+        if mark is None:
+            return node
+        if (node.lineno, node.col_offset) < (mark.lineno, mark.col_offset):
+            raise DiscoveryError(f"{self.rel}:{node.lineno}: {ast.unparse(node)} is used before line {mark.lineno} defines it")
+        return mark
 
     def on_function(self, func: TestFunction) -> _Marks:
         marks = self._read(func.decorator_list)
@@ -185,7 +192,7 @@ class MarkReader:
         return marks
 
     def _refuse_kind_mark(self, node: ast.expr) -> None:
-        node = named_mark(node, self.aliases)
+        node = self.named_mark(node)
         callee = _dotted(node.func if isinstance(node, ast.Call) else node) or ""
         if _marker_name(callee) == _KIND:
             raise DiscoveryError(f"{self.rel}:{node.lineno}: a class has its kind from @veridger_kind(...), and not from a mark "
@@ -199,7 +206,7 @@ class MarkReader:
         unittest_skipped = False
         case_ids: tuple[str, ...] = ()
         kinds: list[str] = []
-        for node in (named_mark(n, self.aliases) for n in nodes):
+        for node in map(self.named_mark, nodes):
             call = node if isinstance(node, ast.Call) else None
             callee_node = call.func if call else node
             callee = _dotted(callee_node)
@@ -329,15 +336,19 @@ class PytestmarkReader:
                     raise self._unreadable(stmt, "'+=' of these two values is an error")
                 current = _MarkValue(current.container, current.items + added.items)
             elif isinstance(stmt, ast.Delete) and any(_is_pytestmark(t) for t in stmt.targets):
-                if current is None:
-                    raise self._unreadable(stmt, "'del' of a value that is not set here")
-                current = None
+                for target in stmt.targets:
+                    if _is_pytestmark(target):
+                        if current is None:
+                            raise self._unreadable(stmt, "'del' of a value that is not set here")
+                        current = None
+                    elif touches_pytestmark(target):
+                        raise self._unreadable(stmt, "one statement deletes from it in two ways")
             elif touches_pytestmark(stmt):
                 raise self._unreadable(stmt, "only plain assignments, '+=' and 'del' of marks are read")
         return current
 
     def _evaluate(self, node: ast.expr, current: _MarkValue | None, outer: Callable[[], _MarkValue | None]) -> _MarkValue:
-        node = named_mark(node, self.reader.aliases)
+        node = self.reader.named_mark(node)
         if is_mark(node):
             return _MarkValue(None, (node,))
         if _is_pytestmark(node):

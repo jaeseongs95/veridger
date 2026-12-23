@@ -40,7 +40,7 @@ final class StrictNdjson {
     /** The longest field name, in chars. */
     static final int MAX_JSON_NAME = 256;
 
-    /** The most digits of an integer, and the longest number with a fraction or an exponent. */
+    /** The most digits of a number, those of its fraction and its exponent included. */
     static final int MAX_JSON_NUMBER = 40;
 
     private StrictNdjson() {
@@ -332,8 +332,8 @@ final class StrictNdjson {
 
         /**
          * A number: a {@link Long} when the integer fits, a {@link BigInteger} for a longer one (a type that no field of the
-         * format takes) and a {@link Double} with a fraction or an exponent. An integer of more than
-         * {@value #MAX_JSON_NUMBER} digits, or a longer number with a fraction or an exponent, is refused.
+         * format takes) and a {@link Double} with a fraction or an exponent. A number of more than
+         * {@value #MAX_JSON_NUMBER} digits is refused; its signs, its point and the letter of its exponent do not count.
          */
         private Object readNumber() {
             int start = pos;
@@ -355,7 +355,7 @@ final class StrictNdjson {
             } else {
                 throw new IllegalArgumentException("invalid JSON number at line " + lineNo);
             }
-            int integerDigits = pos - digitsStart;
+            int digits = pos - digitsStart;
             boolean fractionOrExp = false;
             if (pos < s.length() && s.charAt(pos) == '.') {
                 fractionOrExp = true;
@@ -363,7 +363,9 @@ final class StrictNdjson {
                 if (pos >= s.length() || !isDigit(s.charAt(pos))) {
                     throw new IllegalArgumentException("invalid JSON number fraction at line " + lineNo);
                 }
+                int fractionStart = pos;
                 skipDigits();
+                digits += pos - fractionStart;
             }
             if (pos < s.length() && (s.charAt(pos) == 'e' || s.charAt(pos) == 'E')) {
                 fractionOrExp = true;
@@ -374,18 +376,16 @@ final class StrictNdjson {
                 if (pos >= s.length() || !isDigit(s.charAt(pos))) {
                     throw new IllegalArgumentException("invalid JSON number exponent at line " + lineNo);
                 }
+                int exponentStart = pos;
                 skipDigits();
+                digits += pos - exponentStart;
+            }
+            if (digits > MAX_JSON_NUMBER) {
+                throw new IllegalArgumentException("JSON number of more than " + MAX_JSON_NUMBER + " digits at line " + lineNo);
             }
             String token = s.substring(start, pos);
             if (fractionOrExp) {
-                if (token.length() > MAX_JSON_NUMBER) {
-                    throw new IllegalArgumentException("JSON number longer than " + MAX_JSON_NUMBER + " at line " + lineNo);
-                }
                 return Double.parseDouble(token);
-            }
-            if (integerDigits > MAX_JSON_NUMBER) {
-                throw new IllegalArgumentException("JSON integer of more than " + MAX_JSON_NUMBER + " digits at line "
-                        + lineNo);
             }
             BigInteger value = new BigInteger(token);
             return value.bitLength() < Long.SIZE ? (Object) value.longValue() : value;

@@ -22,11 +22,12 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Cross-platform safe NDJSON file writer, which checks the given path before it atomically replaces the target file. It
- * rejects UNC/mixed-slash UNC paths, Windows device prefixes ({@code \\?\}, {@code \??\}), reserved device names, characters
- * that change the direction of text, and alternate data streams (a colon outside the drive). It also rejects symbolic links
- * and NTFS junctions (via {@link LinkOption#NOFOLLOW_LINKS}) on the target and its ancestor directories, and a link or a file
- * that a {@code ..} of the given path steps back out of. The rules are those of the path checks of the ledger tools; this
- * adapter keeps its own copy because it has no runtime dependencies.
+ * rejects white space and control characters at an edge of the path (it is never trimmed), UNC/mixed-slash UNC paths, Windows
+ * device prefixes ({@code \\?\}, {@code \??\}), reserved device names, characters that change the direction of text, and
+ * alternate data streams (a colon outside the drive). It also rejects symbolic links and NTFS junctions (via
+ * {@link LinkOption#NOFOLLOW_LINKS}) on the target and its ancestor directories, and a link or a file that a {@code ..} of the
+ * given path steps back out of. The rules are those of the path checks of the ledger tools; this adapter keeps its own copy
+ * because it has no runtime dependencies.
  */
 final class SafeFileWriter {
 
@@ -38,20 +39,28 @@ final class SafeFileWriter {
     /** A character that embeds, overrides or isolates the direction of text, so that a name reads as another one. */
     private static final Pattern DIRECTION_CONTROL = Pattern.compile("[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]");
 
+    /** A white space or control character. */
+    private static final String INVISIBLE = "[\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]";
+
+    /** A white space or control character at the start or the end of a path, which one program would cut and another keep. */
+    private static final Pattern INVISIBLE_EDGE = Pattern.compile("\\A" + INVISIBLE + "|" + INVISIBLE + "\\z");
+
     private SafeFileWriter() {
     }
 
-    /** Validates {@code rawPath} against UNC, device, reserved-name, and link-traversal hazards. */
-    static Path validateOutputPath(@Nullable String rawPath) throws IOException {
-        if (rawPath == null || rawPath.isBlank()) {
+    /** Validates {@code raw} against UNC, device, reserved-name, and link-traversal hazards. */
+    static Path validateOutputPath(@Nullable String raw) throws IOException {
+        if (raw == null || raw.isBlank()) {
             throw new IOException("output path must not be blank");
         }
-        String raw = rawPath.strip();
         if (raw.indexOf('\0') >= 0) {
             throw new IOException("output path must not contain NUL character");
         }
         if (DIRECTION_CONTROL.matcher(raw).find()) {
             throw new IOException("output path must not contain a text direction control");
+        }
+        if (INVISIBLE_EDGE.matcher(raw).find()) {
+            throw new IOException("output path must not start or end with white space or a control character");
         }
         if (isUncOrDevicePath(raw) || isObjectManagerPath(raw)) {
             throw new IOException("UNC and device output paths are not permitted");

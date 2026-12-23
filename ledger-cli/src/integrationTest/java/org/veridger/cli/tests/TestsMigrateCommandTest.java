@@ -627,6 +627,14 @@ class TestsMigrateCommandTest {
         assertThat(run(cli, new RecordingOutput(), "apply", leading.toString(), "--root=" + repo).code())
                 .contains(ErrorCode.TESTS_MIGRATE_OUTSIDE_ROOT);
         assertThat(outside.resolve("LinkedTest.java")).hasContent(source);
+
+        // a step back over the link would lead to another file on a system that resolves the link first
+        Path beside = write("repo/LinkedTest.java", source);
+        Path back = write("back.json", Files.readString(plan).replace("sub/LinkedTest.java", "sub/../LinkedTest.java"));
+        Outcome overLink = run(cli, new RecordingOutput(), "apply", back.toString(), "--root=" + repo);
+        assertThat(overLink.code()).contains(ErrorCode.TESTS_MIGRATE_OUTSIDE_ROOT);
+        assertThat(overLink.refusal().orElseThrow().arguments()).containsExactly("sub/../LinkedTest.java", repo.toString());
+        assertThat(beside).hasContent(source);
     }
 
     @Test

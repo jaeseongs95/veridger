@@ -205,16 +205,11 @@ class AdapterRepositoryContractTest {
                 .as("adapters/maven/veridger-profile.xml")
                 .contains("-Dversion=" + expected + " -Dpackaging=jar")
                 .contains("<veridger.adapter.version>" + expected + "</veridger.adapter.version>")
-                .contains("<artifactId>junit-platform-launcher</artifactId>")
                 .contains("<version>${veridger.surefire.version}</version>")
                 .contains("<version>${veridger.exec.plugin.version}</version>")
-                .contains("--include-tags=${groups}")
-                .contains("--exclude-tags=${excludedGroups}")
-                .as("the run and the discovery read the same tag properties")
-                .contains("<groups>${groups}</groups>", "<excludedGroups>${excludedGroups}</excludedGroups>")
                 .doesNotContain("--maven-pom")
-                .as("the launcher of the discovery comes from the dependencyManagement of the project, never a version of its own")
-                .doesNotContain("veridger.junit.platform.version");
+                .as("the launcher of the discovery is the one of the JUnit version of the project, never a version of its own")
+                .doesNotContain("junit-platform-launcher</artifactId>", "veridger.junit.platform.version");
 
         String mavenSh = Files.readString(root.resolve("adapters/maven/veridger-maven.sh"), StandardCharsets.UTF_8);
         assertThat(mavenSh)
@@ -257,28 +252,33 @@ class AdapterRepositoryContractTest {
     }
 
     @Test
-    @DisplayName("The Maven profile that runs the tests adds no JUnit launcher and gives the tag filters to the default execution too; only the discovery profile adds the launcher, without a version")
-    void mavenProfilesSplitTheRunFromTheDiscovery() throws Exception {
+    @DisplayName("Each Maven profile defines every property of its own that it uses, none adds a JUnit launcher, and only a property of the command line sets a tag filter")
+    void mavenProfilesStandAlone() throws Exception {
         Document document = DocumentBuilderFactory.newInstance().newDocumentBuilder()
                 .parse(repoRoot().resolve("adapters/maven/veridger-profile.xml").toFile());
         XPath xpath = XPathFactory.newInstance().newXPath();
 
-        assertThat(xpath.evaluate("count(/profiles/profile)", document)).isEqualTo("2");
-        String launcher = "/dependencies/dependency[artifactId='junit-platform-launcher']";
-        String run = "/profiles/profile[id='veridger-tests']";
-        assertThat(xpath.evaluate("count(" + run + launcher + ")", document))
-                .as("a project without the JUnit BOM can run its tests").isEqualTo("0");
-        String discovery = "/profiles/profile[id='veridger-discover']";
-        assertThat(xpath.evaluate("count(" + discovery + launcher + ")", document)).isEqualTo("1");
-        assertThat(xpath.evaluate("count(" + discovery + launcher + "/version)", document)).isEqualTo("0");
-
-        String surefire = run + "/build/plugins/plugin[artifactId='maven-surefire-plugin']";
-        for (String configuration : List.of(surefire + "/configuration",
-                surefire + "/executions/execution[id='default-test']/configuration")) {
-            assertThat(xpath.evaluate(configuration + "/groups", document)).as(configuration).isEqualTo("${groups}");
-            assertThat(xpath.evaluate(configuration + "/excludedGroups", document)).as(configuration)
-                    .isEqualTo("${excludedGroups}");
+        for (String profile : List.of("veridger-tests", "veridger-discover")) {
+            String path = "/profiles/profile[id='" + profile + "']";
+            assertThat(xpath.evaluate("count(" + path + "/dependencies/dependency)", document)).as(profile).isEqualTo("1");
+            assertThat(xpath.evaluate(path + "/dependencies/dependency/artifactId", document)).as(profile)
+                    .isEqualTo("ledger-test-adapter");
+            assertThat(xpath.evaluate("count(" + path + "//groups | " + path + "//excludedGroups)", document))
+                    .as("%s leaves the tag filters of the project alone", profile).isEqualTo("0");
+            // every ${veridger.*} below the profile has a definition among its own properties
+            Matcher used = Pattern.compile("\\$\\{(veridger\\.[a-z.]+)}").matcher(xpath.evaluate(path, document));
+            while (used.find()) {
+                assertThat(xpath.evaluate("count(" + path + "/properties/*[name()='" + used.group(1) + "'])", document))
+                        .as("%s defines %s", profile, used.group(1)).isEqualTo("1");
+            }
         }
+        for (String filter : List.of("groups", "excludedGroups")) {
+            String path = "/profiles/profile[activation/property/name='" + filter + "']/build/plugins/plugin";
+            for (String configuration : List.of(path + "/configuration", path + "/executions/execution[id='default-test']/configuration")) {
+                assertThat(xpath.evaluate(configuration + "/" + filter, document)).as(configuration).isEqualTo("${" + filter + "}");
+            }
+        }
+        assertThat(xpath.evaluate("count(/profiles/profile)", document)).isEqualTo("4");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5952")

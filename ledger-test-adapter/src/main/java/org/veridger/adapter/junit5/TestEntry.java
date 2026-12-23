@@ -6,7 +6,8 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One test of a manifest: a test method, however many results it gives. The texts are cleaned as every producer cleans them.
+ * One test of a manifest: a test method, however many results it gives. The texts are cleaned as every producer cleans them; the
+ * separators of the path stay as they are, so a producer gives it as {@link ManifestFormat#sanitizePath} makes it.
  *
  * @param name      what a reader sees and what tells two tests apart; no test case is found by it
  * @param caseKind  the kind that its class states, or null when it states none, and then no manifest is written
@@ -24,7 +25,7 @@ public record TestEntry(String name, @Nullable String caseKind, List<String> cas
         this.caseKind = caseKind == null ? null : ManifestFormat.checkKind(caseKind);
         this.caseIds = List.copyOf(caseIds);
         this.framework = ManifestFormat.frameworkLabel(framework);
-        this.path = ManifestFormat.sanitizePath(path);
+        this.path = ManifestFormat.pathText(path);
         this.disabled = disabled;
     }
 

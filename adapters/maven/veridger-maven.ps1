@@ -7,7 +7,8 @@
 # suites. -Variant names the environment of the run when the same tests run in several ones, such as ubuntu and windows.
 # The wrapper only passes the settings: the adapter must be on the Maven test class path, for example with the
 # veridger-tests profile (pass -Pveridger-tests as an extra argument). It deletes the named files before Maven runs and
-# fails when Maven ends without writing them, so a file of an earlier run never passes for this one.
+# fails when Maven ends without writing them, so a file of an earlier run never passes for this one. A path below a link is
+# refused before anything is deleted, as the adapter refuses to write there.
 
 # Without positional binding, a goal among the extra arguments (exec:java@veridger-discover) goes to Maven and to no parameter.
 [CmdletBinding(PositionalBinding = $false)]
@@ -29,6 +30,44 @@ if ([string]::IsNullOrWhiteSpace($ManifestOut) -and [string]::IsNullOrWhiteSpace
     throw "veridger-maven: at least one of -ManifestOut or -ResultsOut is required"
 }
 
+function Test-Link([System.IO.FileSystemInfo]$Item) {
+    return [bool](($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and $Item.LinkType)
+}
+
+# The absolute path of an output, walked segment by segment: every folder above it must be no link (a symbolic link or a
+# junction), so that the file that is deleted is the one that the path names. A '..' steps back only over a folder that was checked.
+function Resolve-Output([string]$Path) {
+    $full = $Path
+    if (-not [System.IO.Path]::IsPathRooted($Path)) {
+        $full = [System.IO.Path]::Combine((Get-Location).ProviderPath, $Path)
+    }
+    $root = [System.IO.Path]::GetPathRoot($full)
+    if ($root.EndsWith(':')) {
+        throw "veridger-maven: the output path is relative to the current directory of a drive: $Path"
+    }
+    $current = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($root))
+    $separators = [char[]]@([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+    $segments = $full.Substring($root.Length).Split($separators, [System.StringSplitOptions]::RemoveEmptyEntries)
+    for ($i = 0; $i -lt $segments.Length; $i++) {
+        if ($segments[$i] -eq '.') {
+            continue
+        }
+        if ($segments[$i] -eq '..') {
+            $parent = [System.IO.Path]::GetDirectoryName($current)
+            if ($parent) {
+                $current = $parent
+            }
+            continue
+        }
+        $current = [System.IO.Path]::Combine($current, $segments[$i])
+        $folder = Get-Item -LiteralPath $current -Force -ErrorAction Ignore
+        if ($i -lt $segments.Length - 1 -and $null -ne $folder -and (Test-Link $folder)) {
+            throw "veridger-maven: the output path goes through a link: $current"
+        }
+    }
+    return $current
+}
+
 # Deletes the file of an earlier run; a directory in its place is refused. A link is removed itself, never followed: Get-Item
 # also finds one whose target is gone, and the .NET calls delete a link to a folder as an empty folder, without a prompt and
 # without a look at what the folder holds (Remove-Item asks before it deletes a junction to a folder that is not empty).
@@ -36,12 +75,11 @@ foreach ($output in @($ManifestOut, $ResultsOut)) {
     if ([string]::IsNullOrWhiteSpace($output)) {
         continue
     }
-    $item = Get-Item -LiteralPath $output -Force -ErrorAction Ignore
+    $item = Get-Item -LiteralPath (Resolve-Output $output) -Force -ErrorAction Ignore
     if ($null -eq $item) {
         continue
     }
-    $isLink = ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and $item.LinkType
-    if ($item.PSIsContainer -and -not $isLink) {
+    if ($item.PSIsContainer -and -not (Test-Link $item)) {
         throw "veridger-maven: the output path is a directory: $output"
     }
     $itemPath = $item.FullName.TrimEnd('\', '/')

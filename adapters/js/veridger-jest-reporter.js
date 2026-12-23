@@ -86,6 +86,25 @@ function fileFailure(testResult, assertions) {
   return assertions.some((assertion) => assertion.status === 'failed') ? null : fileMessage;
 }
 
+/**
+ * What the end of a run tells of a failure, or null: Jest counts the failed tests and files, and names the run that it broke off.
+ * Its `success` says nothing here: it is false in every run until the reporters are done.
+ */
+function runFailure(results) {
+  if (!results) {
+    return null;
+  }
+  if (results.runExecError) {
+    return manifest.errorText(results.runExecError, 'the run failed without an error message');
+  }
+  if (results.wasInterrupted) {
+    return 'the run was interrupted';
+  }
+  const hasFailed = results.numFailedTests > 0 || results.numFailedTestSuites > 0 || results.numRuntimeErrorTestSuites > 0
+    || Boolean(results.snapshot && results.snapshot.failure);
+  return hasFailed ? 'the run failed, and no test says why' : null;
+}
+
 /** Dormant unless a manifest or a results file is set, by an option or an environment variable. */
 class VeridgerJestReporter {
   constructor(globalConfig, reporterOptions) {
@@ -121,8 +140,12 @@ class VeridgerJestReporter {
     }
   }
 
-  onRunComplete() {
+  onRunComplete(_contexts, results) {
     if (this._enabled) {
+      const failure = runFailure(results);
+      if (failure !== null) {
+        this._recorder.addRunFailure(failure);
+      }
       this._lastError = writeRun(this._recorder, this._settings);
     }
   }
