@@ -62,7 +62,7 @@ final class SystemInstallPlatform implements InstallPlatform {
     /** A text that a POSIX shell takes as one word as it is. */
     private static final Pattern PLAIN_SHELL_WORD = Pattern.compile("^[A-Za-z0-9_@%+=:,./-]+$");
     /** What {@code veridger-updater.cmd} refuses in a path: characters that {@code cmd.exe} reads, and a last backslash. */
-    private static final Pattern REFUSED_BY_UPDATER_SCRIPT = Pattern.compile("[&|<>^%!*?;`'\"]|\\\\$");
+    private static final Pattern REFUSED_BY_UPDATER_SCRIPT = Pattern.compile("\\\\$|[&|<>^%!*?;`'\"]");
     private static final String PRIVATE_DIR_MODE = "rwx------";
     private static final String SYSTEM_ROOT = "SystemRoot";
     private static final List<Path> LINUX_SYSTEM_DIRS = List.of(
