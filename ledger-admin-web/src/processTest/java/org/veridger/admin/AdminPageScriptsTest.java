@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.SimpleFileServer;
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.ClassPathResource;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.StaticAssets;
 import tools.jackson.databind.JsonNode;
@@ -48,7 +50,9 @@ class AdminPageScriptsTest {
             window.addEventListener("unhandledrejection", (e) => window.t.errors.push(String(e.reason)));
             window.t.done = (results) => {
               document.getElementById("results").textContent = JSON.stringify(Object.assign({ errors: window.t.errors }, results));
+              window.t.finish();
             };
+            window.t.finished = new Promise((done) => { window.t.finish = done; });
             window.t.gridsReady = () => document.documentElement.dataset.vgGridsReady === "false"
               ? new Promise((done) => document.addEventListener("veridger:grids-ready", done, { once: true }))
               : Promise.resolve();
@@ -378,7 +382,7 @@ class AdminPageScriptsTest {
                   danger: token("--danger-bg"), accent: token("--accent-soft")
                 });
                 """;
-        JsonNode result = run(page(body, true), scenario, "1500,1000");
+        JsonNode result = runInFrames(page(body, true), scenario, "1500,1000");
 
         assertThat(result.get("failed").asString()).isEqualTo(result.get("danger").asString())
                 .isNotEqualTo(result.get("passed").asString());
@@ -397,7 +401,7 @@ class AdminPageScriptsTest {
                   .map((c) => parseFloat(c.style.minWidth));
                 window.t.done({ normal: widths("normal"), large: widths("large") });
                 """;
-        JsonNode result = run(page(body, true), scenario, "1500,1000");
+        JsonNode result = runInFrames(page(body, true), scenario, "1500,1000");
 
         List<Double> normal = numbers(result.get("normal"));
         List<Double> large = numbers(result.get("large"));
@@ -442,7 +446,7 @@ class AdminPageScriptsTest {
                   scrollWidth: grid.closest(".table-wrap").scrollWidth, wrapWidth: grid.closest(".table-wrap").clientWidth,
                   collapsed: grid.querySelectorAll(".tabulator-responsive-collapse dd").length });
                 """;
-        JsonNode result = run(page(body, true), scenario, "1500,1000");
+        JsonNode result = runInFrames(page(body, true), scenario, "1500,1000");
 
         List<Double> wide = numbers(result.get("wide"));
         List<Double> narrow = numbers(result.get("narrow"));
@@ -473,7 +477,7 @@ class AdminPageScriptsTest {
                 });
                 window.t.done({ over, collapsed: grid.querySelectorAll(".tabulator-responsive-collapse dd").length });
                 """;
-        JsonNode result = run(page(body, true), scenario, "1500,1000");
+        JsonNode result = runInFrames(page(body, true), scenario, "1500,1000");
 
         assertThat(result.get("collapsed").asInt()).as("no column collapses on a desktop").isZero();
         assertThat(numbers(result.get("over"))).as("how far each row of buttons reaches past its column").hasSize(3)
@@ -503,7 +507,7 @@ class AdminPageScriptsTest {
                 });
                 window.t.done({ over, forms: grid.querySelectorAll(".attachment-actions form").length });
                 """;
-        JsonNode result = run(page(body, true), scenario, "1500,1000");
+        JsonNode result = runInFrames(page(body, true), scenario, "1500,1000");
 
         assertThat(result.get("forms").asInt()).as("the buttons sit in their forms").isEqualTo(6);
         assertThat(numbers(result.get("over"))).as("how far each row of buttons reaches past its column").hasSize(3)
@@ -542,7 +546,7 @@ class AdminPageScriptsTest {
                   columns: [...grid.querySelectorAll("[role='columnheader']")].map((c) => c.textContent.trim()), stray,
                   cells: document.querySelectorAll(".veridger-grid .tabulator-row .tabulator-cell[role='cell']").length });
                 """;
-        JsonNode result = run(page(body, true), scenario, "1500,1000");
+        JsonNode result = runInFrames(page(body, true), scenario, "1500,1000");
 
         assertThat(texts(result.get("labels"))).containsExactly("Check 1: Acknowledgment", "Check 2: Handoff");
         assertThat(result.get("cells").asInt()).as("the other cells of the two rows").isEqualTo(4);
@@ -1072,7 +1076,7 @@ class AdminPageScriptsTest {
                 window.t.done({ notice, cells: cells.length, roleless,
                   left: paged.hasAttribute("aria-describedby"), notes: document.querySelectorAll("[data-vg-sort-note]").length });
                 """;
-        JsonNode result = run(page(body, true), scenario, "1500,1000");
+        JsonNode result = runInFrames(page(body, true), scenario, "1500,1000");
 
         assertThat(result.at("/notice/alone").asInt()).as("the table without page links").isZero();
         assertThat(result.at("/notice/aloneDescribed").asBoolean()).isFalse();
@@ -1107,7 +1111,7 @@ class AdminPageScriptsTest {
                   .map((title) => title.textContent.trim());
                 window.t.done({ before, after: shown(), cut });
                 """;
-        JsonNode result = run(page(body, true), scenario, "1500,1000");
+        JsonNode result = runInFrames(page(body, true), scenario, "1500,1000");
 
         assertThat(texts(result.get("before"))).as("the columns that fit at first").doesNotContain("Milestone");
         assertThat(texts(result.get("after"))).containsExactly("Title", "State", "Milestone");
@@ -1133,7 +1137,7 @@ class AdminPageScriptsTest {
                 await window.t.frames();
                 window.t.done({ laidOut, chosen, kept: widths()[1] });
                 """;
-        JsonNode result = run(page(body, true), scenario, "1500,1000");
+        JsonNode result = runInFrames(page(body, true), scenario, "1500,1000");
 
         List<Double> laidOut = numbers(result.get("laidOut"));
         assertThat(laidOut.get(1)).as("the title is the widest column").isEqualTo(laidOut.stream()
@@ -1164,7 +1168,7 @@ class AdminPageScriptsTest {
                 window.t.done({ broken: Math.max(...asked) > 1, cut,
                   columns: [...document.querySelectorAll(".tabulator-col")].filter((c) => c.getClientRects().length > 0).length });
                 """;
-        JsonNode result = run(page(body, true), scenario, "1500,1000");
+        JsonNode result = runInFrames(page(body, true), scenario, "1500,1000");
 
         assertThat(result.get("columns").asInt()).as("no column collapses on a desktop").isEqualTo(3);
         assertThat(result.get("broken").asBoolean()).as("the grid is too narrow for the words of the cells").isTrue();
@@ -1190,7 +1194,7 @@ class AdminPageScriptsTest {
                   .map((col) => col.textContent.trim()) });
                 """;
         for (int width : List.of(700, 740, 768, 820)) {
-            JsonNode result = run(page(body, true), scenario, width + ",1000");
+            JsonNode result = runInFrames(page(body, true), scenario, width + ",1000");
             assertThat(texts(result.get("cut"))).as("headers cut off at %s", width).isEmpty();
         }
     }
@@ -1211,7 +1215,7 @@ class AdminPageScriptsTest {
                 const total = tabulator.getColumns().reduce((sum, c) => sum + c.getWidth(), 0);
                 window.t.done({ before, after: column.getWidth(), over: total - grid.clientWidth });
                 """;
-        JsonNode result = run(page(body, true), scenario, "1500,1000");
+        JsonNode result = runInFrames(page(body, true), scenario, "1500,1000");
 
         assertThat(result.get("after").asDouble()).isEqualTo(result.get("before").asDouble() + 36);
         assertThat(result.get("over").asInt()).as("what the columns are wider than the grid").isLessThanOrEqualTo(0);
@@ -1647,6 +1651,31 @@ class AdminPageScriptsTest {
     }
 
     private JsonNode run(String html, String scenario, String windowSize, List<String> switches) throws Exception {
+        Path page = write(html, scenario);
+        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(page.getParent(), page.toUri().toString(), windowSize, 5000, switches);
+        String raw = dump.results(RESULTS, "the scenario");
+        assertThat(raw).as("the scenario wrote no results; log: %s", dump.log()).isNotBlank();
+        return read(raw);
+    }
+
+    /**
+     * {@link #run(String, String, String)} for a page with grids, in a browser that keeps the time of the clock. A grid is laid
+     * out with rendering frames. The browser of {@code run} plays the timers ahead but draws the frames at the pace of the clock,
+     * so on a busy machine its time can be up before the frames that the scenario waits for are drawn.
+     */
+    private JsonNode runInFrames(String html, String scenario, String windowSize) throws Exception {
+        Path page = write(html, scenario);
+        String[] size = windowSize.split(",");
+        try (DevToolsBrowser browser = DevToolsBrowser.startForFiles(page.getParent(), Integer.parseInt(size[0]),
+                Integer.parseInt(size[1]))) {
+            browser.open(page.toUri().toString());
+            return read(browser.evaluate("window.t.finished.then(() => document.getElementById(\"results\").textContent)")
+                    .asString());
+        }
+    }
+
+    /** Writes the page, the scenario and the assets of the console into a folder of their own; returns the page. */
+    private Path write(String html, String scenario) throws IOException {
         Path dir = Files.createTempDirectory(work, "page");
         StaticAssets.copy(dir, List.of(StaticAssets.GRIDS, StaticAssets.MODULES), StaticAssets.STYLES);
         Files.writeString(dir.resolve("before.js"), BEFORE, StandardCharsets.UTF_8);
@@ -1659,9 +1688,10 @@ class AdminPageScriptsTest {
                 """, StandardCharsets.UTF_8);
         Path page = dir.resolve("page.html");
         Files.writeString(page, html, StandardCharsets.UTF_8);
-        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, page.toUri().toString(), windowSize, 5000, switches);
-        String raw = dump.results(RESULTS, "the scenario");
-        assertThat(raw).as("the scenario wrote no results; log: %s", dump.log()).isNotBlank();
+        return page;
+    }
+
+    private static JsonNode read(String raw) {
         JsonNode result = JSON.readTree(raw);
         assertThat(result.path("scenarioError").isMissingNode()).as("the scenario ran to its end: %s",
                 result.path("scenarioError")).isTrue();
