@@ -172,6 +172,8 @@ class PathGuardsTest {
         for (String kept : new String[] {"plain/../file.txt", "missing/deeper/../../file.txt", "plain/./../missing/../file.txt"}) {
             assertThat(PathGuards.userPath(base + separator + kept)).as(kept).isEqualTo(base.resolve("file.txt"));
         }
+        assertThatThrownBy(() -> PathGuards.requirePlainStepsBack(base.resolve("junc").resolve("..")))
+                .isInstanceOf(PathGuards.LinkException.class).hasMessageContaining("junc");
         assertThat(PathGuards.userPath(base + separator + "junc")).as("a link that stays in the path is left to the next check")
                 .isEqualTo(base.resolve("junc"));
         Path root = temp.toAbsolutePath().getRoot();

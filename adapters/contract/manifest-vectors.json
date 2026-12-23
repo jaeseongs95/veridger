@@ -392,14 +392,15 @@
     ]
   },
   "givenPaths": {
-    "description": "Which paths that a person gives to a program are refused from their text alone, on every operating system: a white space or control character at an edge (U+0000 to U+0020, U+007F to U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF; a path is never trimmed), a character that changes the direction of text, a UNC or device path, a path relative to the current directory of a drive, a device name in any segment, also with a line break after it, and an alternate data stream. A folder whose name starts with two dots is a folder like any other.",
+    "description": "Which paths that a person gives to a program are refused from their text alone, on every operating system: a white space or control character at an edge (U+0000 to U+0020, U+007F to U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF; a path is never trimmed), a character that changes the direction of text, a UNC or device path, a path relative to the current directory of a drive, a device name in any segment, also with a line break after it, and an alternate data stream (a colon anywhere but behind the one ASCII letter of a drive at the start). A folder whose name starts with two dots is a folder like any other.",
     "refused": [
       " out.ndjson", "out.ndjson ", "out.ndjson\n", "\tout.ndjson",
       "\u0000out.ndjson", "\u001fout.ndjson", "\u007fout.ndjson", "\u0085out.ndjson", "\u00a0out.ndjson", "\u1680out.ndjson", "\u2000out.ndjson", "\u2007out.ndjson", "\u200aout.ndjson", "\u2028out.ndjson", "\u2029out.ndjson", "\u202fout.ndjson", "\u205fout.ndjson", "\u3000out.ndjson", "\ufeffout.ndjson",
       "out.ndjson\u0000", "out.ndjson\u001f", "out.ndjson\u007f", "out.ndjson\u0085", "out.ndjson\u00a0", "out.ndjson\u1680", "out.ndjson\u2000", "out.ndjson\u2007", "out.ndjson\u200a", "out.ndjson\u2028", "out.ndjson\u2029", "out.ndjson\u202f", "out.ndjson\u205f", "out.ndjson\u3000", "out.ndjson\ufeff",
       "a\u202eb.ndjson",
       "\\\\host\\share\\out.ndjson", "//host/share/out.ndjson", "\\/host/share/out.ndjson", "\\\\?\\C:\\out.ndjson", "\\??\\C:\\out.ndjson",
-      "C:out.ndjson", "NUL", "sub/NUL.txt", "nul .txt", "sub/COM1.log", "CLOCK$", "sub/NUL.a\nb", "sub/NUL.\n/out.ndjson", "report.txt:hidden"
+      "C:out.ndjson", "NUL", "sub/NUL.txt", "nul .txt", "sub/COM1.log", "CLOCK$", "sub/NUL.a\nb", "sub/NUL.\n/out.ndjson", "report.txt:hidden",
+      "1:/out.ndjson", "$:/out.ndjson", "@:/out.ndjson", "\u00e9:/out.ndjson"
     ],
     "accepted": ["out.ndjson", "sub/COM10.txt", "CONSOLE.txt", "..dir/out.ndjson", "my results/out.ndjson"]
   },

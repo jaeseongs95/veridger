@@ -112,13 +112,21 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             String root = setting(settings, PROP_PROJECT_ROOT, ENV_PROJECT_ROOT);
             return new Config(setting(settings, PROP_MANIFEST_OUT, ENV_MANIFEST_OUT),
                     setting(settings, PROP_RESULTS_OUT, ENV_RESULTS_OUT),
-                    root == null ? null : Path.of(root),
+                    root == null ? null : projectRoot(root),
                     setting(settings, PROP_FRAMEWORK, ENV_FRAMEWORK),
                     setting(settings, PROP_SUITE, ENV_SUITE),
                     setting(settings, PROP_VARIANT, ENV_VARIANT),
                     setting(settings, PROP_TOOL_NAME, ENV_TOOL_NAME),
                     setting(settings, PROP_TOOL_VERSION, ENV_TOOL_VERSION),
                     JUnitTests.parseSourceRoots(setting(settings, PROP_SOURCE_ROOTS, ENV_SOURCE_ROOTS)));
+        }
+
+        private static Path projectRoot(String root) {
+            try {
+                return SafeFileWriter.normalized(Path.of(root));
+            } catch (IOException refused) {
+                throw new IllegalArgumentException("the project root cannot be used: " + root, refused);
+            }
         }
 
         private static @Nullable String setting(Settings settings, String property, String envVar) {

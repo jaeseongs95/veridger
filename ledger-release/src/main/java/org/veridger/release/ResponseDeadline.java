@@ -72,6 +72,12 @@ public final class ResponseDeadline {
         return timeout;
     }
 
+    /** A step that takes bytes from the body and answers how many. */
+    @FunctionalInterface
+    private interface Taking {
+        long take() throws IOException;
+    }
+
     private final class GuardedBody extends FilterInputStream {
 
         private final CountDownLatch finished = new CountDownLatch(1);
@@ -103,9 +109,19 @@ public final class ResponseDeadline {
 
         @Override
         public int read(byte[] buffer, int offset, int length) throws IOException {
-            int count;
+            return (int) inTime(() -> in.read(buffer, offset, length));
+        }
+
+        @Override
+        public long skip(long count) throws IOException {
+            return inTime(() -> in.skip(count));
+        }
+
+        /** What {@code taking} took from the body, or the timeout when the time was up before it was done. */
+        private long inTime(Taking taking) throws IOException {
+            long count;
             try {
-                count = in.read(buffer, offset, length);
+                count = taking.take();
             } catch (IOException failure) {
                 if (remainingNanos() <= 0) {
                     throw withAbortFailure(timedOut(failure));

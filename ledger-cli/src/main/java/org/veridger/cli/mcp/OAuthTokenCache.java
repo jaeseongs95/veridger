@@ -96,7 +96,7 @@ public final class OAuthTokenCache {
         this.protectionOf = Objects.requireNonNull(protectionOf);
         this.json = Objects.requireNonNull(json);
         this.processUser = Objects.requireNonNull(processUser);
-        this.directory = Objects.requireNonNull(directory).toAbsolutePath().normalize();
+        this.directory = Objects.requireNonNull(directory).toAbsolutePath();
         this.accounts = Objects.requireNonNull(accounts);
     }
 
@@ -108,6 +108,7 @@ public final class OAuthTokenCache {
     /** Locks a resource/issuer identity until its cached token has been read, refreshed or replaced. */
     Locked lock(String requestedResource, String resource, String issuer) throws IOException {
         Identity identity = new Identity(requestedResource, resource, issuer);
+        PathGuards.requirePlainStepsBack(directory);
         FileProtection protection = protectionOf.apply(protection(directory, processUser));
         UserPrincipal owner = processUser.current(directory.getFileSystem());
         Path parent = directory.getParent();

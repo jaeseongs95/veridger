@@ -85,7 +85,14 @@ public final class PathGuards {
     public static Path userPath(@Nullable String raw) {
         String text = requireSafeText(raw);
         Path given = Path.of(text);
-        requirePlainStepsBack(text, given.toAbsolutePath());
+        try {
+            requirePlainStepsBack(given);
+        } catch (IOException refused) {
+            InvalidPathException invalid = new InvalidPathException(text,
+                    "steps back over a link, a file or an unreadable folder");
+            invalid.initCause(refused);
+            throw invalid;
+        }
         Path normalized = given.toAbsolutePath().normalize();
         Path root = normalized.getRoot();
         if (root != null && isUncOrDevicePrefix(root.toString())) {
@@ -139,13 +146,17 @@ public final class PathGuards {
         return raw;
     }
 
-    /** Requires every segment that a {@code ..} of {@code absolute} steps back over to be a plain directory, or not there. */
-    private static void requirePlainStepsBack(String raw, Path absolute) {
+    /**
+     * Requires every segment that a {@code ..} of {@code path} steps back over to be a plain directory, or not there: the check
+     * to make before a path is normalized. The links that stay in the path are not looked at.
+     */
+    public static void requirePlainStepsBack(Path path) throws IOException {
+        Path absolute = path.toAbsolutePath();
         Path current = absolute.getRoot();
         for (Path segment : absolute) {
             String name = segment.toString();
             if ("..".equals(name)) {
-                current = stepBack(raw, current);
+                current = stepBack(current);
             } else if (!".".equals(name)) {
                 current = current == null ? segment : current.resolve(segment);
             }
@@ -153,19 +164,13 @@ public final class PathGuards {
     }
 
     /** The parent of {@code folder}, or the root itself for a root. */
-    private static @Nullable Path stepBack(String raw, @Nullable Path folder) {
+    private static @Nullable Path stepBack(@Nullable Path folder) throws IOException {
         if (folder == null || folder.getParent() == null) {
             return folder;
         }
-        try {
-            Optional<BasicFileAttributes> attributes = readPlainIfPresent(folder);
-            if (attributes.isPresent() && !attributes.orElseThrow().isDirectory()) {
-                throw new InvalidPathException(raw, "steps back over a file");
-            }
-        } catch (IOException refused) {
-            InvalidPathException invalid = new InvalidPathException(raw, "steps back over a link or an unreadable folder");
-            invalid.initCause(refused);
-            throw invalid;
+        Optional<BasicFileAttributes> attributes = readPlainIfPresent(folder);
+        if (attributes.isPresent() && !attributes.orElseThrow().isDirectory()) {
+            throw new FileSystemException(folder.toString(), null, "not a directory");
         }
         return folder.getParent();
     }

@@ -70,7 +70,7 @@ public final class VeridgerJUnitDiscovery {
             if (arg.startsWith("--out=")) {
                 out = arg.substring("--out=".length());
             } else if (arg.startsWith("--root=")) {
-                projectRoot = Path.of(arg.substring("--root=".length())).toAbsolutePath().normalize();
+                projectRoot = SafeFileWriter.normalized(Path.of(arg.substring("--root=".length())));
             } else if (arg.startsWith("--framework=")) {
                 framework = arg.substring("--framework=".length());
             } else if (arg.startsWith("--suite=")) {
@@ -86,7 +86,7 @@ public final class VeridgerJUnitDiscovery {
             } else if (arg.startsWith("--select-class=")) {
                 classes.add(arg.substring("--select-class=".length()));
             } else if (arg.startsWith("--classpath-root=")) {
-                classpathRoots.add(Path.of(arg.substring("--classpath-root=".length())).toAbsolutePath().normalize());
+                classpathRoots.add(SafeFileWriter.normalized(Path.of(arg.substring("--classpath-root=".length()))));
             } else if (arg.startsWith("--include-tag=")) {
                 String tag = arg.substring("--include-tag=".length()).strip();
                 if (tag.isEmpty()) {
@@ -152,7 +152,7 @@ public final class VeridgerJUnitDiscovery {
     }
 
     private static List<DiscoverySelector> buildSelectors(List<String> packages, List<String> classes,
-            List<Path> classpathRoots) {
+            List<Path> classpathRoots) throws IOException {
         List<DiscoverySelector> selectors = new ArrayList<>();
         for (String pkg : packages) {
             selectors.add(DiscoverySelectors.selectPackage(pkg));
@@ -171,14 +171,14 @@ public final class VeridgerJUnitDiscovery {
         return selectors;
     }
 
-    private static Set<Path> defaultClasspathDirectories() {
+    private static Set<Path> defaultClasspathDirectories() throws IOException {
         String cp = System.getProperty("java.class.path", "");
         Set<Path> dirs = new LinkedHashSet<>();
         for (String entry : cp.split(java.util.regex.Pattern.quote(File.pathSeparator))) {
             if (entry.isBlank()) {
                 continue;
             }
-            Path p = Path.of(entry).toAbsolutePath().normalize();
+            Path p = SafeFileWriter.normalized(Path.of(entry));
             if (Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) {
                 dirs.add(p);
             }

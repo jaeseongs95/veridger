@@ -204,6 +204,9 @@ class VeridgerNdjsonMergerTest {
         Path link = tmp.resolve("link");
         DirectoryLinks.createDirectoryLink(link, Files.createDirectory(tmp.resolve("real")));
         assertThatIOException().isThrownBy(() -> merge("manifest", link));
+        assertThatIOException().as("the normalized path holds no link")
+                .isThrownBy(() -> merge("manifest", Path.of(link + "/../input.ndjson")))
+                .withMessageContaining("step back out of a symlink");
     }
 
     @Test

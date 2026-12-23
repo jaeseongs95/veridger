@@ -4,6 +4,7 @@ package org.veridger.adapter.junit5;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatIOException;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -27,6 +28,7 @@ import org.junit.platform.launcher.core.LauncherFactory;
 import org.veridger.adapter.junit5.VeridgerTestExecutionListener.Config;
 import org.veridger.application.tests.ingest.TestRecord;
 import org.veridger.application.tests.ingest.TestRecord.TestLine;
+import org.veridger.testing.DirectoryLinks;
 
 @VeridgerKind("UNIT")
 class VeridgerJUnitDiscoveryTest {
@@ -173,6 +175,25 @@ class VeridgerJUnitDiscoveryTest {
                 { "--out=x.ndjson", "--suite=back end" } }) {
             assertThatIllegalArgumentException().as(String.join(" ", args)).isThrownBy(() -> VeridgerJUnitDiscovery.run(args));
         }
+    }
+
+    @Test
+    @DisplayName("A project root or a class path root that steps back out of a link is refused, in the options and in the settings")
+    void refusesARootBehindALink() throws IOException {
+        Path link = tmp.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, Files.createDirectory(tmp.resolve("real")));
+        String behind = link + "/..";
+        Path out = tmp.resolve("out.ndjson");
+
+        for (String option : List.of("--root=", "--classpath-root=")) {
+            assertThatIOException().as(option)
+                    .isThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--out=" + out, option + behind }))
+                    .withMessageContaining("step back out of a symlink");
+        }
+        assertThatIllegalArgumentException().isThrownBy(() -> Config.from((property, _) ->
+                        VeridgerTestExecutionListener.PROP_PROJECT_ROOT.equals(property) ? behind : null))
+                .withMessageContaining(behind);
+        assertThat(out).doesNotExist();
     }
 
     @Test

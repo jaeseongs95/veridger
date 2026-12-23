@@ -74,16 +74,14 @@ final class SafeFileWriter {
             if (isReservedWindowsName(segment)) {
                 throw new IOException("reserved device name in output path: " + segment);
             }
-            boolean drive = i == 0 && segment.length() == 2 && segment.charAt(1) == ':';
+            boolean drive = i == 0 && segment.length() == 2 && startsWithDrive(segment);
             if (segment.indexOf(':') >= 0 && !drive) {
                 throw new IOException("alternate data streams are not permitted in output path: " + segment);
             }
         }
         Path path;
         try {
-            Path absolute = Path.of(raw).toAbsolutePath();
-            rejectLinksSteppedOutOf(absolute);
-            path = absolute.normalize();
+            path = normalized(Path.of(raw));
         } catch (InvalidPathException invalid) {
             throw new IOException("invalid output path", invalid);
         }
@@ -101,6 +99,13 @@ final class SafeFileWriter {
             throw new IOException("output path must have a parent directory");
         }
         return path;
+    }
+
+    /** The absolute, normalized form of {@code given}, refused when a {@code ..} in it steps back out of a link or a file. */
+    static Path normalized(Path given) throws IOException {
+        Path absolute = given.toAbsolutePath();
+        rejectLinksSteppedOutOf(absolute);
+        return absolute.normalize();
     }
 
     /**
@@ -289,14 +294,16 @@ final class SafeFileWriter {
     }
 
     static boolean isDriveRelativePath(String raw) {
+        return startsWithDrive(raw) && (raw.length() == 2 || (raw.charAt(2) != '\\' && raw.charAt(2) != '/'));
+    }
+
+    /** Whether {@code raw} starts with an ASCII letter and a colon. */
+    private static boolean startsWithDrive(String raw) {
         if (raw.length() < 2 || raw.charAt(1) != ':') {
             return false;
         }
         int lower = raw.charAt(0) | 0x20;
-        if (lower < 'a' || lower > 'z') {
-            return false;
-        }
-        return raw.length() == 2 || (raw.charAt(2) != '\\' && raw.charAt(2) != '/');
+        return lower >= 'a' && lower <= 'z';
     }
 
     static boolean isReservedWindowsName(String segment) {
