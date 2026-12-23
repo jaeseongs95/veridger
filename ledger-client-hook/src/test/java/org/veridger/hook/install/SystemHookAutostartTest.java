@@ -88,7 +88,7 @@ class SystemHookAutostartTest {
     @DisplayName("detects launchctl capability, requires definitionFile on register, and builds load/list/remove arguments")
     void launchdArguments() throws IOException, InterruptedException {
         Path launchctl = Path.of("/bin/launchctl");
-        Path plist = Path.of("/Users/alice/Library/LaunchAgents/org.veridger.hook.plist");
+        Path plist = Path.of("/Users/alice/Library/LaunchAgents/org.veridger.hook.plist").toAbsolutePath();
         List<List<String>> recorded = new ArrayList<>();
         SystemHookAutostart autostart = new SystemHookAutostart(
                 locatorOf(Map.of("launchctl", launchctl)),
@@ -103,6 +103,12 @@ class SystemHookAutostartTest {
                 "org.veridger.hook", List.of("/usr/bin/java", "-jar", "/opt/hook.jar"),
                 workingDir, "Veridger hook");
         assertThatThrownBy(() -> autostart.register(withoutFile)).isInstanceOf(IllegalArgumentException.class);
+        // launchctl would read a relative name with a dash in front as an option
+        AutostartEntry relativeFile = new AutostartEntry(
+                "org.veridger.hook", List.of("/usr/bin/java", "-jar", "/opt/hook.jar"),
+                workingDir, "Veridger hook", Path.of("-w"));
+        assertThatThrownBy(() -> autostart.register(relativeFile)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(recorded).isEmpty();
 
         AutostartEntry withFile = new AutostartEntry(
                 "org.veridger.hook", List.of("/usr/bin/java", "-jar", "/opt/hook.jar"),

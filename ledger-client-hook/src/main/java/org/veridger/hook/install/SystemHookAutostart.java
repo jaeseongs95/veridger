@@ -85,13 +85,7 @@ public final class SystemHookAutostart implements HookAutostart {
                 requireSucceeded(reload, "autostart daemon-reload");
                 yield List.of(exe.toString(), "--user", "enable", "--now", serviceUnit(entry.name()));
             }
-            case LAUNCHD -> {
-                Path definitionFile = entry.definitionFile();
-                if (definitionFile == null) {
-                    throw new IllegalArgumentException("launchd registration requires a definitionFile");
-                }
-                yield List.of(exe.toString(), "load", "-w", definitionFile.toString());
-            }
+            case LAUNCHD -> List.of(exe.toString(), "load", "-w", launchdFile(entry).toString());
             case NONE -> throw unsupported();
         };
         CommandOutput output = runner.run(command, DEFAULT_TIMEOUT);
@@ -134,6 +128,15 @@ public final class SystemHookAutostart implements HookAutostart {
 
     private static String serviceUnit(String name) {
         return name + ".service";
+    }
+
+    /** The file of a launchd entry. launchctl knows no "--", so a relative name with a dash in front would be read as an option. */
+    private static Path launchdFile(AutostartEntry entry) {
+        Path file = entry.definitionFile();
+        if (file == null || !file.isAbsolute()) {
+            throw new IllegalArgumentException("launchd registration requires an absolute definitionFile");
+        }
+        return file;
     }
 
     private Active requireActive() {
