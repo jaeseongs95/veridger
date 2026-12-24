@@ -61,6 +61,24 @@ The tests of `ledger-arch-checks` hold the test code of every module to three ru
 (also written to `build/reports/test-times/summary.txt`). After a test run, `./gradlew testTimeSummary` alone sums up the results that
 run left.
 
+### The files of the tests for the ledger
+
+The tests of this repository run with the adapters that the product ships, so an ordinary run leaves the files that the ledger
+takes: which test checks which test case, and the result of each case. Nothing is sent anywhere.
+
+```sh
+./gradlew check veridgerTestList veridgerTestResults
+```
+
+| File in `build/veridger` | Written by |
+|---|---|
+| `java-manifest.ndjson` | `veridgerTestList`, from the compiled tests of all modules, whichever tests ran |
+| `java-results.ndjson` | `veridgerTestResults`, from the last run of each test task; run `check` on the commit first when the results stand for it |
+| `js-manifest.ndjson`, `js-results.ndjson` | `:ledger-test-adapter:repositoryScanTest`, which runs the tests of the JavaScript adapter |
+| `python-manifest.ndjson`, `python-results.ndjson` | the same task, which runs the tests of the pytest adapter |
+
+[Test client adapters](test-adapters.md) describes the files.
+
 ### The test database
 
 The module tests need a running PostgreSQL 18 or later. `dev/test-db/compose.yaml` runs one in Docker with the server image,

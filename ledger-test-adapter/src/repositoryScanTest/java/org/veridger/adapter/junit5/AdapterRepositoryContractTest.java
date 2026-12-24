@@ -13,8 +13,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -27,6 +29,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.ArchitectureRules;
+import org.veridger.testing.ChildEnvironment;
 import org.w3c.dom.Document;
 
 /**
@@ -292,13 +295,19 @@ class AdapterRepositoryContractTest {
         assertThat(node)
                 .as("node executable not found on PATH; required to execute adapters/js/test_adapters.js")
                 .isPresent();
-        Path script = root.resolve("adapters/js/test_adapters.js");
-        ProcessBuilder pb = new ProcessBuilder(node.get().toString(), script.toString())
+        Path manifest = ledgerFile("js-manifest.ndjson");
+        Path results = ledgerFile("js-results.ndjson");
+        ProcessBuilder pb = new ProcessBuilder(node.get().toString(), "--test",
+                "--test-reporter=spec", "--test-reporter-destination=stdout",
+                "--test-reporter=./adapters/js/veridger-node-reporter.js", "--test-reporter-destination=stdout",
+                "adapters/js/test_adapters.js")
                 .directory(root.toFile())
                 .redirectErrorStream(true);
+        ChildEnvironment.putAll(pb.environment(), Map.of("VERIDGER_MANIFEST_OUT", manifest.toString(),
+                "VERIDGER_RESULTS_OUT", results.toString(), "VERIDGER_SUITE", "js"));
         ProcessResult result = runToEnd(pb);
-        assertThat(result.exitCode()).as("node adapters/js/test_adapters.js failed:\n%s", result.output()).isZero();
-        assertThat(result.output()).contains("JS ADAPTER TESTS PASSED");
+        assertThat(result.exitCode()).as("node --test adapters/js/test_adapters.js failed:\n%s", result.output()).isZero();
+        assertEveryTestPassed(manifest, results);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7255")
@@ -317,16 +326,41 @@ class AdapterRepositoryContractTest {
             return;
         }
         Path suite = root.resolve("adapters/pytest/tests/test_veridger_pytest.py");
+        Path manifest = ledgerFile("python-manifest.ndjson");
+        Path results = ledgerFile("python-results.ndjson");
         ProcessBuilder pb = new ProcessBuilder(
-                python.get().toString(), "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", suite.toString())
+                python.get().toString(), "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "veridger_pytest",
+                "--veridger-manifest=" + manifest, "--veridger-results=" + results, "--veridger-suite=python",
+                "--veridger-project-root=" + root, suite.toString())
                 .directory(root.toFile())
                 .redirectErrorStream(true);
+        ChildEnvironment.put(pb.environment(), "PYTHONPATH", root.resolve("adapters/pytest").toString());
         ProcessResult result = runToEnd(pb);
         assertThat(result.exitCode()).as("pytest adapters/pytest failed:\n%s", result.output()).isZero();
-        assertThat(result.output()).matches("(?s).*\\b[1-9][0-9]* passed\\b.*");
+        assertEveryTestPassed(manifest, results);
     }
 
     private record ProcessResult(int exitCode, String output) {
+    }
+
+    /** A file of the build for the ledger, next to the ones of the Java tests; the one of an earlier run is gone. */
+    private static Path ledgerFile(String name) throws IOException {
+        Path file = Path.of(System.getProperty("veridger.ledger.files"), name);
+        Files.createDirectories(file.getParent());
+        Files.deleteIfExists(file);
+        return file;
+    }
+
+    /** The adapter wrote a passing result for every test case that the tests of its own suite name. */
+    private static void assertEveryTestPassed(Path manifest, Path results) throws IOException {
+        assertThat(caseIds(manifest)).isNotEmpty().containsExactlyInAnyOrderElementsOf(caseIds(results));
+        assertThat(Files.readAllLines(results)).filteredOn(line -> line.contains("\"kind\":\"result\""))
+                .allMatch(line -> line.contains("\"outcome\":\"PASS\""));
+    }
+
+    private static List<String> caseIds(Path file) throws IOException {
+        return Pattern.compile("[A-Z_]+-TC-[A-Z0-9]+-[0-9]+").matcher(Files.readString(file)).results()
+                .map(MatchResult::group).toList();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7256")

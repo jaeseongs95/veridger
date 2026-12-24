@@ -139,6 +139,8 @@ public class JavaModulePlugin implements Plugin<Project> {
 
         registerSuites(project);
         registerChecks(project);
+        // The test adapter of the product, applied to the tests of the product: every test task writes its files for the ledger.
+        project.apply(Map.of("from", root.file("gradle/veridger-tests.gradle")));
     }
 
     /**

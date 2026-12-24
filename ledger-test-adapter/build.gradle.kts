@@ -22,6 +22,7 @@ dependencies {
         suite(testFixtures(project(":ledger-files")))
     }
     repositoryScanTestImplementation(libs.archunit)
+    repositoryScanTestImplementation(testFixtures(project(":ledger-attestation")))
     // src/processTest starts JVMs of its own whose JUnit Platform launcher finds the listener through the service loader, and
     // runs the Maven wrappers on outputs that are links.
     processTestImplementation("org.junit.platform:junit-platform-launcher")
@@ -57,6 +58,12 @@ tasks.named<Test>("repositoryScanTest") {
         include("adapters/**", "build.gradle.kts", "docs/test-adapters.md", "docs/test-adapters.ko.md")
         exclude("**/__pycache__/**", "**/*.pyc", "**/build/**")
     }).withPropertyName("adapterTrees").withPathSensitivity(PathSensitivity.RELATIVE)
+    // The tests of the JavaScript and the pytest adapter run with their own adapter and leave their files for the ledger next to
+    // the joined ones of the Java tests.
+    val ledgerFiles = rootProject.layout.buildDirectory.dir("veridger").get().asFile
+    systemProperty("veridger.ledger.files", ledgerFiles.path)
+    outputs.files(listOf("js", "python").flatMap { suite -> listOf("manifest", "results").map { ledgerFiles.resolve("$suite-$it.ndjson") } })
+        .withPropertyName("ledgerFiles")
 }
 
 // A real Maven for src/processTest: its distribution, and an offline Maven repository with the plugins of the profiles of
