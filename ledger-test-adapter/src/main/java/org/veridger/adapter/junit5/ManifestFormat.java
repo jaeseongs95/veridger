@@ -29,7 +29,7 @@ public final class ManifestFormat {
     public static final int FORMAT_VERSION = 3;
 
     /** The tool version in the header when none is configured. */
-    public static final String DEFAULT_TOOL_VERSION = "18.0.0";
+    public static final String DEFAULT_TOOL_VERSION = "18.1.0";
 
     /** The most bytes of the name of a test or a part in UTF-8. */
     public static final int MAX_NAME_BYTES = 512;

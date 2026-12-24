@@ -83,7 +83,7 @@ is refused with an error that names both versions and tells you what to update.
 | Remote MCP clients with OAuth | no Veridger version is sent and none is required; calls are authorized by the OAuth access token and project grants (`read` and write scopes) | never refused for their version |
 
 Remote MCP clients are not Veridger software: they speak MCP over OAuth and read the tools of the server when they connect.
-Their contract is the list of tools that they fetch, whose descriptions start with the version of the server (`[Veridger <version>]`, for example `[Veridger 18.0.0]`), so a
+Their contract is the list of tools that they fetch, whose descriptions start with the version of the server (`[Veridger <version>]`, for example `[Veridger 18.1.0]`), so a
 client always works with the tools of the server it is connected to. A client that has kept the definitions of another version sees a
 different version in the descriptions and connects again. They are therefore never refused for a version, and an upgrade of the server
 does not lock them out. Direct static-token MCP clients require the client hook for read, write and attachment calls (see [Agent integration](client-hooks.md)), and that hook is checked for the server's major version.
