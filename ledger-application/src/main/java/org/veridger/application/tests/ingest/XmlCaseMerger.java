@@ -20,8 +20,8 @@ import org.veridger.domain.rule.TestResultPart;
 
 /**
  * Folds the tests of one or more JUnit XML files into one result for each case number they carry. A name that one file lists more
- * than once is a retry that the tool writes as another {@code testcase}: it passed when any attempt passed, on a retry when an
- * attempt failed before; otherwise its outcome is the worst one. The same name in another file is another run of the same part, so
+ * than once is a retry that the tool writes as another {@code testcase}: the last attempt counts, as in the
+ * files of the adapters. A pass after a failure is flaky, and a failure that no later pass follows makes the worst attempt count. The same name in another file is another run of the same part, so
  * the worse outcome stays: a pass there hides no failure here. Tests of different names with one number are the parts of its case.
  */
 public final class XmlCaseMerger {
@@ -107,6 +107,7 @@ public final class XmlCaseMerger {
 
         private int attempts;
         private boolean passed;
+        private boolean lastPassed;
         private boolean failed;
         private @Nullable TestOutcome worst;
         private @Nullable String worstMessage;
@@ -116,11 +117,12 @@ public final class XmlCaseMerger {
         void add(XmlCase found) {
             attempts = Math.min(TestCaseResult.MAX_ATTEMPTS, attempts + 1 + found.failedAttempts());
             TestOutcome outcome = found.outcome();
+            lastPassed = outcome == TestOutcome.PASS;
             if (found.failedAttempts() > 0 || outcome == TestOutcome.FAIL || outcome == TestOutcome.ERROR) {
                 failed = true;
                 failMessage = failMessage == null ? found.message() : failMessage;
             }
-            if (outcome == TestOutcome.PASS) {
+            if (lastPassed) {
                 passed = true;
             } else if (worst == null || JUnitXmlReader.rank(outcome) > JUnitXmlReader.rank(worst)) {
                 worst = outcome;
@@ -134,9 +136,10 @@ public final class XmlCaseMerger {
         }
 
         TestCaseResult result(@Nullable String part) {
-            TestOutcome outcome = passed ? TestOutcome.PASS : Objects.requireNonNull(worst);
-            boolean flaky = passed && failed;
-            String message = passed ? (flaky ? failMessage : null) : worstMessage;
+            boolean pass = lastPassed || (passed && !failed);
+            TestOutcome outcome = pass ? TestOutcome.PASS : Objects.requireNonNull(worst);
+            boolean flaky = pass && failed;
+            String message = pass ? (flaky ? failMessage : null) : worstMessage;
             return new TestCaseResult(outcome, flaky, flaky ? Math.max(2, attempts) : attempts, durationMs, message, 1,
                     List.of(new TestResultPart(null, part, outcome, flaky, durationMs,
                             ResultMessage.of(message, ResultMessage.MAX_PART_CHARS))));

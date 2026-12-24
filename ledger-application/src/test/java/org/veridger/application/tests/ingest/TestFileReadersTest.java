@@ -15,9 +15,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.JUnitXmlReader.XmlCase;
@@ -149,6 +152,29 @@ class TestFileReadersTest {
         assertThat(pytest).extracting(ResultLine::result).containsExactly(
                 TestCaseResult.single(null, TestOutcome.PASS, true, 2, 2L, "flaky"),
                 TestCaseResult.single(null, TestOutcome.ERROR, false, 1, 3L, "failed on setup with \"KeyError\""));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7849")
+    @ParameterizedTest
+    @CsvSource({"'PASS,FAIL', FAIL, false", "'FAIL,PASS,FAIL', FAIL, false", "'PASS,ERROR,PASS', PASS, true",
+        "'FAIL,PASS', PASS, true"})
+    @DisplayName("a test that one XML file lists several times has the outcome of its last attempt, as the adapters report it")
+    void theLastAttemptCounts(String attempts, TestOutcome outcome, boolean flaky) throws IOException {
+        String cases = Stream.of(attempts.split(",")).map(attempt -> """
+                <testcase classname="A" name="t"><properties><property name="veridger.case_id" value="SHOP-TC-UNIT-0001"/></properties>%s</testcase>
+                """.formatted(switch (attempt) {
+                    case "FAIL" -> "<failure message=\"wrong\"/>";
+                    case "ERROR" -> "<error message=\"wrong\"/>";
+                    default -> "";
+                })).collect(Collectors.joining());
+
+        assertThat(merged("<testsuite>" + cases + "</testsuite>")).singleElement().extracting(ResultLine::result)
+                .satisfies(result -> {
+                    assertThat(result.outcome()).isEqualTo(outcome);
+                    assertThat(result.flaky()).isEqualTo(flaky);
+                    assertThat(result.attempts()).isEqualTo(attempts.split(",").length);
+                    assertThat(result.message()).isEqualTo("wrong");
+                });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7715")
