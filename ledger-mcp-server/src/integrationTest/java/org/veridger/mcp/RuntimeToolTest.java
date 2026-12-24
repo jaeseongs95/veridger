@@ -70,7 +70,6 @@ class RuntimeToolTest {
         }
     }
 
-    private static final Duration NOTIFICATION = Duration.ofSeconds(5);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0633")
     @Test
@@ -143,7 +142,7 @@ class RuntimeToolTest {
                     .update();
         }
         context.getBean(CommonCodeService.class).set(CodeChanges.active(CodeChanges.CATEGORY, "AFTER_OUTAGE"), TestOwners.OWNER);
-        List<Tool> announced = session.awaitListChange(NOTIFICATION);
+        List<Tool> announced = session.awaitListChange();
 
         assertThat(during.author()).isEqualTo("claude:nobody");
         assertThat(announced).extracting(Tool::name).contains("ledger_issue_save");

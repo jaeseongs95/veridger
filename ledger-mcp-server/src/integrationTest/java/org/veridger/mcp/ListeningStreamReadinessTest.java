@@ -37,7 +37,7 @@ class ListeningStreamReadinessTest {
         try (McpSession late = McpSession.open(context, LATE)) {
             context.getBean(McpSyncServer.class).notifyToolsListChanged();
 
-            assertThat(late.awaitListChange(Duration.ofSeconds(5))).isNotEmpty();
+            assertThat(late.awaitListChange()).isNotEmpty();
             assertThat(late.sessionId()).hasValueSatisfying(id -> assertThat(transport.hasListeningStream(id)).isTrue());
         }
         assertThat(transport.hasListeningStream(null)).isFalse();
