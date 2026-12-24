@@ -69,7 +69,7 @@
 | `ledger_adrs` | 프로젝트의 아키텍처 결정 기록을 번호 내림차순으로 조회합니다. `status`는 `valid`(기본: `PROPOSED`와 `ACCEPTED`), `all` 또는 상태 하나이며, `query`는 ID·제목과 일치합니다 |
 | `ledger_verifications` | 한 프로젝트(또는 전체 프로젝트)의 검증 기록과 생략 사유가 있는 완료를 최신 순으로 나열하고 종류별 건수를 셉니다. 대상, 대상 종류, `show`(`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), 기록자, 기록 시각으로 거르며, `latest_only`는 대상마다 철회되지 않은 최신 기록만 남깁니다 |
 | `ledger_verification` | 검증 기록 하나의 대상, 번호 매긴 점검 항목, 증빙, 철회를 조회합니다 |
-| `ledger_tests` | 프로젝트의 테스트 케이스를 조회합니다(`project`, `view`): `catalog`(`kind`, `state`, `priority`, `milestone`, `spec_id`, `without_test`, `contains` 필터와 선택 마일스톤 `tally`), `case`(`id`로 케이스 하나의 모든 본문, 마일스톤과 명세, 그것을 확인하는 테스트 조회), `runs`, `run`(실행 하나의 결과, `unmet_only`), `gaps`(마일스톤 연결 케이스 중 미충족 케이스), `scope`(이슈·작업의 선택자와 범위 안 케이스별 상태), `tags`(프로젝트의 태그를 코드순으로, 각각의 이름·상태·버전과 함께) |
+| `ledger_tests` | 프로젝트의 테스트 케이스를 조회합니다(`project`, `view`): `catalog`(`kind`, `state`, `priority`, `milestone`, `spec_id`, `tag`, `without_test`, `contains` 필터와 선택 마일스톤 `tally`), `case`(`id`로 케이스 하나의 모든 본문, 마일스톤과 명세, 그것을 확인하는 테스트 조회), `runs`, `run`(실행 하나의 결과, `unmet_only`), `gaps`(마일스톤 연결 케이스 중 미충족 케이스), `scope`(이슈·작업의 선택자와 범위 안 케이스별 상태), `tags`(프로젝트의 태그를 코드순으로, 각각의 이름·상태·버전과 함께) |
 | `ledger_rules` | 프로젝트에 적용 중인 게시된 작업 규칙을 조회합니다(`project`, `format` `json` 또는 `markdown`, `lang` `ko` 또는 `en`, 선택 `since_rev`, `phase`, `role`, `include_text`). 현재 `rules_rev`, 정규 `rules_sha256`, `rules_enforce`와 정렬된 규칙 목록을 돌려줍니다 |
 
 목록형 읽기 도구는 `max_rows`(1에서 1000, 기본 50)와 `cursor`를 받으며, 응답에 `truncated`와 `next_cursor`가 붙습니다. `ledger_search`의 `created_from`, `created_to`는 이슈, 명세, 작업에 적용됩니다. 기준은 생성 시각이 없으므로 둘 중 하나라도 주면 검색에서 빠집니다(범위와 함께 기준만 검색하면 결과가 없습니다). 보관 처리한 마일스톤의 기준은 `ledger_criteria`, `ledger_search`와 `ledger_stats`의 건수에서 빠지며, ID로는 `ledger_criterion`이나 `ledger_get`으로 조회합니다.

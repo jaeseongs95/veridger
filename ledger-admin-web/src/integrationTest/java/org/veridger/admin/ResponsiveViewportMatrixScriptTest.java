@@ -740,7 +740,7 @@ class ResponsiveViewportMatrixScriptTest {
             screens.put("tests", "/tests?project=" + data.project().project());
             screens.put("tests-new", "/tests/new?project=" + data.project().project());
             screens.put("tests-case", "/tests/" + encode(data.testCaseId()));
-            screens.put("tests-tags", "/tests/tags?project=" + data.project().project());
+            screens.put("tests-tags", "/tests?manageTags=true&project=" + data.project().project());
             screens.put("milestone-tests", "/milestones/workspace?kind=test_case&milestoneId="
                     + encode(data.milestoneId()) + "&project=" + encode(data.project().project()));
             screens.put("milestone-runs", "/milestones/workspace?kind=test_run&milestoneId="
@@ -1965,7 +1965,6 @@ class ResponsiveViewportMatrixScriptTest {
                 "/criteria?project=" + data.project().project(),
                 "/deliverables/" + data.deliverableId(),
                 "/tests/runs/" + encode(data.testRunId()),
-                "/tests/tags?project=" + data.project().project(),
                 "/grants?author=" + encode(Seeds.AUTHOR),
                 "/oauth",
                 "/oauth?tab=keys",

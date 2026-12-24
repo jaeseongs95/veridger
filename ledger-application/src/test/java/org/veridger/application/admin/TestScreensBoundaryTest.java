@@ -129,7 +129,7 @@ class TestScreensBoundaryTest {
     /** The catalog of the project that the screen chooses with the filters that are given, ten cases a page. */
     private static CaseListRequest list(@Nullable String kind, @Nullable String state, @Nullable String priority,
             @Nullable String q) {
-        return new CaseListRequest(null, null, kind, state, priority, false, q, 10, null);
+        return new CaseListRequest(null, null, kind, state, priority, null, false, q, 10, null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5823")
@@ -165,10 +165,10 @@ class TestScreensBoundaryTest {
         TestCaseRepository.Case c1 = TestCases.active("ACME-TC-MANUAL-0001", "P1");
         TestCaseRepository.Case c2 = TestCases.of("ACME-TC-UNIT-0002", "P1", TestCaseState.RETIRED);
         when(h.cases.casePage("P1", new TestCaseRepository.CaseFilter("M1", "UNIT", TestCaseState.RETIRED,
-                TestCasePriority.P2, null, true, "pkg"), 0L, 2)).thenReturn(List.of(c1, c2));
+                TestCasePriority.P2, null, "SMOKE", true, "pkg"), 0L, 2)).thenReturn(List.of(c1, c2));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-MANUAL-0001"))).thenReturn(Map.of(
                 "ACME-TC-MANUAL-0001", List.of(new TestCaseRepository.CaseMilestone("M1", false, 0L, "author", NOW))));
-        var listView = h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", true, " pkg ", 1,
+        var listView = h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", " SMOKE ", true, " pkg ", 1,
                 null));
         assertThat(listView.page().truncated()).isTrue();
         assertThat(listView.page().nextCursor()).isNotNull();
@@ -179,13 +179,13 @@ class TestScreensBoundaryTest {
 
         // Cursor encoded for q="pkg" must be rejected when reused with a different search query q="other"
         String cursorForPkg = listView.page().nextCursor();
-        assertThatThrownBy(() -> h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", true, "other",
+        assertThatThrownBy(() -> h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", "SMOKE", true, "other",
                 1, cursorForPkg)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason())
                                 .isEqualTo(ValidationReason.CURSOR_OTHER_FILTERS));
         // so must the cursor of the cases without a test, when every case is asked for
-        assertThatThrownBy(() -> h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", false, "pkg",
+        assertThatThrownBy(() -> h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", "SMOKE", false, "pkg",
                 1, cursorForPkg)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason())
@@ -374,7 +374,7 @@ class TestScreensBoundaryTest {
         when(h.cases.casePage("P1", TestCaseRepository.CaseFilter.ALL, 0L, 11)).thenReturn(List.of(nullTagCase));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0010"))).thenReturn(Map.of());
         var untruncCases = h.screens.cases(
-                new CaseListRequest("  P1  ", "   ", "   ", "   ", "   ", false, "   ", 10, null));
+                new CaseListRequest("  P1  ", "   ", "   ", "   ", "   ", "   ", false, "   ", 10, null));
         assertThat(untruncCases.page().truncated()).isFalse();
         assertThat(untruncCases.page().items().getFirst().tags()).isEmpty();
 
@@ -389,7 +389,7 @@ class TestScreensBoundaryTest {
         when(h.runs.caseResultsPage("P_DIS", "ACME-TC-UNIT-0011", Long.MAX_VALUE, 11)).thenReturn(List.of());
         when(h.milestoneRepo.names(any())).thenReturn(Map.of("M1", "1.0"));
         PageModel disDetail = Objects.requireNonNull(h.screens.caseDetail("ACME-TC-UNIT-0011", 10, null).page());
-        assertThat(disDetail.attributes().get("showTestTabs")).isEqualTo(false);
+        assertThat(disDetail.attributes().get("testsNavProject")).isEqualTo("P_DIS");
 
         // milestoneRuns() with blank filters, untruncated list with zero FAILED_IMPORT runs, and ciGate=ON (not excluded).
         ProjectAttrDef ciGateDef = ProjectAttrDef.of(ProjectAttrDef.TEST_CI_GATE, "CI", "CI", AttributeFormat.FLAG, null,

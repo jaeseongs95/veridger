@@ -41,7 +41,6 @@
 <!--/*@thymesVar id="revokeClientForm" type="org.veridger.admin.console.OAuthClientsController.RevokeClientForm"*/-->
 <!--/*@thymesVar id="revokeFamilyForm" type="org.veridger.admin.console.OAuthClientsController.RevokeFamilyForm"*/-->
 <!--/*@thymesVar id="revokeGrantForm" type="org.veridger.admin.console.GrantsController.RevokeForm"*/-->
-<!--/*@thymesVar id="showTestTabs" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="statusFormFailed" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="syncForm" type="org.veridger.admin.console.GrantsController.SyncForm"*/-->
 <!--/*@thymesVar id="tagChoices" type="java.util.List<org.veridger.application.admin.TestScreens.TagChoiceView>"*/-->
@@ -311,17 +310,6 @@
   </nav>
 </th:block>
 
-<nav th:fragment="testsNav(activeTab)" th:if="${#bools.isTrue(showTestTabs)}" class="view-switch" th:attr="aria-label=#{nav.tests}">
-  <a class="button secondary btn-sm"
-     th:with="href=${@links.projectHref('/tests', testsNavProject)}" th:href="${href}"
-     th:attr="aria-current=${activeTab == 'cases'} ? 'page'"
-     th:text="#{tests.tab.cases}">Cases</a>
-  <a class="button secondary btn-sm"
-     th:with="href=${@links.projectHref('/tests/tags', testsNavProject)}" th:href="${href}"
-     th:attr="aria-current=${activeTab == 'tags'} ? 'page'"
-     th:text="#{tests.tab.tags}">Tags</a>
-</nav>
-
 <div th:fragment="footer" th:remove="tag">
   <dialog id="modal-confirm-action" class="modal-dialog modal-dialog-sm modal-dialog-danger"
           aria-labelledby="modal-confirm-action-title" aria-describedby="modal-confirm-action-body">
@@ -510,7 +498,7 @@
   <legend th:text="#{tests.cases.tags}">Tags</legend>
   <p th:id="${pickerId + '-hint'}" class="hint">
     <span th:text="${#lists.isEmpty(tagChoices)} ? #{tests.cases.tagsNone} : #{tests.cases.tagsHelp}">Choose from the tags of the project.</span>
-    <a th:if="${#lists.isEmpty(tagChoices)}" th:with="href=${@links.projectHref('/tests/tags', testsNavProject)}" th:href="${href}"
+    <a th:if="${#lists.isEmpty(tagChoices)}" th:href="@{/tests(project=${testsNavProject},manageTags=true)}"
        th:text="#{tests.cases.tagsManage}">Manage tags</a>
   </p>
   <th:block th:unless="${#lists.isEmpty(tagChoices)}">
