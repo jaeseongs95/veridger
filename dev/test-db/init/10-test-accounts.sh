@@ -13,6 +13,9 @@ CREATE ROLE ledger_test LOGIN CREATEDB PASSWORD :'owner_password';
 CREATE ROLE ledger_test_app LOGIN PASSWORD :'app_password';
 -- a member that gets no right of the owner: the tests check that such an account is not taken for the owner
 GRANT ledger_test TO ledger_test_app WITH INHERIT FALSE, SET FALSE;
+-- a role without login that owns a database of a test, and whose rights ledger_test inherits
+CREATE ROLE ledger_test_owner NOLOGIN;
+GRANT ledger_test_owner TO ledger_test;
 CREATE DATABASE ledger_test OWNER ledger_test ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';
 ALTER ROLE ledger_test SET timezone = 'UTC';
 ALTER ROLE ledger_test_app SET timezone = 'UTC';

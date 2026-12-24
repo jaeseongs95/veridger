@@ -144,6 +144,8 @@ jobs:
           CREATE ROLE ledger_test LOGIN CREATEDB PASSWORD '${OWNER_PW}';
           CREATE ROLE ledger_test_app LOGIN PASSWORD '${APP_PW}';
           GRANT ledger_test TO ledger_test_app WITH INHERIT FALSE, SET FALSE;
+          CREATE ROLE ledger_test_owner NOLOGIN;
+          GRANT ledger_test_owner TO ledger_test;
           CREATE DATABASE ledger_test OWNER ledger_test ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';
           ALTER ROLE ledger_test SET timezone = 'UTC';
           ALTER ROLE ledger_test_app SET timezone = 'UTC';
@@ -373,6 +375,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "psql failed to create the role ledger_test_app with exit code $LASTEXITCODE" }
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "GRANT ledger_test TO ledger_test_app WITH INHERIT FALSE, SET FALSE;"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to make ledger_test_app a member of ledger_test with exit code $LASTEXITCODE" }
+          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test_owner NOLOGIN;" -c "GRANT ledger_test_owner TO ledger_test;"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to make the role ledger_test_owner with exit code $LASTEXITCODE" }
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE ledger_test OWNER ledger_test ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to create the database ledger_test with exit code $LASTEXITCODE" }
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test SET timezone = 'UTC';"

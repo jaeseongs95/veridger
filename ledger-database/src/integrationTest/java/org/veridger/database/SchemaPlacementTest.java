@@ -340,6 +340,37 @@ class SchemaPlacementTest {
     }
 
     @Test
+    @DisplayName("an installation of 17.0.2 whose database and tables belong to a role that the migrating account only inherits is upgraded with its rows")
+    void upgradesTablesOfARoleThatTheAccountInherits() {
+        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
+            applyShippedV56InPublic(db);
+            seedLegacyProject(publicJdbc(db));
+            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            // as an installation has it whose owner is a role without login: pg_database_owner makes that role the owner of public
+            ownerJdbc.sql("""
+                    DO $$
+                    DECLARE
+                      tab RECORD;
+                    BEGIN
+                      EXECUTE format('ALTER DATABASE %I OWNER TO ledger_test_owner', current_database());
+                      FOR tab IN SELECT tablename FROM pg_tables WHERE schemaname = 'public'
+                      LOOP
+                        EXECUTE format('ALTER TABLE public.%I OWNER TO ledger_test_owner', tab.tablename);
+                      END LOOP;
+                    END
+                    $$
+                    """).update();
+
+            migrator(db.owner(), SchemaProperties.DEFAULT_NAME).migrate();
+
+            assertThat(tablesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME)).containsExactlyInAnyOrderElementsOf(
+                    SchemaCatalogTest.TABLES);
+            assertThat(ownerJdbc.sql("SELECT title FROM ledger.project WHERE id = 'legacy-p1'")
+                    .query(String.class).single()).isEqualTo("Legacy project");
+        }
+    }
+
+    @Test
     void failureWhileMovingTablesRollsEverythingBackToPublic() {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
             JdbcClient ownerJdbc = JdbcClient.create(db.owner());
