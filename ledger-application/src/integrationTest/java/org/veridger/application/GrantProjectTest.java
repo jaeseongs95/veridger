@@ -38,7 +38,7 @@ import org.veridger.domain.rule.Channel;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 
-/** SVC-GRT-01 to SVC-GRT-05 and SVC-GRT-11 to SVC-GRT-15 (SVC-GRT-06 needs both databases and is in the race test). */
+/** SVC-GRT-01 to SVC-GRT-05 and SVC-GRT-11 to SVC-GRT-15. */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class GrantProjectTest {
@@ -282,7 +282,7 @@ class GrantProjectTest {
 
         GrantService.SyncResult initial = grants.syncProjectScopes(
                 new GrantService.SyncCommand(author, s.projectId(), List.of("issue_create", "task_create"), "2030-01-01T00:00:00Z",
-                        "initial"),
+                        "initial", null),
                 TestOwners.OWNER);
         assertThat(initial.added()).isEqualTo(2);
         assertThat(initial.revoked()).isZero();
@@ -291,7 +291,8 @@ class GrantProjectTest {
 
         // Keep 'task', revoke 'issue', add 'spec'
         GrantService.SyncResult diff = grants.syncProjectScopes(
-                new GrantService.SyncCommand(author, s.projectId(), List.of("task_create", "spec_create"), "", "reconcile"),
+                new GrantService.SyncCommand(author, s.projectId(), List.of("task_create", "spec_create"), "", "reconcile",
+                        s.shownGrants(author)),
                 TestOwners.OWNER);
         assertThat(diff.added()).isEqualTo(1);
         assertThat(diff.revoked()).isEqualTo(1);
@@ -300,14 +301,15 @@ class GrantProjectTest {
 
         // No-op sync with identical scopes issues 0 and revokes 0
         GrantService.SyncResult noOp = grants.syncProjectScopes(
-                new GrantService.SyncCommand(author, s.projectId(), List.of("task_create", "spec_create"), null, null),
+                new GrantService.SyncCommand(author, s.projectId(), List.of("task_create", "spec_create"), null, null,
+                        s.shownGrants(author)),
                 TestOwners.OWNER);
         assertThat(noOp.added()).isZero();
         assertThat(noOp.revoked()).isZero();
 
         // Syncing null/empty scopes revokes all scopes on this project without touching otherProject
         GrantService.SyncResult cleared = grants.syncProjectScopes(
-                new GrantService.SyncCommand(author, s.projectId(), null, null, null),
+                new GrantService.SyncCommand(author, s.projectId(), null, null, null, s.shownGrants(author)),
                 TestOwners.OWNER);
         assertThat(cleared.added()).isZero();
         assertThat(cleared.revoked()).isEqualTo(2);
@@ -315,7 +317,7 @@ class GrantProjectTest {
 
         // Unknown project is NOT_FOUND
         Expect.fails(() -> grants.syncProjectScopes(
-                new GrantService.SyncCommand(author, "no-such-project", List.of("issue_create"), null, null),
+                new GrantService.SyncCommand(author, "no-such-project", List.of("issue_create"), null, null, null),
                 TestOwners.OWNER), LookupCode.NOT_FOUND);
     }
 }

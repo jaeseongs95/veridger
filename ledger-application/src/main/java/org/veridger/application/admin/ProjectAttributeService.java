@@ -35,6 +35,7 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Tokens;
@@ -135,14 +136,19 @@ public class ProjectAttributeService {
         return true;
     }
 
-    /** Returns the target {@link RulesEnforce} if {@code plan} alters {@code rules_enforce}, or empty otherwise. */
+    /**
+     * Returns the target {@link RulesEnforce} if {@code plan} alters {@code rules_enforce} (the default when it clears the
+     * value), or empty otherwise.
+     */
     public Optional<RulesEnforce> plannedRulesEnforce(@Nullable ValuesPlan plan) {
         if (plan == null || !plan.rows().containsKey(ProjectAttrDef.RULES_ENFORCE)) {
             return Optional.empty();
         }
         List<ProjectAttrValue> next = plan.rows().get(ProjectAttrDef.RULES_ENFORCE);
-        String code = next.isEmpty() || next.getFirst().code() == null ? null : next.getFirst().code().value();
-        return Optional.of(rulesPolicy.parseCandidate(code));
+        Optional<String> mode = next.isEmpty()
+                ? attrs.findDefinition(ProjectAttrDef.RULES_ENFORCE).map(ProjectAttrDef::defaultValue)
+                : Optional.ofNullable(next.getFirst().code()).map(CodeValue::value);
+        return Optional.of(mode.map(rulesPolicy::parseCandidate).orElse(RulesEnforce.NONE));
     }
 
     /**
@@ -253,6 +259,9 @@ public class ProjectAttributeService {
             throw ValidationException.invalid("val_type", ValidationReason.EXISTS_ONLY_FOR, "unused attribute");
         }
         requireShowWhen(wanted);
+        if (Objects.equals(ProjectAttrDef.RULES_ENFORCE, name)) {
+            rulesPolicy.requireDefaultAllowed(wanted);
+        }
         if (!attrs.updateDefinition(wanted, expected)) {
             long now = attrs.findDefinition(name).map(ProjectAttrDef::version).orElse(-1L);
             throw Rows.versionConflict("project_attr_def", name, expected, now);

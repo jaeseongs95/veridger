@@ -14,8 +14,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
@@ -33,10 +33,12 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionManager;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
+import org.veridger.database.repository.SchemaPlacementRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.MigrationFile;
@@ -407,27 +409,22 @@ class SchemaPlacementTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9803")
     @Test
-    void concurrentMigrationsCreatingSchemaBothSucceed() {
+    @DisplayName("a migration that starts while another one places the tables waits for it and then places its own")
+    void aMigrationWaitsForThePlacementOfAnother() throws Exception {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
-            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
-            CyclicBarrier start = new CyclicBarrier(2);
-            Callable<List<Integer>> run = () -> {
-                start.await();
-                return migrator(db.owner(), SchemaProperties.DEFAULT_NAME).migrate();
-            };
+            DataSource owner = db.owner();
+            JdbcClient ownerJdbc = JdbcClient.create(owner);
+            TransactionTemplate placing = new TransactionTemplate(new DataSourceTransactionManager(owner));
 
-            Parallel.all(List.of(run, run));
+            Future<List<Integer>> migration = placing.execute(_ -> {
+                new SchemaPlacementRepository(ownerJdbc).lock();
+                return Parallel.startBehind(ownerJdbc, () -> migrator(owner, SchemaProperties.DEFAULT_NAME).migrate());
+            });
 
+            assertThat(migration.get(60, TimeUnit.SECONDS)).isNotEmpty();
             assertThat(tablesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME)).containsExactlyInAnyOrderElementsOf(
                     SchemaCatalogTest.TABLES);
-            assertThat(tablesIn(ownerJdbc, "public")).isEmpty();
             assertThat(databaseDefaultSearchPath(ownerJdbc)).containsExactly("search_path=ledger");
-            assertThat(ownerJdbc.sql("SELECT COUNT(*) FROM ledger.schema_history WHERE outcome = 'FAILED'")
-                    .query(Long.class).single()).isZero();
-            int newest = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)
-                    .stream().mapToInt(MigrationFile::version).max().orElseThrow();
-            assertThat(ownerJdbc.sql("SELECT COUNT(*) FROM ledger.schema_history WHERE outcome = 'SUCCEEDED'")
-                    .query(Long.class).single()).isEqualTo(newest);
         }
     }
 

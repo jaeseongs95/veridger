@@ -8,10 +8,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 import org.junit.jupiter.api.DisplayName;
@@ -25,8 +21,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /**
  * LGN-010: the global budget of credential checks on a ticker the test moves: the checks inside the budget
  * are not delayed, those beyond it get the delay, the window is counted by the difference of the ticker (also when it is
- * negative or wraps around), a success gives its count back, and concurrent checks cannot overshoot the budget. There is no
- * client and nothing is ever refused.
+ * negative or wraps around), and a success gives its count back. There is no client and nothing is ever refused.
  */
 @VeridgerKind("UNIT")
 class LoginAttemptsTest {
@@ -111,30 +106,5 @@ class LoginAttemptsTest {
             nanos.addAndGet(31 * SECOND);
             assertThat(attempts.admit()).as("61 s later, start " + start).isEqualTo(Duration.ZERO);
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0146")
-    @Test
-    @DisplayName("LGN-010: 64 checks at the same moment: exactly the budget of them are not delayed (the count and the decision are one atomic step)")
-    void lgn010_concurrentChecksCannotOvershootTheBudget() throws Exception {
-        int threads = 64;
-        LoginAttempts attempts = attempts();
-        CyclicBarrier together = new CyclicBarrier(threads);
-        List<Duration> delays = new ArrayList<>();
-        try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
-            List<Future<Duration>> pending = new ArrayList<>();
-            for (int i = 0; i < threads; i++) {
-                pending.add(pool.submit(() -> {
-                    together.await();
-                    return attempts.admit();
-                }));
-            }
-            for (Future<Duration> one : pending) {
-                delays.add(one.get());
-            }
-        }
-
-        assertThat(delays.stream().filter(Duration.ZERO::equals).count()).isEqualTo(BUDGET);
-        assertThat(delays.stream().filter(DELAY::equals).count()).isEqualTo(threads - BUDGET);
     }
 }

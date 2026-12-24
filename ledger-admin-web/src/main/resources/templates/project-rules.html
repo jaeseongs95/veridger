@@ -2,7 +2,9 @@
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="acks" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.AckView>"*/-->
 <!--/*@thymesVar id="activeTab" type="java.lang.String"*/-->
+<!--/*@thymesVar id="addDraftKey" type="java.lang.String"*/-->
 <!--/*@thymesVar id="availableSharedSets" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleSetView>"*/-->
+<!--/*@thymesVar id="changeDraftKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="decidedProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
 <!--/*@thymesVar id="draftCount" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="draftForm" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
@@ -12,6 +14,7 @@
 <!--/*@thymesVar id="hasLiveRulePublishGrant" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="kinds" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
 <!--/*@thymesVar id="levels" type="java.util.List<org.veridger.domain.workrule.WorkRuleLevel>"*/-->
+<!--/*@thymesVar id="linkSetKey" type="java.lang.String"*/-->
 <!--/*@thymesVar id="linkedSetOrderCsv" type="java.lang.String"*/-->
 <!--/*@thymesVar id="linkedSets" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.LinkedSetView>"*/-->
 <!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
@@ -20,7 +23,9 @@
 <!--/*@thymesVar id="phases" type="java.util.List<org.veridger.domain.workrule.WorkRulePhase>"*/-->
 <!--/*@thymesVar id="preview" type="org.veridger.application.workrule.WorkRuleModels.PublishPreview"*/-->
 <!--/*@thymesVar id="project" type="org.veridger.application.read.CatalogService.ProjectView"*/-->
+<!--/*@thymesVar id="projectSet" type="org.veridger.application.workrule.WorkRuleModels.RuleSetView"*/-->
 <!--/*@thymesVar id="publishReason" type="java.lang.String"*/-->
+<!--/*@thymesVar id="retireDraftKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="revDiff" type="org.veridger.application.workrule.WorkRuleModels.RuleChanges"*/-->
 <!--/*@thymesVar id="revisions" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.SetRevView>"*/-->
 <!--/*@thymesVar id="roles" type="java.util.List<org.veridger.domain.workrule.WorkRuleRole>"*/-->
@@ -117,7 +122,7 @@
               <code th:text="${r.overridesRuleId()}">OTHER-1</code>
             </p>
             <th:block th:if="${grp.projectOwned()}">
-              <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+              <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, changeKey=${changeDraftKeys[r.ruleId()]}, retireKey=${retireDraftKeys[r.ruleId()]}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
             </th:block>
             <p th:unless="${grp.projectOwned()}" class="hint">
               <span th:text="#{rules.set.editInSharedHint}">Edit in shared set:</span>
@@ -128,7 +133,7 @@
       </div>
     </section>
 
-    <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, draft=${draftForm}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, addKey=${addDraftKey}, draft=${draftForm}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
     <th:block th:replace="~{rule-fragments :: draftsCard(drafts=${drafts}, deleteAction=@{/projects/{id}/rules/drafts/delete(id=${project.id()})}, publishTabHref=@{/projects/{id}/rules(id=${project.id()},tab='publish')})}"></th:block>
 
     <section class="card">
@@ -160,6 +165,7 @@
 
       <form th:if="${!availableSharedSets.isEmpty()}" method="post"
             th:action="@{/projects/{id}/rules/sets/link(id=${project.id()})}" class="form-wide">
+        <input type="hidden" name="operationKey" th:value="${linkSetKey}">
         <div class="form-grid">
           <div class="form-field">
             <label for="link-set-code" th:text="#{rules.linkedSets.choose}">Link shared set</label>
@@ -185,7 +191,7 @@
 
   <!-- TAB 3: Revisions -->
   <th:block th:if="${activeTab == 'revisions'}">
-    <th:block th:replace="~{rule-fragments :: revisionsPanel(revisionRows=${revisions}, fromRev=${fromRev}, toRev=${toRev}, revDiff=${revDiff}, draftCount=${draftCount}, tabUrl=@{/projects/{id}/rules(id=${project.id()})}, revertAction=@{/projects/{id}/rules/revert(id=${project.id()})})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: revisionsPanel(revisionRows=${revisions}, fromRev=${fromRev}, toRev=${toRev}, revDiff=${revDiff}, draftCount=${draftCount}, draftRev=${projectSet.draftRev()}, tabUrl=@{/projects/{id}/rules(id=${project.id()})}, revertAction=@{/projects/{id}/rules/revert(id=${project.id()})})}"></th:block>
   </th:block>
 
   <!-- TAB 4: Proposals -->

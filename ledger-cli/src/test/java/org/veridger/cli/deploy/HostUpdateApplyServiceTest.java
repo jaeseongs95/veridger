@@ -33,8 +33,10 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
@@ -520,6 +522,24 @@ class HostUpdateApplyServiceTest {
         assertThat(Files.exists(fixture.lib.resolve(HostUpdateApplyService.RECOVERY_MARKER_FILE))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7852")
+    @Test
+    @DisplayName("an update that cannot stop the admin web fails with the old jars in place and both services running")
+    void aFailedStopLeavesBothServicesRunning(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.adminStopFailure = new IOException("veridger-admin stop failed");
+        fixture.stageRelease("17.0.3");
+
+        HostUpdateApplyResult result = fixture.run();
+
+        assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
+        assertThat(fixture.readStatus().detail()).contains("veridger-admin stop failed");
+        assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(OLD_CLI);
+        assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.MCP_JAR))).isEqualTo(OLD_MCP);
+        assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.ADMIN_JAR))).isEqualTo(OLD_ADMIN);
+        assertThat(fixture.running).as("running services").containsExactlyInAnyOrder("veridger", "veridger-admin");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7400")
     @Test
     @DisplayName("database migration failure stops services, keeps recovery marker, and records RECOVERY_REQUIRED")
@@ -550,11 +570,14 @@ class HostUpdateApplyServiceTest {
         final RecordingOutput output = new RecordingOutput();
         final List<String> events = new ArrayList<>();
         final AtomicInteger mcpProbes = new AtomicInteger();
+        /** The services that run now: both before the update; they stop one after the other, the MCP server first. */
+        final Set<String> running = new LinkedHashSet<>(List.of("veridger", "veridger-admin"));
 
         Duration healthCeiling = Duration.ofSeconds(600);
         byte[] newCli = NEW_CLI;
         @Nullable FolderChange atFirstStop;
         HostUpdateDatabaseOperations.Plan plan = HostUpdateDatabaseOperations.Plan.JARS_ONLY;
+        @Nullable IOException adminStopFailure;
         @Nullable IOException planFailure;
         @Nullable IOException backupFailure;
         @Nullable IOException migrateFailure;
@@ -643,6 +666,11 @@ class HostUpdateApplyServiceTest {
                         inRollback = true;
                         mcpProbes.set(0);
                     }
+                    running.remove(mcp);
+                    if (adminStopFailure != null) {
+                        throw adminStopFailure;
+                    }
+                    running.remove(admin);
                 }
 
                 @Override
@@ -651,6 +679,7 @@ class HostUpdateApplyServiceTest {
                     if (inRollback && rollbackAlwaysFailsStart) {
                         throw new IOException("failed to start previous service");
                     }
+                    running.addAll(List.of(mcp, admin));
                 }
 
                 @Override

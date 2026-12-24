@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,7 @@ import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
 import org.veridger.application.write.ConsoleTestService;
+import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.model.ProjectAttributes;
@@ -55,9 +57,12 @@ public class MilestoneWorkspaceScreens {
 
     private static final int MAX_CANDIDATES = 20;
 
+    /** The choice of the test cases that the milestone, or work in it, lost before they were met. */
+    private static final String DROPPED_VIEW = "dropped";
+
     /**
      * What a page of a milestone shows: the kind of its rows (null: issues), which of them ({@code view}: a
-     * {@link MilestoneItemView} or, for test cases, a {@link MilestoneCaseView}; null: the ones still to be done), a text in their
+     * {@link MilestoneItemView} or, for test cases, a {@link MilestoneCaseView} or {@code dropped}; null: the ones still to be done), a text in their
      * id or title, for test runs their state and source, and where the page starts.
      */
     public record WorkspaceRequest(String project, String milestoneId, @Nullable String kind,
@@ -70,6 +75,10 @@ public class MilestoneWorkspaceScreens {
 
     /** One choice of what a tab shows: its token and how many rows that is. */
     public record ViewChoice(String token, long count) {
+    }
+
+    /** A test case that a milestone, or work in it, lost before it was met: what each of them lost it by. */
+    public record DroppedCase(String caseId, String title, List<DroppedTestView> drops) {
     }
 
     /** The test cases of a milestone: whether the project keeps them, whether they keep a milestone from being closed, counts. */
@@ -89,6 +98,8 @@ public class MilestoneWorkspaceScreens {
     private final MilestoneService milestones;
     private final ProjectAttributeService attributes;
     private final TestStandings testStandings;
+    private final TestScopeDropRepository testScopeDrops;
+    private final PageSessions pageSessions;
     private final TestScreens testScreens;
     private final WorkRuleReadService workRules;
     private final ConsoleTestService consoleTests;
@@ -96,7 +107,7 @@ public class MilestoneWorkspaceScreens {
 
     @Transactional(readOnly = true)
     public PageModel page(WorkspaceRequest request) {
-        return PageModel.of(model(request));
+        return pageOf(model(request));
     }
 
     /** The items of the project that may be linked: those whose id or title contains the text, and none for an empty text. */
@@ -172,7 +183,15 @@ public class MilestoneWorkspaceScreens {
         Map<String, @Nullable Object> model = model(shown);
         model.put(name, input);
         model.put("dialogRefused", true);
-        return PageModel.of(model);
+        return pageOf(model);
+    }
+
+    /** The page with the sessions of those who took out the test cases that it shows as dropped. */
+    private PageModel pageOf(Map<String, @Nullable Object> model) {
+        return model.get("droppedCases") instanceof List<?> dropped
+                ? new PageModel(model, pageSessions.of(dropped.stream().map(DroppedCase.class::cast)
+                        .flatMap(c -> c.drops().stream()).map(DroppedTestView::droppedBy)))
+                : PageModel.of(model);
     }
 
     private Map<String, @Nullable Object> model(WorkspaceRequest request) {
@@ -266,6 +285,26 @@ public class MilestoneWorkspaceScreens {
 
     private void putCases(Map<String, @Nullable Object> model, WorkspaceRequest request, String project, Readiness milestone,
             MilestoneTestsView tests, List<Readiness> all) {
+        long dropped = testScopeDrops.countOfMilestone(milestone.id());
+        List<ViewChoice> views = new ArrayList<>(List.of(new ViewChoice(MilestoneCaseView.UNMET.token(), tests.unmet()),
+                new ViewChoice(MilestoneCaseView.FAILED.token(), tests.failed()),
+                new ViewChoice(MilestoneCaseView.NOT_RUN.token(), tests.notRun()),
+                new ViewChoice(MilestoneCaseView.ALL.token(), tests.members())));
+        boolean showsDropped = Objects.equals(request.view(), DROPPED_VIEW);
+        if (dropped > 0 || showsDropped) {
+            // the last choice stays the one of every case
+            views.add(views.size() - 1, new ViewChoice(DROPPED_VIEW, dropped));
+        }
+        model.put("views", views);
+        model.put("dropped", dropped);
+        model.put("caseSources",
+                all.reversed().stream().filter(entry -> !Objects.equals(entry.id(), milestone.id())).toList());
+        model.put("linkCasesKey", FormOperationKey.fresh());
+        model.put("carryOverKey", FormOperationKey.fresh());
+        if (showsDropped) {
+            putDroppedCases(model, request, project, milestone.id(), dropped);
+            return;
+        }
         MilestoneCaseView view = view(request.view(), MilestoneCaseView.UNMET, MilestoneCaseView.values());
         String contains = TestScreens.cleanQuery(request.q());
         ItemsFilter filter = new ItemsFilter(project, milestone.id(), HistoryEntity.TEST_CASE.token(), view.token(), contains);
@@ -285,14 +324,26 @@ public class MilestoneWorkspaceScreens {
         model.put("next", found.next() == null ? null
                 : cursors.encode(PageCursor.Kind.MILESTONE_ITEMS, filter, null, found.next()));
         model.put("view", view.token());
-        model.put("views", List.of(new ViewChoice(MilestoneCaseView.UNMET.token(), tests.unmet()),
-                new ViewChoice(MilestoneCaseView.FAILED.token(), tests.failed()),
-                new ViewChoice(MilestoneCaseView.NOT_RUN.token(), tests.notRun()),
-                new ViewChoice(MilestoneCaseView.ALL.token(), tests.members())));
-        model.put("caseSources",
-                all.reversed().stream().filter(entry -> !Objects.equals(entry.id(), milestone.id())).toList());
-        model.put("linkCasesKey", FormOperationKey.fresh());
-        model.put("carryOverKey", FormOperationKey.fresh());
+    }
+
+    private void putDroppedCases(Map<String, @Nullable Object> model, WorkspaceRequest request, String project,
+            String milestoneId, long dropped) {
+        String contains = TestScreens.cleanQuery(request.q());
+        ItemsFilter filter = new ItemsFilter(project, milestoneId, HistoryEntity.TEST_CASE.token(), DROPPED_VIEW, contains);
+        String after = cursors.decode(request.cursor(), PageCursor.Kind.MILESTONE_ITEMS, filter).map(Cursors.Position::id)
+                .orElse("");
+        List<String> found = testScopeDrops.casePage(milestoneId, contains, after, PAGE_SIZE + 1);
+        List<String> page = found.size() > PAGE_SIZE ? found.subList(0, PAGE_SIZE) : found;
+        Map<String, List<DroppedTestView>> byCase = testScopeDrops.ofMilestone(milestoneId, page).stream()
+                .map(DroppedTestView::of)
+                .collect(Collectors.groupingBy(DroppedTestView::caseId, LinkedHashMap::new, Collectors.toList()));
+        model.put("droppedCases", byCase.entrySet().stream()
+                .map(e -> new DroppedCase(e.getKey(), e.getValue().getFirst().title(), e.getValue())).toList());
+        model.put("total", contains == null ? dropped : null);
+        model.put("startsOver", after.isEmpty());
+        model.put("next", found.size() > PAGE_SIZE
+                ? cursors.encode(PageCursor.Kind.MILESTONE_ITEMS, filter, null, page.getLast()) : null);
+        model.put("view", DROPPED_VIEW);
     }
 
     private void putRuns(Map<String, @Nullable Object> model, WorkspaceRequest request, String project, Readiness milestone) {

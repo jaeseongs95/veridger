@@ -5,6 +5,8 @@
 <!--/*@thymesVar id="cases" type="java.util.List<org.veridger.application.tests.TestStandings.MilestoneCase>"*/-->
 <!--/*@thymesVar id="caseSources" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
 <!--/*@thymesVar id="categories" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
+<!--/*@thymesVar id="dropped" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="droppedCases" type="java.util.List<org.veridger.application.admin.MilestoneWorkspaceScreens.DroppedCase>"*/-->
 <!--/*@thymesVar id="editForm" type="org.veridger.admin.console.MilestoneWorkspaceController.EditForm"*/-->
 <!--/*@thymesVar id="firstRow" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="form" type="org.veridger.application.admin.MilestoneService.ItemForm"*/-->
@@ -178,6 +180,13 @@
       <span th:unless="${tests.ciCounted()}" th:text="#{milestones.runs.ciOff}">CI runs are not counted.</span>
     </p>
 
+    <p th:if="${kind == 'test_case' and dropped > 0 and view != 'dropped'}" class="hint" id="milestone-dropped">
+      <span th:text="#{milestones.dropped.some(${dropped})}">1 case left before it was met.</span>
+      <a th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='test_case',view='dropped')}"
+         th:text="#{milestones.dropped.show}">Show them</a>
+    </p>
+    <p th:if="${kind == 'test_case' and view == 'dropped'}" class="hint" th:text="#{milestones.dropped.hint}">Cases that left before they were met.</p>
+
     <p th:if="${rowless and filtered}" class="milestone-none">
       <span th:text="#{milestones.none.match}">Nothing matches.</span>
       <a th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind=${kind},view=${view})}" th:text="#{milestones.none.reset}">Clear the conditions</a>
@@ -230,7 +239,37 @@
       </table>
     </div>
 
-    <div th:if="${kind == 'test_case' and !rowless}" role="region" tabindex="0" th:attr="aria-label=#{milestones.tabs.test_case}">
+    <div th:if="${kind == 'test_case' and view == 'dropped' and !rowless}" role="region" tabindex="0" th:attr="aria-label=#{milestones.dropped}">
+      <table class="milestone-table" role="table">
+        <caption class="sr-only" th:text="#{milestones.dropped}">Taken out before met</caption>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" th:text="#{milestones.number}">Number</th>
+            <th scope="col" role="columnheader" th:text="#{col.title}">Title</th>
+            <th scope="col" role="columnheader" th:text="#{milestones.dropped.what}">Taken out of</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          <tr th:each="c : ${droppedCases}" role="row">
+            <td role="cell" class="cell-main"><a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">TC</a></td>
+            <td role="cell" class="cell-title" th:text="${c.title()}">Title</td>
+            <td role="cell"><span class="milestone-cell-label" th:text="#{milestones.dropped.what}">Taken out of</span>
+              <ul class="plain-list">
+                <li th:each="d : ${c.drops()}">
+                  <span th:if="${d.ownerKind() == 'MILESTONE'}" th:text="#{milestones.dropped.milestone}">This milestone</span>
+                  <a th:if="${d.ownerKind() == 'ISSUE'}" class="code" th:href="@{/issues/{id}(id=${d.ownerId()})}" th:text="${d.ownerId()}">I</a>
+                  <a th:if="${d.ownerKind() == 'TASK'}" class="code" th:href="@{/tasks/detail(id=${d.ownerId()})}" th:text="${d.ownerId()}">T</a>
+                  <span class="muted"><span th:text="${@sessionNames.label(d.droppedBy(), d.droppedAt())}">by</span> · <th:block th:replace="~{fragments :: time(${d.droppedAt()})}"></th:block></span>
+                  <div class="prewrap" th:text="${d.reason()}">reason</div>
+                </li>
+              </ul>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div th:if="${kind == 'test_case' and view != 'dropped' and !rowless}" role="region" tabindex="0" th:attr="aria-label=#{milestones.tabs.test_case}">
       <table class="milestone-table" role="table">
         <caption class="sr-only" th:text="#{milestones.tabs.test_case}">Tests</caption>
         <thead role="rowgroup">

@@ -25,7 +25,7 @@ import org.veridger.database.schema.GrantApplier;
  * even when the schema version stays the same.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
-final class UpdateMigrationCatalog {
+public final class UpdateMigrationCatalog {
     private static final Pattern DATABASE_JAR = Pattern.compile("BOOT-INF/lib/ledger-database(?:-[^/]+)?\\.jar");
     private static final Pattern SQL_FILE = Pattern.compile("db/V([1-9][0-9]*)__[a-z0-9_]+\\.sql");
     private static final int MAX_SQL_BYTES = 4 * 1024 * 1024;
@@ -60,6 +60,20 @@ final class UpdateMigrationCatalog {
             throw new IOException("Update would remove or rewrite previously shipped migrations");
         }
         return next.size() > shipped.size() || !Objects.equals(current.grants(), target.grants());
+    }
+
+    /**
+     * Whether the candidate has schema files that the installed application does not have, so that its setup raises the schema
+     * and the installed servers may refuse to start afterwards. A program that is missing or cannot be read counts as one that
+     * does: nothing says then that the schema stays as it is.
+     */
+    public static boolean addsMigrations(Path installed, Path candidate) {
+        try {
+            return catalog(candidate.resolve(DeployLayout.CLI_JAR)).migrations().size()
+                    > catalog(installed.resolve(DeployLayout.CLI_JAR)).migrations().size();
+        } catch (IOException _) {
+            return true;
+        }
     }
 
     private static Catalog catalog(Path jar) throws IOException {

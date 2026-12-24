@@ -68,25 +68,13 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
 
-/** SVC-RCP-01 to SVC-RCP-08, SVC-RCP-12 to SVC-RCP-18, OPK-001 to OPK-004, OPK-020: idempotency of the write services. */
+/**
+ * SVC-RCP-01 to SVC-RCP-08, SVC-RCP-12 to SVC-RCP-15, SVC-RCP-17 to SVC-RCP-21, OPK-001 to OPK-004, OPK-020: idempotency of the
+ * write services.
+ */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class ReceiptTest {
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8629")
-    @Test
-    @DisplayName("SVC-RCP-16 (TXA-04): reserve answers one of two kinds that differ in shape, not an Optional: its answer is a sealed type with exactly the records Reserved and Replayed")
-    void rcp16_reserveAnswersASealedResult() {
-        java.lang.reflect.Method reserve = java.util.Arrays.stream(
-                org.veridger.application.receipt.ReceiptService.class.getDeclaredMethods())
-                .filter(method -> "reserve".equals(method.getName())).findFirst().orElseThrow();
-        Class<?> answer = reserve.getReturnType();
-
-        assertThat(answer).as("two states are not one Optional (principle 3.3)").isNotEqualTo(java.util.Optional.class);
-        assertThat(answer.isSealed()).isTrue();
-        assertThat(java.util.Arrays.stream(answer.getPermittedSubclasses())).allMatch(Class::isRecord)
-                .extracting(Class::getSimpleName).containsExactlyInAnyOrder("Reserved", "Replayed");
-    }
 
     /** A response that a test stores in a receipt and reads back. */
     record Answer(String text) {

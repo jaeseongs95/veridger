@@ -120,15 +120,22 @@ public class WorkRuleDraftService {
 
     /**
      * Replaces all drafts of {@code setCode} so that publishing them restores the exact rule set of {@code targetRevNo}.
-     * Deletes every existing draft (including pending ADDs) while preserving pending proposals.
+     * Deletes every existing draft (including pending ADDs) while preserving pending proposals. {@code expectedDraftRev} is the
+     * draft revision that the owner saw: a draft staged since then is not deleted unseen ({@code VERSION_CONFLICT}).
      */
-    public RevertResult revertDraftsToRevAsOwner(String rawSetCode, long targetRevNo, OwnerIdentity actor) {
+    public RevertResult revertDraftsToRevAsOwner(String rawSetCode, long targetRevNo, long expectedDraftRev,
+            OwnerIdentity actor) {
         WorkRuleSetCode setCode = WorkRuleSetCode.of(rawSetCode);
         if (targetRevNo < 1) {
             throw ValidationException.invalid("rev_no", ValidationReason.OUT_OF_RANGE, "1", "MAX");
         }
         if (!mut.lockSetForDraft(setCode.value())) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode.value()));
+        }
+        // the lock has counted this change already
+        long draftRev = read.findSet(setCode.value()).orElseThrow().draftRev() - 1;
+        if (draftRev != expectedDraftRev) {
+            throw Rows.versionConflict("work_rule_set", setCode.value(), expectedDraftRev, draftRev);
         }
         if (read.findSetRev(setCode.value(), targetRevNo).isEmpty()) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_rev", setCode.value() + "@" + targetRevNo));

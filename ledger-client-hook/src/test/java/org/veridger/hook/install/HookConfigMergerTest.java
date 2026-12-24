@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -117,6 +118,35 @@ class HookConfigMergerTest {
         assertThat(written2.path("command").stringValue()).isEqualTo(newCommand.command());
         assertThat(written2.has("args")).isFalse();
         assertThat(MERGER.readStoredCommand(config, Client.CODEX)).contains(newCommand);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7853")
+    @Test
+    @DisplayName("replaces only the Veridger hook and keeps every hook of the user, in the same entry or in another one")
+    void keepsTheHooksOfTheUserBesideTheVeridgerHook() throws IOException {
+        Path config = temp.resolve("settings.json");
+        Files.writeString(config, """
+                {"hooks": {"PreToolUse": [
+                  {"matcher": "mcp__.*", "hooks": [
+                    {"type": "command", "command": "my-log.sh"},
+                    {"type": "command", "command": "java -jar /old/ledger-client-hook.jar claude"},
+                    {"type": "command", "command": "my-audit.sh"}
+                  ]},
+                  {"matcher": "Bash", "hooks": [{"type": "command", "command": "my-guard.sh"}]}
+                ]}}
+                """, StandardCharsets.UTF_8);
+
+        MERGER.mergeHostConfig(config, Client.CLAUDE, HostHookCommand.withoutShell(
+                "/usr/bin/java", "/opt/veridger-hook/18.0.0/ledger-client-hook.jar", Client.CLAUDE));
+
+        List<String> commands = new ArrayList<>();
+        for (JsonNode entry : JSON.readTree(Files.readAllBytes(config)).path("hooks").path("PreToolUse")) {
+            for (JsonNode hook : entry.path("hooks")) {
+                commands.add(entry.path("matcher").stringValue() + " runs " + hook.path("command").stringValue());
+            }
+        }
+        assertThat(commands).containsExactlyInAnyOrder("mcp__.* runs my-log.sh", "mcp__.* runs my-audit.sh",
+                "Bash runs my-guard.sh", HookConfigMerger.FLAT_MATCHER + " runs /usr/bin/java");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6809")

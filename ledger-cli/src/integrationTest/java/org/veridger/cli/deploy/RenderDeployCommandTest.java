@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -167,6 +168,35 @@ class RenderDeployCommandTest {
         assertThat(badName.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(withValue.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
         assertThat(Files.exists(root)).as("--check writes nothing").isFalse();
+    }
+
+    static Stream<Arguments> installedForAnotherAccount() {
+        return Stream.of(
+                Arguments.of(LINUX, "etc/systemd/system/veridger.service", "User=veridger", "User=ledger-svc", "ledger-svc"),
+                Arguments.of(WINDOWS, "C/ProgramData/veridger/etc/application.yaml", "ledger:",
+                        "ledger:\n  service:\n    account: NETWORK_SERVICE", "NT AUTHORITY\\NetworkService"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10087")
+    @ParameterizedTest(name = "{4}")
+    @MethodSource("installedForAnotherAccount")
+    @DisplayName("--check refuses another service account than the one that the installation was made for and names that one, so "
+            + "the installer stops while the services still run")
+    void anInstallationKeepsItsServiceAccount(String[] options, String file, String rendered, String installed, String account,
+            Cli cli) throws IOException {
+        Path root = tmp.resolve("root");
+        assertThat(run(cli, new RecordingOutput(), root, options).failure()).isNull();
+        assertThat(run(cli, new RecordingOutput(), root, options, "--check").failure()).as("the same account").isNull();
+        Path settings = root.resolve(file);
+        Files.writeString(settings, Files.readString(settings).replaceFirst(rendered, Matcher.quoteReplacement(installed)));
+
+        Outcome result = run(cli, new RecordingOutput(), root, options, "--check");
+
+        assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(result.refusal()).hasValueSatisfying(refused -> {
+            assertThat(refused.code().messageKey()).isEqualTo("error.SERVICE_ACCOUNT_CHANGED");
+            assertThat(refused.arguments()).containsExactly(account);
+        });
     }
 
     private static final String FOREIGN_UNIT = "[Unit]\nDescription=veridger (hand-written)\n[Service]\nEnvironmentFile=/etc/pg-ledger-mcp/env\n";

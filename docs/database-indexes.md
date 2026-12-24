@@ -43,7 +43,7 @@ repository that reads several states at once is named without a method. A schema
 | `oauth_auth_code` | `ix_oauth_acode_client` | Whether a client still has codes | `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
 | `oauth_auth_code` | `ix_oauth_acode_code` | The code that a client redeems | `OAuthAuthCodeRepository.findByCodeHash` | `code_hash` | - |
 | `oauth_auth_code` | `ix_oauth_acode_exp` | Expired codes to clean up | `OAuthAuthCodeRepository.pruneExpired` | - | `expires_at` (range, order) |
-| `oauth_pending_consent` | `ix_oauth_pend_client` | Waiting requests of a client | `OAuthPendingConsentRepository.countLiveByClient`, `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
+| `oauth_pending_consent` | `ix_oauth_pend_client` | Waiting requests of a client | `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
 | `oauth_pending_consent` | `ix_oauth_pend_exp` | Waiting requests that have not expired, and the expired ones | `OAuthPendingConsentRepository.countLive`, `OAuthPendingConsentRepository.pruneExpiredOrConsumed` | - | `expires_at` (range, order) |
 | `oauth_refresh_token` | `ix_oauth_rtok_family` | Refresh tokens of a sign-in | `OAuthTokenRepository.hasUnrotatedRefreshToken` | `family_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_client` | Sign-ins of a client | `OAuthTokenRepository.revokeLiveFamiliesForClient`, `OAuthTokenRepository.countLiveFamiliesByClient` | `client_id` | - |
@@ -85,7 +85,8 @@ repository that reads several states at once is named without a method. A schema
 | `test_run` | `ix_trun_milestone` | Runs of a milestone by number | `TestRunRepository.runs`, `TestRunRepository.runPage` | `milestone_id` | `run_no` (range, order) |
 | `test_run` | `ix_trun_proj_ms_pub` | Newest published runs of a milestone | `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `publish_seq` (range, order) |
 | `test_run` | `ix_trun_proj_ms_pub_nonci` | Newest published runs of a milestone that CI did not report | `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `publish_seq` (range, order) |
-| `test_scope_member` | `ix_tsm_milestone` | Members of the test scopes of a milestone | `TestScopeRepository.membersOfMilestone`, `TestScopeRepository.ownersOfCaseInMilestone` | `milestone_id`, `case_id` | - |
+| `test_scope_drop` | `ix_tsd_milestone` | Cases that a milestone, or work in it, lost before they were met | `TestScopeDropRepository.casePage`, `TestScopeDropRepository.countOfMilestone`, `TestScopeDropRepository.ofMilestone`, `TestScopeDropRepository.deleteReturned` | `milestone_id`, `case_id` | - |
+| `test_scope_member` | `ix_tsm_milestone` | Members of the test scopes of a milestone | `TestScopeRepository.membersOfMilestone` | `milestone_id`, `case_id` | - |
 | `test_scope_member` | `ix_tsm_proj_case` | Test scopes that hold a case | `TestScopeRepository.ownersOfCase`, `TestScopeRepository.removeCaseFromProject` | `project_id`, `case_id` | - |
 | `test_selector` | `ix_tsel_milestone` | Rules of the test scopes of a milestone | `TestScopeRepository.selectorsOfMilestone` | `milestone_id` | `owner_entity`, `owner_id` (order) |
 | `upload_staging` | `ix_upload_staging_state_expiry` | Uploads whose time is over, and the open ones | `UploadStagingRepository.expired`, `UploadStagingRepository.declaredOpenBytes` | `state` | `expires_at` (range, order) |

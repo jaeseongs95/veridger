@@ -163,6 +163,26 @@ class WindowsSecretsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10088")
+    @Test
+    @RequiresNonPosixFileSystem
+    @DisplayName("a secret that the installing user stores can be read, and not changed, by the service account that the "
+            + "installation was rendered for")
+    void theGivenServiceAccountReadsAStoredSecret(Cli cli) throws IOException {
+        cli.run(tmp.resolve("secrets"), null, new RecordingOutput(), "render-deploy", "--root=" + tmp.resolve("root"),
+                "--jdbc-url=jdbc:postgresql://db.example.org:5432/ledger", "--app-account=ledger_app", "--platform=windows",
+                HOME_OPTION, JAVA, "--service-account=LocalSystem");
+        Files.createDirectories(home().resolve("etc"));
+
+        storeAdminToken(cli.withArguments("--ledger.secrets.home=" + home().resolve("etc")));
+
+        UserPrincipal service = ServicePrincipalAcl.principal(FileSystems.getDefault(), WellKnownAccount.SYSTEM,
+                WellKnownAccounts.host());
+        assertThat(allowedPermissions(home().resolve("etc/secrets/admin").resolve(ADMIN_TOKEN_NAME), service))
+                .contains(AclEntryPermission.READ_DATA)
+                .doesNotContain(AclEntryPermission.WRITE_DATA, AclEntryPermission.DELETE, AclEntryPermission.WRITE_ACL);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9217")
     @Test
     @RequiresNonPosixFileSystem

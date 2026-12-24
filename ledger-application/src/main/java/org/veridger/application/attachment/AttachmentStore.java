@@ -221,7 +221,8 @@ public class AttachmentStore {
     // ------------------------------------------------------------------------------------------------ append
 
     /**
-     * Appends the chunk as segment number {@code sequence} (design 4.4 steps 2 and 3).
+     * Appends the chunk as segment number {@code sequence} (design 4.4 steps 2 and 3). A tail that is shorter than the segment it
+     * begins is what a write that failed halfway left: it is cut off, and the chunk is written in its place.
      *
      * @param storedBytes the length of the file as the database records it
      * @return the length of the file after the chunk: what the database is to record
@@ -252,6 +253,10 @@ public class AttachmentStore {
                     throw busy(null);
                 }
                 long size = channel.size();
+                if (size > storedBytes && isTorn(channel, storedBytes, size)) {
+                    channel.truncate(storedBytes);
+                    size = storedBytes;
+                }
                 if (size == storedBytes) {
                     requireDiskSpace(plain.length + (long) SegmentCipher.OVERHEAD);
                     byte[] segment = cipher.seal(aes, key, sequence, false, plain);
@@ -295,6 +300,17 @@ public class AttachmentStore {
         try (FileChannel probe = files.openRead(file)) {
             return probe.size() - storedBytes == SegmentCipher.OVERHEAD && isEndMark(probe, storedBytes, aes, key, sequence);
         }
+    }
+
+    /** True when the tail {@code [from, size)} is shorter than the segment it begins. */
+    private static boolean isTorn(FileChannel channel, long from, long size) throws IOException {
+        long tailLength = size - from;
+        if (tailLength < SegmentCipher.LENGTH_BYTES) {
+            return true;
+        }
+        ByteBuffer prefix = ByteBuffer.allocate(SegmentCipher.LENGTH_BYTES);
+        readFully(channel, prefix, from);
+        return prefix.flip().getInt() > tailLength - SegmentCipher.LENGTH_BYTES;
     }
 
     private void requireSameTail(FileChannel channel, long from, long size, AttachmentKeys.Key aes, StorageKey key,

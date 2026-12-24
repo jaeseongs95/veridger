@@ -65,11 +65,12 @@ public class IssuesController {
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
             @RequestParam(required = false) String operationKey,
             @RequestParam(required = false) String verificationWaivedReason,
-            @RequestParam(required = false) String testsWaivedReason, OwnerIdentity owner, HttpServletRequest request,
+            @RequestParam(required = false) String testsWaivedReason,
+            @RequestParam(required = false) String rulesWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
         return FlashKeys.afterOwnerStatusChange(flash, details.changeIssueStatus(owner,
                 new StatusForm(HistoryEntity.ISSUE, id, version, to, reason, operationKey, verificationWaivedReason,
-                        testsWaivedReason),
+                        testsWaivedReason, rulesWaivedReason),
                 pages.failure(request, "issue", Pages.REASON_INPUTS)), "/issues/{id}");
     }
 }

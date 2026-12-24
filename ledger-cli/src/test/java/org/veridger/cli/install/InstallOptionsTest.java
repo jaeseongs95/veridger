@@ -394,7 +394,7 @@ class InstallOptionsTest {
                 DEFAULTS, nonInteractivePrompts(), tempDir))
                 .isInstanceOf(UsageException.class)
                 .extracting(ex -> ((UsageException) ex).code())
-                .isEqualTo(ErrorCode.INVALID_OPTION_VALUE);
+                .isEqualTo(ErrorCode.INVALID_DEPLOY_VALUE);
 
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
                 new DefaultApplicationArguments(
@@ -513,6 +513,34 @@ class InstallOptionsTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7862")
+    @ParameterizedTest
+    @ValueSource(strings = {"CORP\\ledger", ".\\ledger", "NT SERVICE\\veridger", "CORP\\ledger$"})
+    @DisplayName("a Windows service account that is not built in is refused while the options are read, and the refusal names "
+            + "the accounts that can be given")
+    void aWindowsAccountThatIsNotBuiltInIsRefused(String account) {
+        assertThatThrownBy(() -> parseWindows("--service-account=" + account))
+                .isInstanceOfSatisfying(UsageException.class, refused -> {
+                    assertThat(refused.code().messageKey()).isEqualTo("error.SERVICE_ACCOUNT_UNSUPPORTED");
+                    assertThat(String.join(" ", refused.arguments()))
+                            .contains("NT AUTHORITY\\LocalService", "NT AUTHORITY\\NetworkService", "LocalSystem");
+                });
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7863")
+    @Test
+    @DisplayName("the given service account is the account of the plan and of the rendered files, a Windows one by the name that "
+            + "the service control manager takes")
+    void theGivenServiceAccountReachesTheRenderedFiles() {
+        InstallPlan linux = parse("--service-account=ledger-svc");
+        InstallPlan windows = parseWindows("--service-account=nt authority\\networkservice");
+
+        assertThat(linux.serviceAccount()).isEqualTo("ledger-svc");
+        assertThat(linux.renderArguments()).contains("--service-account=ledger-svc");
+        assertThat(windows.serviceAccount()).isEqualTo("NT AUTHORITY\\NetworkService");
+        assertThat(windows.renderArguments()).contains("--service-account=NT AUTHORITY\\NetworkService");
+    }
+
     private void assertRefused(String option, ErrorCode code) {
         assertThatThrownBy(() -> parse(option)).isInstanceOfSatisfying(UsageException.class,
                 refused -> assertThat(refused.code()).isEqualTo(code));
@@ -528,6 +556,21 @@ class InstallOptionsTest {
                         "--driver-class=org.postgresql.Driver",
                         "--owner-account=ledger_owner", "--app-account=ledger_app",
                         "--jdbc-url=jdbc:postgresql://127.0.0.1:5432/veridger", "--non-interactive"),
+                DEFAULTS, nonInteractivePrompts(), tempDir);
+    }
+
+    /** The plan of a Windows installation with every required option and {@code option}. */
+    private InstallPlan parseWindows(String option) {
+        return InstallOptions.parseAndResolve(
+                new DefaultApplicationArguments(
+                        "--platform=windows", "--home=C:/ProgramData/veridger", option,
+                        "--jars=" + tempDir, "--winsw=" + tempDir.resolve("winsw.exe"),
+                        "--java=C:/Program Files/Java/jdk-25/bin/java.exe",
+                        "--driver-jar=" + tempDir.resolve("pg.jar"),
+                        "--driver-class=org.postgresql.Driver",
+                        "--owner-account=ledger_owner", "--app-account=ledger_app",
+                        "--jdbc-url=jdbc:postgresql://127.0.0.1:5432/veridger",
+                        "--root=" + tempDir, "--non-interactive"),
                 DEFAULTS, nonInteractivePrompts(), tempDir);
     }
 

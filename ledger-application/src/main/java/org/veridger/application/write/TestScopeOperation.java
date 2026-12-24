@@ -8,7 +8,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
@@ -18,7 +17,6 @@ import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
-import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.WriteResult.TestScopeResult;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
@@ -37,7 +35,6 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
-import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.ProjectId;
@@ -52,10 +49,8 @@ import org.springframework.stereotype.Component;
 /**
  * Adds a selector to the test scope of an issue or a task, or takes one away, and recalculates the scope against the
  * active enabled test cases linked to its milestone. The owner must be an item of that milestone, and every selector of
- * one owner evaluates the cases linked to the same milestone. A change has no reviewer, so a change that would empty the
- * scope of an open owner, or drop from it a case that is not met yet, is refused: an author narrows remaining work by
- * requesting a waiver of the case, which a reviewer decides, not by changing the selectors. A change that drops only met
- * cases, widens the scope, or touches an owner that is done goes through.
+ * one owner evaluates the cases linked to the same milestone. An author may take out any case, with the reason of the change;
+ * a case that open work loses before it is met is recorded, so the reviewer of the work sees it and can return the work.
  *
  * <p>Locks, in this order: the row of the project, the grant {@code test_scope} of the project, and the summary row of the
  * milestone (Tier 9). One history row of entity {@code test_scope} on the owner records the change.
@@ -76,15 +71,13 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     private final TestScopes scoping;
     private final TestRunRepository runs;
     private final TestMilestonePin milestonePin;
-    private final TestStandings standings;
-    private final TestGate testGate;
     private final HistoryWriter history;
     private final Clock clock;
 
     TestScopeOperation(WriteGate gate, ReceiptService receipts, Rows rows, TestMilestones milestones,
             MilestoneRepository milestoneRows, TestCaseRepository cases, TestTags tags, TestScopeRepository scopes,
-            TestScopes scoping, TestRunRepository runs, TestMilestonePin milestonePin, TestStandings standings, TestGate testGate,
-            HistoryWriter history, Clock clock) {
+            TestScopes scoping, TestRunRepository runs, TestMilestonePin milestonePin, HistoryWriter history,
+            Clock clock) {
         super(gate, receipts, ReceiptOperation.BATCH, TestScopeResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -96,8 +89,6 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         this.scoping = scoping;
         this.runs = runs;
         this.milestonePin = milestonePin;
-        this.standings = standings;
-        this.testGate = testGate;
         this.history = history;
         this.clock = clock;
     }
@@ -195,14 +186,14 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         List<String> lost = present.stream().filter(id -> !selected.contains(id)).toList();
         int before = scopes.memberCount(owner);
         int members = before + gained.size() - lost.size();
-        requireNotReduced("selector", project.value(), milestone.id(), owner, before, members, lost);
+        TestScopes.Owed owed = scoping.owed(project.value(), milestone.id(), lost);
 
         if (change.adds()) {
             scopes.insertSelector(touched);
         } else {
             scopes.deleteSelector(owner, touched.selectorNo());
         }
-        scopes.changeMembers(owner, project.value(), milestone.id(), gained, lost);
+        scoping.changeMembers(owner, project.value(), milestone.id(), gained, lost);
         String text = describe(touched);
         ChangeSet changes = ChangeSet.empty()
                 .with("milestone", null, milestone.name())
@@ -211,39 +202,26 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
                 .with("reason", null, reason);
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_SCOPE, owner.id(),
                 HistoryOp.EDIT, changes).withOwner(owner.id()).withProject(project.value()).ofMilestone(milestone.id()));
+        scoping.recordDropped(ctx, owed, historyId);
         return new TestScopeResult(WriteStatus.COMMITTED, project.value(),
                 HistoryEntity.valueOf(owner.entity()).token(), owner.id(), milestone.id(), change.action().token(),
                 touched.selectorNo(), members, lost.size(), historyId, ctx.author().value(), ctx.login());
     }
 
-    /**
-     * Refuses at {@code path} a change that takes {@code lost} out of the scope of open work and leaves {@code members} of the
-     * {@code before} cases, when a lost case is not met yet or no case stays.
-     */
-    private void requireNotReduced(String path, String project, String milestoneId, TestScopeRepository.Owner owner, int before,
-            int members, List<String> lost) {
-        if (before == 0 || scoping.openOwners(List.of(owner)).isEmpty()) {
+    /** Refuses to move open work that still has cases in its scope: the project it goes to does not have them. */
+    private void requireNoCases(String project, String milestoneId, TestScopeRepository.Owner owner, List<String> members) {
+        if (members.isEmpty() || scoping.openOwners(List.of(owner)).isEmpty()) {
             return;
         }
-        long unmet = 0;
-        if (!lost.isEmpty()) {
-            Map<String, TestStanding> standing = testGate
-                    .returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id())
-                    .map(since -> standings.ofScope(project, milestoneId, lost, since))
-                    .orElseGet(() -> standings.ofScope(project, milestoneId, lost, null));
-            unmet = lost.stream()
-                    .filter(id -> !standing.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).count();
-        }
-        if (unmet > 0 || members == 0) {
-            throw ValidationException.invalid(path, ValidationReason.TEST_SCOPE_REDUCED, Long.toString(unmet),
-                    Integer.toString(before), Integer.toString(members));
-        }
+        int unmet = scoping.owed(project, milestoneId, members).byOwner().getOrDefault(owner, List.of()).size();
+        throw ValidationException.invalid("project_id", ValidationReason.TEST_SCOPE_REDUCED, Integer.toString(unmet),
+                Integer.toString(members.size()), "0");
     }
 
     /**
      * Ends the test scope of a task that moves to another project: its selectors and members are of a milestone of the project
-     * it leaves. A move is refused where emptying the scope is. Each selector is one history row in the project it leaves. The
-     * caller holds the rows of both projects.
+     * it leaves. Open work does not move while its scope holds a case. Each selector is one history row in the project it leaves.
+     * The caller holds the rows of both projects.
      */
     void endMoved(WriteContext ctx, TaskId task) {
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(HistoryEntity.TASK.name(), task.value());
@@ -255,7 +233,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         String project = selectors.getFirst().projectId();
         TestMilestones.Milestone milestone = milestones.milestone(project, selectors.getFirst().milestoneId(), null);
         List<String> members = List.copyOf(scopes.members(owner));
-        requireNotReduced("project_id", project, milestone.id(), owner, members.size(), 0, members);
+        requireNoCases(project, milestone.id(), owner, members);
         scopes.changeMembers(owner, project, milestone.id(), List.of(), members);
         for (TestScopeRepository.Selector selector : selectors) {
             scopes.deleteSelector(owner, selector.selectorNo());

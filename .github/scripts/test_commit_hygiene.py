@@ -33,9 +33,13 @@ class CommitHygieneTest(unittest.TestCase):
             ("internal ledger item ID", "fix: resolve PG_LEDGER_MCP-I-0148"),
             ("internal ledger item ID", "fix: resolve pg_ledger_mcp-i-0148"),
             ("internal ledger item ID", "feat: finish AGS3-T-0012"),
+            ("internal ledger item ID", "test: cover PG_LEDGER_MCP-TC-UNIT-0467"),
+            ("internal ledger item ID", "docs: follow PG_LEDGER_MCP-ADR-0062"),
             ("internal ledger trailer", "Ledger-Issue: something"),
             ("internal tracking ID", "fix: track I-0149 and S-0008"),
             ("internal tracking ID", "fix: track i-0149 and t-0012"),
+            ("internal tracking ID", "test: cover TC-INT-8434"),
+            ("internal tracking ID", "docs: follow adr-0062"),
             ("internal audit marker", "fix: address SEC-01 from Wave 11"),
             ("internal audit marker", "fix: address sec-01 from wave 11"),
             ("test-catalogue ID", "test: cover INS-054 and W7-ADM-01"),
@@ -199,6 +203,15 @@ class CommitHygieneTest(unittest.TestCase):
                 rc_missing = commit_hygiene.main(["--message-file", str(root / "missing.txt")])
             self.assertEqual(1, rc_missing)
             self.assertIn("not found", stderr.getvalue())
+
+    def test_branch_name_cli(self) -> None:
+        for name in ("release/v18.1.0", "feature/completion-policy", "develop"):
+            self.assertEqual(0, commit_hygiene.main(["--branch", name]), name)
+
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            self.assertEqual(1, commit_hygiene.main(["--branch", "fix/i-0149-wildcard-policy"]))
+        self.assertIn("i-0149", stderr.getvalue())
 
     def test_git_range_and_exclude_ancestors(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

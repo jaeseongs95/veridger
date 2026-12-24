@@ -36,8 +36,8 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 
 /**
- * Test cases of a project: syncing the tests of a suite with their cases and milestone links (idempotency, Anti-Gaming hard
- * refusals, and unlink/relink linked_seq guards) and runs written inline (results, replays, and standings).
+ * Test cases of a project: syncing the tests of a suite with their cases and milestone links (idempotency and
+ * unlink/relink linked_seq guards) and runs written inline (results, replays, and standings).
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -122,17 +122,11 @@ class TestCaseCoreTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9903")
     @Test
-    @DisplayName("TCM-APP-02: a later sync tells the cases that lost their test, the tests without a number and the links it disabled, while an unmet case cannot be disabled")
+    @DisplayName("TCM-APP-02: a later sync tells the cases that lost their test, the tests without a number and the links it disabled")
     void differences(Scenario s) {
         enable(s);
         TestRuns.sync(s, MILESTONE, titles(4));
         TestInput one = TestRuns.test(s, "suite::case1", false);
-        TestInput three = TestRuns.test(s, "suite::case3", false);
-
-        // Disabling an unmet case on a gated active milestone is refused immediately by Anti-Gaming
-        var blockedOff = Expect.failure(() -> sync(s, List.of(one, TestRuns.test(s, "suite::case2", true), three)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(blockedOff).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
 
         run(s, null, pass(s, "suite::case1"));
         // the message of an inline result carries no ledger id, as the message of a file of results does not

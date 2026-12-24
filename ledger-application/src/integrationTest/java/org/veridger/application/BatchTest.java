@@ -111,8 +111,9 @@ class BatchTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8109")
     @Test
-    @DisplayName("SVC-BAT-06: missing required key in later operation rolls earlier operations back")
-    void bat06_missingKeyRollback(Scenario s) {
+    @DisplayName("SVC-BAT-06: a required value that is missing in any operation refuses the whole batch before the first "
+            + "operation runs: no issue, no receipt")
+    void bat06_aMissingRequiredValueRefusesTheBatch(Scenario s) {
         SaveResult i = s.newIssue("i");
         assertRefused(s, List.of(new BatchOpInput.Transition("issue", i.id(), null, "DISPUTED", Scenario.REASON, null,
                 null, null, null)), "ops[0].expected_version");

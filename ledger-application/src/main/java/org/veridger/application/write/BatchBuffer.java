@@ -220,13 +220,13 @@ final class BatchBuffer {
         return Optional.empty();
     }
 
-    /** The latest non-retracted verification recorded for {@code (entity, targetId)} earlier in this batch, or empty if none. */
+    /**
+     * The latest verification recorded for {@code (entity, targetId)} earlier in this batch, or empty if none. A batch cannot
+     * retract a record of its own: a correction names the history row of the record, which the batch writes at its end.
+     */
     Optional<VerificationRepository.Latest> latestRecordedVerification(DeliverableTarget entity, String targetId) {
         for (int i = recordedVerifications.size() - 1; i >= 0; i--) {
             RecordedVerification rec = recordedVerifications.get(i);
-            if (retractions.contains(rec.id())) {
-                continue;
-            }
             for (VerificationRepository.Target target : rec.targets()) {
                 if (target.entity() == entity && Objects.equals(target.id(), targetId)) {
                     return Optional.of(new VerificationRepository.Latest(rec.id(), rec.verdict(), rec.verNo()));

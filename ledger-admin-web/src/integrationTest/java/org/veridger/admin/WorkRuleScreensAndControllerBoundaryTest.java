@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,7 +52,8 @@ class WorkRuleScreensAndControllerBoundaryTest {
 
         // Save then delete a project draft
         owner.perform(owner.form(projectUrl + "/drafts", Form.of(
-                "action", "ADD", "title", "Temporary Rule", "level", "SHOULD", "phases", "GENERAL",
+                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "title", "Temporary Rule", "level", "SHOULD", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "PROCESS", "sortOrder", "10", "body", "Temporary body"), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl(projectUrl + "?tab=rules"));
@@ -75,10 +77,12 @@ class WorkRuleScreensAndControllerBoundaryTest {
                 .andExpect(status().is3xxRedirection());
 
         csrf = owner.csrfOf(projectUrl);
-        owner.perform(owner.form(projectUrl + "/sets/link", Form.of("setCode", setA, "sortOrder", "10"), csrf))
+        owner.perform(owner.form(projectUrl + "/sets/link", Form.of("setCode", setA, "sortOrder", "10",
+                "operationKey", UUID.randomUUID().toString()), csrf))
                 .andExpect(status().is3xxRedirection());
         csrf = owner.csrfOf(projectUrl);
-        owner.perform(owner.form(projectUrl + "/sets/link", Form.of("setCode", setB, "sortOrder", "20"), csrf))
+        owner.perform(owner.form(projectUrl + "/sets/link", Form.of("setCode", setB, "sortOrder", "20",
+                "operationKey", UUID.randomUUID().toString()), csrf))
                 .andExpect(status().is3xxRedirection());
 
         csrf = owner.csrfOf(projectUrl);
@@ -126,7 +130,8 @@ class WorkRuleScreensAndControllerBoundaryTest {
         // Save then delete a shared draft
         csrf = owner.csrfOf("/rule-sets/" + code);
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
-                "action", "ADD", "title", "Shared Draft 1", "level", "MUST", "phases", "GENERAL",
+                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "title", "Shared Draft 1", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "PROCESS", "sortOrder", "10", "body", "Shared body 1"), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=rules"));
@@ -142,7 +147,8 @@ class WorkRuleScreensAndControllerBoundaryTest {
         // Save, publish rev 1, then revert to rev 1 via POST /rule-sets/{code}/revert
         csrf = owner.csrfOf("/rule-sets/" + code);
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
-                "action", "ADD", "title", "Published Shared Rule", "level", "MUST", "phases", "GENERAL",
+                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "title", "Published Shared Rule", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "PROCESS", "sortOrder", "10", "body", "Published body"), csrf))
                 .andExpect(status().is3xxRedirection());
         csrf = owner.csrfOf("/rule-sets/" + code + "?tab=publish");
@@ -152,7 +158,8 @@ class WorkRuleScreensAndControllerBoundaryTest {
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=revisions"));
 
         csrf = owner.csrfOf("/rule-sets/" + code + "?tab=revisions");
-        owner.perform(owner.form("/rule-sets/" + code + "/revert", Form.of("revNo", "1"), csrf))
+        owner.perform(owner.form("/rule-sets/" + code + "/revert", Form.of("revNo", "1", "expectedDraftRev",
+                Long.toString(workRulesRead.findSet(code).draftRev())), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=publish"));
         assertThat(workRulesRead.draftsOfSet(code)).hasSize(1);

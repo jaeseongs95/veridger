@@ -26,7 +26,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -74,6 +76,7 @@ import org.veridger.admin.web.AdminProblems;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
+import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.OwnerIdentity;
@@ -584,7 +587,7 @@ class AdminReauthBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7320")
     @Test
-    @DisplayName("verifyPasskey consumes a single stored WebAuthn challenge exactly once across concurrent requests")
+    @DisplayName("verifyPasskey takes the stored WebAuthn challenge out under the lock of the session: a request that comes while another one takes it waits, finds none and is refused, and the challenge is verified once")
     void verifyPasskeyConsumesChallengeOnceConcurrently() throws Exception {
         LoginAttempts attempts = freshAttempts();
         AdminTokenProvider provider = tokenProvider(attempts);
@@ -595,35 +598,24 @@ class AdminReauthBoundaryTest {
         String b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[] {1, 2, 3, 4});
         PasskeyAssertionBody body = new PasskeyAssertionBody("cred-1", b64,
                 new PasskeyAssertionResponse(b64, b64, b64, null), "public-key", "platform", Map.of());
-        MockHttpSession session = new MockHttpSession();
+        HeldSession session = new HeldSession(ReauthSession.PASSKEY_OPTIONS_ATTR);
         PublicKeyCredentialRequestOptions options = PublicKeyCredentialRequestOptions.builder()
                 .challenge(new Bytes(new byte[] {4, 5, 6})).rpId("localhost").build();
         session.setAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR, options);
-        java.util.concurrent.CyclicBarrier start = new java.util.concurrent.CyclicBarrier(2);
-        java.util.concurrent.atomic.AtomicInteger succeeded = new java.util.concurrent.atomic.AtomicInteger();
-        java.util.concurrent.atomic.AtomicInteger invalid = new java.util.concurrent.atomic.AtomicInteger();
-        Runnable attempt = () -> {
+        Callable<Optional<ErrorCode>> attempt = () -> {
             MockHttpServletRequest req = new MockHttpServletRequest();
             req.setSession(session);
             try {
-                start.await();
                 service.verifyPasskey(body, passkeyActor, req);
-                succeeded.incrementAndGet();
-            } catch (AdminException ex) {
-                if (ex.code() == AdminCode.PASSKEY_ASSERTION_INVALID) {
-                    invalid.incrementAndGet();
-                }
-            } catch (InterruptedException | java.util.concurrent.BrokenBarrierException ex) {
-                Thread.currentThread().interrupt();
-                throw new RuntimeException(ex);
+                return Optional.empty();
+            } catch (AdminException refused) {
+                return Optional.of(refused.code());
             }
         };
-        Thread first = Thread.ofVirtual().start(attempt);
-        Thread second = Thread.ofVirtual().start(attempt);
-        first.join();
-        second.join();
-        assertThat(succeeded.get()).isEqualTo(1);
-        assertThat(invalid.get()).isEqualTo(1);
+
+        List<Optional<ErrorCode>> refusals = session.inTurn(attempt, attempt);
+
+        assertThat(refusals).containsExactly(Optional.empty(), Optional.of(AdminCode.PASSKEY_ASSERTION_INVALID));
         verify(ops).authenticate(any());
         assertThat(session.getAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR)).isNull();
     }

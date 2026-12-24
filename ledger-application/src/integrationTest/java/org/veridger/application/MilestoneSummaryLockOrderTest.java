@@ -74,7 +74,7 @@ class MilestoneSummaryLockOrderTest {
 
     private static BatchOpInput completion(Scenario s, String actor, String task) {
         return new BatchOpInput.Transition("task", task, s.task(task).version(), "COMPLETED", Scenario.REASON,
-                Scenario.EVIDENCE, null, null, s.archivedAttachment(actor), null, null);
+                Scenario.EVIDENCE, null, null, s.archivedAttachment(actor));
     }
 
     private static BatchResult batch(Scenario s, String actor, List<BatchOpInput> ops) {

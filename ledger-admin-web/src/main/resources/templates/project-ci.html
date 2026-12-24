@@ -196,7 +196,7 @@
       <h2 id="ci-oidc-heading" th:text="#{ci.oidc.title}">OIDC trust policies</h2>
     </div>
     <p class="hint" th:text="#{ci.oidc.intro}">
-      Verify short-lived OIDC JWTs from any standard OIDC issuer and exchange them for short-lived upload credentials. Wildcard-only subject patterns are rejected; enabling test_sync requires at least one exact-match protected claim rule.
+      Verify short-lived OIDC JWTs from any standard OIDC issuer and exchange them for short-lived upload credentials. A wildcard-only subject pattern requires at least one other claim rule that does not accept every value; enabling test_sync requires at least one exact-match protected claim rule.
     </p>
 
     <form method="post" th:action="@{/projects/{id}/ci/trust(id=${projectId})}" class="form-wide">
@@ -234,7 +234,7 @@
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('subjectPattern')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('subjectPattern')} ? 'ci-oidc-subject-error'"
                  th:value="${policyForm.subjectPattern()}" autocomplete="off">
-          <p class="hint" th:text="#{ci.oidc.subjectHint}">Exact string or glob (* / ?); wildcard-only patterns such as * are refused.</p>
+          <p class="hint" th:text="#{ci.oidc.subjectHint}">Exact string or glob (* / ?); a wildcard-only pattern such as * requires at least one other claim rule that does not accept every value.</p>
           <p th:replace="~{fragments :: inputError('subjectPattern', 'ci-oidc-subject-error')}">Not valid.</p>
         </div>
         <div class="form-field form-field-full">

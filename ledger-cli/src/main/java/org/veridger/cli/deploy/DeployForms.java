@@ -58,6 +58,11 @@ public final class DeployForms {
      */
     static final String NAME = "[a-z](?:[a-z0-9-]{0,21}[a-z0-9])?";
     static final String SCHEMA = SchemaProperties.NAME_PATTERN;
+    /**
+     * A name that a system user can be made with (the strict form of <a href="https://systemd.io/USER_NAMES/">systemd: user
+     * names</a>).
+     */
+    static final String SYSTEM_USER = "[A-Za-z_][A-Za-z0-9_-]{0,30}";
 
     /** At most nine digits, as in the scripts, so that every one of them is an int. */
     private static final Pattern POSITIVE_NUMBER = Pattern.compile("[1-9][0-9]{0,8}");

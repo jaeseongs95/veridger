@@ -3,16 +3,23 @@
 package org.veridger.application.write;
 
 import java.util.Objects;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
 import org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand;
 import org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteResult.TestTagResult;
+import org.veridger.domain.model.ReceiptOperation;
+import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.TestTagState;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.CanonicalPayload;
+import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -27,6 +34,7 @@ public class ConsoleTestService {
 
     private final ConsoleTestCaseOperation cases;
     private final TestTagOperation tags;
+    private final ReceiptService receipts;
 
     /** Creates a new test case in a project's catalog (and optionally links it to active milestones). */
     public TestCaseSaveResult createCase(OwnerIdentity owner, CreateCaseCommand command) {
@@ -47,7 +55,9 @@ public class ConsoleTestService {
     /** Links all active test cases of a project to an active milestone. */
     public BulkLinkResult bulkLinkActiveCases(OwnerIdentity owner, String projectId, String milestoneId,
             String operationKey) {
-        return cases.bulkLinkActiveCases(owner, projectId, milestoneId, operationKey);
+        return linkOnce(operationKey, "LINK_ACTIVE_CASES", CanonicalPayload.Fields.empty().text("project_id", projectId)
+                .text("milestone_id", milestoneId),
+                () -> cases.bulkLinkActiveCases(owner, projectId, milestoneId, operationKey));
     }
 
     /** Links or unlinks a test case and a specification that it checks. */
@@ -59,7 +69,16 @@ public class ConsoleTestService {
     /** Carries over active enabled test cases from one milestone to another active milestone. */
     public BulkLinkResult carryOverCases(OwnerIdentity owner, String projectId, String fromMilestoneId,
             String toMilestoneId, String operationKey) {
-        return cases.carryOverCases(owner, projectId, fromMilestoneId, toMilestoneId, operationKey);
+        return linkOnce(operationKey, "CARRY_OVER_CASES", CanonicalPayload.Fields.empty().text("project_id", projectId)
+                .text("from_milestone_id", fromMilestoneId).text("to_milestone_id", toMilestoneId),
+                () -> cases.carryOverCases(owner, projectId, fromMilestoneId, toMilestoneId, operationKey));
+    }
+
+    /** The same form sent again answers what it answered first and links nothing, whatever was linked or taken off since. */
+    private BulkLinkResult linkOnce(String operationKey, String action, CanonicalPayload.Fields form,
+            Supplier<BulkLinkResult> link) {
+        return receipts.once(OperationKey.parse(operationKey), ReceiptOperation.LINK, CanonicalPayload.digest(action, form),
+                AuthorId.OWNER, Channel.ADMIN, BulkLinkResult.class, link);
     }
 
     /** Makes a tag that the test cases of a project can carry. */

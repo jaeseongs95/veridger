@@ -481,12 +481,12 @@ class HiddenRecordsTest {
     }
 
     private static BatchOpInput move(String entity, String id, String to, @Nullable String mergedInto) {
-        return new BatchOpInput.Transition(entity, id, 1L, to, Scenario.REASON, null, null, mergedInto, null, null, null, null);
+        return new BatchOpInput.Transition(entity, id, 1L, to, Scenario.REASON, null, null, mergedInto, null);
     }
 
     private static BatchOpInput deliverable(String entity, String id, String kind) {
         return new BatchOpInput.RecordDeliverable(entity, id, kind, "abc", Scenario.REASON, null, "A deliverable", null, null, null,
-                null, null, null, null, null);
+                null, null);
     }
 
     private static BatchOpInput link(String kind, String a, String b) {

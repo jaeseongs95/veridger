@@ -90,7 +90,7 @@ public class VerificationRepository {
             String reason, String waivedBy, Instant waivedAt) {
     }
 
-    /** The latest record of a target that is not retracted. */
+    /** The latest standing record of a target ({@link #latestStanding(DeliverableTarget, String)}). */
     public record Latest(String id, VerificationVerdict verdict, long verNo) {
     }
 
@@ -129,6 +129,16 @@ public class VerificationRepository {
     static String globalOrder(String creationId) {
         return "COALESCE(" + creationId + ", 9223372036854775807) DESC, v.recorded_at DESC, v.ver_no DESC, v.id DESC";
     }
+
+    /** Joins the retraction, at most one, of each record {@code v} for {@link #STANDING}. */
+    static final String WITH_RETRACTION = " LEFT JOIN verification_retraction r ON r.verification_id = v.id";
+
+    /**
+     * Whether the record {@code v} stands. A passing record that was retracted does not. A failed one stands also when it was
+     * retracted: taking a failure back is no check that passed, so only a newer passing record takes its place.
+     */
+    static final String STANDING = "(r.verification_id IS NULL OR v.verdict = " + StateParameters.of(VerificationVerdict.FAIL)
+            + ")";
 
     /** The fixed statement that adds the target row of each target kind. */
     private static final Map<DeliverableTarget, String> TARGET_INSERTS = Map.of(
@@ -248,30 +258,30 @@ public class VerificationRepository {
                 .optional();
     }
 
-    /** The latest record of a target that is not retracted (in global recording order across projects). */
+    /** The latest record of a target that stands ({@link #STANDING}), in global recording order across projects. */
     public Optional<Latest> latestStanding(DeliverableTarget entity, String targetId) {
         return latestStanding(entity, targetId, List.of());
     }
 
     /**
-     * The latest record of a target that is neither persisted as retracted nor in {@code excludedIds} (records retracted
-     * earlier in the same {@code ledger_batch} whose retraction row is flushed at the end of the batch).
+     * The latest record of a target that stands once the records {@code retractedIds} are retracted too: they were retracted
+     * earlier in the same {@code ledger_batch}, which writes their retraction rows at its end.
      */
     public Optional<Latest> latestStanding(DeliverableTarget entity, String targetId,
-            @Nullable Collection<String> excludedIds) {
-        List<String> excluded = excludedIds == null ? List.of() : List.copyOf(excludedIds);
+            @Nullable Collection<String> retractedIds) {
+        List<String> retracted = retractedIds == null ? List.of() : List.copyOf(retractedIds);
         StringBuilder sql = new StringBuilder(
-                "SELECT v.id, v.verdict, v.ver_no FROM verification v JOIN verification_target t ON t.verification_id = v.id "
-                        + "WHERE t.").append(column(entity)).append(" = :target "
-                + "AND NOT EXISTS (SELECT 1 FROM verification_retraction r WHERE r.verification_id = v.id)");
-        if (!excluded.isEmpty()) {
-            sql.append(" AND v.id NOT IN (:excluded)");
+                "SELECT v.id, v.verdict, v.ver_no FROM verification v JOIN verification_target t ON t.verification_id = v.id"
+                        + WITH_RETRACTION + " WHERE t.").append(column(entity)).append(" = :target AND ").append(STANDING);
+        if (!retracted.isEmpty()) {
+            sql.append(" AND (v.id NOT IN (:retracted) OR v.verdict = ").append(StateParameters.of(VerificationVerdict.FAIL))
+                    .append(")");
         }
         sql.append(" ORDER BY ").append(GLOBAL_ORDER);
         JdbcClient.StatementSpec spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
                 .param("target", targetId).param("row_count", 1);
-        if (!excluded.isEmpty()) {
-            spec = spec.param("excluded", excluded);
+        if (!retracted.isEmpty()) {
+            spec = spec.param("retracted", retracted);
         }
         return spec.query((rs, _) -> new Latest(rs.getString("id"), VerificationVerdict.valueOf(rs.getString("verdict")),
                 rs.getLong("ver_no"))).optional();

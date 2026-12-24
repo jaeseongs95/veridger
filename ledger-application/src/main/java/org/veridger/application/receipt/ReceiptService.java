@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.ReceiptCompletionRepository;
@@ -92,6 +93,22 @@ public class ReceiptService {
                 .<LoadedReceipt>map(LoadedReceipt.Found::new)
                 .orElseGet(LoadedReceipt.Absent::new);
         return reserveWithLoaded(id, operation, digest, author, channel, responseType, loaded);
+    }
+
+    /**
+     * Runs {@code write} once for the operation key and stores what it answers: the same request sent again answers the stored
+     * response and writes nothing. Must be called inside the transaction of the write; refused as {@link #reserve} refuses.
+     */
+    public <R> R once(OperationKey id, ReceiptOperation operation, Sha256 digest, AuthorId author, Channel channel,
+            Class<R> responseType, Supplier<R> write) {
+        return switch (reserve(id, operation, digest, author, channel, responseType)) {
+            case Reservation.Replayed<R> replayed -> replayed.response();
+            case Reservation.Reserved<R> _ -> {
+                R response = write.get();
+                finish(id, author, response);
+                yield response;
+            }
+        };
     }
 
     /**

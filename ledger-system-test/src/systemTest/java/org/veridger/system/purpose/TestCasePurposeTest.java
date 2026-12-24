@@ -25,6 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.system.purpose.Owner.Input;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -211,9 +212,9 @@ class TestCasePurposeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0102")
     @ParameterizedTest
     @EnumSource(names = {"ISSUE", "TASK"})
-    @DisplayName("an unmet case cannot be taken out of the way of open work without a word: its scope and its test stay, and retiring "
-            + "the case tells who did it and why")
-    void theScopeCannotBeMadeSmaller(Unit unit) {
+    @DisplayName("an unmet case leaves open work at once when its author takes it out, and the reviewer sees in the work who did it and "
+            + "why until the case is back")
+    void aCaseThatIsTakenOutStaysInSight(Unit unit) {
         Session agent = tester();
         String met = testCase(agent);
         String unmet = testCase(agent);
@@ -223,18 +224,20 @@ class TestCasePurposeTest {
         include(agent, unit, record, met);
         int selector = include(agent, unit, record, unmet);
 
-        assertCannotShrink(agent, unit, record, unmet, selector);
-        // a closed state and back again is no way around either
-        String aside = unit == Unit.ISSUE ? "NOT_AN_ISSUE" : "CANCELLED";
-        agent.moves(unit, record, aside, Map.of("attachment_id", agent.evidence("Nobody needs this"))).data();
-        assertCannotShrink(agent, unit, record, unmet, selector);
-        agent.moves(unit, record, unit.working(), Map.of("attachment_id", agent.evidence("Somebody does"))).data();
         assertUnmet(agent, unit, record);
 
-        String reason = "Discounts are no longer subtracted from the total";
+        String reason = "Discounts are checked by hand";
+        agent.batch(List.of(operation("test_scope", Map.of("project_id", SHOP, "entity", unit.token(), "id", record, "action", "remove",
+                "selector_no", selector, "reason", reason)))).data();
+        assertDropped(agent, unit, record, unmet, reason);
+        include(agent, unit, record, unmet);
+        assertThat(agent.reads(unit, record).has("dropped_cases")).isFalse();
+        assertUnmet(agent, unit, record);
+
+        reason = "Discounts are no longer subtracted from the total";
         agent.does("ledger_test_case_save", Map.of("project_id", SHOP, "id", unmet, "expected_version", version(agent, unmet), "state",
                 "RETIRED", "reason", reason));
-        assertThat(agent.history(unmet).valueStream().map(entry -> entry.path("reason").asString(""))).contains(reason);
+        assertDropped(agent, unit, record, unmet, reason);
         report(agent, unit, record, Map.of()).data();
     }
 
@@ -262,44 +265,45 @@ class TestCasePurposeTest {
         assertUnmet(agent, Unit.TASK, task);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0104")
-    @Test
-    @DisplayName("a detour through a project without test cases does not make work done")
-    void aDetourThroughAnotherProjectIsNoWayAround() {
-        Session agent = tester();
-        String elsewhere = "sketches";
-        ledger.project(elsewhere, Map.of());
-        ledger.withoutChecks(elsewhere);
-        ledger.grant(agent, elsewhere, Ledger.WORK);
-        String task = agent.createsNamedTask("untested-total");
-        assertUnmet(agent, Unit.TASK, task);
-
-        assertThat(agent.reportsTaskIn(elsewhere, task)).isNotEqualTo(List.of(SHOP, Unit.TASK.reported()));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0106")
     @Test
-    @DisplayName("work reported with unmet cases says so, with the reason that was given")
-    void unmetCasesStayVisible() {
+    @DisplayName("only the owner completes work with unmet cases, and the work says so with the reason of the owner")
+    void onlyTheOwnerGoesPastAnUnmetCase() {
         Session agent = tester();
         String task = taskWithScope(agent, testCase(agent));
         String reason = "The test machine is away";
 
-        report(agent, Unit.TASK, task, Map.of("tests_waived_reason", reason)).data();
+        assertThat(report(agent, Unit.TASK, task, Map.of("tests_waived_reason", reason)).refusal()).isEqualTo(UNMET);
+        assertUnmet(agent, Unit.TASK, task);
 
-        JsonNode reported = agent.history(task).valueStream().filter(entry -> entry.path("to_state").asString("").equals("COMPLETED"))
-                .findFirst().orElseThrow();
-        assertThat(reported.path("changes").path("tests_waived").get(1).asString()).isEqualTo(reason);
+        ledger.owner().completes(task, agent.version(task), List.of(new Input("testsWaivedReason", reason)));
+        assertThat(agent.completion(task).path("changes").path("tests_waived").get(1).asString()).isEqualTo(reason);
+        assertThat(agent.completion(task).path("author_id").asString()).isEqualTo("user:owner");
     }
 
-    /** Each way that would take the case out of the scope of the work without saying so is refused. */
-    private static void assertCannotShrink(Session agent, Unit unit, String record, String unmet, int selector) {
-        agent.batch(List.of(operation("test_scope", Map.of("project_id", SHOP, "entity", unit.token(), "id", record, "action", "remove",
-                "selector_no", selector)))).refusal();
-        agent.batch(List.of(with(include(unit, record, unmet), Map.of("mode", "EXCLUDE")))).refusal();
-        agent.ask("ledger_test_sync", Map.of("project_id", SHOP, "milestone", MILESTONE, "suite", "suite-" + UUID.randomUUID(), "tests",
-                List.of(Map.of("name", "CartTest.off", "case_kind", "UNIT", "case_ids", List.of(unmet), "disabled", true)),
-                "reason", Session.REASON)).refusal();
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0116")
+    @Test
+    @DisplayName("work that has no case is reported for a reason, which its reviewer reads")
+    void workWithoutACaseSaysWhy() {
+        Session agent = tester();
+        String task = agent.creates(Unit.TASK);
+        String reason = "This is a study, there is nothing to run";
+        assertUnmet(agent, Unit.TASK, task);
+
+        report(agent, Unit.TASK, task, Map.of("tests_waived_reason", reason)).data();
+
+        assertThat(agent.state(task)).isEqualTo(Unit.TASK.reported());
+        assertThat(ledger.session(SHOP, Ledger.REVIEW).completion(task).path("changes").path("tests_waived").get(1).asString())
+                .isEqualTo(reason);
+    }
+
+    /** The work names the case as the only one that it lost, with the session that took it out and the reason. */
+    private static void assertDropped(Session agent, Unit unit, String record, String testCase, String reason) {
+        JsonNode dropped = agent.reads(unit, record).path("dropped_cases");
+        assertThat(dropped.size()).isEqualTo(1);
+        assertThat(dropped.get(0).path("case_id").asString()).isEqualTo(testCase);
+        assertThat(dropped.get(0).path("by").asString()).isEqualTo(agent.author());
+        assertThat(dropped.get(0).path("reason").asString()).isEqualTo(reason);
     }
 
     private static long version(Session agent, String testCase) {
@@ -307,11 +311,14 @@ class TestCasePurposeTest {
                 .asLong();
     }
 
-    /** Neither way of reporting is open while a case of the work is not met. */
+    /** No way of reporting is open while a case of the work is not met: a deliverable, alone or in a batch, or a change of state. */
     private static void assertUnmet(Session agent, Unit unit, String record) {
-        assertThat(report(agent, unit, record, Map.of()).refusal()).isEqualTo(UNMET);
-        assertThat(agent.batch(List.of(operation("record_deliverable", with(agent.deliverable(unit, record),
-                Map.of("attachment_id", agent.evidence("The change")))))).refusal()).isEqualTo(UNMET);
+        Map<String, String> evidence = Map.of("attachment_id", agent.evidence("The change of the total"));
+        assertThat(agent.delivers(unit, record, evidence).refusal()).isEqualTo(UNMET);
+        assertThat(agent.batch(List.of(operation("record_deliverable", with(agent.deliverable(unit, record), evidence)))).refusal())
+                .isEqualTo(UNMET);
+        agent.delivers(unit, record, with(evidence, Map.of("mark_done", false))).data();
+        assertThat(agent.moves(unit, record, unit.reported(), evidence).refusal()).isEqualTo(UNMET);
         assertThat(agent.state(record)).isNotEqualTo(unit.reported());
     }
 

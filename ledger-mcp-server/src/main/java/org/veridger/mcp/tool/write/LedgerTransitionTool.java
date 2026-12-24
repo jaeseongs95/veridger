@@ -43,15 +43,11 @@ public class LedgerTransitionTool implements ToolAdapter {
             @McpToolParam(description = "param.evidence_sha256", required = false) String evidence_sha256,
             @McpToolParam(description = "param.merged_into", required = false) String merged_into,
             @McpToolParam(description = "param.attachment_id", required = false) String attachment_id,
-            @McpToolParam(description = "param.verification_waived_reason", required = false)
-            String verification_waived_reason,
             @McpToolParam(description = "param.tests_waived_reason", required = false) String tests_waived_reason,
-            @McpToolParam(description = "param.rules_waived_reason", required = false) String rules_waived_reason,
             @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.transitioned(transition.transition(_hostAttestation,
                 new TransitionCommand(operationKey, entity, id, expected_version, to, reason, evidence_uri,
-                        evidence_sha256, merged_into, attachment_id, verification_waived_reason, tests_waived_reason,
-                        rules_waived_reason)));
+                        evidence_sha256, merged_into, attachment_id, null, tests_waived_reason)));
     }
 }

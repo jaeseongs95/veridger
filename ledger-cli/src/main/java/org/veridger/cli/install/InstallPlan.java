@@ -30,7 +30,6 @@ import org.veridger.cli.deploy.DeployOptions;
  * @param winsw validated WinSW executable path (Windows only, {@code null} on Linux)
  * @param pgDump optional absolute {@code pg_dump} executable path enabling automatic schema updates
  * @param updaterSource optional validated host updater script path
- * @param serviceAccount service account name used for service execution and secret ownership/ACL setup
  * @param mcpPort resolved loopback port for the MCP server (1024..65535)
  * @param adminPort resolved loopback port for the Admin Web server (1024..65535, distinct from {@code mcpPort})
  * @param repo validated GitHub repository slug passed to the host updater
@@ -52,7 +51,6 @@ public record InstallPlan(
         @Nullable Path winsw,
         @Nullable Path pgDump,
         @Nullable Path updaterSource,
-        String serviceAccount,
         int mcpPort,
         int adminPort,
         String repo) {
@@ -68,7 +66,6 @@ public record InstallPlan(
         Objects.requireNonNull(jars, "jars");
         Objects.requireNonNull(driverJar, "driverJar");
         Objects.requireNonNull(driverFileName, "driverFileName");
-        Objects.requireNonNull(serviceAccount, "serviceAccount");
         Objects.requireNonNull(repo, "repo");
         InstallOptions.requireValidPort(mcpPort, InstallOptions.MCP_PORT);
         InstallOptions.requireValidPort(adminPort, InstallOptions.ADMIN_PORT);
@@ -79,6 +76,11 @@ public record InstallPlan(
 
     public String instanceName() {
         return layout.name();
+    }
+
+    /** The account that both services run as and that their files are made for. */
+    public String serviceAccount() {
+        return layout.serviceAccount();
     }
 
     public String mcpServiceName() {
@@ -142,6 +144,9 @@ public record InstallPlan(
         }
         if (options.adminHost() != null) {
             args.add("--" + DeployOptions.ADMIN_HOST + "=" + options.adminHost());
+        }
+        if (options.serviceAccount() != null) {
+            args.add("--" + DeployOptions.SERVICE_ACCOUNT + "=" + layout.serviceAccount());
         }
         if (root != null) {
             args.add("--" + DeployOptions.ROOT + "=" + root);

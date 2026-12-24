@@ -12,7 +12,6 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.files.FileProtection;
 import org.veridger.files.NewFile;
-import org.veridger.files.ServicePrincipalAcl;
 
 /**
  * Thin CLI adapter over {@link FileProtection} that selects POSIX or owner-plus-service ACL protection for newly created
@@ -63,8 +62,7 @@ public final class SecretProtection implements NewFile.Protection {
      */
     public static SecretProtection of(Path directory, ProcessUser processUser) throws IOException {
         FileProtection chosen = FileProtection.select(directory,
-                fileSystem -> new FileProtection.Acl(processUser.current(fileSystem), ServicePrincipalAcl.principal(fileSystem),
-                        false))
+                fileSystem -> new FileProtection.Acl(processUser.current(fileSystem), processUser.service(fileSystem), false))
                 .orElseThrow(() -> new FailureException(ErrorCode.NON_POSIX_FILESYSTEM, directory.toString()));
         return new SecretProtection(chosen);
     }

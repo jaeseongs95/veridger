@@ -77,7 +77,7 @@ public record InstallOptions(
     public static final String ADMIN_HOST = DeployOptions.ADMIN_HOST;
     public static final String PG_DUMP = "pg-dump";
     public static final String OPTION_REPO = "repo";
-    public static final String SERVICE_ACCOUNT = "service-account";
+    public static final String SERVICE_ACCOUNT = DeployOptions.SERVICE_ACCOUNT;
     public static final String OPTION_UPDATER = "updater";
     public static final String OPTION_VERSION = "version";
     public static final String OPTION_ROOT = DeployOptions.ROOT;
@@ -100,7 +100,6 @@ public record InstallOptions(
     private static final Pattern LINUX_PATH_SEGMENT = Pattern.compile("^[\\p{L}\\p{M}\\p{N}._+()-]+$");
     private static final Pattern WINDOWS_PATH_SEGMENT = Pattern.compile("^[ \\p{L}\\p{M}\\p{N}._+()-]+$");
     private static final Pattern FORBIDDEN_JAVA_CHARS = Pattern.compile("[\"'%&|^!;<>`=*?{}\\[\\]\\r\\n\\x00]");
-    private static final Pattern FORBIDDEN_SERVICE_ACCOUNT_CHARS = Pattern.compile("[\"'`\\r\\n\\x00;&|<>^%$!]");
     private static final Pattern VERSION_TAG = Pattern.compile("^v([0-9]+\\.[0-9]+\\.[0-9]+)$");
 
     /** Complete set of declared CLI option names for {@code Command.options()}. */
@@ -276,8 +275,7 @@ public record InstallOptions(
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
 
-        String rawServiceAccount = CliOptions.valueOrNull(arguments, SERVICE_ACCOUNT);
-        String serviceAccount = validateServiceAccount(rawServiceAccount);
+        String serviceAccount = CliOptions.valueOrNull(arguments, SERVICE_ACCOUNT);
 
         String rawUpdater = CliOptions.valueOrNull(arguments, OPTION_UPDATER);
         Path updater = rawUpdater == null ? null : CliPaths.given(rawUpdater, ErrorCode.INVALID_OPTION_VALUE);
@@ -303,9 +301,9 @@ public record InstallOptions(
     /** Builds a concrete {@link InstallPlan} from validated {@link InstallOptions}. */
     public static InstallPlan buildPlan(InstallOptions options) {
         Objects.requireNonNull(options, "options");
-        DeployLayout layout = options.platformKind() == InstallPlatform.Kind.WINDOWS
+        DeployLayout layout = (options.platformKind() == InstallPlatform.Kind.WINDOWS
                 ? DeployLayout.windows(options.name(), options.windowsHome(options.name()))
-                : DeployLayout.linux(options.name());
+                : DeployLayout.linux(options.name())).withServiceAccount(options.serviceAccount());
         Path root = options.root();
         Path lib = InstallFiles.hostPath(options.platformKind(), root, layout.lib());
         Path etc = InstallFiles.hostPath(options.platformKind(), root, layout.etc());
@@ -314,11 +312,6 @@ public record InstallOptions(
         Path unitDir = options.platformKind() == InstallPlatform.Kind.LINUX
                 ? InstallFiles.hostPath(options.platformKind(), root, DeployLayout.UNIT_DIRECTORY)
                 : null;
-        String serviceAccount = options.serviceAccount() != null
-                ? options.serviceAccount()
-                : options.platformKind() == InstallPlatform.Kind.WINDOWS
-                        ? DeployLayout.WINDOWS_SERVICE_ACCOUNT
-                        : layout.serviceUser();
         Path updaterSource = options.updater();
         if (updaterSource == null) {
             Path candidate = options.jars().resolve(options.platformKind().updaterFileName());
@@ -334,7 +327,7 @@ public record InstallOptions(
         String driverFileName = requireDriverFileName(options.driverJar());
         return new InstallPlan(options, options.platformKind(), layout, lib, etc, data, logs, unitDir, root,
                 options.javaPath(), options.jars(), options.driverJar(), driverFileName, options.winsw(),
-                options.pgDump(), updaterSource, serviceAccount, options.mcpPort(), options.adminPort(),
+                options.pgDump(), updaterSource, options.mcpPort(), options.adminPort(),
                 options.repo());
     }
 
@@ -468,16 +461,6 @@ public record InstallOptions(
         }
         if (!DeployForms.isHostName(raw)) {
             throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, option);
-        }
-        return raw;
-    }
-
-    private static @Nullable String validateServiceAccount(@Nullable String raw) {
-        if (raw == null) {
-            return null;
-        }
-        if (raw.isBlank() || raw.startsWith("-") || FORBIDDEN_SERVICE_ACCOUNT_CHARS.matcher(raw).find()) {
-            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
         return raw;
     }

@@ -146,7 +146,7 @@ class AdminServicesBranchTest {
         when(state.revoke(2L, NOW)).thenReturn(true);
 
         assertThat(fresh.syncProjectScopes(new SyncCommand(AUTHOR.value(), PROJECT.value(),
-                List.of("issue_create", "issue_update"), later.toString(), null), OWNER)).isEqualTo(new SyncResult(0, 0, 1));
+                List.of("issue_create", "issue_update"), later.toString(), null, "2,3"), OWNER)).isEqualTo(new SyncResult(0, 0, 1));
 
         verify(freshGrants).insert(argThat(grant -> grant.scope() == Scope.ISSUE_CREATE && later.equals(grant.expiresAt())
                 && "i".equals(grant.note())));
@@ -156,7 +156,7 @@ class AdminServicesBranchTest {
         when(state.findLive(AUTHOR, PROJECT, NOW)).thenReturn(List.of(lasting));
         when(state.revoke(3L, NOW)).thenReturn(false);
         assertThatThrownBy(() -> fresh.syncProjectScopes(
-                new SyncCommand(AUTHOR.value(), PROJECT.value(), List.of(), null, null), OWNER))
+                new SyncCommand(AUTHOR.value(), PROJECT.value(), List.of(), null, null, "3"), OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
 

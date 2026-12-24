@@ -18,6 +18,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.workrule.WorkRuleModels;
@@ -194,6 +195,19 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
             assertThat(enricher3.enrich(dto, Map.of("ops", List.of(Map.of("fields", "not-a-map")))))
                     .isNotSameAs(dto);
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7865")
+    @Test
+    @DisplayName("a committed write whose notice cannot be looked up is answered as it was stored, without the notice")
+    void aFailedLookupOfTheNoticeLeavesTheAnswerOfTheWrite() {
+        WorkRuleNoticeService unreachable = mock(WorkRuleNoticeService.class);
+        when(unreachable.forHints(any(), anyCollection(), anyCollection(), anyCollection()))
+                .thenThrow(new DataAccessResourceFailureException("the database does not answer"));
+        WriteOutputs.Saved saved = new WriteOutputs.Saved(WriteStatus.COMMITTED, "task", "E-T-0001", 1L, 10L, "claude:s1", null,
+                null);
+
+        assertThat(new WorkRuleNoticeEnricher(unreachable).enrich(saved, Map.of())).isEqualTo(saved);
     }
 
     /** One answer of every write that carries a notice. */

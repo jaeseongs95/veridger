@@ -203,7 +203,7 @@ public class OidcTrustService {
         String audience = requireText("audience", command.audience(), MAX_AUDIENCE_LENGTH);
         String subjectPattern = requireText("subject_pattern", command.subjectPattern(), MAX_SUBJECT_LENGTH);
         List<OidcClaimRule> rules = validateClaimRules(command.claimRules());
-        if (GlobMatcher.isWildcardOnly(subjectPattern) && rules.isEmpty()) {
+        if (GlobMatcher.isWildcardOnly(subjectPattern) && rules.stream().allMatch(OidcTrustService::acceptsEveryValue)) {
             throw ValidationException.invalid("subject_pattern", ValidationReason.CI_OIDC_POLICY_TOO_BROAD);
         }
         if (command.allowSync() && rules.stream().noneMatch(OidcClaimRule::isProtected)) {
@@ -213,6 +213,10 @@ public class OidcTrustService {
         String commitClaim = validateOptionalClaimName("commit_claim", command.commitClaim());
         return new ValidatedPolicy(projectId, label, issuer, audience, subjectPattern, rules, command.allowSync(),
                 command.allowPrivateJwks(), refClaim, commitClaim, command.state());
+    }
+
+    private static boolean acceptsEveryValue(OidcClaimRule rule) {
+        return rule.match() == OidcClaimMatch.GLOB && GlobMatcher.isWildcardOnly(rule.expected());
     }
 
     private static String validateHttpsIssuer(@Nullable String raw) {

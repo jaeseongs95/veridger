@@ -290,13 +290,15 @@ class WorkRuleDraftAndSetBoundaryTest {
         assertThat(drafts.validateAdrRef(otherSet, otherAdr.id())).isEqualTo(otherAdr.id());
 
         // revertDraftsToRevAsOwner boundaries: rev < 1, unknown set, unknown rev, valid revert
-        assertThatThrownBy(() -> drafts.revertDraftsToRevAsOwner(s.code(), 0L, TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.revertDraftsToRevAsOwner(s.code(), 0L, 0L, TestOwners.OWNER))
                 .satisfies(refusal("rev_no", ValidationReason.OUT_OF_RANGE, "1", "MAX"));
-        assertThatThrownBy(() -> drafts.revertDraftsToRevAsOwner("NOSUCHSET", 1L, TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.revertDraftsToRevAsOwner("NOSUCHSET", 1L, 0L, TestOwners.OWNER))
                 .satisfies(failedWith(LookupCode.NOT_FOUND, "work_rule_set", "NOSUCHSET"));
-        assertThatThrownBy(() -> drafts.revertDraftsToRevAsOwner(s.code(), 99L, TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.revertDraftsToRevAsOwner(s.code(), 99L,
+                read.findSet(s.code()).draftRev(), TestOwners.OWNER))
                 .satisfies(failedWith(LookupCode.NOT_FOUND, "work_rule_rev", s.code() + "@99"));
-        RevertResult rev1 = drafts.revertDraftsToRevAsOwner(s.code(), 1L, TestOwners.OWNER);
+        RevertResult rev1 = drafts.revertDraftsToRevAsOwner(s.code(), 1L,
+                read.findSet(s.code()).draftRev(), TestOwners.OWNER);
         assertThat(rev1.createdDrafts()).isEqualTo(2);
         drafts.deleteDraftAsOwner(s.code(), r1.ruleId(), TestOwners.OWNER);
         drafts.deleteDraftAsOwner(s.code(), r2.ruleId(), TestOwners.OWNER);

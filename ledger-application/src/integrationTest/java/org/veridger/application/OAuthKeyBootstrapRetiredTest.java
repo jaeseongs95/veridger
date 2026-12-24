@@ -69,8 +69,6 @@ class OAuthKeyBootstrapRetiredTest {
         assertThat(rows.findByKeyId(old.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);
         s.ctx().jdbc().sql("UPDATE oauth_signing_key SET key_state = 'RETIRED', retired_at = created_at "
                 + "WHERE key_id = :kid").param("kid", old.keyId()).update();
-        s.ctx().jdbc().sql("UPDATE oauth_signing_key SET key_state = 'VERIFY_ONLY' WHERE key_id = :kid")
-                .param("kid", live.keyId()).update();
 
         OAuthSigningKey chosen = bootstrap.reconcileDatabase(List.of(old, live));
 

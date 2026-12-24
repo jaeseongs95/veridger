@@ -61,13 +61,13 @@
 | `ledger_specs` | 명세를 상태, 상위 ID, 우선순위, 담당, 주의 종류, `milestone`으로 거릅니다 |
 | `ledger_tasks` | 작업을 상태, 담당, 주의 종류, `milestone`으로 거릅니다 |
 | `ledger_criteria` | 출시 기준을 상태 또는 `milestone`으로 거릅니다 |
-| `ledger_attention` | 조치가 필요한 항목입니다(`project`와 `milestone` 필터 선택): `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED`, `CRITERION_NOT_MET`, `CRITERION_COMPLETED_NOT_VERIFIED`. 테스트 케이스를 쓰면 `RESOLVED_TESTS_WAIVED`·`DONE_TESTS_WAIVED`(`tests_waived_reason`으로 완료했고 아직 검증되거나 다시 전이되지 않음)와 `RESOLVED_THEN_FAILED`·`DONE_THEN_FAILED`(완료 뒤 게시된 결과에서 범위의 케이스가 실패하거나 오류)도 있습니다 |
+| `ledger_attention` | 조치가 필요한 항목입니다(`project`와 `milestone` 필터 선택): `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED`, `CRITERION_NOT_MET`, `CRITERION_COMPLETED_NOT_VERIFIED`. 테스트 케이스를 쓰면 `RESOLVED_TESTS_WAIVED`·`DONE_TESTS_WAIVED`(충족된 케이스가 아니라 사유로 완료했고 아직 검증되거나 다시 전이되지 않음)와 `RESOLVED_THEN_FAILED`·`DONE_THEN_FAILED`(완료 뒤 게시된 결과에서 범위의 케이스가 실패하거나 오류)도 있습니다 |
 | `ledger_stats` | 한 프로젝트(선택 `milestone` 필터) 또는 전체의 상태별·심각도별 건수이며, `milestone`을 주면 마일스톤 `readiness` 요약을 함께 반환합니다. `bucket`을 `day`로 주면 UTC 일별 신규 건수를 더합니다. `project`가 없으면 `projects_by_kind`에 주 구분별 프로젝트 수를 한 번씩 세고, 구분이 없으면 `unspecified`로 셉니다 |
 | `ledger_projects` | 고정 `project` ID 또는 `display_name`에 포함된 문구로 프로젝트를 찾습니다. 응답의 `id`는 고정 ID, `code`는 항목 ID 접두사, `display_name`은 현재 표시명, `title`은 설명(`display_name`과 같으면 생략)입니다. `include_milestones=true`로 마일스톤 준비 현황 요약을 조회합니다(`include_inactive=true`로 `CLOSED`·`ARCHIVED` 포함). 프로젝트마다 `attributes`(속성 이름별 값, `kind`는 첫 코드가 주 구분), `tests_enabled`, `test_gate`가 있고, `include_attribute_defs=true`이면 정의 목록(`attribute_defs`)을 더합니다. 속성을 쓰는 MCP 도구는 없습니다 |
 | `ledger_codes` | 공통코드 전체 한·영 정의를 조회합니다(도구 스키마에는 간결한 코드 라벨과 관계 방향만 표시). 폐기한 코드는 `include_inactive`를 주면 포함됩니다. 코드에는 값이 있는 속성 열(`attributes`)과 그룹이 정한 열 이름(`attribute_labels`)이 있습니다 |
 | `ledger_adr` | 아키텍처 결정 기록 1건의 본문, 상태, `decided_at`, `supersedes`/`superseded_by`, 대체 `chain`(현재 유효한 결정 `current` 포함), 연결, 마일스톤(`milestone_id`와 `name`), 최근 5건 변경을 조회합니다 |
 | `ledger_adrs` | 프로젝트의 아키텍처 결정 기록을 번호 내림차순으로 조회합니다. `status`는 `valid`(기본: `PROPOSED`와 `ACCEPTED`), `all` 또는 상태 하나이며, `query`는 ID·제목과 일치합니다 |
-| `ledger_verifications` | 한 프로젝트(또는 전체 프로젝트)의 검증 기록과 생략 사유가 있는 완료를 최신 순으로 나열하고 종류별 건수를 셉니다. 대상, 대상 종류, `show`(`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), 기록자, 기록 시각으로 거르며, `latest_only`는 대상마다 철회되지 않은 최신 기록만 남깁니다 |
+| `ledger_verifications` | 한 프로젝트(또는 전체 프로젝트)의 검증 기록과 생략 사유가 있는 완료를 최신 순으로 나열하고 종류별 건수를 셉니다. 대상, 대상 종류, `show`(`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), 기록자, 기록 시각으로 거르며, `latest_only`는 대상마다 완료를 정하는 기록만 남깁니다 |
 | `ledger_verification` | 검증 기록 하나의 대상, 번호 매긴 점검 항목, 증빙, 철회를 조회합니다 |
 | `ledger_tests` | 프로젝트의 테스트 케이스를 조회합니다(`project`, `view`): `catalog`(`kind`, `state`, `priority`, `milestone`, `spec_id`, `tag`, `without_test`, `contains` 필터와 선택 마일스톤 `tally`), `case`(`id`로 케이스 하나의 모든 본문, 마일스톤과 명세, 그것을 확인하는 테스트 조회), `runs`, `run`(실행 하나의 결과, `unmet_only`), `gaps`(마일스톤 연결 케이스 중 미충족 케이스), `scope`(이슈·작업의 선택자와 범위 안 케이스별 상태), `tags`(프로젝트의 태그를 코드순으로, 각각의 이름·상태·버전과 함께) |
 | `ledger_rules` | 프로젝트에 적용 중인 게시된 작업 규칙을 조회합니다(`project`, `format` `json` 또는 `markdown`, `lang` `ko` 또는 `en`, 선택 `since_rev`, `phase`, `role`, `include_text`). 현재 `rules_rev`, 정규 `rules_sha256`, `rules_enforce`와 정렬된 규칙 목록을 돌려줍니다 |
@@ -193,13 +193,14 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 ```
 
 기록은 바뀌지 않습니다. 다시 점검하면 새 기록을 남깁니다. 잘못 쓴 기록은 그 `CREATE` 이력 행(응답의 `history_id`)에
-`ledger_correct`를 써서 철회합니다. 철회된 기록은 계속 읽히지만 더는 반영되지 않습니다.
+`ledger_correct`를 써서 철회합니다. 철회된 기록은 계속 읽힙니다. 철회된 통과 기록은 더는 반영되지 않습니다. 실패 기록을
+철회해도 그 전의 통과가 되살아나지 않으며, 새로 통과한 기록이 필요합니다.
 
 프로젝트가 검증 기록을 요구하면(`ledger_projects`의 `verification_required`, 기본값 켬) 이슈를 `RESOLVED`로, 작업을
-`COMPLETED`로 옮기려면 그 이슈·작업의 철회되지 않은 최신 기록이 통과했고 검수자의 마지막 재작업 반려보다 새것이어야
+`COMPLETED`로 옮기려면 그 이슈·작업의 최신 기록(철회된 통과는 제외)이 통과했고 검수자의 마지막 재작업 반려보다 새것이어야
 합니다. `ledger_transition`, `mark_done=true`(기본값 `false`)를 준 `ledger_record_deliverable`, `ledger_batch` 안의 두 연산, 관리
-웹의 소유자 전이에 모두 같은 규칙이 적용됩니다. 그렇지 않으면 `VERIFICATION_REQUIRED`로 거절됩니다. 점검 없이
-완료하려면 `verification_waived_reason`을 줍니다. 사유는 완료와 함께 기록되고 검수자가 보도록 `ledger_verifications`
+웹의 소유자 전이에 모두 같은 규칙이 적용됩니다. 그렇지 않으면 `VERIFICATION_REQUIRED`로 거절됩니다. 이런 기록 없이
+완료하는 것은 소유자가 관리 웹에서 사유를 적을 때만 됩니다. 사유는 완료와 함께 기록되고 검수자가 보도록 `ledger_verifications`
 (`show=WAIVED`)에 나열됩니다. 명세는 검사하지 않습니다. 검수자의 `VERIFIED`, 반려 되돌리기, 규칙이 켜지기 전에 이미
 완료된 항목에는 영향이 없습니다. `ledger_batch`에서 같은 대상의 전이보다 앞선 `op=record_verification`은 그 완료에
 반영됩니다.
@@ -207,12 +208,12 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 프로젝트가 테스트 케이스를 쓰고 테스트 게이트가 켜져 있으면(`ledger_projects`의 `tests_enabled`와 `test_gate`) 이슈·작업의
 같은 완료에는 테스트 범위(`op=test_scope`)도 필요합니다. 범위에는 범위 마일스톤에 활성 상태로 연결된 케이스가 하나 이상 있고, 그 케이스가 모두 충족돼야
 합니다. 케이스 연결 시점(`linked_seq`) 및 검수자의 마지막 재작업 반려 뒤에 게시된 결과로 통과한 케이스만 충족으로 봅니다. 그렇지 않으면
-(이슈·작업에 테스트 범위가 없을 때도) `TESTS_INCOMPLETE`로 거절됩니다. 그래도 완료하려면 `tests_waived_reason`을 줍니다. 사유는 판단 당시의 집계와
+(이슈·작업에 테스트 범위가 없을 때도) `TESTS_INCOMPLETE`로 거절됩니다. 조사, 문서, 설치처럼 케이스가 없는 일은 `tests_waived_reason`을 주고 완료하며, 검수자가 그 사유를 판단합니다. 충족되지 않은 케이스가 있으면 사유를 주어도 거절되고, 소유자만 관리 웹에서 사유를 적고 완료할 수 있습니다. 사유는 판단 당시의 집계와
 함께 남고, 검수자가 검증하거나 다시 전이할 때까지 `ledger_attention`에 `RESOLVED_TESTS_WAIVED` 또는
 `DONE_TESTS_WAIVED`로 나옵니다. 완료 뒤에 게시된 결과에서 범위의 케이스가 실패하면, 이후
-결과가 그 케이스를 충족할 때까지 `RESOLVED_THEN_FAILED` 또는 `DONE_THEN_FAILED`로 나옵니다. 두 게이트는 따로라서 완료에 두 사유가 모두 필요할 수 있습니다. 사유가 케이스를 충족시키지는 않으므로,
+결과가 그 케이스를 충족할 때까지 `RESOLVED_THEN_FAILED` 또는 `DONE_THEN_FAILED`로 나옵니다. 두 게이트는 따로라서 소유자가 두 사유를 모두 적어야 할 수 있습니다. 사유가 케이스를 충족시키지는 않으므로,
 충족되지 않은 활성 연결 케이스가 있는 마일스톤은 `BLOCKED`로 남고
-종료되지 않습니다. 확인하던 기능을 없앤 경우처럼 케이스가 더 필요하지 않으면, 충족 여부와 관계없이 사용을 중지하거나(`ledger_test_case_save`의 `state=RETIRED`) 마일스톤에서 뺍니다(`ledger_link`의 `test_case_milestone`, `remove=true`). 그러면 집계와 테스트 범위에서 빠지고, 작성자와 사유가 이력에 남습니다. 충족되지 않은 케이스의 테스트를 소스에서 끄는 것으로는 이렇게 되지 않으며, 동기화가 `TEST_CASE_UNMET_PROTECTED` 또는 `TEST_SCOPE_REDUCED`로 거절됩니다. 케이스가 마일스톤 집계에 다시 들어오면(재활성화, 다시 켬, 다시 연결) 그 뒤에 게시된 결과만 세므로, 새 결과가 올 때까지 미실행입니다. 결과는 케이스의 번호에 속하므로, 번호를 적은 테스트의 이름이나 위치가 바뀌어도, 다른 테스트가 그 번호를 넘겨받아도 유지됩니다. `ledger_test_sync`는 케이스의 본문을 바꾸지 않습니다. `ledger_test_case_save`는 뺀 필드를 그대로 두고, `""`(태그는 `[]`)로 선택 필드를 비웁니다.
+종료되지 않습니다. 확인하던 기능을 없앤 경우처럼 케이스가 더 필요하지 않으면, 충족 여부와 관계없이 사용을 중지하거나(`ledger_test_case_save`의 `state=RETIRED`) 마일스톤에서 뺍니다(`ledger_link`의 `test_case_milestone`, `remove=true`). 그러면 집계와 테스트 범위에서 빠지고, 작성자와 사유가 이력에 남습니다. 범위의 선택자(`op=test_scope`)나 케이스의 태그를 바꾸거나, 테스트를 소스에서 끄고 동기화해도 똑같이 빠집니다. 충족되지 않은 채 열린 일이나 마일스톤에서 빠진 케이스는 다시 들어올 때까지 계속 보입니다. `ledger_issue`와 `ledger_task`는 `dropped_cases`에, 관리 웹은 마일스톤 화면에 누가 언제 왜 뺐는지와 함께 보여 줍니다. 검수자는 빠진 것이 타당한지 판단하고, 케이스가 다시 필요하면 일을 반려합니다. 케이스가 마일스톤 집계에 다시 들어오면(재활성화, 다시 켬, 다시 연결) 그 뒤에 게시된 결과만 세므로, 새 결과가 올 때까지 미실행입니다. 결과는 케이스의 번호에 속하므로, 번호를 적은 테스트의 이름이나 위치가 바뀌어도, 다른 테스트가 그 번호를 넘겨받아도 유지됩니다. `ledger_test_sync`는 케이스의 본문을 바꾸지 않습니다. `ledger_test_case_save`는 뺀 필드를 그대로 두고, `""`(태그는 `[]`)로 선택 필드를 비웁니다.
 
 테스트 케이스의 태그는 프로젝트에 속합니다. `ledger_batch`의 `op=test_tag`로 `code`(`^[A-Z][A-Z0-9_]{0,31}$`)와 `name`(쉼표 없이 200자 이하)을 주어 만들고, 이름을 바꾸고, 사용을 중지하고, 다시 사용합니다. 뒤의 세 가지에는 `ledger_tests(view=tags)`가 주는 `expected_version`이 필요합니다. 코드는 바뀌지 않으며, 같은 프로젝트에 이름이 같은 태그는 둘 수 없습니다. 케이스의 `tags`와 `TAG` 선택자의 `pattern`에는 코드를 씁니다. 프로젝트에 없는 코드나 사용 중지된 태그의 코드는 `CODE_INVALID`로 거절하고 쓸 수 있는 코드를 알려 줍니다. 사용 중지된 태그는 이미 붙어 있는 케이스와 선택자에 그대로 남습니다.
 
@@ -233,7 +234,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `task_update` | 작업 내용·작성자 상태를 바꾸거나 프로젝트를 옮기고, 작성자 완료 보고를 철회하거나 마일스톤 연결을 관리합니다. |
 | `criterion_create` | `ledger_criterion_save`로 새 마일스톤 출시 기준을 등록합니다. |
 | `criterion_update` | 출시 기준 내용·작성자 상태를 바꾸거나 프로젝트를 옮기고, 이슈·명세·작업 연결을 관리합니다. |
-| `deliverable_create` | 새 산출물을 등록합니다. 등록과 함께 `mark_done=true`로 이슈 해결이나 명세·작업 완료를 보고할 수 있으며, 이때 대상의 `issue_update`, `spec_update`, `task_update`도 필요합니다. |
+| `deliverable_create` | 새 산출물을 등록합니다. `mark_done=true`로 이슈 해결이나 명세·작업 완료를 보고할 수 있으며, 이때 대상의 `issue_update`, `spec_update`, `task_update`도 필요합니다. |
 | `deliverable_update` | 기존 산출물의 점검 정보나 감사 이력을 정정합니다. 대상의 상태는 유지됩니다. |
 | `verification_record` | `ledger_record_verification`으로 검증을 기록하거나 `ledger_correct`로 철회합니다. |
 | `milestone_create` | 일괄 요청의 `milestone` 연산으로 새 마일스톤을 등록합니다. |
@@ -300,11 +301,11 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 프로젝트의 적용 작업 규칙은 연결된 전체 프로젝트(`all-projects`) 세트, 공유 세트, 프로젝트 자체 세트를 합쳐 정규 SHA-256 다이제스트(`rules_sha256`)가 붙은 불변 개정(`rules_rev`)으로 관리합니다.
 
-- **전달과 조회.** `ledger_rules`를 `json` 또는 `markdown` 형식으로 호출합니다(선택 필터: `since_rev`, `phase` — `GENERAL`, `BEFORE_COMPLETE`, `BEFORE_REVIEW`, `BEFORE_RELEASE` — `role`, `include_text`). 프로젝트의 활성 `read` 권한을 가진 OAuth MCP 클라이언트는 리소스 템플릿 `veridger://projects/{id}/rules`(`text/markdown`)를 읽거나 프롬프트 `work_rules`를 호출할 수도 있습니다(정적 토큰 세션은 클라이언트 훅과 함께 `ledger_rules`를 사용합니다). 호출 세션이 아직 확인하지 않은 게시 규칙이 프로젝트에 있으면 쓰기 응답(멱등 재응답 포함)에 간결한 `rules_notice`가 함께 붙습니다.
-- **확인과 집행(`rules_enforce`).** 프로젝트마다 `rules_enforce`를 `NONE`, `ACK`, `CHECK` 중 하나로 정합니다.
+- **전달과 조회.** `ledger_rules`를 `json` 또는 `markdown` 형식으로 호출합니다(선택 필터: `since_rev`, `phase` — `GENERAL`, `BEFORE_COMPLETE`, `BEFORE_REVIEW`, `BEFORE_RELEASE` — `role`, `include_text`). 프로젝트의 활성 `read` 권한을 가진 OAuth MCP 클라이언트는 리소스 템플릿 `veridger://projects/{id}/rules`(`text/markdown`)를 읽거나 프롬프트 `work_rules`를 호출할 수도 있습니다(정적 토큰 세션은 클라이언트 훅과 함께 `ledger_rules`를 사용합니다). 호출 세션이 아직 확인하지 않은 게시 규칙이 프로젝트에 있으면 쓰기 응답(멱등 재응답 포함)에 간결한 `rules_notice`가 함께 붙습니다. 이 조회가 실패하면 커밋된 쓰기를 안내 없이 응답합니다.
+- **확인과 집행(`rules_enforce`).** 프로젝트마다 `rules_enforce`를 `NONE`, `ACK`, `CHECK` 중 하나로 정합니다. 값을 정하지 않은 프로젝트에는 프로젝트 속성 정의의 기본값이 그대로 적용됩니다(처음에는 `NONE`이며, 그런 프로젝트 가운데 `verification_required`가 꺼진 곳이 있으면 기본값을 `CHECK`로 바꿀 수 없습니다).
   - `NONE`: 규칙 전달과 알림만 제공하며 쓰기를 막지 않습니다.
   - `ACK`: 세션이 현재 `rules_rev`와 `rules_sha256`으로 `ledger_rules_ack`를 호출할 때까지 다른 작성자 쓰기가 `RULES_NOT_ACKNOWLEDGED`로 거부됩니다(오래된 개정이나 해시는 `RULES_REV_MISMATCH`).
-  - `CHECK`: `verification_required`가 켜져 있어야 합니다(`verification_required`가 꺼진 상태에서는 `CHECK`를 켤 수 없고, `CHECK`가 켜진 상태에서는 `verification_required`를 끌 수 없습니다). `ACK`에 더해 이슈 해결이나 작업 완료 시 유효한 통과 `ledger_record_verification`의 점검 항목이 적용 대상 `MUST` / `BEFORE_COMPLETE` 규칙의 최신 버전을 `rule_id`와 `rule_ver_no`로 점검했거나 `rules_waived_reason`을 제시해야 합니다(아니면 `RULES_UNCHECKED`).
+  - `CHECK`: `verification_required`가 켜져 있어야 합니다(`verification_required`가 꺼진 상태에서는 `CHECK`를 켤 수 없고, `CHECK`가 켜진 상태에서는 `verification_required`를 끌 수 없습니다). `ACK`에 더해 이슈 해결이나 작업 완료 시 유효한 통과 `ledger_record_verification`의 점검 항목이 적용 대상 `MUST` / `BEFORE_COMPLETE` 규칙의 최신 버전을 `rule_id`와 `rule_ver_no`로 점검했어야 합니다(아니면 `RULES_UNCHECKED`). 해당하지 않는 규칙은 결과를 `NA`로 하고 이유를 `actual`에 적습니다. 점검 없이 완료하는 것은 소유자가 관리 웹에서 사유를 적을 때만 됩니다.
 - **위반 연결과 클라이언트 훅 버전.** `ledger_link`의 연결 종류 `issue_rule`로 `a`에 이슈, `b`에 그 이슈의 프로젝트에 유효한 규칙 ID를 주어(아니면 `b`에 대한 `VALIDATION_FAILED`) 이슈와 그 이슈가 위반한 규칙을 연결합니다. 작업 규칙 도구, `ACK`·`CHECK` 프로젝트, 프로젝트별 조회 도구에는 서버와 주 버전이 같은 `18.0.0` 이상의 클라이언트 훅이 필요합니다(이전 훅은 `CLIENT_VERSION_UNSUPPORTED`).
 - **위임 게시(`rule_publish`).** `rule_publish`를 부여받은 세션은 `ledger_reviewer` 채널에서 초안 조회(`ledger_rule_drafts`, `operationKey`가 없는 서명 읽기로 규칙 본문과 제안에 `untrusted_content=true`를 표시), 제안 결정(`ledger_rule_decide`), 초안 게시(`ledger_rules_publish`, 낙관적 `expected_draft_rev` 필요, 변경 없는 스냅샷은 `NO_CHANGE`, 한도 초과는 `RULES_LIMIT`)를 수행합니다.
   - **범위와 단독 부여.** `rule_publish`는 프로젝트 자체 규칙 세트에만 적용되며 공유 세트나 전체 프로젝트 세트는 관리하거나 게시할 수 없습니다. 일반 작성자 세션에 묶기보다 전담 검토 세션에 단독으로 부여하는 것을 권장합니다.
@@ -333,12 +334,12 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `OPERATION_CONFLICT` | 기존 키는 원래 요청을 재시도할 때만 사용합니다. 다른 쓰기에는 새 키를 씁니다. |
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | 해당 프로젝트의 활성 `verify` 권한이 있는 세션에서 `ledger_review` 또는 `ledger_review_correct`로 검증을 지정·철회·정정합니다. `ledger_transition`, `ledger_correct`, `ledger_batch`로는 할 수 없습니다. |
 | `SAME_SESSION` | 해당 기록의 독립성 요건을 충족하는 검토자에게 맡깁니다. |
-| `VERIFICATION_REQUIRED` | 프로젝트가 검증 기록을 요구하는데 그 이슈·작업에 통과한 최신 기록이 없습니다. `error.details`가 이유를 알려 줍니다: `NONE`(기록 없음), `LATEST_FAILED`(최신 기록 실패), `STALE_AFTER_RETURN`(통과한 최신 기록이 마지막 재작업 반려보다 오래됨). 작업을 점검해 `ledger_record_verification`(`result` `PASS`)으로 기록한 뒤 다시 완료합니다. 점검 없이 완료하려면 `verification_waived_reason`을 줍니다. 완료하지 않고 산출물만 남기려면 `mark_done`을 생략합니다. |
-| `TESTS_INCOMPLETE` | 프로젝트의 테스트 게이트가 켜져 있고, 이슈·작업에 테스트 범위가 없거나 범위에 충족되지 않은 활성 연결 케이스가 있거나 일치하는 케이스가 하나도 없습니다. `error.details`에 `target`, `milestone_id`(범위가 없으면 생략), `members`, `not_run`, `fail`, `error`, `skip`, `unstable`이 있습니다. 테스트 범위를 정하거나, 결과를 게시하거나, `tests_waived_reason`을 줍니다. |
+| `VERIFICATION_REQUIRED` | 프로젝트가 검증 기록을 요구하는데 그 이슈·작업에 통과한 최신 기록이 없습니다. `error.details`가 이유를 알려 줍니다: `NONE`(기록 없음), `LATEST_FAILED`(최신 기록 실패, 철회했어도 해당), `STALE_AFTER_RETURN`(통과한 최신 기록이 마지막 재작업 반려보다 오래됨). 작업을 점검해 `ledger_record_verification`(`result` `PASS`)으로 기록한 뒤 다시 완료합니다. 점검 없이 완료하는 것은 소유자가 관리 웹에서 사유를 적을 때만 됩니다. 완료하지 않고 산출물만 남기려면 `mark_done`을 생략합니다. |
+| `TESTS_INCOMPLETE` | 프로젝트의 테스트 게이트가 켜져 있고, 이슈·작업에 테스트 범위가 없거나 범위에 충족되지 않은 활성 연결 케이스가 있거나 일치하는 케이스가 하나도 없습니다. `error.details`에 `target`, `milestone_id`(범위가 없으면 생략), `members`, `not_run`, `fail`, `error`, `skip`, `unstable`이 있습니다. 테스트 범위를 정하고 결과를 게시합니다. 케이스가 없는 일이면 `tests_waived_reason`을 줍니다. 충족되지 않은 케이스가 있으면 소유자만 관리 웹에서 사유를 적고 완료할 수 있습니다. |
 | `MILESTONE_NOT_ACTIVE` | `ACTIVE` 상태의 마일스톤을 지정하거나, 항목 등록·연결 전에 소유자가 관리 웹에서 `CLOSED`·`ARCHIVED` 마일스톤을 복원하도록 요청합니다. |
 | `RULES_NOT_ACKNOWLEDGED` | `ledger_rules`로 프로젝트의 게시된 작업 규칙을 읽고 현재 `rules_rev`와 `rules_sha256`으로 `ledger_rules_ack`를 호출한 뒤 쓰기를 진행합니다. |
 | `RULES_REV_MISMATCH` | 새 작업 규칙 개정이 게시되었습니다. `ledger_rules`로 최신 개정을 다시 읽고 새 `rules_rev`와 `rules_sha256`을 확인합니다. |
-| `RULES_UNCHECKED` | 누락된 `MUST` / `BEFORE_COMPLETE` 규칙(`rule_id`와 `rule_ver_no`)을 점검 항목에 포함한 통과 검증 기록(`ledger_record_verification`)을 남기거나 `rules_waived_reason`을 제시합니다. |
+| `RULES_UNCHECKED` | 누락된 `MUST` / `BEFORE_COMPLETE` 규칙(`rule_id`와 `rule_ver_no`)을 점검 항목에 포함한 통과 검증 기록(`ledger_record_verification`)을 남깁니다. 해당하지 않는 규칙은 결과를 `NA`로 하고 이유를 적습니다. 점검 없이 완료하는 것은 소유자가 관리 웹에서 사유를 적을 때만 됩니다. |
 | `RULES_LIMIT` | 게시하거나 세트를 연결하기 전에 세트당 활성 규칙 수(200건) 또는 프로젝트당 정규 적용 크기(65,536바이트) 이하로 줄입니다. |
 | `NO_CHANGE` | 초안이 최신 개정과 동일한 정규 규칙 세트 해시를 만듭니다. 초안을 수정한 뒤 다시 게시합니다. |
 
@@ -422,4 +423,4 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 - **브라우저 접근.** OAuth 엔드포인트는 `/mcp`의 `ledger.mcp.allowed-origins` 설정을 따릅니다. `Origin` 헤더가 있는 요청은 목록에 있는 출처에서 온 경우에만 처리하고, CORS 헤더도 그 출처에만 보냅니다. 목록이 비어 있으면 다른 출처의 브라우저 페이지는 엔드포인트를 호출할 수 없습니다. 브라우저가 아닌 MCP 클라이언트는 `Origin`을 보내지 않으므로 영향이 없습니다.
 - **소유자 동의, 세션 격리, 즉시 해지.** `GET /oauth/authorize`는 `client_id`, `redirect_uri`(정확히 일치해야 하며, 루프백 IP 리터럴은 포트가 달라도 되고 수동 등록 `https://` 클라이언트는 고정 경로 말단의 단일 세그먼트 `/*` 패턴을 사용할 수 있습니다), `code_challenge_method` = `S256`(RFC 7636), `resource`(RFC 8707)를 먼저 검증한 뒤 동일 출처 진입 화면을 거쳐 소유자 인증 동의 화면(`/oauth/authorize/consent`)과 일회용 핸드오프 완료(`/oauth/complete`)를 수행하며, 평문 시크릿·인가 코드·리프레시 토큰을 데이터베이스에 절대 저장하지 않습니다. 승인된 연결은 격리된 `oauth:<id>` 세션 작성자와 Streamable HTTP `mcp-session-id` 주체에 귀속되고, 프로젝트별 쓰기 및 `verify` 권한은 로컬 훅 세션과 똑같이 `session_grant` 규칙을 따릅니다. OAuth 세션은 `_hostAttestation`을 보내지 않으며, 그 쓰기는 액세스 토큰의 작성자와 그 작성자의 권한에 묶입니다. 리프레시 토큰은 `POST /oauth/token` 갱신마다 회전하며(이전 리프레시 토큰을 다시 쓰면, 같은 토큰으로 동시에 두 번 갱신하는 경우를 포함해 토큰 계열 전체 해지), 토큰(`POST /oauth/revoke`, RFC 7009)·토큰 계열·클라이언트 해지 시 읽기 도구와 쓰기 도구 호출이 모두 즉시 `401`로 차단됩니다.
 - **프로토콜 규칙.** `ledger.mcp.oauth.public-url`, `ledger.mcp.oauth.authorization-url`, `ledger.admin.oauth.mcp-resource-url`은 `https`를 씁니다. 평문 `http`는 루프백 호스트(`localhost`, `127.0.0.0/8`, `[::1]`)에만 허용하므로 발급자(issuer)와 모든 엔드포인트는 TLS로 제공됩니다(RFC 8414). 루프백 IP 리터럴(`http://127.0.0.1` 또는 `http://[::1]`)로 등록한 리다이렉트 URI는 포트가 다른 인가 요청과도 일치합니다(RFC 8252). 수동 등록 `https://` 클라이언트는 고정 경로 접두사 끝의 단일 세그먼트 `/*` 패턴도 등록할 수 있으며(쿼리나 프래그먼트 없는 단일 경로 세그먼트와 일치하며, 토큰 교환에서는 인가 시 전달된 구체 URI와의 정확 일치를 유지합니다), 활성 수동 등록 클라이언트는 `/oauth`에서 클라이언트 ID나 시크릿을 교체하지 않고 이름과 리다이렉트 URI를 수정할 수 있습니다(`OAUTH_CLIENT_EDITED`). 동적 등록 클라이언트와 `localhost`를 포함한 그 밖의 리다이렉트 URI는 정확히 일치해야 합니다. 액세스 토큰은 서버가 쓰는 헤더(`alg` `EdDSA`, `typ` `at+jwt`, `kid`)일 때만 받아들입니다. 토큰이 할 수 있는 일은 범위(scope)가 정합니다. `/mcp`는 `mcp:tools`를 요구하며, 그것이 없는 토큰에는 `403`과 `WWW-Authenticate: Bearer error="insufficient_scope"`로 답합니다. 리프레시 토큰은 `offline_access`가 허용된 경우에만 발급합니다. 클라이언트 `oauth`의 작성자는 OAuth 연결의 몫이므로, 이를 지칭하는 호스트 증명은 `AUTHOR_ID_FORMAT`으로 거부됩니다. 수신용 SSE 스트림(`GET /mcp`)은 그것을 연 토큰 계열이 해지되거나 만료되면, 서버가 다음에 그 스트림으로 보낼 때, 곧 다음 알림이나 keep-alive ping(`ledger.mcp.keep-alive-interval`, 기본 30초마다) 때 끝납니다. 리프레시 토큰이 없는 연결은 액세스 토큰과 함께 만료되므로 그 스트림도 그때 끝납니다.
-- **서명 키.** MCP 서버는 `ledger.mcp.oauth.key-directory`의 키 하나로 액세스 토큰에 서명합니다. 키 ID는 파일 이름에서 `.ed25519`를 뺀 것이며 `/.well-known/jwks.json`의 `kid`와 같습니다. 키를 바꾸려면 그 파일을 지우고 MCP 서버를 다시 시작합니다. 새 키가 서명하고, 이전 키는 자신이 발급한 토큰을 계속 검증합니다. 그다음 `ledger-cli oauth-key-retire <key-id>`로 이전 키를 사용 중지합니다. 사용 중지된 키는 자신이 발급한 토큰을 24h와 `ledger.mcp.oauth.access-token-ttl` 중 더 긴 시간 동안 더 검증한 뒤 검증과 JWKS에서 빠지며, 다시는 서명하지 않습니다(시작 시 사용 중지된 키 파일은 불러오지 않습니다). 현재 서명하는 키는 사용 중지할 수 없습니다.
+- **서명 키.** MCP 서버는 `ledger.mcp.oauth.key-directory`의 키 하나로 액세스 토큰에 서명합니다. 키 ID는 파일 이름에서 `.ed25519`를 뺀 것이며 `/.well-known/jwks.json`의 `kid`와 같습니다. 키를 바꾸려면 그 파일을 지우고 MCP 서버를 다시 시작합니다. 새 키가 서명하고, 이전 키는 자신이 발급한 토큰을 계속 검증합니다. 그다음 `ledger-cli oauth-key-retire <key-id>`로 이전 키를 사용 중지합니다. 사용 중지된 키는 자신이 발급한 토큰을 24h와 `ledger.mcp.oauth.access-token-ttl` 중 더 긴 시간 동안 더 검증한 뒤 검증과 JWKS에서 빠지며, 다시는 서명하지 않습니다. 시작할 때 더 이상 서명하지 않는 키의 파일은 모두 불러오지 않으며, 다른 키 파일이 없으면 새 키를 만듭니다. 현재 서명하는 키는 사용 중지할 수 없습니다.

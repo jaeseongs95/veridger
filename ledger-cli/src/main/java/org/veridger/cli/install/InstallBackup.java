@@ -144,6 +144,7 @@ final class InstallBackup implements AutoCloseable {
         paths.add(etc.resolve("mcp.yaml"));
         paths.add(etc.resolve("admin.yaml"));
         paths.add(plan.installedDriverJar());
+        paths.add(etc.resolve("driver-state").resolve("jdbc-driver.yaml"));
 
         Path unitDir = plan.unitDirectory();
         if (unitDir != null) {

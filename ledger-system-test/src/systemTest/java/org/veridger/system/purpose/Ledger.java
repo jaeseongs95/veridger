@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
@@ -78,11 +80,13 @@ record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
 
     /**
      * Saves the permissions of the session on the project as the owner edits them: exactly these stay, until {@code end}; an empty
-     * end is none.
+     * end is none. The form says which permissions its page showed.
      */
     void edit(Session session, String project, List<String> scopes, String end) {
+        Matcher shown = Pattern.compile("data-project=\"" + project + "\"[^>]* data-grants=\"([^\"]*)\"")
+                .matcher(owner.page("/grants?q=" + session.author() + "&session=" + session.author()));
         List<Input> inputs = new ArrayList<>(List.of(new Input("author", session.author()), new Input("project", project),
-                new Input("expiresAt", end)));
+                new Input("expiresAt", end), new Input("shownGrants", shown.find() ? shown.group(1) : "")));
         scopes.forEach(scope -> inputs.add(new Input("scopes", scope)));
         owner.send("/grants", "/grants/sync", inputs);
     }

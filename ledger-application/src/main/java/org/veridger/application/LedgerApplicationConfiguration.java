@@ -15,7 +15,7 @@ import org.springframework.context.annotation.Import;
  * application (see {@code LedgerDatabaseConfiguration} and the data source configuration of the database module).
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(AttestationProperties.class)
+@EnableConfigurationProperties({AttestationProperties.class, ServiceAccountProperties.class})
 @Import(LedgerJdbcConfiguration.class)
 @ComponentScan(basePackageClasses = LedgerApplicationConfiguration.class)
 public class LedgerApplicationConfiguration {

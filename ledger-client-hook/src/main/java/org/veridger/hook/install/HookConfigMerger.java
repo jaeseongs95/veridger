@@ -167,7 +167,7 @@ public final class HookConfigMerger {
                 throw new HookInstallException(configFile + ": expected \"hooks.PreToolUse\" to be a JSON array");
             }
             for (JsonNode entry : existingArray) {
-                if (!isVeridgerEntry(entry)) {
+                if (removeVeridgerHooks(entry)) {
                     kept.add(entry);
                 }
             }
@@ -202,10 +202,6 @@ public final class HookConfigMerger {
         }
         commandHook.put("timeout", HOOK_TIMEOUT_SECONDS);
         return entry;
-    }
-
-    static boolean isVeridgerEntry(JsonNode entry) {
-        return findVeridgerCommand(entry) != null;
     }
 
     /**
@@ -264,19 +260,38 @@ public final class HookConfigMerger {
             return null;
         }
         for (JsonNode hookNode : hooksArray) {
-            if (hookNode instanceof ObjectNode hookObj) {
-                JsonNode commandNode = hookObj.get("command");
-                if (commandNode != null && commandNode.isString()) {
-                    String rawCommand = commandNode.stringValue();
-                    List<String> arguments = textItems(hookObj.get("args"));
-                    if (decodeCommandText(rawCommand).contains(HOOK_JAR_MARKER)
-                            || arguments.stream().anyMatch(argument -> argument.contains(HOOK_JAR_MARKER))) {
-                        return new HostHookCommand(rawCommand, arguments);
-                    }
-                }
+            HostHookCommand command = veridgerCommand(hookNode);
+            if (command != null) {
+                return command;
             }
         }
         return null;
+    }
+
+    /** The command of one hook when it runs the Veridger hook, else null. */
+    private static @Nullable HostHookCommand veridgerCommand(JsonNode hook) {
+        JsonNode command = hook.get("command");
+        if (command == null || !command.isString()) {
+            return null;
+        }
+        List<String> arguments = textItems(hook.get("args"));
+        return decodeCommandText(command.stringValue()).contains(HOOK_JAR_MARKER)
+                || arguments.stream().anyMatch(argument -> argument.contains(HOOK_JAR_MARKER))
+                        ? new HostHookCommand(command.stringValue(), arguments) : null;
+    }
+
+    /** Takes the Veridger hooks out of the entry; answers whether the entry stays, because it held none or holds others too. */
+    private static boolean removeVeridgerHooks(JsonNode entry) {
+        if (findVeridgerCommand(entry) == null) {
+            return true;
+        }
+        ArrayNode hooks = (ArrayNode) entry.get("hooks");
+        for (int i = hooks.size() - 1; i >= 0; i--) {
+            if (veridgerCommand(hooks.get(i)) != null) {
+                hooks.remove(i);
+            }
+        }
+        return !hooks.isEmpty();
     }
 
     private static List<String> textItems(@Nullable JsonNode node) {

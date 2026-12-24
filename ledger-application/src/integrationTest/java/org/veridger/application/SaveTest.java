@@ -15,6 +15,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -171,14 +172,20 @@ class SaveTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8691")
-    @Test
-    @DisplayName("SVC-SAV-06: a stale expected version names both versions")
-    void sav06_versionConflict(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1, Map.of("title", "two")));
-        LedgerException e = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue",
-                i.id(), 7, Map.of("title", "three"))), ConflictCode.VERSION_CONFLICT);
-        assertThat(e.args()).containsExactly("issue", i.id(), "7", "2");
+    @ParameterizedTest
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
+    @DisplayName("SVC-SAV-06: an edit from the version before another session's edit is refused, names both versions and leaves the other session's text")
+    void sav06_versionConflict(HistoryEntity kind, Scenario s) {
+        String id = s.created(kind).id();
+        s.reword(s.actorWith("issue", "spec", "task"), kind, id, 1, "of the other session");
+        int history = s.history(kind, id).size();
+
+        LedgerException e = Expect.failure(() -> s.reword(Scenario.AUTHOR, kind, id, 1, "of the author"),
+                ConflictCode.VERSION_CONFLICT);
+
+        assertThat(e.args()).containsExactly(kind.token(), id, "1", "2");
+        assertThat(s.wordingOf(kind, id)).isEqualTo("of the other session");
+        assertThat(s.history(kind, id)).hasSize(history);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8692")

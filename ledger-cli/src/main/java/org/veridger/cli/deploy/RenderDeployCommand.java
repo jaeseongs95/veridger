@@ -2,6 +2,7 @@
 
 package org.veridger.cli.deploy;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
@@ -65,6 +66,11 @@ public class RenderDeployCommand implements Command {
         Path root = input.root();
         ServicePlatform platform = platforms.of(parameters.layout().platform());
         files.requireReachable(platform, root, parameters.layout());
+        try {
+            platform.requireSameServiceAccount(parameters.layout(), root);
+        } catch (IOException e) {
+            throw HostFiles.failure(e);
+        }
         if (check) {
             // the installers run this before they change anything: a bad option stops them while nothing exists yet
             output.info(messages.get("render-deploy.checked", parameters.layout().name()));

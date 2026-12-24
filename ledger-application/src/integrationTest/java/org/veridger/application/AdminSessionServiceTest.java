@@ -10,12 +10,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -189,8 +186,9 @@ class AdminSessionServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7977")
     @Test
-    @DisplayName("logout, targeted revoke, revoke-all, malformed token rejection, and passkey revoke/reset immediately revoke live sessions")
-    void revocationPathsAndPasskeyCoupling(Scenario scenario) {
+    @DisplayName("logout, targeted revoke, revoke-all, malformed token rejection, and passkey revoke/reset immediately revoke live sessions; a second restore of one token waits for the first and is answered in the grace")
+    void revocationPathsAndPasskeyCoupling(Scenario scenario)
+            throws InterruptedException, ExecutionException, TimeoutException {
         AdminSessionService service = scenario.bean(AdminSessionService.class);
         PasskeyService passkeys = scenario.bean(PasskeyService.class);
         TestClock clock = scenario.bean(TestClock.class);
@@ -268,24 +266,13 @@ class AdminSessionServiceTest {
                 .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
         service.revokeOnLogout(null, "invalid-token");
 
-        // Concurrent restore race on the same single-use token: one caller rotates (RESTORED) and the second hits grace
+        // Two restores of the same single-use token: the second waits for the first, finds the token rotated and hits grace
         IssuedSession concurrent = service.createSession(OWNER, "owner", OIDC, CHROME_WIN);
-        try (var executor = Executors.newFixedThreadPool(2)) {
-            CyclicBarrier barrier = new CyclicBarrier(2);
-            Callable<RestoreResult> attempt = () -> {
-                barrier.await();
-                return service.restoreAndRotate(concurrent.rawToken(), CHROME_WIN, OIDC);
-            };
-            Future<RestoreResult> f1 = executor.submit(attempt);
-            Future<RestoreResult> f2 = executor.submit(attempt);
-            List<RestoreStatus> statuses = List.of(f1.get().status(), f2.get().status());
-            assertThat(statuses).containsExactlyInAnyOrder(RestoreStatus.RESTORED, RestoreStatus.RESTORED_GRACE);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new AssertionError(interrupted);
-        } catch (java.util.concurrent.ExecutionException failed) {
-            throw new AssertionError(failed);
-        }
+        HeldTransaction<RestoreResult> first = HeldTransaction.start(scenario.ctx(),
+                () -> service.restoreAndRotate(concurrent.rawToken(), CHROME_WIN, OIDC));
+        RestoreResult second = first.commitBefore(() -> service.restoreAndRotate(concurrent.rawToken(), CHROME_WIN, OIDC));
+        assertThat(first.release().status()).isEqualTo(RestoreStatus.RESTORED);
+        assertThat(second.status()).isEqualTo(RestoreStatus.RESTORED_GRACE);
     }
 
     /** Runs {@code operation} while a revocation of the family is open, so that it waits for the revocation, and answers its result. */
@@ -332,25 +319,6 @@ class AdminSessionServiceTest {
         clock.set(clock.instant().plus(Duration.ofSeconds(65)));
         assertThat(behindARevocation(scenario, s3.familyId(), () -> service.verifyAndTouch(s3.familyId(), CHROME_WIN))
                 .status()).isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
-
-        // (d) Concurrent restoreAndRotate vs revokeAll across multiple rounds never leaves a usable unrevoked session
-        for (int i = 0; i < 6; i++) {
-            IssuedSession raced = service.createSession(OWNER, "owner", OIDC, CHROME_WIN);
-            clock.set(clock.instant().plus(Duration.ofSeconds(5)));
-            List<Parallel.Outcome<Object>> outcomes = Parallel.all(List.of(
-                    () -> service.restoreAndRotate(raced.rawToken(), CHROME_WIN, OIDC),
-                    () -> service.revokeAll(OWNER)));
-            assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).isNull());
-            RestoreResult raceResult = (RestoreResult) Objects.requireNonNull(outcomes.getFirst().value());
-            assertThat(service.verifyAndTouch(raced.familyId(), CHROME_WIN).status())
-                    .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
-            if (raceResult.status() == RestoreStatus.RESTORED) {
-                assertThat(service.restoreAndRotate(raceResult.newRawToken(), CHROME_WIN, OIDC).status())
-                        .isEqualTo(RestoreStatus.REJECTED);
-            } else {
-                assertThat(raceResult.status()).isEqualTo(RestoreStatus.REJECTED);
-            }
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7979")

@@ -83,8 +83,6 @@ public class OAuthConsentService {
      */
     public static final Duration AUTH_CODE_TTL = Duration.ofSeconds(120);
     public static final Duration PENDING_CONSENT_TTL = Duration.ofMinutes(15);
-    public static final int MAX_PENDING_CONSENTS_GLOBAL = 256;
-    public static final int MAX_PENDING_CONSENTS_PER_CLIENT = 16;
 
     public static final int MAX_STATE_LENGTH = 4096;
     private static final Pattern PKCE_CHALLENGE = Pattern.compile("[A-Za-z0-9_-]{43,128}");
@@ -156,26 +154,15 @@ public class OAuthConsentService {
 
     /**
      * Validates an authorization request and atomically creates a short-lived pending consent row bound to
-     * {@code actor} and the exact request parameters, enforcing global ({@value #MAX_PENDING_CONSENTS_GLOBAL}) and
-     * per-client ({@value #MAX_PENDING_CONSENTS_PER_CLIENT}) live caps serialized via {@link Counter#OAUTH_AUTH_CODE}
-     * (canonical lock order before {@code oauth_client} and {@code oauth_pending_consent}).
+     * {@code actor} and the exact request parameters. The number of the row ({@link Counter#OAUTH_AUTH_CODE}) is taken
+     * before {@code oauth_client} and {@code oauth_pending_consent}, the canonical lock order.
      */
     public PendingConsentView createPendingConsent(@Nullable AuthorizeQuery query, OwnerIdentity actor) {
         Objects.requireNonNull(actor, "actor");
         ValidatedAuthorizeRequest checked = checkAuthorize(query);
         String clientId = checked.client().clientId();
         Instant now = clock.instant();
-        if (pendingConsents.countLive(now) >= MAX_PENDING_CONSENTS_GLOBAL
-                || pendingConsents.countLiveByClient(clientId, now) >= MAX_PENDING_CONSENTS_PER_CLIENT) {
-            OAuthOperationsLog.pendingConsentCapacityReached(clientId);
-            throw ValidationException.invalid("consent", ValidationReason.OAUTH_PAUSED);
-        }
         long consentSeq = ids.next(Counter.OAUTH_AUTH_CODE);
-        if (pendingConsents.countLive(now) >= MAX_PENDING_CONSENTS_GLOBAL
-                || pendingConsents.countLiveByClient(clientId, now) >= MAX_PENDING_CONSENTS_PER_CLIENT) {
-            OAuthOperationsLog.pendingConsentCapacityReached(clientId);
-            throw ValidationException.invalid("consent", ValidationReason.OAUTH_PAUSED);
-        }
         if (!clients.lockLive(clientId)) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("oauth_client", clientId));
         }

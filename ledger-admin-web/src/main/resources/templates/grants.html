@@ -312,7 +312,7 @@
                 <td>
                   <button type="button" class="secondary btn-sm" data-modal-open="modal-edit-scopes"
                           th:id="${'edit-scopes-' + p.project()}"
-                          th:attr="data-author=${author},data-author-label=${label},data-project=${p.project()},data-project-label=${projectName},data-scopes=${p.initialScopesCsv()},data-scope-count=${p.scopeCount()},data-expires=${p.expiresAtIso()},data-note=${p.note() != null ? p.note() : ''},aria-label=#{grants.project.editScopesFor(${projectName})},data-form-result=${focusTarget == 'edit-scopes-' + p.project()} ? 'true',data-grants-focus=${focusTarget == 'edit-scopes-' + p.project()} ? 'true'"
+                          th:attr="data-author=${author},data-author-label=${label},data-project=${p.project()},data-project-label=${projectName},data-grants=${p.grantIds()},data-scopes=${p.initialScopesCsv()},data-scope-count=${p.scopeCount()},data-expires=${p.expiresAtIso()},data-note=${p.note() != null ? p.note() : ''},aria-label=#{grants.project.editScopesFor(${projectName})},data-form-result=${focusTarget == 'edit-scopes-' + p.project()} ? 'true',data-grants-focus=${focusTarget == 'edit-scopes-' + p.project()} ? 'true'"
                           th:text="#{grants.project.editScopes}">Edit</button>
                 </td>
               </tr>
@@ -361,6 +361,9 @@
       <div th:if="${syncForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
         <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
         <p th:text="${formErrorDetail}">Validation failed.</p>
+        <div class="form-actions">
+          <a class="button secondary btn-sm" th:href="@{${returnTo}}" data-spa-bypass="true" th:text="#{status.reloadLatest}">Load latest</a>
+        </div>
       </div>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
@@ -374,13 +377,14 @@
         </dl>
       </div>
 
+      <th:block th:with="stored=${syncForm != null and sessionDetail != null ? sessionDetail.card().on(syncForm.project()) : null}">
+      <!--/*@thymesVar id="stored" type="org.veridger.admin.console.SessionAccessView.ProjectGrantRow"*/-->
       <form id="edit-scopes-form" method="post" th:action="@{/grants/sync}" class="form-wide scope-matrix-form"
             data-scope-matrix
-            th:with="stored=${syncForm != null and sessionDetail != null ? sessionDetail.card().on(syncForm.project()) : null}"
             th:attr="data-initial-scopes=${stored != null ? stored.initialScopesCsv() : ''},data-initial-expires=${stored != null ? stored.expiresAtIso() : ''},data-initial-note=${stored != null ? stored.note() : ''},data-msg-unchanged=#{grants.matrix.unchanged},data-msg-changed=#{grants.matrix.changed},data-msg-added=#{grants.matrix.added},data-msg-removed=#{grants.matrix.removed},data-msg-terms=#{grants.matrix.terms}">
-        <!--/*@thymesVar id="stored" type="org.veridger.admin.console.SessionAccessView.ProjectGrantRow"*/-->
         <input type="hidden" name="author" id="edit-scopes-author" th:value="${syncForm != null} ? ${syncForm.author()}">
         <input type="hidden" name="project" id="edit-scopes-project" th:value="${syncForm != null} ? ${syncForm.project()}">
+        <input type="hidden" name="shownGrants" id="edit-scopes-shown" th:value="${syncForm != null} ? ${syncForm.shownGrants()}">
         <input type="hidden" name="returnTo" th:value="${returnTo}">
 
         <div th:replace="~{preset-fragments :: picker('edit-scopes-expires', true)}"></div>
@@ -469,6 +473,7 @@
           </div>
         </div>
       </form>
+      </th:block>
     </div>
   </dialog>
 

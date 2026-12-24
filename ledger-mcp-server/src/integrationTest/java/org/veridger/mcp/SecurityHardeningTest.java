@@ -4,6 +4,7 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.modelcontextprotocol.spec.McpStreamableServerSession;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -13,8 +14,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -24,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
@@ -126,31 +130,14 @@ class SecurityHardeningTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9521")
     @Test
-    @DisplayName("SEC-MCP-03: atomic maxSessions admission under concurrency never exceeds cap, and POST-only sessions survive keep-alive ticks")
+    @DisplayName("SEC-MCP-03: a session that is still being created takes a place of maxSessions, so with two open and a third in creation a fourth initialize is 503; the third then opens, and POST-only sessions survive keep-alive ticks")
     void mcp03_atomicMaxSessionsAndPostOnlySurvival(RawHttp http) throws Exception {
         List<String> opened = new ArrayList<>();
         try {
-            List<Callable<Reply>> tasks = new ArrayList<>();
-            for (int i = 0; i < 6; i++) {
-                tasks.add(() -> http.initialize(BEARER));
-            }
-            List<Future<Reply>> futures;
-            try (ExecutorService pool = Executors.newFixedThreadPool(6)) {
-                futures = pool.invokeAll(tasks);
-            }
-            int ok = 0;
-            int rejected = 0;
-            for (Future<Reply> f : futures) {
-                Reply r = f.get();
-                if (r.status() == 200) {
-                    ok++;
-                    opened.add(r.header("Mcp-Session-Id").orElseThrow());
-                } else if (r.status() == 503) {
-                    rejected++;
-                }
-            }
-            assertThat(ok).isEqualTo(3);
-            assertThat(rejected).isEqualTo(3);
+            opened.add(openedBy(http.initialize(BEARER)));
+            opened.add(openedBy(http.initialize(BEARER)));
+            opened.add(openedBy(whileInCreation(() -> http.initialize(BEARER),
+                    () -> assertThat(http.initialize(BEARER).status()).isEqualTo(503))));
             assertThat(transport.activeSessionCount()).isEqualTo(3);
 
             // The first session opens its listening stream three times. Each time the scheduler sends it a ping, which
@@ -192,6 +179,52 @@ class SecurityHardeningTest {
                 + "\r\nCookie: ambient=1\r\nContent-Type: application/json\r\nContent-Length: "
                 + body.length() + "\r\nConnection: close\r\n\r\n" + body);
         assertThat(cookiePost).startsWith("HTTP/1.1 403 ");
+    }
+
+    private static String openedBy(Reply reply) {
+        assertThat(reply.status()).isEqualTo(200);
+        return reply.header("Mcp-Session-Id").orElseThrow();
+    }
+
+    /**
+     * Sends {@code initialize}, holds the creation of its session, which was admitted by then, while {@code meanwhile} runs, and
+     * lets the session be created; the answer to {@code initialize}.
+     */
+    private Reply whileInCreation(Callable<Reply> initialize, Runnable meanwhile) throws Exception {
+        McpStreamableServerSession.Factory real = (McpStreamableServerSession.Factory) Objects.requireNonNull(
+                ReflectionTestUtils.getField(transport, "sessionFactory"));
+        CountDownLatch creating = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        transport.setSessionFactory(request -> {
+            // only this one is held
+            transport.setSessionFactory(real);
+            creating.countDown();
+            awaitRelease(release);
+            return real.startSession(request);
+        });
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<Reply> held = pool.submit(initialize);
+            try {
+                assertThat(creating.await(10, TimeUnit.SECONDS)).as("the session is being created").isTrue();
+                meanwhile.run();
+            } finally {
+                release.countDown();
+            }
+            return held.get(30, TimeUnit.SECONDS);
+        } finally {
+            transport.setSessionFactory(real);
+        }
+    }
+
+    private static void awaitRelease(CountDownLatch release) {
+        try {
+            if (!release.await(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("the creation of the session was not released");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while the creation of the session was held", interrupted);
+        }
     }
 
     /**

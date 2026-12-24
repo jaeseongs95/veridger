@@ -52,7 +52,7 @@ public enum TransitionCode implements ErrorCode {
     /**
      * A completion ({@code RESOLVED} or {@code COMPLETED}) in a {@code CHECK} project did not check every required
      * {@code MUST}/{@code BEFORE_COMPLETE} rule at its current version in the standing passing verification record,
-     * and gave no {@code rules_waived_reason}. Arguments: entity, id, missing rule count, rules revision.
+     * and the owner gave no reason for it at the admin console. Arguments: entity, id, missing rule count, rules revision.
      */
     RULES_UNCHECKED("error.RULES_UNCHECKED"),
     /** Publishing a work rule set produced the exact same canonical ruleset hash as the latest revision. */

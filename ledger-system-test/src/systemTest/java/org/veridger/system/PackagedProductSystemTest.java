@@ -45,9 +45,6 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
@@ -95,8 +92,6 @@ class PackagedProductSystemTest {
     /** The environment variable of the product that binds to {@code ledger.jdbc.password} (Spring relaxed binding). */
     private static final String PASSWORD_VARIABLE = "LEDGER_JDBC_PASSWORD";
     private static final int PROCESS_SECONDS = 180;
-    /** The rounds of the race of a merge and a case against the deployed server (E2E-006). */
-    private static final int RACE_ROUNDS = 20;
 
     /** A start of the MCP server and the log of this start. */
     private record RunningServer(Process process, Path log) {}
@@ -1107,54 +1102,27 @@ class PackagedProductSystemTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0030")
     @Test
     @Order(20)
-    @DisplayName("E2E-006: a merge and a case recorded on the same issue from two client connections against the deployed server: the merge always commits, and the case is either refused with MERGED_ISSUE or recorded before the merge and then visible as a case of the target")
-    void aMergeAndACaseRaceOnTheDeployedServer() throws Exception {
-        McpSyncClient client = session.get();
-        McpSyncClient second = openClientWithBearer(token.get());
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        try {
-            String target = write("ledger_issue_save", issueInput("race target")).path("id").asString();
-            for (int round = 0; round < RACE_ROUNDS; round++) {
-                String source = write("ledger_issue_save", issueInput("race source " + round)).path("id").asString();
-                Map<String, Object> mergeInput = new LinkedHashMap<>(Map.of("entity", "issue", "id", source, "expected_version", 1,
-                        "to", "MERGED", "merged_into", target, "reason", REASON, "operationKey", UUID.randomUUID().toString()));
-                Map<String, Object> caseInput = new LinkedHashMap<>(Map.of("issue_id", source, "observation",
-                        "seen in round " + round, "reason", REASON, "operationKey", UUID.randomUUID().toString()));
-                Map<String, Object> mergeSent = hookedAs("claude", hostId, author, "ledger_transition", mergeInput);
-                Map<String, Object> caseSent = hookedAs("claude", hostId, author, "ledger_record_case", caseInput);
-                CountDownLatch go = new CountDownLatch(1);
-                Future<CallToolResult> merging = pool.submit(() -> {
-                    go.await();
-                    return send(client, "ledger_transition", mergeSent);
-                });
-                Future<CallToolResult> recording = pool.submit(() -> {
-                    go.await();
-                    return send(second, "ledger_record_case", caseSent);
-                });
-                go.countDown();
-                CallToolResult merged = merging.get(60, TimeUnit.SECONDS);
-                CallToolResult recorded = recording.get(60, TimeUnit.SECONDS);
+    @DisplayName("E2E-006: a case that was recorded on an issue is a case of the target after the merge of the issue, and a case that comes after the merge is refused with MERGED_ISSUE")
+    void theCasesOfAMergedIssueBelongToTheTarget() throws Exception {
+        String target = write("ledger_issue_save", issueInput("merge target")).path("id").asString();
+        String source = write("ledger_issue_save", issueInput("merge source")).path("id").asString();
+        long recorded = write("ledger_record_case", recurrence(source)).path("case_id").asLong();
+        write("ledger_transition", Map.of("entity", "issue", "id", source, "expected_version", 1, "to", "MERGED",
+                "merged_into", target, "reason", REASON));
 
-                assertThat(merged.isError()).as("round %d: the merge commits: %s", round, merged.content()).isFalse();
-                JsonNode mergeData = mapper.valueToTree(merged.structuredContent()).path("data");
-                JsonNode envelope = mapper.valueToTree(recorded.structuredContent());
-                if (recorded.isError()) {
-                    assertThat(envelope.path("error").path("code").asString()).as("round %d", round).isEqualTo("MERGED_ISSUE");
-                } else {
-                    JsonNode recordedData = envelope.path("data");
-                    assertThat(recordedData.path("history_id").asLong()).as("round %d: the case was recorded before the merge", round)
-                            .isLessThan(mergeData.path("history_id").asLong());
-                    List<Long> targetCases = new ArrayList<>();
-                    call(client, "ledger_issue", hooked("ledger_issue", Map.of("id", target))).path("cases")
-                            .forEach(item -> targetCases.add(item.path("case_id").asLong()));
-                    assertThat(targetCases).as("round %d: the case is visible as a case of the target", round)
-                            .contains(recordedData.path("case_id").asLong());
-                }
-            }
-        } finally {
-            pool.shutdownNow();
-            closeQuietly(second);
-        }
+        assertThat(call(session.get(), "ledger_issue", hooked("ledger_issue", Map.of("id", target))).path("cases"))
+                .filteredOn(item -> item.path("case_id").asLong() == recorded).singleElement().satisfies(item -> {
+                    assertThat(item.path("issue").asString()).isEqualTo(source);
+                    assertThat(item.path("observation").asString()).isEqualTo("seen again");
+                });
+
+        Map<String, Object> late = new LinkedHashMap<>(recurrence(source));
+        late.put("operationKey", UUID.randomUUID().toString());
+        assertThat(failureCode("ledger_record_case", hooked("ledger_record_case", late))).isEqualTo("MERGED_ISSUE");
+    }
+
+    private static Map<String, Object> recurrence(String issue) {
+        return Map.of("issue_id", issue, "observation", "seen again", "reason", REASON);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0031")

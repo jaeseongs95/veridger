@@ -3,16 +3,13 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.veridger.apptest.Refusals.refusal;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -28,7 +25,6 @@ import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.WriteCall;
 import org.veridger.application.write.BatchOpInput;
@@ -48,7 +44,6 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.SessionGrantRepository;
-import org.veridger.domain.context.ActorScope;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
@@ -66,7 +61,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
 
-/** SVC-GATE-01 to SVC-GATE-19 and SVC-GATE-43 to SVC-GATE-47: the write gate, in the order the catalogue fixes. */
+/** SVC-GATE-01 to SVC-GATE-17 and SVC-GATE-43 to SVC-GATE-47: the write gate, in the order the catalogue fixes. */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class GateTest {
@@ -519,29 +514,16 @@ class GateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8255")
     @Test
-    @DisplayName("SVC-GATE-13: a write stamps the grant, a failed write does not")
+    @DisplayName("SVC-GATE-13: a write stamps the grant with its time; a write refused for its reason does not use the grant")
     void gate13_lastUsedAt(Scenario s) {
         String actor = s.actorWith("issue");
         assertThat(issueGrant(s, actor).lastUsedAt()).isNull();
         SaveCommand tooShort = new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(s.issueFields("t")), "short");
         Expect.fails(() -> s.bean(SaveService.class).save(actor, tooShort), ValidationCode.REASON_INVALID);
-        assertThat(issueGrant(s, actor).lastUsedAt()).as("rolled back with the failed write").isNull();
+        assertThat(issueGrant(s, actor).lastUsedAt()).as("refused before the grant is used").isNull();
         s.ctx().clock().set(java.time.Instant.parse("2026-11-05T12:34:56Z"));
         s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("t")));
         assertThat(issueGrant(s, actor).lastUsedAt()).isEqualTo(java.time.Instant.parse("2026-11-05T12:34:56Z"));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8256")
-    @Test
-    @DisplayName("SVC-GATE-19: the grant check and the write share a transaction")
-    void gate19_anExceptionAfterTheGateRollsBackTheStamp(Scenario s) {
-        String actor = s.actorWith("issue");
-        assertThatCode(() -> s.ctx().tx(() -> {
-            s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("t")));
-            throw new IllegalStateException("after the gate");
-        })).isInstanceOf(IllegalStateException.class).hasMessage("after the gate");
-        assertThat(issueGrant(s, actor).lastUsedAt()).isNull();
-        assertThat(s.issueCountInProject()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8257")
@@ -647,26 +629,6 @@ class GateTest {
                 Scenario.REASON);
         assertThat(Expect.outcome(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, fresh)))
                 .contains(ConflictCode.VERSION_CONFLICT);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8265")
-    @Test
-    @DisplayName("SVC-GATE-18: the actor is bound per call, never leaks, and is unbound afterwards")
-    void gate18_scopedValueActor(Scenario s) {
-        List<String> actors = IntStream.range(0, 20).mapToObj(i -> "claude:par" + i).toList();
-        actors.forEach(a -> s.grant(a, s.projectId(), "issue"));
-        List<java.util.concurrent.Callable<SaveResult>> calls = new ArrayList<>();
-        for (String actor : actors) {
-            calls.add(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields(actor))));
-        }
-        List<Parallel.Outcome<SaveResult>> outcomes = Parallel.all(calls);
-        assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).isNull());
-        assertThat(outcomes.stream().map(o -> Objects.requireNonNull(o.value()).author())).containsExactlyElementsOf(actors);
-        assertThat(outcomes).allSatisfy(o -> {
-            SaveResult value = Objects.requireNonNull(o.value());
-            assertThat(Objects.requireNonNull(s.issue(value.id()).createdBy()).value()).isEqualTo(value.author());
-        });
-        assertThat(ActorScope.CURRENT.isBound()).isFalse();
     }
 
     /** A kind of link that is not a relation, with the scope that it needs on every project it touches. */

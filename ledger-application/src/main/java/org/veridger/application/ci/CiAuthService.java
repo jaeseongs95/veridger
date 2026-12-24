@@ -60,6 +60,21 @@ public class CiAuthService {
     }
 
     /**
+     * {@link #requireLive} for a write: the row that a revocation changes (the upload token, the trust policy of an exchange
+     * token) is written first, so a revocation at the same moment waits until the write has ended, and a write behind a
+     * revocation is refused.
+     */
+    public void authorizeWrite(CiCaller caller, String projectId, Scope requiredScope) {
+        String credential = caller.authorId().session();
+        boolean live = caller.oidc() ? oidcTrusts.holdActive(credential)
+                : ciTokens.touchLastUsed(credential, clock.instant());
+        if (!live) {
+            throw new TrustException(TrustCode.CI_CREDENTIAL_INVALID, List.of());
+        }
+        requireLive(caller.authorId(), caller.credentialId(), projectId, caller.milestoneId(), requiredScope);
+    }
+
+    /**
      * Re-verifies in the database that a CI caller's underlying upload token or OIDC exchange credential + trust
      * policy is still live and authorizes {@code requiredScope} on {@code projectId} (and {@code milestoneId} if
      * non-null).

@@ -34,10 +34,10 @@ import org.veridger.domain.value.ProjectId;
 /**
  * The test gate of a completion, beside {@link VerificationGate} and asked at the same places under the same row lock:
  * an issue that moves to {@code RESOLVED} and a task that moves to {@code COMPLETED}, in a project whose test gate is
- * on, needs a non-empty test scope with every case met (or waived by a reviewer) by results published after the case's
- * {@code linked_seq} and after the last return of the work by a reviewer; otherwise the completion is refused with
- * {@code TESTS_INCOMPLETE}, unless {@code tests_waived_reason} is provided. Work without a test scope has nothing that
- * shows it was tested, so it needs the reason too.
+ * on, needs a non-empty test scope with every case met by results published after the case's {@code linked_seq} and after
+ * the last return of the work by a reviewer; otherwise the completion is refused with {@code TESTS_INCOMPLETE}. Work that
+ * has no case (research, a document, an installation) is completed with {@code tests_waived_reason}, which its reviewer
+ * judges. While a case is unmet only the owner at the admin console can complete the work, for a reason too.
  *
  * <p>The gate pins the eager {@code test_ms_summary} row of the milestone ({@link TestMilestonePin}, Tier 9 in the
  * global lock order) before reading case states and scope membership so a concurrent publication or unlink cannot slip
@@ -55,7 +55,7 @@ public class TestGate {
 
         static final Status NOT_REQUIRED = new Status(false, null, TestTally.EMPTY);
 
-        /** Whether a completion is refused without a waiver reason. */
+        /** Whether a completion is refused without a waiver reason that counts. */
         public boolean blocks() {
             return required && !tally.satisfied();
         }
@@ -113,10 +113,10 @@ public class TestGate {
     /**
      * Decides a completion of {@code entity} {@code id} (the caller holds its row): passes when the move is not a
      * completion the gate covers or the gate does not hold the issue or task; otherwise returns the status to record
-     * with the waiver of the call, or refuses the completion when the scope is missing, empty or not met and there is no
-     * waiver reason.
+     * with the waiver of the call, or refuses the completion when there is no waiver reason, or when a case is unmet and
+     * the reason is not the owner's.
      */
-    @Nullable Status waiverOf(HistoryEntity entity, String id, ProjectId project, LifecycleState to,
+    @Nullable Status waiverOf(WriteContext ctx, HistoryEntity entity, String id, ProjectId project, LifecycleState to,
             @Nullable String waiverReason) {
         if (VerificationGate.isExempt(entity, to)) {
             return null;
@@ -125,8 +125,8 @@ public class TestGate {
         if (!status.blocks()) {
             return null;
         }
-        if (waiverReason == null) {
-            TestTally t = status.tally();
+        TestTally t = status.tally();
+        if (waiverReason == null || (t.members() > 0 && !ctx.session().console())) {
             String milestoneId = status.milestoneId();
             Map<String, List<String>> details = new LinkedHashMap<>();
             details.put("target", List.of(entity.token(), id));

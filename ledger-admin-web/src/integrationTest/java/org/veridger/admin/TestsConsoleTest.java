@@ -679,6 +679,47 @@ class TestsConsoleTest {
         assertThat(rowOf(html, single)).doesNotContain("Results by environment and value");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10073")
+    @Test
+    @DisplayName("a case that was taken out before it was met is shown with who did it and why on the page of the issue, of the task and of the milestone; a page that lost none says nothing")
+    void casesThatWereTakenOutAreShown() throws Exception {
+        Seeded project = testsProject(true);
+        String msId = addMilestone(project, MILESTONE);
+        String gone = seeds.testCase(project, "UNIT", "The export keeps its columns", MILESTONE);
+        String issue = seeds.issue(project, "Issue that loses a case");
+        String task = seeds.task(project, "Task that loses a case");
+        String untouched = seeds.task(project, "Task that loses nothing");
+        milestones.changeItemLink(project.project(), msId, HistoryEntity.ISSUE, issue, true);
+        milestones.changeItemLink(project.project(), msId, HistoryEntity.TASK, task, true);
+        Browser owner = Browser.signedIn(mvc);
+        String milestonePage = "/milestones/workspace?project=" + project.project() + "&milestoneId=" + msId + "&kind=test_case";
+        assertThat(page(owner, milestonePage)).doesNotContain("id=\"milestone-dropped\"", "value=\"dropped\"");
+
+        String why = "The export was removed";
+        for (String action : List.of("add", "remove")) {
+            Integer selector = "remove".equals(action) ? 1 : null;
+            String kind = selector == null ? "CASE" : null;
+            String pattern = selector == null ? gone : null;
+            batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
+                    new BatchOpInput.TestScope(project.project(), "issue", issue, action, null, null, null, kind, pattern,
+                            selector, why),
+                    new BatchOpInput.TestScope(project.project(), "task", task, action, null, null, null, kind, pattern,
+                            selector, why)));
+        }
+
+        for (String work : List.of("/issues/" + issue, "/tasks/detail?id=" + task)) {
+            assertThat(page(owner, work)).as(work).contains("id=\"tests-card-dropped\"", ">" + gone + "</a>",
+                    "The export keeps its columns", why);
+        }
+        assertThat(page(owner, "/tasks/detail?id=" + untouched)).contains("id=\"tests-card\"")
+                .doesNotContain("tests-card-dropped");
+        assertThat(page(owner, milestonePage)).contains("id=\"milestone-dropped\"", "Taken out before met 1");
+        String row = rowOf(page(owner, milestonePage + "&view=dropped"), gone);
+        assertThat(row).contains(">" + issue + "</a>", ">" + task + "</a>", why).doesNotContain("This milestone");
+        assertThat(page(owner, milestonePage + "&view=dropped&q=nothing-like-it")).contains("Nothing matches.")
+                .doesNotContain(">" + gone + "</a>");
+    }
+
     /** The English page at {@code uri}. */
     private static String page(Browser browser, String uri) throws Exception {
         return browser.perform(browser.get(uri).header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk())

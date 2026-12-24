@@ -8,7 +8,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -54,7 +53,6 @@ import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
-import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.ProjectId;
@@ -64,8 +62,8 @@ import org.veridger.domain.value.VisibleText;
 /**
  * Replaces the links between the tests of one suite and the cases they check, and links those cases to 0..N active milestones.
  * The cases themselves are written in the ledger: a sync creates, changes and retires none, and takes none out of a milestone.
- * Everything is checked before the first write, so a refused sync changes nothing. Turning off the test of a case that a
- * milestone or the scope of open work still needs is refused for authors and CI callers.
+ * Everything is checked before the first write, so a refused sync changes nothing. A sync may turn off the test of any case; a
+ * case that the milestone or open work loses by it before it is met is recorded for the reviewer.
  */
 @Component
 public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncResult> {
@@ -125,7 +123,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
 
     /** One target milestone with its links before the sync, held for the rest of the transaction. */
     private record MilestonePlan(TestMilestones.Milestone milestone, TestRunRepository.Summary summary,
-            Map<String, TestCaseRepository.MilestoneLink> beforeLinks) {
+            Map<String, TestCaseRepository.MilestoneLink> beforeLinks, TestScopes.Owed owed) {
     }
 
     /** The changes of milestone links that a sync made, over all target milestones. */
@@ -321,15 +319,15 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         requireTargetsAllowed(ctx, targets);
         requireActiveKinds(suite);
         Map<String, LinkedTest> wanted = suite.links();
-        Map<String, TestCaseRepository.Case> cases = requireActiveCases(project, wanted);
+        requireActiveCases(project, wanted);
         requireOneTestEach(project, suite, wanted);
         List<UnnumberedTest> unnumbered = suite.unnumbered();
         if (!unnumbered.isEmpty() && attributes.of(project.value()).testCaseIdRequired()) {
             throw SuiteTests.refused(ValidationReason.TEST_CASE_ID_REQUIRED,
                     unnumbered.stream().map(UnnumberedTest::name).toList());
         }
-        // the plans check every milestone before anything is written to one
-        List<MilestonePlan> plans = targets.stream().map(m -> plan(ctx, project, m, wanted, cases)).toList();
+        // every milestone is held before anything is written to one
+        List<MilestonePlan> plans = targets.stream().map(m -> plan(project, m, wanted)).toList();
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         List<LinkedTest> before = linkedTests.ofSuite(project.value(), suite.suite());
@@ -358,7 +356,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                     .withIfChanged("milestones", null, msNames.isEmpty() ? null : String.join(", ", msNames))
                     .with("manifest_sha256", null, digest)
                     .withIfChanged("source_ref", null, sourceRef);
-            historyId = appendSyncHistory(ctx, project, targets, changes);
+            historyId = appendSyncHistory(ctx, project, plans, changes);
         }
         return new TestSyncResult(WriteStatus.COMMITTED, project.value(), suite.suite(),
                 targets.stream().map(TestMilestones.Milestone::id).toList(), suite.tests().size(), wanted.size(),
@@ -383,7 +381,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
      * The cases that the numbers name, all of them active cases of the project. The number of another project is answered as one
      * that does not exist.
      */
-    private Map<String, TestCaseRepository.Case> requireActiveCases(ProjectId project, Map<String, LinkedTest> wanted) {
+    private void requireActiveCases(ProjectId project, Map<String, LinkedTest> wanted) {
         Map<String, TestCaseRepository.Case> cases = caseRepo.casesOfProject(project.value(), wanted.keySet());
         List<String> missing = new ArrayList<>();
         List<String> retired = new ArrayList<>();
@@ -401,7 +399,6 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         if (!retired.isEmpty()) {
             throw SuiteTests.refused(ValidationReason.TEST_CASES_RETIRED, retired);
         }
-        return cases;
     }
 
     /** Refuses a number that another test of another suite carries; the same test in another suite has moved to this one. */
@@ -417,51 +414,14 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         }
     }
 
-    /**
-     * Holds a target milestone and checks what the sync does to it. A caller other than the console may not turn off the test of
-     * a case that a gated milestone has not met, or that would leave the scope of open work with fewer unmet cases or empty.
-     */
-    private MilestonePlan plan(WriteContext ctx, ProjectId project, TestMilestones.Milestone m,
-            Map<String, LinkedTest> wanted, Map<String, TestCaseRepository.Case> cases) {
+    /** Holds a target milestone and reads what the sync is about to change in it. */
+    private MilestonePlan plan(ProjectId project, TestMilestones.Milestone m, Map<String, LinkedTest> wanted) {
         TestRunRepository.Summary summary = runs.ensureSummary(project.value(), m.id());
         milestonePin.pin(project.value(), m.id());
         Map<String, TestCaseRepository.MilestoneLink> links = caseRepo.milestoneLinks(project.value(), m.id());
         List<String> turnedOff = wanted.values().stream().filter(LinkedTest::disabled).map(LinkedTest::caseId)
                 .filter(id -> links.containsKey(id) && !links.get(id).disabled()).toList();
-        if (!ctx.session().console() && !turnedOff.isEmpty()) {
-            requireNoneNeeded(project, m, turnedOff, wanted, cases);
-        }
-        return new MilestonePlan(m, summary, links);
-    }
-
-    private void requireNoneNeeded(ProjectId project, TestMilestones.Milestone m, List<String> turnedOff,
-            Map<String, LinkedTest> wanted, Map<String, TestCaseRepository.Case> cases) {
-        Map<String, TestStanding> current = standings.of(project.value(), m.id());
-        if (attributes.of(project.value()).testGate()) {
-            Set<String> owed = scopes.unmetSinceReturn(project.value(), m.id(), turnedOff);
-            for (String caseId : turnedOff) {
-                if (owed.contains(caseId) || !current.getOrDefault(caseId, TestStanding.NOT_RUN).satisfied()) {
-                    throw ValidationException.invalid(SuiteTests.FIELD, ValidationReason.TEST_CASE_UNMET_PROTECTED, caseId,
-                            m.name());
-                }
-            }
-        }
-        Map<String, TestCaseRepository.ScopeCandidate> enabledAfter = new LinkedHashMap<>();
-        caseRepo.scopeCandidatesOfMilestone(project.value(), m.id()).forEach(c -> enabledAfter.put(c.id(), c));
-        wanted.forEach((caseId, test) -> {
-            if (test.disabled()) {
-                enabledAfter.remove(caseId);
-            } else {
-                enabledAfter.put(caseId, TestScopes.candidate(Objects.requireNonNull(cases.get(caseId))));
-            }
-        });
-        TestScopes.ScopeReduction reduction = scopes.checkMilestoneReduction(project.value(), m.id(),
-                enabledAfter.values(), current);
-        if (reduction.blocks()) {
-            throw ValidationException.invalid(SuiteTests.FIELD, ValidationReason.TEST_SCOPE_REDUCED,
-                    Integer.toString(reduction.unmetLost()), Integer.toString(reduction.beforeSize()),
-                    Integer.toString(reduction.afterSize()));
-        }
+        return new MilestonePlan(m, summary, links, scopes.owed(project.value(), m.id(), turnedOff));
     }
 
     /** Links the cases of the tests to the milestone, enabled or disabled as their test is, and refreshes what it counts. */
@@ -503,20 +463,22 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     /**
      * Appends the sync to the history of the plan of each target milestone (the milestone is the row's id and owner, so the
      * row stays a row of that milestone whatever links change later), or of the catalog of the project without one; the
-     * first id. A sync changes many cases at once, so its row is of the plan and not of one case.
+     * first id. The cases that a milestone lost before they were met name its row. A sync changes many cases at once, so its row
+     * is of the plan and not of one case.
      */
-    private long appendSyncHistory(WriteContext ctx, ProjectId project, List<TestMilestones.Milestone> targets,
+    private long appendSyncHistory(WriteContext ctx, ProjectId project, List<MilestonePlan> plans,
             ChangeSet changes) {
-        if (targets.isEmpty()) {
+        if (plans.isEmpty()) {
             return ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_PLAN, project.value(),
                     HistoryOp.EDIT, changes).withOwner(project.value()).withProject(project.value()));
         }
         long historyId = 0L;
-        for (int i = 0; i < targets.size(); i++) {
-            TestMilestones.Milestone target = targets.get(i);
+        for (int i = 0; i < plans.size(); i++) {
+            TestMilestones.Milestone target = plans.get(i).milestone();
             long hid = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_PLAN,
                     target.id(), HistoryOp.EDIT, changes).withOwner(target.id())
                     .withProject(project.value()).ofMilestone(target.id()));
+            scopes.recordDropped(ctx, plans.get(i).owed(), hid);
             if (i == 0) {
                 historyId = hid;
             }

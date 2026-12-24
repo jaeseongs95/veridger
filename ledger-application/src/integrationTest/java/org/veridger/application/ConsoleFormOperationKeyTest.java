@@ -24,6 +24,7 @@ import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneWorkspaceScreens;
+import org.veridger.application.admin.MilestoneWorkspaceScreens.CasesLinked;
 import org.veridger.application.admin.MilestoneWorkspaceScreens.WorkspaceRequest;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.MilestoneService.ItemForm;
@@ -397,6 +398,17 @@ class ConsoleFormOperationKeyTest {
             assertThat(entries).hasSize(rows + 1);
             assertThat(Objects.requireNonNull(entries.getLast().operationKey()).value()).isEqualTo(key);
         }
+
+        /** The owner takes the linked case off the milestone again, with a form of its own. */
+        void takeOff(Scenario s) {
+            s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, stored.id(), milestone, true,
+                    Scenario.uuid());
+        }
+
+        void assertStillOff(Scenario s) {
+            assertThat(s.bean(TestCaseRepository.class).findMilestoneLink(s.projectId(), stored.id(), milestone)).isEmpty();
+            assertThat(s.history(HistoryEntity.TEST_CASE, stored.id())).as("the link and its removal").hasSize(rows + 2);
+        }
     }
 
     /** A case linked to the milestone {@code from}, to be carried over to the milestone of {@code target}. */
@@ -466,20 +478,23 @@ class ConsoleFormOperationKeyTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9588")
     @Test
-    @DisplayName("a bulk link records the client operation key and leaves no duplicate links or history when sent again")
-    void bulkLinkRecordsClientOperationKey(Scenario s) {
+    @DisplayName("a bulk link sent again with its key answers as the first did and links nothing, not even a case taken off "
+            + "since")
+    void bulkLinkResubmissionReplays(Scenario s) {
         CaseToLink link = CaseToLink.create(s);
         String key = Scenario.uuid();
         MilestoneWorkspaceScreens screens = s.bean(MilestoneWorkspaceScreens.class);
 
-        assertThat(screens.linkAllCases(TestOwners.OWNER,
-                shown(s, link.milestone(), "spec"), key,
-                new Registered<>()).linkedCount()).isEqualTo(1);
-        assertThat(screens.linkAllCases(TestOwners.OWNER,
-                shown(s, link.milestone(), "spec"), key,
-                new Registered<>()).linkedCount()).isZero();
-
+        CasesLinked first = screens.linkAllCases(TestOwners.OWNER, shown(s, link.milestone(), "spec"), key,
+                new Registered<>());
         link.assertLinkedOnceUnder(s, key);
+        link.takeOff(s);
+        CasesLinked again = screens.linkAllCases(TestOwners.OWNER, shown(s, link.milestone(), "spec"), key,
+                new Registered<>());
+
+        assertThat(first).isEqualTo(new CasesLinked(1, 0));
+        assertThat(again).isEqualTo(first);
+        link.assertStillOff(s);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9589")
@@ -500,19 +515,24 @@ class ConsoleFormOperationKeyTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9590")
     @Test
-    @DisplayName("a carry-over records the client operation key and leaves no duplicate links or history when sent again")
-    void carryOverRecordsClientOperationKey(Scenario s) {
+    @DisplayName("a carry-over sent again with its key answers as the first did and links nothing, not even a case taken off "
+            + "since")
+    void carryOverResubmissionReplays(Scenario s) {
         CarryOver carried = CarryOver.create(s);
         String toMs = carried.target().milestone();
         String key = Scenario.uuid();
         MilestoneWorkspaceScreens screens = s.bean(MilestoneWorkspaceScreens.class);
 
-        assertThat(screens.carryOverCases(TestOwners.OWNER, shown(s, toMs, "spec"), carried.from(), key,
-                new Registered<>()).linkedCount()).isEqualTo(1);
-        assertThat(screens.carryOverCases(TestOwners.OWNER, shown(s, toMs, "spec"), carried.from(), key,
-                new Registered<>()).linkedCount()).isZero();
-
+        CasesLinked first = screens.carryOverCases(TestOwners.OWNER, shown(s, toMs, "spec"), carried.from(), key,
+                new Registered<>());
         carried.target().assertLinkedOnceUnder(s, key);
+        carried.target().takeOff(s);
+        CasesLinked again = screens.carryOverCases(TestOwners.OWNER, shown(s, toMs, "spec"), carried.from(), key,
+                new Registered<>());
+
+        assertThat(first).isEqualTo(new CasesLinked(1, 0));
+        assertThat(again).isEqualTo(first);
+        carried.target().assertStillOff(s);
     }
 
     // ---- an item created inside a milestone ----

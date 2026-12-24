@@ -50,23 +50,7 @@ public sealed interface BatchOpInput {
             @NotNull(message = REQUIRED) @Nullable Long expectedVersion,
             @NotNull(message = REQUIRED) @Nullable String to,
             @NotNull(message = REQUIRED) @Nullable String reason, @Nullable String evidenceUri, @Nullable String evidenceSha256,
-            @Nullable String mergedInto, @Nullable String attachmentId, @Nullable String verificationWaivedReason,
-            @Nullable String testsWaivedReason, @Nullable String rulesWaivedReason) implements BatchOpInput {
-
-        public Transition(String entity, String id, @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason,
-                @Nullable String evidenceUri, @Nullable String evidenceSha256, @Nullable String mergedInto,
-                @Nullable String attachmentId, @Nullable String verificationWaivedReason,
-                @Nullable String testsWaivedReason) {
-            this(entity, id, expectedVersion, to, reason, evidenceUri, evidenceSha256, mergedInto, attachmentId,
-                    verificationWaivedReason, testsWaivedReason, null);
-        }
-
-        public Transition(String entity, String id, @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason,
-                @Nullable String evidenceUri, @Nullable String evidenceSha256, @Nullable String mergedInto,
-                @Nullable String attachmentId, @Nullable String verificationWaivedReason) {
-            this(entity, id, expectedVersion, to, reason, evidenceUri, evidenceSha256, mergedInto, attachmentId,
-                    verificationWaivedReason, null, null);
-        }
+            @Nullable String mergedInto, @Nullable String attachmentId, @Nullable String testsWaivedReason) implements BatchOpInput {
 
         public Transition(String entity, String id, @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason,
                 @Nullable String evidenceUri, @Nullable String evidenceSha256, @Nullable String mergedInto,
@@ -80,26 +64,7 @@ public sealed interface BatchOpInput {
             @NotNull(message = REQUIRED) @Nullable String deliverableRef, @NotNull(message = REQUIRED) @Nullable String reason,
             @Nullable String location, @NotNull(message = REQUIRED) String summary, @Nullable String checkRef,
             @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
-            @Nullable String attachmentId, @Nullable String verificationWaivedReason,
-            @Nullable String testsWaivedReason, @Nullable String rulesWaivedReason) implements BatchOpInput {
-
-        public RecordDeliverable(String targetEntity, String targetId, String kind, @Nullable String deliverableRef,
-                @Nullable String reason,
-                @Nullable String location, String summary, @Nullable String checkRef, @Nullable String checkResult,
-                @Nullable String checkedAt, @Nullable Boolean markDone, @Nullable String attachmentId,
-                @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason) {
-            this(targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef, checkResult,
-                    checkedAt, markDone, attachmentId, verificationWaivedReason, testsWaivedReason, null);
-        }
-
-        public RecordDeliverable(String targetEntity, String targetId, String kind, @Nullable String deliverableRef,
-                @Nullable String reason,
-                @Nullable String location, String summary, @Nullable String checkRef, @Nullable String checkResult,
-                @Nullable String checkedAt, @Nullable Boolean markDone, @Nullable String attachmentId,
-                @Nullable String verificationWaivedReason) {
-            this(targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef, checkResult,
-                    checkedAt, markDone, attachmentId, verificationWaivedReason, null, null);
-        }
+            @Nullable String attachmentId, @Nullable String testsWaivedReason) implements BatchOpInput {
 
         public RecordDeliverable(String targetEntity, String targetId, String kind, @Nullable String deliverableRef,
                 @Nullable String reason,

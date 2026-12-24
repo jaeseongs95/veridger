@@ -424,6 +424,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         milestonePin.pin(project.value(), ms.id());
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         Map<String, TestStanding> countedBefore = testStandings.ofScope(project.value(), ms.id(), List.of(kase.id()), null);
+        TestScopes.Owed owed = testScopes.owed(project.value(), ms.id(), List.of(kase.id()));
         if (remove) {
             if (testCases.findMilestoneLink(project.value(), kase.id(), ms.id()).isEmpty()) {
                 throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
@@ -463,6 +464,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             historyEntry = historyEntry.withEvidence(evidence);
         }
         long historyId = ctx.appendHistory(history, historyEntry);
+        testScopes.recordDropped(ctx, owed, historyId);
         return new LinkResult(WriteStatus.COMMITTED, HistoryEntity.TEST_CASE.token(), kase.id() + "@" + ms.id(),
                 remove, historyId, ctx.author().value(), ctx.login());
     }

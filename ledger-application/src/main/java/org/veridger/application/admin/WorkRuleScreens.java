@@ -17,6 +17,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.read.CatalogService.ProjectView;
+import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRuleModels.AckView;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
@@ -41,7 +42,12 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.ReceiptOperation;
+import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.CanonicalPayload;
+import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.workrule.RuleProposalDecision;
@@ -84,11 +90,21 @@ public class WorkRuleScreens {
             List<RuleItemView> rules) {
     }
 
-    /** Draft form fields submitted from the admin web. */
+    /** Draft form fields submitted from the admin web, with the operation key that the page issued for the form. */
     public record DraftForm(@Nullable String ruleId, String action, @Nullable String level,
             @Nullable List<String> phases, @Nullable String role, @Nullable String kindCode, @Nullable String adrRef,
             @Nullable String sourceQuote, @Nullable String overridesRuleId, @Nullable Integer sortOrder,
-            @Nullable String title, @Nullable String body) {
+            @Nullable String title, @Nullable String body, @Nullable String operationKey) {
+
+        /** What the form asks for on the set, without its key: the receipt tells the same form sent again by it. */
+        CanonicalPayload.Fields payload(String setCode) {
+            return CanonicalPayload.Fields.empty().text("set_code", setCode).text("rule_id", ruleId).text("action", action)
+                    .text("level", level).text("phases", phases == null ? null : String.join(",", phases))
+                    .text("role", role).text("kind_code", kindCode).text("adr_ref", adrRef)
+                    .text("source_quote", sourceQuote).text("overrides_rule_id", overridesRuleId)
+                    .text("sort_order", sortOrder == null ? null : sortOrder.toString())
+                    .text("title", title).text("body", body);
+        }
 
         public DraftInput toInput() {
             WorkRuleDraftAction parsedAction = Tokens.parse("action", action, WorkRuleDraftAction.values());
@@ -96,6 +112,14 @@ public class WorkRuleScreens {
             return new DraftInput(ruleId, parsedAction, level, phaseList, role, kindCode, adrRef, sourceQuote,
                     overridesRuleId, sortOrder, title, body);
         }
+    }
+
+    /** What the receipt of a draft form stores: the rule that the form staged a draft of. */
+    record StagedDraft(String ruleId) {
+    }
+
+    /** What the receipt of a link form stores: the set that the form linked. */
+    record LinkedSet(String setCode) {
     }
 
     /** Form fields for creating a new shared rule set. */
@@ -108,6 +132,7 @@ public class WorkRuleScreens {
     private final WorkRulePublishService publish;
     private final ChoiceLists choices;
     private final PageSessions pageSessions;
+    private final ReceiptService receipts;
 
     @Transactional(readOnly = true)
     public PageModel projectRulesPage(String projectId, @Nullable String tab, @Nullable RuleFilter filter,
@@ -136,7 +161,14 @@ public class WorkRuleScreens {
             FailurePage<PageModel> failure) {
         failure.show(() -> buildProjectPage(projectId, "rules", RuleFilter.EMPTY, null, null, "draftForm", form));
         RuleSetView projectSet = read.findProjectSet(projectId);
-        drafts.saveDraftAsOwner(projectSet.setCode(), form.toInput(), actor);
+        saveDraft(projectSet.setCode(), form, actor);
+    }
+
+    /** Stages the draft of a form once: the same form sent again adds no second rule and undoes no edit made since. */
+    private void saveDraft(String setCode, DraftForm form, OwnerIdentity actor) {
+        receipts.once(OperationKey.parse(form.operationKey()), ReceiptOperation.SAVE,
+                CanonicalPayload.digest("RULE_DRAFT", form.payload(setCode)), AuthorId.OWNER, Channel.ADMIN, StagedDraft.class,
+                () -> new StagedDraft(drafts.saveDraftAsOwner(setCode, form.toInput(), actor).ruleId()));
     }
 
     public void deleteProjectDraft(String projectId, String ruleId, OwnerIdentity actor,
@@ -154,11 +186,11 @@ public class WorkRuleScreens {
         return publish.publishAsOwner(projectSet.setCode(), reason, expectedDraftRev, actor);
     }
 
-    public RevertResult revertProjectDrafts(String projectId, long revNo, OwnerIdentity actor,
+    public RevertResult revertProjectDrafts(String projectId, long revNo, long expectedDraftRev, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         failure.show(() -> buildProjectPage(projectId, "revisions", RuleFilter.EMPTY, null, null, null, null));
         RuleSetView projectSet = read.findProjectSet(projectId);
-        return drafts.revertDraftsToRevAsOwner(projectSet.setCode(), revNo, actor);
+        return drafts.revertDraftsToRevAsOwner(projectSet.setCode(), revNo, expectedDraftRev, actor);
     }
 
     public void decideProjectProposal(String projectId, String proposalId, @Nullable String decision,
@@ -168,10 +200,17 @@ public class WorkRuleScreens {
         drafts.decideProposalAsOwner(proposalId, accept, reason, expectedVersion, actor);
     }
 
-    public void linkSetToProject(String projectId, String setCode, @Nullable Integer sortOrder, OwnerIdentity actor,
-            FailurePage<PageModel> failure) {
+    /** Links the set once: the same form sent again does not link a set that was unlinked since. */
+    public void linkSetToProject(String projectId, String setCode, @Nullable Integer sortOrder, @Nullable String operationKey,
+            OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> buildProjectPage(projectId, "rules", RuleFilter.EMPTY, null, null, null, null));
-        sets.linkSharedSet(projectId, setCode, sortOrder, actor);
+        CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("project_id", projectId)
+                .text("set_code", setCode).text("sort_order", sortOrder == null ? null : sortOrder.toString());
+        receipts.once(OperationKey.parse(operationKey), ReceiptOperation.LINK, CanonicalPayload.digest("RULE_SET_LINK", payload),
+                AuthorId.OWNER, Channel.ADMIN, LinkedSet.class, () -> {
+                    sets.linkSharedSet(projectId, setCode, sortOrder, actor);
+                    return new LinkedSet(setCode);
+                });
     }
 
     public void unlinkSetFromProject(String projectId, String setCode, OwnerIdentity actor,
@@ -212,7 +251,7 @@ public class WorkRuleScreens {
     public void saveSharedDraft(String setCode, DraftForm form, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> buildSharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null, "draftForm", form));
         requireSharedSet(setCode);
-        drafts.saveDraftAsOwner(setCode, form.toInput(), actor);
+        saveDraft(setCode, form, actor);
     }
 
     public void deleteSharedDraft(String setCode, String ruleId, OwnerIdentity actor, FailurePage<PageModel> failure) {
@@ -233,11 +272,11 @@ public class WorkRuleScreens {
         return publish.publishAsOwner(setCode, reason, expectedDraftRev, actor, requireGlobalReauth);
     }
 
-    public RevertResult revertSharedDrafts(String setCode, long revNo, OwnerIdentity actor,
+    public RevertResult revertSharedDrafts(String setCode, long revNo, long expectedDraftRev, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         failure.show(() -> buildSharedSetDetailPage(setCode, "revisions", RuleFilter.EMPTY, null, null, null, null));
         requireSharedSet(setCode);
-        return drafts.revertDraftsToRevAsOwner(setCode, revNo, actor);
+        return drafts.revertDraftsToRevAsOwner(setCode, revNo, expectedDraftRev, actor);
     }
 
     public void decideSharedProposal(String setCode, String proposalId, @Nullable String decision,
@@ -296,6 +335,8 @@ public class WorkRuleScreens {
         model.put("acks", acks);
         model.put("violations", violations);
         putRuleFormChoices(model, ChoiceLists.projectNamesById(allProjects));
+        putDraftKeys(model, snapshot.rules(), extraValue);
+        model.put("linkSetKey", FormOperationKey.fresh());
         if (extraKey != null) {
             model.put(extraKey, extraValue);
         }
@@ -350,6 +391,7 @@ public class WorkRuleScreens {
         }
         work.putInto(model);
         putRuleFormChoices(model, projectNames);
+        putDraftKeys(model, allRules, extraValue);
         if (extraKey != null) {
             model.put(extraKey, extraValue);
         }
@@ -366,6 +408,18 @@ public class WorkRuleScreens {
         model.put("roles", List.of(WorkRuleRole.values()));
         model.put("kinds", choices.codes(CodeGroup.WORK_RULE_KIND));
         model.put("projectNames", projectNames);
+    }
+
+    /** A key for each form that stages a draft; a refused form comes back with the key it sent. */
+    private static void putDraftKeys(Map<String, @Nullable Object> model, List<RuleItemView> rules, @Nullable Object shown) {
+        model.put("addDraftKey", shown instanceof DraftForm refused ? FormOperationKey.forForm(refused.operationKey())
+                : FormOperationKey.fresh());
+        model.put("changeDraftKeys", freshKeys(rules));
+        model.put("retireDraftKeys", freshKeys(rules));
+    }
+
+    private static Map<String, String> freshKeys(List<RuleItemView> rules) {
+        return rules.stream().collect(Collectors.toMap(RuleItemView::ruleId, _ -> FormOperationKey.fresh()));
     }
 
     private ProjectView findProject(List<ProjectView> allProjects, String projectId) {

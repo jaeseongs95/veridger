@@ -33,8 +33,6 @@ import org.veridger.domain.model.OAuthTokenFamily;
 public class OAuthPruneService {
 
     public static final Duration MIN_RETENTION = Duration.ofMinutes(15);
-    /** Unused dynamically registered clients are pruned after 24 hours regardless of longer general retention. */
-    public static final Duration UNUSED_DCR_RETENTION = Duration.ofHours(24);
     public static final int PRUNE_BATCH_SIZE = 200;
     public static final int PRUNE_MAX_BATCHES = 10;
 

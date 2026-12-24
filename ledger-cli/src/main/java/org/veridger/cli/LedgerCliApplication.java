@@ -5,12 +5,14 @@ package org.veridger.cli;
 import java.util.List;
 import java.util.Objects;
 
+import org.veridger.application.ServiceAccountProperties;
 import org.veridger.cli.deploy.HostUpdateCommand;
 import org.veridger.cli.install.InstallCommand;
 import org.veridger.database.time.JvmZone;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 
 /**
@@ -30,6 +32,7 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
  */
 @SpringBootApplication(exclude = DataSourceAutoConfiguration.class)
 @ConfigurationPropertiesScan
+@EnableConfigurationProperties(ServiceAccountProperties.class)
 public class LedgerCliApplication {
 
     static void main(String[] args) {

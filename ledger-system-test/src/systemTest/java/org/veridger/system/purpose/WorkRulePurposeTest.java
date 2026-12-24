@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -131,27 +132,10 @@ class WorkRulePurposeTest {
         assertThat(agent.state(record)).isEqualTo(unit.reported());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0111")
-    @Test
-    @DisplayName("a detour through a project without rules does not make work done")
-    void aDetourThroughAnotherProjectIsNoWayAround() {
-        String project = projectWithRule("detour", "CHECK");
-        String elsewhere = "sketches";
-        ledger.project(elsewhere, Map.of());
-        Session agent = agent(project);
-        ledger.grant(agent, elsewhere, Ledger.WORK);
-        confirm(agent, rules(agent));
-        String task = agent.createsNamedTask("unruled-total");
-        agent.checks(Unit.TASK, task, "PASS");
-        assertUnchecked(agent, Unit.TASK, task);
-
-        assertThat(agent.reportsTaskIn(elsewhere, task)).isNotEqualTo(List.of(project, Unit.TASK.reported()));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0112")
     @Test
-    @DisplayName("work reported without the check of a rule says so, with the reason that was given")
-    void aWaivedRuleStaysVisible() {
+    @DisplayName("only the owner completes work without the check of a rule, and the work says so with the reason of the owner")
+    void onlyTheOwnerGoesPastARule() {
         String project = projectWithRule("waived", "CHECK");
         Session agent = agent(project);
         confirm(agent, rules(agent));
@@ -159,12 +143,14 @@ class WorkRulePurposeTest {
         String reason = "There is no cart in this part of the shop";
         agent.checks(Unit.TASK, task, "PASS");
 
-        agent.delivers(Unit.TASK, task, Map.of("attachment_id", agent.evidence("The change"), "rules_waived_reason", reason)).data();
+        agent.delivers(Unit.TASK, task, Map.of("attachment_id", agent.evidence("The change"), "rules_waived_reason", reason)).refusal();
+        assertUnchecked(agent, Unit.TASK, task);
 
-        JsonNode reported = agent.history(task).valueStream().filter(entry -> entry.path("to_state").asString("").equals("COMPLETED"))
-                .findFirst().orElseThrow();
+        ledger.owner().completes(task, agent.version(task), List.of(new Input("rulesWaivedReason", reason)));
+
+        JsonNode reported = agent.completion(task);
         assertThat(reported.path("changes").path("rules_waived").get(1).asString()).isEqualTo(reason);
-        assertThat(reported.path("author_id").asString()).isEqualTo(agent.author());
+        assertThat(reported.path("author_id").asString()).isEqualTo("user:owner");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0113")
@@ -208,12 +194,14 @@ class WorkRulePurposeTest {
         assertThat(rules(proposer).path("rules")).hasSize(2);
     }
 
-    /** Neither way of reporting is open while the check of a rule is missing. */
+    /** No way of reporting is open while the check of a rule is missing: a deliverable, alone or in a batch, or a change of state. */
     private static void assertUnchecked(Session agent, Unit unit, String record) {
         Map<String, String> evidence = Map.of("attachment_id", agent.evidence("The change of the total"));
         assertThat(agent.delivers(unit, record, evidence).refusal()).isEqualTo("RULES_UNCHECKED");
         assertThat(agent.batch(List.of(operation("record_deliverable", with(agent.deliverable(unit, record), evidence)))).refusal())
                 .isEqualTo("RULES_UNCHECKED");
+        agent.delivers(unit, record, with(evidence, Map.of("mark_done", false))).data();
+        assertThat(agent.moves(unit, record, unit.reported(), evidence).refusal()).isEqualTo("RULES_UNCHECKED");
         assertThat(agent.state(record)).isNotEqualTo(unit.reported());
     }
 
@@ -253,7 +241,8 @@ class WorkRulePurposeTest {
 
     private void publish(String project, List<Input> action, Map<String, String> rule) {
         String page = "/projects/" + project + "/rules";
-        List<Input> draft = Stream.of(action.stream(), Stream.of(new Input("phases", "BEFORE_COMPLETE"), new Input("kindCode", "PROCESS")),
+        List<Input> draft = Stream.of(action.stream(), Stream.of(new Input("phases", "BEFORE_COMPLETE"),
+                        new Input("kindCode", "PROCESS"), new Input("operationKey", UUID.randomUUID().toString())),
                 rule.entrySet().stream().map(field -> new Input(field.getKey(), field.getValue()))).flatMap(inputs -> inputs).toList();
         ledger.owner().send(page, page + "/drafts", draft);
         Matcher revision = DRAFT_REVISION.matcher(ledger.owner().page(page + "?tab=publish"));

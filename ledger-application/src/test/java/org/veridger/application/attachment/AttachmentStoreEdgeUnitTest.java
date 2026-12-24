@@ -83,7 +83,7 @@ class AttachmentStoreEdgeUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0467")
     @Test
-    @DisplayName("AST-02 append validates data, handles missing/truncated/closed files, tail mismatches, and overlapping locks")
+    @DisplayName("AST-02 append validates data, handles missing/truncated/closed files, tail mismatches, and overlapping locks, and writes over a tail that is shorter than the segment it begins")
     void appendEdgeAndFailureBranches() throws IOException {
         StorageKey key = fixture.storageKeys().next();
         byte[] chunk = "chunk-data".getBytes(StandardCharsets.UTF_8);
@@ -131,14 +131,17 @@ class AttachmentStoreEdgeUnitTest {
                             e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_BUSY));
         }
 
-        // Tail mismatch cases: wrong length header, corrupted body (tag failure), tail > MAX_SEGMENT
-        try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
-            assertThat(ch.write(ByteBuffer.allocate(8).putInt(999).putInt(0).flip(), size1)).isEqualTo(8);
+        // a write that ended halfway left less than its segment: the chunk is sent again and takes the place of the rest
+        for (byte[] rest : List.of(new byte[2], ByteBuffer.allocate(8).putInt(999).array())) {
+            try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
+                ch.truncate(size1);
+                assertThat(ch.write(ByteBuffer.wrap(rest), size1)).isEqualTo(rest.length);
+            }
+            assertThat(store.append(key, fixture.keyId(), size1, 1L, chunk, chunkSha))
+                    .isEqualTo(size1 + chunk.length + SegmentCipher.OVERHEAD).isEqualTo(Files.size(file));
         }
-        assertThatThrownBy(() -> store.append(key, fixture.keyId(), size1, 1L, chunk, chunkSha))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
 
+        // Tail mismatch cases: corrupted body (tag failure), tail > MAX_SEGMENT
         try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
             ch.truncate(size1);
             byte[] badTail = new byte[4 + SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES + 4];
