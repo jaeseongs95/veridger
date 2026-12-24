@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
 import org.springframework.util.MultiValueMap;
@@ -21,19 +22,15 @@ import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.value.OwnerIdentity;
 
 @Controller
+@RequiredArgsConstructor
 public class MilestonesController {
 
-    public record MilestoneForm(@Nullable String project, @Nullable String milestoneId, @Nullable String name, @Nullable String description) {}
+    public record MilestoneForm(@Nullable String project, @Nullable String milestoneId, @Nullable String name, @Nullable String description,
+            @Nullable String tab) {}
 
     private final MilestoneScreens screens;
     private final ChoiceLists choices;
     private final Pages pages;
-
-    public MilestonesController(MilestoneScreens screens, ChoiceLists choices, Pages pages) {
-        this.screens = screens;
-        this.choices = choices;
-        this.pages = pages;
-    }
 
     @GetMapping("/milestones")
     ModelAndView page(@RequestParam(required = false) String project, @RequestParam(required = false) String status) {
@@ -55,8 +52,8 @@ public class MilestonesController {
     @PostMapping("/milestones/edit")
     String edit(@ModelAttribute MilestoneForm form, HttpServletRequest request, RedirectAttributes flash) {
         screens.update(form.project(), form.milestoneId(), form.name(), form.description(), form,
-                pages.failure(request, "milestones"));
-        return saved(form.project(), MilestoneTab.ALL, FlashKeys.FlashMessage.of("milestones.saved"), flash);
+                form.tab(), pages.failure(request, "milestones"));
+        return saved(form.project(), MilestoneTab.orActive(form.tab()), FlashKeys.FlashMessage.of("milestones.saved"), flash);
     }
 
     @PostMapping("/milestones/status")

@@ -13,6 +13,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -50,10 +52,8 @@ class ServiceLoaderListenerProcessTest {
      * The main class of the child JVM: runs the class it names with no listener but the ones the launcher finds, as often
      * as told, each time with a launcher of its own, as a build does that runs failed tests again.
      */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
     static final class Launch {
-        private Launch() {
-        }
-
         static void main(String[] args) {
             for (int run = 0; run < Integer.parseInt(args[1]); run++) {
                 execute(args[0]);

@@ -4,6 +4,8 @@ package org.veridger.cli.deploy;
 
 import java.nio.file.Path;
 import java.util.function.BiConsumer;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOutput;
 
@@ -12,10 +14,8 @@ import org.veridger.cli.CliOutput;
  * previous file there (the first run), or that the backup was there already with the same bytes and was left as it was (a
  * later run after a rollback).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class BackupNotice {
-
-    private BackupNotice() {
-    }
 
     static BiConsumer<Path, DeployFiles.Backup> told(CliOutput output, CliMessages messages) {
         return (backup, how) -> output.info(messages.get(switch (how) {

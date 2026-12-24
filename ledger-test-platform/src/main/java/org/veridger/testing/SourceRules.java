@@ -11,8 +11,11 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /** Source-text rules of the catalogue that bytecode cannot express. Each returns the problems found. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SourceRules {
 
     private static final Pattern EMPTY_CATCH = Pattern.compile("catch\\s*\\([^)]*\\)\\s*\\{\\s*(?://[^\\n]*\\n\\s*)*(?://[^\\n]*)?}");
@@ -28,9 +31,6 @@ public final class SourceRules {
             .compile("\\b(?:isWindows|isLinux|isMac|isMacOs|isPosix|isUnix|windowsPaths)\\s*\\(");
     private static final Pattern PATH_SEPARATOR_SNIFF = Pattern.compile(
             "pathSeparator(?:Char)?\\s*(?:==|!=|\\.equals)|[\"';:]\\s*(?:==|!=|\\.equals\\s*\\()\\s*(?:java\\.io\\.)?File\\.pathSeparator");
-
-    private SourceRules() {
-    }
 
     public static List<Path> javaFiles(Path root) {
         try (Stream<Path> walk = Files.walk(root)) {

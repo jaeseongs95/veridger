@@ -5,6 +5,8 @@ package org.veridger.admin.update;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.security.KeyPair;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
 import org.veridger.release.ChecksumVerifier;
@@ -15,10 +17,8 @@ import org.veridger.release.TestSshSignatures;
  * Test helper that adapts {@link ChecksumVerifier} to trust a test Ed25519 key pair while keeping manifest release-line,
  * schema-line, parsing, and SHA-256 verification on the real implementation.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestChecksums {
-
-    private TestChecksums() {
-    }
 
     /** Returns a {@link ChecksumVerifier} spy whose signature check verifies against {@code key}. */
     public static ChecksumVerifier trusting(KeyPair key) {

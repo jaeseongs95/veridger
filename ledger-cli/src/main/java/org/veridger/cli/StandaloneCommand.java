@@ -4,6 +4,8 @@ package org.veridger.cli;
 
 import java.util.List;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.veridger.domain.rule.Deprecations;
@@ -18,10 +20,8 @@ import org.veridger.domain.rule.Deprecations;
  * <p>Only a command that reads no setting of the application and needs no bean runs here; {@code main} decides which
  * ({@link LedgerCliApplication}).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class StandaloneCommand {
-
-    private StandaloneCommand() {
-    }
 
     /**
      * @param command the command; the first word of {@code args} is its name

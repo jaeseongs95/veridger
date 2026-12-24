@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.SessionAliasService;
 import org.veridger.domain.model.LedgerSession;
@@ -22,15 +23,12 @@ import org.springframework.web.context.annotation.RequestScope;
  */
 @Component
 @RequestScope
+@RequiredArgsConstructor
 public class SessionNames {
 
     private final SessionAliasService service;
     private @Nullable Map<String, List<LedgerSession>> pageSessions;
     private final Map<String, List<LedgerSession>> readOnDemand = new HashMap<>();
-
-    public SessionNames(SessionAliasService service) {
-        this.service = service;
-    }
 
     /**
      * Takes the generations of the session authors that the page displays, which the screen of the page read with it. A page that

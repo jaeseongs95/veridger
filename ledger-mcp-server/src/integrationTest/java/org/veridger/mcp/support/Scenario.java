@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.support;
 
+import lombok.Getter;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -27,7 +28,9 @@ public final class Scenario {
     public static final String EVIDENCE = "https://evidence.example/1";
 
     private final ApplicationContext context;
+    @Getter
     private final String projectId;
+    @Getter
     private final String code;
 
     public Scenario(ApplicationContext context) {
@@ -69,14 +72,6 @@ public final class Scenario {
 
     public Scenario anotherProject() {
         return new Scenario(context);
-    }
-
-    public String projectId() {
-        return projectId;
-    }
-
-    public String code() {
-        return code;
     }
 
     public String issueId(int number) {

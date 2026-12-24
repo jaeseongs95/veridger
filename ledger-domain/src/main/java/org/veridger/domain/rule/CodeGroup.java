@@ -4,6 +4,7 @@ package org.veridger.domain.rule;
 
 import java.util.List;
 import java.util.Optional;
+import lombok.Getter;
 import org.veridger.domain.value.Token;
 
 /**
@@ -31,6 +32,8 @@ public enum CodeGroup implements Token {
     /** The slot of {@link #PROJECT_KIND} that suggests turning test cases on. */
     public static final int TEST_CASES_SUGGESTION_SLOT = 1;
 
+    /** True when every write of a row needs an active code even if keeping an existing value. */
+    @Getter
     private final boolean alwaysActive;
     private final List<CodeAttributeSlot> slots;
 
@@ -42,11 +45,6 @@ public enum CodeGroup implements Token {
     @Override
     public String token() {
         return name();
-    }
-
-    /** True when every write of a row needs an active code even if keeping an existing value. */
-    public boolean alwaysActive() {
-        return alwaysActive;
     }
 
     /** True when the group's values are a closed system set (no additions, no deactivation). */

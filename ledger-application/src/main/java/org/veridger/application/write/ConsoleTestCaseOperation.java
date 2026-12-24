@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.GateSession;
@@ -40,6 +42,7 @@ import org.veridger.domain.value.VisibleText;
  * active cases from one milestone to another.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class ConsoleTestCaseOperation {
 
     /** History reason recorded for console test case actions. */
@@ -82,23 +85,6 @@ public class ConsoleTestCaseOperation {
     private final TestStandings standings;
     private final HistoryWriter history;
     private final Clock clock;
-
-    ConsoleTestCaseOperation(Rows rows, TestCaseSaveOperation saveOp, LinkOperation linkOp,
-            TestMilestones testMilestones, TestCaseRepository caseRepo,
-            TestRunRepository runs, TestMilestonePin milestonePin, TestScopes scopes,
-            TestStandings standings, HistoryWriter history, Clock clock) {
-        this.rows = rows;
-        this.saveOp = saveOp;
-        this.linkOp = linkOp;
-        this.testMilestones = testMilestones;
-        this.caseRepo = caseRepo;
-        this.runs = runs;
-        this.milestonePin = milestonePin;
-        this.scopes = scopes;
-        this.standings = standings;
-        this.history = history;
-        this.clock = clock;
-    }
 
     /** Creates a test case via the owner console, linked to 0..N milestones and specifications. */
     public TestCaseSaveResult create(OwnerIdentity owner, CreateCaseCommand cmd) {

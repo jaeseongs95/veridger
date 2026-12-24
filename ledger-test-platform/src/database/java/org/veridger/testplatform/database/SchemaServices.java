@@ -4,6 +4,8 @@ package org.veridger.testplatform.database;
 
 import java.time.Clock;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -31,10 +33,8 @@ import org.veridger.database.schema.SchemaProperties;
  * the transaction interceptor of Spring over the {@code @Transactional} of its method, exactly as the proxy of the container does, so a
  * schema file and its history row are one transaction here too. The data source decides the schema; nothing here picks one.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SchemaServices {
-
-    private SchemaServices() {
-    }
 
     public static SchemaMigrator migrator(DataSource dataSource, SchemaProperties properties, Clock clock) {
         SqlBuilder sqlBuilder = new SqlBuilder(dataSource);

@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,6 +55,7 @@ import org.veridger.domain.value.Sha256;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class AdminSessionService {
 
     /** Default session lifetime: 1 day (1440 minutes). */
@@ -173,12 +175,6 @@ public class AdminSessionService {
     private final OwnerAuditWriter audit;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
-
-    public AdminSessionService(AdminSessionRepository repository, OwnerAuditWriter audit, Clock clock) {
-        this.repository = repository;
-        this.audit = audit;
-        this.clock = clock;
-    }
 
     @Transactional(readOnly = true)
     public SessionPolicy currentPolicy() {

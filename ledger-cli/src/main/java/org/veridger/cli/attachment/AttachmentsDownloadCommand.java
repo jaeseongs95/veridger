@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.Sha256Hex;
 import org.veridger.cli.CliCommand;
@@ -45,6 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
  * and the SHA-256 of the plan are checked before the file appears at its path.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class AttachmentsDownloadCommand implements Command {
 
     private static final String PLAN = "plan";
@@ -63,21 +66,12 @@ public class AttachmentsDownloadCommand implements Command {
     private final TransferHttp transfer;
     private final JsonMapper json;
     private final CliOutput output;
+    /** How long the body may deliver nothing before the transfer is given up ({@link #IDLE}). */
     private final Duration idleTimeout;
 
     @Autowired
     AttachmentsDownloadCommand(TransferEndpoint endpoint, TransferHttp transfer, JsonMapper json, CliOutput output) {
         this(endpoint, transfer, json, output, IDLE);
-    }
-
-    /** @param idleTimeout how long the body may deliver nothing before the transfer is given up ({@link #IDLE}) */
-    AttachmentsDownloadCommand(TransferEndpoint endpoint, TransferHttp transfer, JsonMapper json, CliOutput output,
-            Duration idleTimeout) {
-        this.endpoint = endpoint;
-        this.transfer = transfer;
-        this.json = json;
-        this.output = output;
-        this.idleTimeout = idleTimeout;
     }
 
     @Override

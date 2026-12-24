@@ -3,10 +3,10 @@
 package org.veridger.mcp.security;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -39,9 +39,9 @@ import org.veridger.mcp.upload.ClientVersionRefusal;
  */
 @RestControllerAdvice
 @NullMarked
+@Slf4j
+@RequiredArgsConstructor
 public class McpHttpExceptionAdvice extends ResponseEntityExceptionHandler {
-
-    private static final Logger LOG = LoggerFactory.getLogger(McpHttpExceptionAdvice.class);
 
     /**
      * The headers that a standard error of Spring sets for its problem response: the methods ({@code Allow}, of a 405) or the
@@ -52,11 +52,6 @@ public class McpHttpExceptionAdvice extends ResponseEntityExceptionHandler {
 
     private final MessageSourceAccessor messages;
     private final IdGenerator ids;
-
-    public McpHttpExceptionAdvice(MessageSourceAccessor modelMessages, IdGenerator ids) {
-        this.messages = modelMessages;
-        this.ids = ids;
-    }
 
     /** RFC 6749 section 5.2 / RFC 7591 JSON protocol errors on {@code /oauth/*}. */
     @ExceptionHandler(OAuthProtocolException.class)

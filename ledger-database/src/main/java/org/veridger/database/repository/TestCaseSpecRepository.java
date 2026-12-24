@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -19,6 +20,7 @@ import org.veridger.database.time.UtcTime;
  * away when it moves the specification to another project ({@link #unlinkSpec}).
  */
 @Repository
+@RequiredArgsConstructor
 public class TestCaseSpecRepository {
 
     /** One link as each side sees it. */
@@ -32,11 +34,6 @@ public class TestCaseSpecRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
-
-    public TestCaseSpecRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
-        this.sqlBuilder = sqlBuilder;
-    }
 
     /** Links a case to a specification; false when they are linked already (the link stays as it is). */
     public boolean link(Link link) {

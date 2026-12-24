@@ -6,6 +6,9 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.veridger.application.admin.DriverAuditService;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
@@ -24,8 +27,6 @@ import org.veridger.database.schema.SchemaVerifier;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.OwnerIdentity;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.dao.DataAccessException;
@@ -55,12 +56,12 @@ import org.springframework.transaction.TransactionException;
  * (see {@link CliOptions}); the option {@code class} names the driver class, it is no Spring property.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class DriverRegisterCommand implements Command {
 
     static final String JAR = "jar";
     static final String CLASS = "class";
-
-    private static final Logger LOG = LoggerFactory.getLogger(DriverRegisterCommand.class);
 
     private final DriverRegistrar registrar;
     private final DriverRegistrationFile file;
@@ -70,19 +71,6 @@ public class DriverRegisterCommand implements Command {
     private final ObjectProvider<SchemaVerifier> schema;
     private final CliOutput output;
     private final CliMessages messages;
-
-    DriverRegisterCommand(DriverRegistrar registrar, DriverRegistrationFile file, Clock clock, CliActor actor,
-            ObjectProvider<DriverAuditService> audit, ObjectProvider<SchemaVerifier> schema, CliOutput output,
-            CliMessages messages) {
-        this.registrar = registrar;
-        this.file = file;
-        this.clock = clock;
-        this.actor = actor;
-        this.audit = audit;
-        this.schema = schema;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

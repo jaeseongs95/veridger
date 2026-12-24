@@ -7,8 +7,8 @@ Use the admin console to organize project records and inspect their progress, ev
 ## Projects and milestones
 
 1. In **Projects**, create a project with a stable ID, a record ID prefix, and a display name. Use **Edit** to change the display name and description.
-2. Open **Milestones** from the navigation bar or project shortcuts. Add the milestone you want to track, then open its workspace.
-3. Use the milestone workspace to review readiness, blockers, and release criteria, and to link or unlink specifications, issues, and tasks. Unlinking an item removes its association with that milestone and keeps the item in the ledger. Moving a specification or task to another project also removes its milestone links in the project it leaves; **History** shows one unlink entry for each of those milestones.
+2. Open **Milestones** from the navigation bar or project shortcuts. Add the milestone you want to track, then open it.
+3. The page of the milestone shows what is left before it can be closed. In its tabs, create issues, tasks, specifications and release gates, link existing ones, or unlink them. Unlinking an item removes its association with that milestone and keeps the item in the ledger. Moving a specification or task to another project also removes its milestone links in the project it leaves; **History** shows one unlink entry for each of those milestones.
 4. Open **Overview** for the project and milestone. Use the active milestone readiness cards and action queue to find records and release gates that need a decision or follow-up.
 
 ## Record work and evidence

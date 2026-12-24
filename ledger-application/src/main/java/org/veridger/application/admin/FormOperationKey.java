@@ -3,6 +3,8 @@
 package org.veridger.application.admin;
 
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.OperationKey;
@@ -12,10 +14,8 @@ import org.veridger.domain.value.OperationKey;
  * form, the form sends it back as the hidden input {@value OperationKey#WIRE_NAME}, and a second submission of the same form
  * replays the receipt of the first. The server never makes a key up when a form sends none.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class FormOperationKey {
-
-    private FormOperationKey() {
-    }
 
     /**
      * The key a form sent, for the write, under the one rule of {@link OperationKey} that the write tools and the CI API

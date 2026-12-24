@@ -8,6 +8,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
@@ -47,6 +49,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class ConsoleTransitionService {
 
     /** What the evidence address of a console move starts with; the rest is the identity the owner signed in with. */
@@ -72,16 +75,6 @@ public class ConsoleTransitionService {
     private final ReviewReversals reversals;
     private final WorkRuleCheckGate workRuleCheckGate;
     private final OwnerAuditWriter audit;
-
-    ConsoleTransitionService(TransitionOperation operation, Rows rows, DeliverableRepository deliverables,
-            ReviewReversals reversals, WorkRuleCheckGate workRuleCheckGate, OwnerAuditWriter audit) {
-        this.operation = operation;
-        this.rows = rows;
-        this.deliverables = deliverables;
-        this.reversals = reversals;
-        this.workRuleCheckGate = workRuleCheckGate;
-        this.audit = audit;
-    }
 
     /** Returns the non-blocking work-rule CHECK warning status for an issue or task in the admin console. */
     @Transactional(readOnly = true)

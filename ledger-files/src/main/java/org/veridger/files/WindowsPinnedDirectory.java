@@ -29,6 +29,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -55,6 +59,7 @@ import org.jspecify.annotations.Nullable;
  * <p>Every path is given to the kernel in its extended-length form ({@code \\?\}), so a path of 260 characters or more is
  * opened as {@link PathGuards} read it.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class WindowsPinnedDirectory implements PinnedDirectory {
 
     static final int GENERIC_READ = 0x80000000;
@@ -135,6 +140,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
             Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
 
     private final Kernel32 kernel;
+    @Getter
     private final Path path;
     /** {@link #path} as the kernel is asked for it. */
     private final String openPath;
@@ -143,17 +149,6 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     private final FileIdentity identity;
     private final boolean checkHostPathGuards;
     private final AtomicBoolean closed = new AtomicBoolean();
-
-    private WindowsPinnedDirectory(Kernel32 kernel, Path path, String openPath, OpenHandle handle, String finalPath,
-            FileIdentity identity, boolean checkHostPathGuards) {
-        this.kernel = kernel;
-        this.path = path;
-        this.openPath = openPath;
-        this.handle = handle;
-        this.finalPath = finalPath;
-        this.identity = identity;
-        this.checkHostPathGuards = checkHostPathGuards;
-    }
 
     static boolean isSupported() {
         return Functions.KERNEL32 != null;
@@ -207,11 +202,6 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
             return new WindowsPinnedDirectory(kernel, logicalPath, openPath, opened.transfer(), canonical, identity,
                     checkHostPathGuards);
         }
-    }
-
-    @Override
-    public Path path() {
-        return path;
     }
 
     @Override
@@ -314,15 +304,12 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     }
 
     /** A new, still empty file and the handle that is to write it: closed and deleted unless the handle was handed over. */
+    @RequiredArgsConstructor
     private final class Created implements AutoCloseable {
 
         private final String name;
         private @Nullable OpenHandle handle;
         private boolean handedOver;
-
-        Created(String name) {
-            this.name = name;
-        }
 
         OpenHandle hold(OpenHandle opened) {
             handle = opened;
@@ -801,18 +788,13 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
      * An open kernel handle, closed by try-with-resources: a failure to close is thrown when the body succeeded, and is kept as
      * a suppressed exception of whatever the body threw.
      */
+    @RequiredArgsConstructor
     private static final class OpenHandle implements AutoCloseable {
 
         private final Kernel32 kernel;
         private final Pointer pointer;
         private final String target;
         private boolean transferred;
-
-        OpenHandle(Kernel32 kernel, Pointer pointer, String target) {
-            this.kernel = kernel;
-            this.pointer = pointer;
-            this.target = target;
-        }
 
         ByHandleFileInformation info() throws IOException {
             try (Memory structure = new Memory(ByHandleFileInformation.BYTES)) {
@@ -874,14 +856,11 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     }
 
     /** The temporary file of a write: emptied and deleted by its own handle unless the write finished. */
+    @RequiredArgsConstructor
     private static final class Unfinished implements AutoCloseable {
 
         private final OpenHandle temp;
         private boolean finished;
-
-        Unfinished(OpenHandle temp) {
-            this.temp = temp;
-        }
 
         void finish() {
             finished = true;
@@ -988,12 +967,10 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         }
     }
 
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class Functions {
 
         static final @Nullable Kernel32 KERNEL32 = linkKernel32(() -> Native.load("kernel32", Kernel32.class));
-
-        private Functions() {
-        }
     }
 
     /** JNA {@code kernel32} mapping using the Win32 {@code __stdcall} calling convention. */

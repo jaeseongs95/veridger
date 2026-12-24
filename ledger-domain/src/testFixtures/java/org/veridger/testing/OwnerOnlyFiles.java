@@ -18,6 +18,8 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
 
@@ -32,10 +34,8 @@ import org.jspecify.annotations.Nullable;
  * everything (the inheritable one for a directory), by the attribute views the file system has and not by the name of
  * the operating system.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class OwnerOnlyFiles {
-
-    private OwnerOnlyFiles() {
-    }
 
     /** Makes the file or directory usable by its owner alone; returns the same path. */
     public static Path restrict(Path path) {

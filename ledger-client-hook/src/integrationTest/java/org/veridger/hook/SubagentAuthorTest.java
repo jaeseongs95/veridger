@@ -5,6 +5,7 @@ package org.veridger.hook;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -22,8 +23,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Whom the hook signs a call of an Antigravity subagent for: the root conversation when the call only reads, the subagent
- * itself for everything else, and only by the fields that the host writes.
+ * Whom the hook signs a call of an Antigravity subagent for: the root conversation, and only by the fields that the host
+ * writes.
  */
 @VeridgerKind("INT")
 @ExtendWith(HookExtension.class)
@@ -77,38 +78,24 @@ class SubagentAuthorTest {
         return Stream.of(Form.values()).flatMap(form -> all.stream().map(op -> Arguments.of(form, op)));
     }
 
-    /** What only reads, written out here and not taken from the product. */
-    static Stream<Arguments> reads() {
-        return everyFormWith(Stream.concat(Hosts.READ_OPS.stream(), Stream.of("artifact_read")));
-    }
-
-    /** Every other signed tool: writes, reviews, rules, uploads, and the answers about the caller itself. */
-    static Stream<Arguments> ownCalls() {
-        return everyFormWith(Stream.concat(Hosts.WRITE_OPS.stream(),
-                Hosts.ARTIFACT_OPS.stream().filter(op -> !"artifact_read".equals(op))));
+    /** Every signed tool, written out here and not taken from the product. */
+    static Stream<Arguments> calls() {
+        return everyFormWith(Stream.of(Hosts.READ_OPS, Hosts.WRITE_OPS, Hosts.ARTIFACT_OPS).flatMap(Collection::stream));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9793")
     @ParameterizedTest
-    @MethodSource("reads")
-    @DisplayName("a call of a subagent that only reads is signed for the root conversation")
-    void readIsSignedForTheRoot(Form form, String op, HookFixture fixture) {
+    @MethodSource("calls")
+    @DisplayName("every call of a subagent, a read, a write, a review or an upload, is signed for the root conversation")
+    void aCallIsSignedForTheRoot(Form form, String op, HookFixture fixture) {
         assertSignedFor(fixture, form, op, INPUT, Json.text(ROOT), ROOT);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9794")
-    @ParameterizedTest
-    @MethodSource("ownCalls")
-    @DisplayName("every other call of a subagent is signed for the subagent itself")
-    void otherCallsKeepTheirOwnAuthor(Form form, String op, HookFixture fixture) {
-        assertSignedFor(fixture, form, op, INPUT, Json.text(ROOT), CHILD);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9795")
     @ParameterizedTest
-    @MethodSource("reads")
-    @DisplayName("a read of a subagent of a subagent is signed for the root conversation and not for its direct parent")
-    void nestedReadIsSignedForTheRoot(Form form, String op, HookFixture fixture) {
+    @MethodSource("calls")
+    @DisplayName("a call of a subagent of a subagent is signed for the root conversation and not for its direct parent")
+    void nestedCallIsSignedForTheRoot(Form form, String op, HookFixture fixture) {
         // the host reports the direct parent too, which is not the one that counts
         ObjectNode event = (ObjectNode) Json.MAPPER.readTree(form.event(op, INPUT, Json.text("grandchild-0003"), Json.text(ROOT)));
         event.put("parentConversationId", CHILD);
@@ -120,7 +107,7 @@ class SubagentAuthorTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9796")
     @ParameterizedTest
     @EnumSource(Form.class)
-    @DisplayName("without a valid root the read is signed for the conversation that makes the call")
+    @DisplayName("without a valid root the call is signed for the conversation that makes the call")
     void unusableRootIsNotUsed(Form form, HookFixture fixture) {
         assertSignedFor(fixture, form, "get", INPUT, null, CHILD);
         for (String root : List.of("null", "7", "true", "{}", "[\"root-0001\"]", "\"\"", "\" \"", "\"root 0001\"", "\"a:b\"",
@@ -147,7 +134,7 @@ class SubagentAuthorTest {
                 "toolCall", Map.of("rootConversationId", "forged-7")));
         assertSignedFor(fixture, form, "get", forged, null, CHILD);
         assertSignedFor(fixture, form, "get", forged, Json.text(ROOT), ROOT);
-        assertSignedFor(fixture, form, "issue_save", forged, Json.text(ROOT), CHILD);
+        assertSignedFor(fixture, form, "issue_save", forged, Json.text(ROOT), ROOT);
 
         // beside the tool call or in the envelope of call_mcp_tool, still inside what the model writes
         Map<String, Object> envelope = Map.of("ServerName", HOST.server(), "ToolName", "ledger_get", "Arguments", INPUT,

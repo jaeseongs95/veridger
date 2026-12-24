@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeSet;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleHeadCache.HeadSnapshot;
@@ -28,15 +29,11 @@ import org.veridger.domain.workrule.WorkRuleText;
  * {@code project_rules_head} and never depends on {@code WorkRuleMutationRepository}.
  */
 @Component
+@RequiredArgsConstructor
 public class WorkRuleAckGate {
 
     private final WorkRuleReadRepository read;
     private final WorkRuleEnforcementPolicy policy;
-
-    public WorkRuleAckGate(WorkRuleReadRepository read, WorkRuleEnforcementPolicy policy) {
-        this.read = read;
-        this.policy = policy;
-    }
 
     /** Loads a single lockless {@link HeadSnapshot} for {@code projectId}. */
     public HeadSnapshot loadHead(ProjectId projectId) {

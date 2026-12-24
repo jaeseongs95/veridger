@@ -4,6 +4,8 @@ package org.veridger.application.write;
 
 import java.util.List;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.rule.HistoryEntity;
@@ -20,10 +22,8 @@ import org.springframework.dao.DuplicateKeyException;
  * is written. The failure is logged once, where the failure of the call is mapped, as every infrastructure failure is. No
  * existence query is run before the insert: the unique key of the table decides.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class IssuedIds {
-
-    private IssuedIds() {
-    }
 
     /**
      * Runs {@code insert} of the record with the issued id {@code id} of {@code project}.

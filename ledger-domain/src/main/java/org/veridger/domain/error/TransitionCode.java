@@ -2,7 +2,11 @@
 
 package org.veridger.domain.error;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
 /** Error tokens of category TRANSITION. */
+@RequiredArgsConstructor
 public enum TransitionCode implements ErrorCode {
     TRANSITION_INVALID("error.TRANSITION_INVALID"),
     DELIVERABLE_REQUIRED("error.DELIVERABLE_REQUIRED"),
@@ -54,19 +58,11 @@ public enum TransitionCode implements ErrorCode {
     /** Publishing a work rule set produced the exact same canonical ruleset hash as the latest revision. */
     NO_CHANGE("error.NO_CHANGE");
 
+    @Getter
     private final String messageKey;
-
-    TransitionCode(String messageKey) {
-        this.messageKey = messageKey;
-    }
 
     @Override
     public ErrorCategory category() {
         return ErrorCategory.TRANSITION;
-    }
-
-    @Override
-    public String messageKey() {
-        return messageKey;
     }
 }

@@ -18,6 +18,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.tests.ingest.TestRecord.Header;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
@@ -43,6 +47,7 @@ import tools.jackson.core.json.JsonFactory;
  * forward compatibility; duplicate fields, project fields, a test name or a case number given twice, and format versions other
  * than 3 are refused. A refusal names the line, never its text.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestNdjsonReader {
 
     /** The one format version that is read. */
@@ -84,9 +89,6 @@ public final class TestNdjsonReader {
             .streamReadConstraints(StreamReadConstraints.builder().maxNestingDepth(IngestLimits.MAX_JSON_DEPTH)
                     .maxStringLength(IngestLimits.MAX_JSON_STRING).maxNameLength(256).maxNumberLength(40).build())
             .build();
-
-    private TestNdjsonReader() {
-    }
 
     /**
      * Reads every line of {@code content} into {@code sink}, in the order of the file; returns how many test and result
@@ -463,22 +465,16 @@ public final class TestNdjsonReader {
     }
 
     /** Reads UTF-8 lines bounded to {@link IngestLimits#MAX_LINE_BYTES} bytes, refusing malformed UTF-8. */
+    @RequiredArgsConstructor
     private static final class Lines {
 
         private final InputStream in;
         private final ByteArrayOutputStream buffer = new ByteArrayOutputStream(256);
         private final CharsetDecoder utf8 = StandardCharsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
+        @Getter(AccessLevel.PACKAGE)
         private long number;
         private boolean eof;
-
-        Lines(InputStream in) {
-            this.in = in;
-        }
-
-        long number() {
-            return number;
-        }
 
         @Nullable String next() throws IOException {
             if (eof) {

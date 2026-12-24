@@ -2,6 +2,9 @@
 
 package org.veridger.files;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
 /**
  * The accounts that every Windows has and that the product means by a word and not by a name: the service account, the system and
  * the group of the administrators. The name of such an account depends on the display language of Windows (the group of the
@@ -10,6 +13,7 @@ package org.veridger.files;
  * holds the SID, and
  * {@link WellKnownAccounts} says what the host calls the account.
  */
+@RequiredArgsConstructor
 public enum WellKnownAccount {
 
     /** The predefined local account that the services run as (LocalService): no person's account, no password. */
@@ -25,14 +29,7 @@ public enum WellKnownAccount {
     /** The built-in Users group. */
     USERS("S-1-5-32-545");
 
-    private final String sid;
-
-    WellKnownAccount(String sid) {
-        this.sid = sid;
-    }
-
     /** The security identifier in its string form, the same on every Windows whatever its language. */
-    public String sid() {
-        return sid;
-    }
+    @Getter
+    private final String sid;
 }

@@ -12,12 +12,11 @@ import java.nio.file.attribute.DosFileAttributeView;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Map;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.PrivateFiles;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.event.ContextClosedEvent;
@@ -34,9 +33,8 @@ import org.springframework.util.unit.DataSize;
  * The temporary folder is removed when the context closes. Used as {@code initializers} of the test annotations of the server, next to
  * the {@link org.veridger.testplatform.database.ClonedDatabaseInitializer}, so the contexts that share a configuration share the folders.
  */
+@Slf4j
 public final class AttachmentTestInitializer implements ApplicationContextInitializer<ConfigurableApplicationContext> {
-
-    private static final Logger LOG = LoggerFactory.getLogger(AttachmentTestInitializer.class);
 
     @Override
     public void initialize(ConfigurableApplicationContext context) {

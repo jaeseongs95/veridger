@@ -3,6 +3,7 @@
 package org.veridger.admin.setup;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,6 +16,7 @@ import org.springframework.web.servlet.ModelAndView;
  * with the signed-in owner. Per ADM-063, refused driver paths or class names are never echoed back to the client.
  */
 @Controller
+@RequiredArgsConstructor
 public class DriverController {
 
     /** The form: the jar of the driver and its {@code java.sql.Driver} class. */
@@ -22,10 +24,6 @@ public class DriverController {
     }
 
     private final DriverRegistrationService registrations;
-
-    public DriverController(DriverRegistrationService registrations) {
-        this.registrations = registrations;
-    }
 
     @GetMapping("/driver")
     ModelAndView page(HttpServletRequest request) {

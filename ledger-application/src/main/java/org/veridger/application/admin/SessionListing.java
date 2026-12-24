@@ -2,6 +2,8 @@
 
 package org.veridger.application.admin;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.SessionFilter;
@@ -9,10 +11,8 @@ import org.veridger.database.repository.SessionSort;
 import org.veridger.database.repository.SessionStatus;
 
 /** Turns the grants list types of the application into the types of the session repository, and its rows back. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class SessionListing {
-
-    private SessionListing() {
-    }
 
     /** The narrowing of the repository for {@code filter}, for any author. */
     static SessionFilter filter(SessionListFilter filter) {

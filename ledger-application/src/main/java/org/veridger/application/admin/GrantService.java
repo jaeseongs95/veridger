@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.database.repository.Counter;
@@ -57,6 +58,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class GrantService {
 
     /** Who may do what: author, project, scopes (tokens), optional expiry (ISO-8601 with Z or an offset), note. */
@@ -95,18 +97,6 @@ public class GrantService {
     private final IdAllocator ids;
     private final OwnerAuditWriter audit;
     private final Clock clock;
-
-    public GrantService(GrantStateRepository state, SessionGrantRepository grants, LedgerSessionRepository sessions, ProjectRepository projects,
-            ProjectPinner projectPinner, IdAllocator ids, OwnerAuditWriter audit, Clock clock) {
-        this.state = state;
-        this.grants = grants;
-        this.sessions = sessions;
-        this.projects = projects;
-        this.projectPinner = projectPinner;
-        this.ids = ids;
-        this.audit = audit;
-        this.clock = clock;
-    }
 
     /**
      * Issues the grants and returns the id of each, one per scope in the order given; who issued them is recorded in the

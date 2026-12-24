@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
@@ -20,6 +21,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /** The issues of a project (filtered, paged) and the detail of one with its deliverables, links, and recent history. */
 @Controller
+@RequiredArgsConstructor
 public class IssuesController {
 
     /** The filters and the paging position of the list, as the query string carries them. */
@@ -37,13 +39,6 @@ public class IssuesController {
     private final DetailScreens details;
     private final ListPages listPages;
     private final Pages pages;
-
-    public IssuesController(ListScreens lists, DetailScreens details, ListPages listPages, Pages pages) {
-        this.lists = lists;
-        this.details = details;
-        this.listPages = listPages;
-        this.pages = pages;
-    }
 
     @GetMapping("/issues")
     ModelAndView list(@ModelAttribute("filter") IssueFilter filter, @ModelAttribute("dates") ListDateFilter dates) {

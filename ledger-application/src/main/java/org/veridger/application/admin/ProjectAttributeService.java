@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
@@ -49,6 +50,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class ProjectAttributeService {
 
     /**
@@ -80,17 +82,6 @@ public class ProjectAttributeService {
     private final OwnerAuditWriter audit;
     private final TestStandings testStandings;
     private final Clock clock;
-
-    public ProjectAttributeService(ProjectAttrRepository attrs, ProjectRepository projects, CommonCodeRepository codes,
-            WorkRuleEnforcementPolicy rulesPolicy, OwnerAuditWriter audit, TestStandings testStandings, Clock clock) {
-        this.attrs = attrs;
-        this.projects = projects;
-        this.codes = codes;
-        this.rulesPolicy = rulesPolicy;
-        this.audit = audit;
-        this.testStandings = testStandings;
-        this.clock = clock;
-    }
 
     /** Every definition, in the order of display. */
     @Transactional(readOnly = true)

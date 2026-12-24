@@ -4,6 +4,7 @@ package org.veridger.database.repository;
 
 import java.time.Instant;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.domain.value.MaxRows;
@@ -12,6 +13,7 @@ import org.veridger.domain.value.MaxRows;
  * The orders of the lists of issues, specifications and tasks: by the time of their creation or of their last change, the newest or
  * the oldest first. An order gives the end of a page statement, which follows the last condition of the list, as a fixed text.
  */
+@RequiredArgsConstructor
 enum ItemListPages {
 
     NEWEST_CREATED(" ORDER BY created_at DESC, id DESC", " AND created_at <= :dateAfter AND (created_at < :dateAfter "
@@ -31,11 +33,6 @@ enum ItemListPages {
     final String first;
     /** The end of the statement of a page that starts after a row. */
     final String after;
-
-    ItemListPages(String first, String after) {
-        this.first = first;
-        this.after = after;
-    }
 
     /**
      * The order that {@code order} asks for.

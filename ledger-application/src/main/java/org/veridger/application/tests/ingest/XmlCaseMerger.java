@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.tests.ingest.JUnitXmlReader.XmlCase;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
@@ -83,15 +84,12 @@ public final class XmlCaseMerger {
     }
 
     /** One test, told by its name, with its runs in the files that hold it. */
+    @RequiredArgsConstructor
     private static final class Test {
 
         private final long line;
         private final Set<String> caseIds = new LinkedHashSet<>();
         private final Map<Integer, Run> runs = new LinkedHashMap<>();
-
-        Test(long line) {
-            this.line = line;
-        }
 
         void add(int file, XmlCase found) {
             caseIds.addAll(found.caseIds());

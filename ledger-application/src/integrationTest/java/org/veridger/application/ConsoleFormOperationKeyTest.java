@@ -23,28 +23,23 @@ import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.ItemStatusService;
-import org.veridger.application.admin.MilestoneScreens;
+import org.veridger.application.admin.MilestoneWorkspaceScreens;
+import org.veridger.application.admin.MilestoneWorkspaceScreens.WorkspaceRequest;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.TestScreens;
 import org.veridger.application.admin.TestScreens.EditCaseForm;
-import org.veridger.application.admin.TestScreens.ListView;
 import org.veridger.application.admin.TestScreens.NewCaseForm;
-import org.veridger.application.admin.TestScreens.WaiverDecisionForm;
-import org.veridger.application.admin.TestScreens.WaiverItemView;
 import org.veridger.application.admin.VerificationScreens;
 import org.veridger.application.admin.VerificationScreens.RetractForm;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.VerificationReadService;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
-import org.veridger.application.support.TestRuns;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
-import org.veridger.application.write.BatchOpInput;
-import org.veridger.application.write.BatchService;
 import org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.RecordVerificationCommand;
@@ -54,16 +49,13 @@ import org.veridger.application.write.RecordVerificationService;
 import org.veridger.application.write.WriteResult.AdrResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
-import org.veridger.application.write.WriteResult.TestWaiverResult;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.AdrId;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.testing.TestOwners;
@@ -463,13 +455,13 @@ class ConsoleFormOperationKeyTest {
     @DisplayName("a bulk link without a key is refused, links nothing, and its page carries a fresh key")
     void bulkLinkWithoutKey(String key, Scenario s) {
         CaseToLink link = CaseToLink.create(s);
-        Registered<ListView<WaiverItemView>> failure = new Registered<>();
+        Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(key, () -> s.bean(TestScreens.class).bulkLinkActiveCases(TestOwners.OWNER, s.projectId(),
-                link.milestone(), key, 50, failure));
+        assertKeyRequired(key, () -> s.bean(MilestoneWorkspaceScreens.class).linkAllCases(TestOwners.OWNER,
+                shown(s, link.milestone(), "spec"), key, failure));
 
         link.assertNothingLinked(s);
-        assertFreshKey(failure.read().data().get("bulkLinkOperationKey"));
+        assertFreshKey(failure.read().attributes().get("linkCasesKey"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9588")
@@ -478,11 +470,13 @@ class ConsoleFormOperationKeyTest {
     void bulkLinkRecordsClientOperationKey(Scenario s) {
         CaseToLink link = CaseToLink.create(s);
         String key = Scenario.uuid();
-        TestScreens screens = s.bean(TestScreens.class);
+        MilestoneWorkspaceScreens screens = s.bean(MilestoneWorkspaceScreens.class);
 
-        assertThat(screens.bulkLinkActiveCases(TestOwners.OWNER, s.projectId(), link.milestone(), key, 50,
+        assertThat(screens.linkAllCases(TestOwners.OWNER,
+                shown(s, link.milestone(), "spec"), key,
                 new Registered<>()).linkedCount()).isEqualTo(1);
-        assertThat(screens.bulkLinkActiveCases(TestOwners.OWNER, s.projectId(), link.milestone(), key, 50,
+        assertThat(screens.linkAllCases(TestOwners.OWNER,
+                shown(s, link.milestone(), "spec"), key,
                 new Registered<>()).linkedCount()).isZero();
 
         link.assertLinkedOnceUnder(s, key);
@@ -495,13 +489,13 @@ class ConsoleFormOperationKeyTest {
     @DisplayName("a carry-over without a key is refused, links nothing, and its page carries a fresh key")
     void carryOverWithoutKey(String key, Scenario s) {
         CarryOver carried = CarryOver.create(s);
-        Registered<ListView<WaiverItemView>> failure = new Registered<>();
+        Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(key, () -> s.bean(TestScreens.class).carryOverCases(TestOwners.OWNER, s.projectId(),
-                carried.from(), carried.target().milestone(), key, 50, failure));
+        assertKeyRequired(key, () -> s.bean(MilestoneWorkspaceScreens.class).carryOverCases(TestOwners.OWNER,
+                shown(s, carried.target().milestone(), "spec"), carried.from(), key, failure));
 
         carried.target().assertNothingLinked(s);
-        assertFreshKey(failure.read().data().get("carryOverOperationKey"));
+        assertFreshKey(failure.read().attributes().get("carryOverKey"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9590")
@@ -511,73 +505,21 @@ class ConsoleFormOperationKeyTest {
         CarryOver carried = CarryOver.create(s);
         String toMs = carried.target().milestone();
         String key = Scenario.uuid();
-        TestScreens screens = s.bean(TestScreens.class);
+        MilestoneWorkspaceScreens screens = s.bean(MilestoneWorkspaceScreens.class);
 
-        assertThat(screens.carryOverCases(TestOwners.OWNER, s.projectId(), carried.from(), toMs, key, 50, new Registered<>())
-                .linkedCount()).isEqualTo(1);
-        assertThat(screens.carryOverCases(TestOwners.OWNER, s.projectId(), carried.from(), toMs, key, 50, new Registered<>())
-                .linkedCount()).isZero();
+        assertThat(screens.carryOverCases(TestOwners.OWNER, shown(s, toMs, "spec"), carried.from(), key,
+                new Registered<>()).linkedCount()).isEqualTo(1);
+        assertThat(screens.carryOverCases(TestOwners.OWNER, shown(s, toMs, "spec"), carried.from(), key,
+                new Registered<>()).linkedCount()).isZero();
 
         carried.target().assertLinkedOnceUnder(s, key);
     }
 
-    // ---- test case waivers ----
-
-    private static TestWaiverResult requestedWaiver(Scenario s) {
-        TestRuns.enable(s, MILESTONE);
-        TestRuns.sync(s, MILESTONE, "k::a");
-        return (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE,
-                        TestRuns.caseId(s, "k::a"), "NOT_RUN", null, null, "waive k::a for now")))
-                .results().getFirst();
-    }
-
-    private static WaiverDecisionForm decision(Scenario s, TestWaiverResult waiver, String key) {
-        return new WaiverDecisionForm(waiver.waiverId(), "APPROVED", waiver.version(), OWNER_REASON, key,
-                s.projectId(), null);
-    }
-
-    private static TestWaiverState waiverState(Scenario s, TestWaiverResult waiver) {
-        return s.bean(TestWaiverRepository.class).find(waiver.waiverId()).orElseThrow().state();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9591")
-    @ParameterizedTest(name = "key [{0}]")
-    @NullSource
-    @ValueSource(strings = {"", "   "})
-    @DisplayName("a waiver decision without a key is refused, decides nothing, and its dialog comes back with a fresh key")
-    void waiverDecisionWithoutKey(String key, Scenario s) {
-        TestWaiverResult waiver = requestedWaiver(s);
-        Registered<ListView<WaiverItemView>> failure = new Registered<>();
-
-        assertKeyRequired(key, () -> s.bean(TestScreens.class).decideWaiver(TestOwners.OWNER, decision(s, waiver, key), 50,
-                failure));
-
-        assertThat(waiverState(s, waiver)).isEqualTo(TestWaiverState.REQUESTED);
-        ListView<WaiverItemView> shown = failure.read();
-        assertThat(shown.data()).containsEntry("failedWaiverId", waiver.waiverId());
-        assertFreshKey(((WaiverDecisionForm) Objects.requireNonNull(shown.data().get("failedWaiverForm")))
-                .operationKey());
-        assertThat(shown.page().items()).filteredOn(item -> waiver.waiverId().equals(item.id()))
-                .singleElement().satisfies(item -> assertFreshKey(item.operationKey()));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9592")
-    @Test
-    @DisplayName("a waiver decision sent twice with its key is written once and replayed the second time")
-    void waiverDecisionResubmissionReplays(Scenario s) {
-        TestWaiverResult waiver = requestedWaiver(s);
-        WaiverDecisionForm form = decision(s, waiver, Scenario.uuid());
-        TestScreens screens = s.bean(TestScreens.class);
-
-        screens.decideWaiver(TestOwners.OWNER, form, 50, new Registered<>());
-        // written again, the second decision would be refused: the waiver is no longer REQUESTED at its version
-        screens.decideWaiver(TestOwners.OWNER, form, 50, new Registered<>());
-
-        assertThat(waiverState(s, waiver)).isEqualTo(TestWaiverState.APPROVED);
-    }
-
     // ---- an item created inside a milestone ----
+
+    private static WorkspaceRequest shown(Scenario s, String milestoneId, String kind) {
+        return new WorkspaceRequest(s.projectId(), milestoneId, kind, null, null, null, null, null);
+    }
 
     private static ItemForm newIssue(String key) {
         return new ItemForm(key, null, "Console key issue", "ARC", "P2", "symptom of the issue", "cause of the issue",
@@ -598,11 +540,11 @@ class ConsoleFormOperationKeyTest {
         long before = issues(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(key, () -> s.bean(MilestoneScreens.class).createItem(TestOwners.OWNER, s.projectId(), milestone,
-                HistoryEntity.ISSUE, newIssue(key), failure));
+        assertKeyRequired(key, () -> s.bean(MilestoneWorkspaceScreens.class).createItem(TestOwners.OWNER,
+                shown(s, milestone, "issue"), newIssue(key), failure));
 
         assertThat(issues(s)).isEqualTo(before);
-        assertThat(failure.read().attributes()).containsEntry("creating", true);
+        assertThat(failure.read().attributes()).containsKey("form");
         assertFreshKey(failure.read().attributes().get("operationKey"));
     }
 
@@ -613,10 +555,12 @@ class ConsoleFormOperationKeyTest {
         String milestone = milestoneId(s);
         long before = issues(s);
         ItemForm form = newIssue(Scenario.uuid());
-        MilestoneScreens screens = s.bean(MilestoneScreens.class);
+        MilestoneWorkspaceScreens screens = s.bean(MilestoneWorkspaceScreens.class);
 
-        screens.createItem(TestOwners.OWNER, s.projectId(), milestone, HistoryEntity.ISSUE, form, new Registered<>());
-        screens.createItem(TestOwners.OWNER, s.projectId(), milestone, HistoryEntity.ISSUE, form, new Registered<>());
+        screens.createItem(TestOwners.OWNER,
+                shown(s, milestone, "issue"), form, new Registered<>());
+        screens.createItem(TestOwners.OWNER,
+                shown(s, milestone, "issue"), form, new Registered<>());
 
         assertThat(issues(s)).isEqualTo(before + 1);
     }

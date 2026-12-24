@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.tool.read;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -16,15 +17,12 @@ import org.veridger.mcp.tool.CommonCode;
 import org.veridger.mcp.tool.TestOutputs;
 import org.veridger.mcp.tool.ToolAdapter;
 
-/** MCP read tool {@code ledger_tests}: project-owned test cases, runs, gaps, scopes, and waivers. */
+/** MCP read tool {@code ledger_tests}: project-owned test cases, runs, gaps, and scopes. */
 @Component
+@RequiredArgsConstructor
 public class LedgerTestsTool implements ToolAdapter {
 
     private final McpCatalogReadService reads;
-
-    public LedgerTestsTool(McpCatalogReadService reads) {
-        this.reads = reads;
-    }
 
     @Override
     public String toolName() {

@@ -10,6 +10,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.util.WebUtils;
 import org.veridger.application.admin.StepUpState;
@@ -22,6 +24,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * action. A proof is valid for {@link #REAUTH_TTL} and strictly bound to the owner's current sign-in method
  * ({@code passkey}, {@code token}, or {@code oidc}).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ReauthSession {
 
     /** Validity window of a completed step-up re-authentication in the current owner HTTP session. */
@@ -58,9 +61,6 @@ public final class ReauthSession {
             return Objects.equals(currentMethod, method) && !verifiedAt.isAfter(now)
                     && now.isBefore(verifiedAt.plus(REAUTH_TTL));
         }
-    }
-
-    private ReauthSession() {
     }
 
     /** Extracts the canonical sign-in method token from an {@link OwnerIdentity} prefix. */

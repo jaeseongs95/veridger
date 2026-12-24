@@ -13,6 +13,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.database.schema.LedgerSchemaGuardConfiguration;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
@@ -30,10 +32,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * Directories of schema files for the tests of the schema migration and of the schema guard, and the guard started on
  * such a directory as the application starts it.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SchemaFiles {
-
-    private SchemaFiles() {
-    }
 
     /** Writes each file of {@code content} (file name to text) into {@code dir} as UTF-8 exactly as given. */
     public static Path write(Path dir, Map<String, String> content) {

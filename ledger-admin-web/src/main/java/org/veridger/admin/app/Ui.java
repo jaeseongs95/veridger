@@ -3,6 +3,7 @@
 package org.veridger.admin.app;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -17,19 +18,13 @@ import org.veridger.admin.web.ViewModeService;
 
 /** What the page templates ask about the application (the navigation differs in setup mode). */
 @Component("ui")
+@RequiredArgsConstructor
 public class Ui {
 
     private final AdminMode mode;
     private final LedgerSourceProperties source;
     private final OAuthUiProperties oauth;
     private final ViewModeService viewModes;
-
-    public Ui(AdminMode mode, LedgerSourceProperties source, OAuthUiProperties oauth, ViewModeService viewModes) {
-        this.mode = mode;
-        this.source = source;
-        this.oauth = oauth;
-        this.viewModes = viewModes;
-    }
 
     /** Where the source code is offered (the link in the footer of every page, AGPL section 13). */
     public String sourceUrl() {

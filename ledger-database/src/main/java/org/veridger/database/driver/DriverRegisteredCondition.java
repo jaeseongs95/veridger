@@ -3,11 +3,10 @@
 package org.veridger.database.driver;
 
 import java.util.function.Supplier;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.context.properties.bind.BindException;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -41,9 +40,8 @@ import org.springframework.core.type.AnnotatedTypeMetadata;
  * cannot be used (missing or changed jar) is a warning that names paths and codes, never a secret. Each is logged once per
  * context, by the evaluation that made the attempt.
  */
+@Slf4j
 public class DriverRegisteredCondition implements Condition {
-
-    private static final Logger LOG = LoggerFactory.getLogger(DriverRegisteredCondition.class);
 
     @NullMarked
     @Override

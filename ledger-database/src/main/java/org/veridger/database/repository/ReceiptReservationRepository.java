@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -15,6 +16,7 @@ import org.veridger.domain.model.Receipt;
  * usable either way, so it can read the receipt that won (see {@link SqlBuilder.InsertUnlessKey}).
  */
 @Repository
+@RequiredArgsConstructor
 public class ReceiptReservationRepository {
 
     private static final List<String> COLUMNS = List.of("operation_key", "operation", "payload_sha256", "author_id", "login",
@@ -25,11 +27,6 @@ public class ReceiptReservationRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
-
-    public ReceiptReservationRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.sql = sql;
-    }
 
     /**
      * Inserts {@code receipt} (a reservation, without a response). True when it was inserted; false when the author already had

@@ -3,9 +3,11 @@
 package org.veridger.mcp.oauth;
 
 import java.util.Arrays;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.oauth.OAuthProtocolError;
 
 /** Closed set of OAuth 2.1 / RFC 7591 / RFC 8707 HTTP error codes rendered on {@code /oauth/*}. */
+@RequiredArgsConstructor
 public enum OAuthErrorCode {
 
     INVALID_REQUEST(OAuthProtocolError.INVALID_REQUEST),
@@ -20,10 +22,6 @@ public enum OAuthErrorCode {
     TEMPORARILY_UNAVAILABLE(OAuthProtocolError.TEMPORARILY_UNAVAILABLE);
 
     private final OAuthProtocolError protocolError;
-
-    OAuthErrorCode(OAuthProtocolError protocolError) {
-        this.protocolError = protocolError;
-    }
 
     public String wireValue() {
         return protocolError.wireCode();

@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,17 +15,12 @@ import org.veridger.domain.rule.Channel;
 /** Saves single test cases, syncs the tests of a suite, and records test runs. */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class TestSyncService {
 
     private final TestCaseSaveOperation saveCase;
     private final TestSyncOperation sync;
     private final TestResultsOperation results;
-
-    public TestSyncService(TestCaseSaveOperation saveCase, TestSyncOperation sync, TestResultsOperation results) {
-        this.saveCase = saveCase;
-        this.sync = sync;
-        this.results = results;
-    }
 
     public TestCaseSaveResult saveCase(@Nullable String actor, TestCaseSaveCommand command) {
         return saveCase.run(actor, Channel.AUTHOR, command);

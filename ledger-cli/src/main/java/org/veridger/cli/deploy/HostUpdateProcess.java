@@ -9,17 +9,17 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Runs the two child processes required by the privileged host updater, each within a time limit: a backup or a migration that
  * hangs (a lock the DDL waits for, a connection that stops after it was made) is ended, with its process tree, and reported as a
  * failure naming its log, instead of holding the update, and the service it stopped, forever.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class HostUpdateProcess {
     private static final Set<String> JAVA_OPTIONS = Set.of("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS");
-
-    private HostUpdateProcess() {
-    }
 
     static void backup(List<String> arguments, Map<String, String> environment, Path log, Duration limit)
             throws IOException, InterruptedException {

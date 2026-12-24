@@ -16,15 +16,15 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /** The listening SSE stream of an MCP session ({@code GET /mcp}), read line by line on a thread of its own. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SseStream {
 
     /** The line put after the last one when the stream has ended; a failure to read it comes first as {@code failure: ...}. */
     public static final String END = "\u0000end-of-stream";
-
-    private SseStream() {
-    }
 
     /**
      * Opens the listening stream of {@code sessionId} on the server at {@code port} with the bearer {@code token} and returns

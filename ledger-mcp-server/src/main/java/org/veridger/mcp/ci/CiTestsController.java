@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
@@ -45,6 +46,7 @@ import org.veridger.mcp.upload.TestIngestTickets;
  * HTTP endpoint of the server.
  */
 @RestController
+@RequiredArgsConstructor
 public class CiTestsController {
 
     private static final String DEFAULT_CI_REASON = "CI automated test submission";
@@ -177,19 +179,6 @@ public class CiTestsController {
     private final ObjectProvider<TestIngestTickets> tickets;
     private final ObjectProvider<AttachmentTransferProperties> transfer;
     private final Clock clock;
-
-    public CiTestsController(CiAuthService ciAuth, TestSyncService syncService,
-            ObjectProvider<TestIngestService> ingestService, ObjectProvider<TestManifestService> manifestService,
-            ObjectProvider<TestIngestTickets> tickets, ObjectProvider<AttachmentTransferProperties> transfer,
-            Clock clock) {
-        this.ciAuth = ciAuth;
-        this.syncService = syncService;
-        this.ingestService = ingestService;
-        this.manifestService = manifestService;
-        this.tickets = tickets;
-        this.transfer = transfer;
-        this.clock = clock;
-    }
 
     @PostMapping(path = CiApiSecurityConfiguration.TESTS_INGEST_PATH,
             consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)

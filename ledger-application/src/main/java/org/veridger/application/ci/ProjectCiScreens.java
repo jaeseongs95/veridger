@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +42,7 @@ import org.veridger.domain.value.Tokens;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class ProjectCiScreens {
 
     /** Form payload to issue a project CI upload token ({@code vdu_}). */
@@ -64,16 +66,6 @@ public class ProjectCiScreens {
     private final CiTokenService tokenService;
     private final OidcTrustService trustService;
     private final Clock clock;
-
-    public ProjectCiScreens(ProjectRepository projects, CatalogService catalog, MilestoneService milestones,
-            CiTokenService tokenService, OidcTrustService trustService, Clock clock) {
-        this.projects = projects;
-        this.catalog = catalog;
-        this.milestones = milestones;
-        this.tokenService = tokenService;
-        this.trustService = trustService;
-        this.clock = clock;
-    }
 
     @Transactional(readOnly = true)
     public PageModel page(String projectId, String serverPublicUrl) {

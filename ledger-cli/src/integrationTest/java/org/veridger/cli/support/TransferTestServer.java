@@ -17,6 +17,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,6 +26,7 @@ import org.jspecify.annotations.Nullable;
  * server for the CLI tests: a handler turns each request into a {@link Reply}, and every request is recorded for the test to
  * read back (the headers that were sent, the body).
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TransferTestServer implements AutoCloseable {
 
     /** One recorded request; {@code headers} are keyed by the lower-case name. */
@@ -93,10 +96,6 @@ public final class TransferTestServer implements AutoCloseable {
     /** Counted down when the server is closed: it ends the silence of a stalled answer. */
     private final CountDownLatch closing = new CountDownLatch(1);
     private final List<Request> requests = Collections.synchronizedList(new ArrayList<>());
-
-    private TransferTestServer(HttpServer server) {
-        this.server = server;
-    }
 
     /** Starts the server; the handler may be called from several threads. */
     public static TransferTestServer start(Function<Request, Reply> handler) throws IOException {

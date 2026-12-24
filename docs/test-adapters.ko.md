@@ -250,7 +250,7 @@ java -cp path/to/ledger-test-adapter.jar \
 
 ## JavaScript와 TypeScript
 
-파일은 `adapters/js/`에 있고 의존성이 없습니다. 서로를 불러오므로 한 폴더에 함께 둡니다.
+파일은 `adapters/js/`에 있고 의존성이 없습니다. 서로를 불러오므로 폴더를 통째로 복사합니다. 폴더 안의 `package.json`이 이 파일들을 CommonJS로 정하므로, 프로젝트의 `package.json`에 `"type": "module"`이 있어도 불러올 수 있습니다.
 
 ```js
 const { veridgerCase, veridgerKind } = require('./adapters/js/veridger-sdk.js');

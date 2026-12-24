@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.FutureTask;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -476,12 +477,9 @@ class AdminReauthBoundaryTest {
                 .isInstanceOf(ValidationException.class);
 
         // 3. Iterable repository with a non-ClientRegistration entry followed by no matching registration
+        @RequiredArgsConstructor
         class MixedRepo implements ClientRegistrationRepository, Iterable<Object> {
             private final List<Object> entries;
-
-            MixedRepo(List<Object> entries) {
-                this.entries = entries;
-            }
 
             @Override
             public @Nullable ClientRegistration findByRegistrationId(String registrationId) {

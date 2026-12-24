@@ -4,11 +4,13 @@ package org.veridger.mcp.oauth;
 
 import java.io.Serial;
 import java.util.Objects;
+import lombok.Getter;
 
 /**
  * Closed HTTP-layer OAuth 2.1 protocol exception carrying only a fixed {@link OAuthErrorCode} (never a free-form
  * message string, satisfying {@code ARC-016}).
  */
+@Getter
 public final class OAuthProtocolException extends RuntimeException {
 
     @Serial
@@ -25,13 +27,5 @@ public final class OAuthProtocolException extends RuntimeException {
         super(Objects.requireNonNull(code, "code").wireValue());
         this.code = code;
         this.basicChallenge = basicChallenge;
-    }
-
-    public OAuthErrorCode code() {
-        return code;
-    }
-
-    public boolean basicChallenge() {
-        return basicChallenge;
     }
 }

@@ -6,6 +6,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.write.WriteContext;
@@ -24,6 +26,7 @@ import org.springframework.stereotype.Component;
  * inserted in the transaction of the write, with the milestones it is of; there is no update and no delete anywhere.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class HistoryWriter {
 
     /** What one history row says; the author, login, time, reason and operation key come from the write context. */
@@ -120,14 +123,6 @@ public class HistoryWriter {
     private final IdAllocator ids;
     private final LedgerJson json;
     private final Clock clock;
-
-    HistoryWriter(HistoryRepository history, HistoryMilestones milestones, IdAllocator ids, LedgerJson json, Clock clock) {
-        this.history = history;
-        this.milestones = milestones;
-        this.ids = ids;
-        this.json = json;
-        this.clock = clock;
-    }
 
     /** One context/entry pair to persist in a batch flush. */
     public record BatchItem(WriteContext context, Entry entry) {

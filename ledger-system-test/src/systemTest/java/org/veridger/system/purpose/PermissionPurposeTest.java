@@ -56,7 +56,7 @@ class PermissionPurposeTest {
      */
     private static final Set<Permission> BY_RECORD = EnumSet.of(Permission.ISSUE_UPDATE, Permission.SPEC_UPDATE,
             Permission.TASK_UPDATE, Permission.CRITERION_UPDATE, Permission.DELIVERABLE_CREATE, Permission.DELIVERABLE_UPDATE,
-            Permission.ADR_UPDATE, Permission.VERIFY, Permission.TEST_REVIEW);
+            Permission.ADR_UPDATE, Permission.VERIFY);
     /** The project that sessions are kept out of; nothing else in these tests has its name in it. */
     private static final String VAULT = "vault";
     private static final String SHOP = "shop";
@@ -547,12 +547,6 @@ class PermissionPurposeTest {
                         Map.of("milestone", MILESTONE))).path("id").asString();
                 yield batch(operation("test_scope", Map.of("project_id", VAULT, "entity", "task", "id", task, "action", "add",
                         "kind", "CASE", "pattern", newCase(colleague))));
-            }
-            case TEST_REVIEW -> {
-                JsonNode waiver = colleague.batch(List.of(operation("test_waiver", Map.of("project_id", VAULT, "action", "request",
-                        "milestone", MILESTONE, "case_id", newCase(colleague), "kind", "NOT_RUN")))).data().path("results").get(0);
-                yield call("ledger_review", Map.of("entity", "test_waiver", "id", waiver.path("waiver_id").asString(),
-                        "expected_version", waiver.path("version").asLong(), "to", "APPROVED", "reason", REASON));
             }
             case RULE_PROPOSE -> call("ledger_rule_propose", with(created, rule()));
             case RULE_PUBLISH -> {

@@ -3,6 +3,8 @@
 package org.veridger.database.schema;
 
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -12,13 +14,11 @@ import org.veridger.domain.error.InfrastructureException;
  * the {@code wrf_src} source-alias guard. Both the migration and the data importer execute the exact same SQL
  * statements without copying or hardcoding a migration number.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class WorkRuleFill {
 
     private static final String FILE_NAME_END = "__work_rules.sql";
     private static final String GUARD = "wrf_src";
-
-    private WorkRuleFill() {
-    }
 
     /**
      * The backfill statements from the packaged {@code *__work_rules.sql} migration, in file order.

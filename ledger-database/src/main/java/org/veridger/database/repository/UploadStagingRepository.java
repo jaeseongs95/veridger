@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.error.InfrastructureCode;
@@ -28,6 +29,7 @@ import org.springframework.validation.annotation.Validated;
 /** Staging rows of file uploads in progress (and finished rows waiting for the reaper). */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class UploadStagingRepository {
 
     private static final String COLUMNS = "id, attachment_id, seq, owner, operation_key, file_name, media_type, "
@@ -61,11 +63,6 @@ public class UploadStagingRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
-
-    public UploadStagingRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.sql = sql;
-    }
 
     /**
      * Acquires an ANSI row lock on the single-row {@code upload_quota_gate} table for the caller's transaction so

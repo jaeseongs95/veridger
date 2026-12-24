@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DefaultProjectRepository;
@@ -43,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** The projects and the common codes, in pages. Both lists are short; the page is cut from the ordered list. */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class CatalogService {
 
     public record ProjectsQuery(@Nullable Number maxRows, @Nullable String cursor, @Nullable String project,
@@ -164,19 +166,6 @@ public class CatalogService {
     private final ProjectAttrRepository attributes;
     private final WorkRuleReadRepository workRules;
     private final DefaultProjectRepository defaultProject;
-
-    public CatalogService(ProjectRepository projects, CommonCodeRepository codes, Cursors cursors,
-            MilestoneRepository milestones, VerificationRepository verifications, ProjectAttrRepository attributes,
-            WorkRuleReadRepository workRules, DefaultProjectRepository defaultProject) {
-        this.projects = projects;
-        this.codes = codes;
-        this.cursors = cursors;
-        this.milestones = milestones;
-        this.verifications = verifications;
-        this.attributes = attributes;
-        this.workRules = workRules;
-        this.defaultProject = defaultProject;
-    }
 
     /** The definitions of the project attributes, in the order of display. */
     public List<ProjectAttrDef> attributeDefinitions() {

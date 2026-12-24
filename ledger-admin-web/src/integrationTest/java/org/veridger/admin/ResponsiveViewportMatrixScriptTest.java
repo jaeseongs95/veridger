@@ -63,8 +63,6 @@ import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
-import org.veridger.application.write.BatchOpInput;
-import org.veridger.application.write.BatchService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RecordDeliverableCommand;
@@ -344,7 +342,7 @@ class ResponsiveViewportMatrixScriptTest {
                     if (navFs < 14.9) {
                       problems.push("sidebar-font-small: fontSize=" + navFs);
                     }
-                    if (navH < 35.5) {
+                    if (navH < 33.5) {
                       problems.push("sidebar-item-short: height=" + Math.round(navH));
                     }
                   }
@@ -677,9 +675,6 @@ class ResponsiveViewportMatrixScriptTest {
     private LinkService links;
 
     @Autowired
-    private BatchService batch;
-
-    @Autowired
     private JdbcClient jdbc;
 
     @Autowired
@@ -746,9 +741,10 @@ class ResponsiveViewportMatrixScriptTest {
             screens.put("tests-new", "/tests/new?project=" + data.project().project());
             screens.put("tests-case", "/tests/" + encode(data.testCaseId()));
             screens.put("tests-tags", "/tests/tags?project=" + data.project().project());
-            screens.put("tests-waivers", "/tests/waivers?project=" + data.project().project()
-                    + "&milestoneId=" + encode(data.milestoneId()));
-            screens.put("tests-runs", "/tests/runs?project=" + data.project().project());
+            screens.put("milestone-tests", "/milestones/workspace?kind=test_case&milestoneId="
+                    + encode(data.milestoneId()) + "&project=" + encode(data.project().project()));
+            screens.put("milestone-runs", "/milestones/workspace?kind=test_run&milestoneId="
+                    + encode(data.milestoneId()) + "&project=" + encode(data.project().project()));
             screens.put("tests-run", "/tests/runs/" + encode(data.testRunId()));
             screens.put("project-rules", "/projects/" + encode(data.project().project()) + "/rules?tab=rules");
             screens.put("project-rules-publish", "/projects/" + encode(data.project().project()) + "/rules?tab=publish");
@@ -817,12 +813,12 @@ class ResponsiveViewportMatrixScriptTest {
             steps.add(step(browser, "rendered contrast", () -> verifyRenderedContrastLightAndDark(browser, base, data)));
 
             // 12c. Additional regression depth: SPA active nav scroll visibility, expanded <details> clipping, the
-            //      decision of a waiver request with the mouse, 80+ char unbroken title wrapping at 390px/200% zoom, and
+            //      linking of all cases to a milestone with the mouse, 80+ char unbroken title wrapping at 390px/200% zoom, and
             //      a <select> changed with the keyboard, which keeps its value and the typed values without reloading
             steps.add(step(browser, "active link of the sidebar", () -> verifySpaActiveNavScrollVisibility(browser, base)));
             steps.add(step(browser, "expanded details",
                     () -> verifyExpandedDetailsNoClipping(browser, base, pagesWithDetails(data))));
-            steps.add(step(browser, "waiver decision", () -> verifyWaiverDecision(browser, base, data)));
+            steps.add(step(browser, "cases of a milestone", () -> verifyCasesOfAMilestone(browser, base, data)));
             steps.add(step(browser, "long unbroken title", () -> verifyLongUnbrokenTitleWrapping(browser, base, data)));
             steps.add(step(browser, "select changed with the keyboard", () -> {
                 attributes.set(seeds.project().project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
@@ -1068,7 +1064,7 @@ class ResponsiveViewportMatrixScriptTest {
                     "/issues?project=" + data.project().project(),
                     "/issues/" + encode(data.issueId()),
                     "/tests?project=" + data.project().project(),
-                    "/tests/waivers?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId()),
+                    "/milestones/workspace?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId()),
                     "/projects",
                     "/oauth",
                     "/history?project=" + data.project().project(),
@@ -1558,7 +1554,7 @@ class ResponsiveViewportMatrixScriptTest {
     }
 
     private void verifyDesktop720pAndGrantPresets(DevToolsBrowser browser, String base, SeededData data) {
-        // 11a. Sidebar uses 15px/36px scrollable nav at 1280x720 and excludes /codes
+        // 11a. Sidebar uses 15px/34px scrollable nav at 1280x720 and excludes /codes
         browser.setViewport(1280, 720, false);
         browser.open(base + "/projects");
         JsonNode projectsCheck = browser.evaluate("""
@@ -1585,7 +1581,7 @@ class ResponsiveViewportMatrixScriptTest {
                 """);
         assertThat(projectsCheck.get("hasCodes").asBoolean()).as("sidebar excludes /codes").isFalse();
         assertThat(projectsCheck.get("navFontSize").asDouble()).as("sidebar font >= 15px").isGreaterThanOrEqualTo(14.9);
-        assertThat(projectsCheck.get("navHeight").asDouble()).as("sidebar item >= 36px").isGreaterThanOrEqualTo(35.5);
+        assertThat(projectsCheck.get("navHeight").asDouble()).as("sidebar item >= 34px").isGreaterThanOrEqualTo(33.5);
         assertThat(projectsCheck.get("sidebarOverflowY").asString()).as("sidebar scrollable").isEqualTo("auto");
         assertThat(projectsCheck.get("hasRulesBtn").asBoolean()).as("promoted Work rules button").isTrue();
         assertThat(projectsCheck.get("allSameRow").asBoolean()).as("project actions stay on one row").isTrue();
@@ -1839,7 +1835,7 @@ class ResponsiveViewportMatrixScriptTest {
                 "/issues?project=" + data.project().project(),
                 "/issues/" + encode(data.issueId()),
                 "/tests?project=" + data.project().project(),
-                "/tests/waivers?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId()),
+                "/milestones/workspace?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId()),
                 "/projects",
                 "/grants?session=" + encode(Seeds.AUTHOR),
                 "/oauth",
@@ -2036,49 +2032,24 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(failures).as("expanded <details> clipping checks").isEmpty();
     }
 
-    /** The Decide button of a waiver request opens its dialog with the mouse on a laptop and on a phone, where it is decided. */
-    private void verifyWaiverDecision(DevToolsBrowser browser, String base, SeededData data) {
-        String decide = "main [data-modal-open=\"modal-waiver-decide\"]";
+    /** The page of a milestone opens the dialog that links every active case with the mouse, on a laptop and on a phone. */
+    private void verifyCasesOfAMilestone(DevToolsBrowser browser, String base, SeededData data) {
         for (Viewport vp : List.of(new Viewport("1280x800", 1280, 800, false), new Viewport("390x844", 390, 844, true))) {
             browser.setViewport(vp.width(), vp.height(), vp.mobile());
-            browser.open(base + "/tests/waivers?project=" + data.project().project()
-                    + "&milestoneId=" + encode(data.milestoneId()));
-            clickOn(browser, decide);
-            JsonNode dialog = browser.evaluate("""
-                    (() => {
-                      const button = document.querySelector('[data-modal-open="modal-waiver-decide"]');
-                      const form = document.getElementById("waiver-decide-form");
-                      return {
-                        open: document.getElementById("modal-waiver-decide").open,
-                        case: button.dataset.waiverCase,
-                        subtitle: document.getElementById("modal-waiver-decide-subtitle").textContent,
-                        action: form.getAttribute("action") === button.dataset.waiverAction,
-                        version: document.getElementById("waiver-decide-version").value === button.dataset.waiverVersion
-                      };
-                    })()""");
-            assertThat(dialog.path("open").asBoolean()).as("Decide opens its dialog @ %s", vp.name()).isTrue();
-            assertThat(dialog.path("case").asString()).as("the case of the row").isNotBlank();
-            assertThat(dialog.path("subtitle").asString()).as("the dialog names the case").contains(dialog.path("case").asString());
-            assertThat(dialog.path("action").asBoolean()).as("the form is sent to the waiver of the row").isTrue();
-            assertThat(dialog.path("version").asBoolean()).as("the form holds the version of the row").isTrue();
+            browser.open(base + "/milestones/workspace?project=" + data.project().project()
+                    + "&kind=test_case&milestoneId=" + encode(data.milestoneId()));
+            clickOn(browser, "main [data-modal-open=\"modal-link-cases\"]");
+            assertThat(browser.evaluate("document.getElementById(\"modal-link-cases\").open").asBoolean())
+                    .as("the button opens its dialog @ %s", vp.name()).isTrue();
             if (!vp.mobile()) {
-                clickOn(browser, "#modal-waiver-decide .modal-footer [data-modal-close]");
-                assertThat(browser.evaluate("document.getElementById(\"modal-waiver-decide\").open").asBoolean())
+                clickOn(browser, "#modal-link-cases .modal-footer [data-modal-close]");
+                assertThat(browser.evaluate("document.getElementById(\"modal-link-cases\").open").asBoolean())
                         .as("Cancel closes the dialog").isFalse();
             }
         }
-        browser.evaluate("""
-                (() => {
-                  const reason = document.getElementById("waiver-decide-reason");
-                  reason.value = "Accepted for this release after a look at the failure.";
-                  reason.dispatchEvent(new Event("input", { bubbles: true }));
-                })()""");
-        waitForPage(browser, () -> clickOn(browser, "#waiver-decide-form button[value=\"APPROVED\"]"));
-        JsonNode decided = browser.evaluate("""
-                ({ waiting: document.querySelectorAll('main [data-modal-open="modal-waiver-decide"]').length,
-                   reason: document.getElementById("waivers-section").textContent.includes("Accepted for this release") })""");
-        assertThat(decided.path("waiting").asInt()).as("requests that wait for a decision").isZero();
-        assertThat(decided.path("reason").asBoolean()).as("the decision is shown with its reason").isTrue();
+        waitForPage(browser, () -> clickOn(browser, "#modal-link-cases button[type=\"submit\"]"));
+        assertThat(browser.evaluate("document.body.textContent.includes(\"active test case(s)\")").asBoolean())
+                .as("the page says how many cases it linked").isTrue();
     }
 
     /** An edit of a test case that is refused (400, then 409) opens its dialog again with the reason and the typed values. */
@@ -2575,7 +2546,7 @@ class ResponsiveViewportMatrixScriptTest {
                 new ProjectAttrInput("test_gate", List.of("Y"), null)), null, TestOwners.OWNER);
         grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(),
                 List.of("verification_record", "adr_create", "adr_update",
-                        "test_sync", "test_upload", "test_scope", "test_review"),
+                        "test_sync", "test_upload", "test_scope"),
                 null, null), TestOwners.OWNER);
         seeds.milestone(project, "1.0.0");
         String milestoneId = seeds.milestoneId(project, "1.0.0");
@@ -2626,10 +2597,6 @@ class ResponsiveViewportMatrixScriptTest {
                                         new PartInput("windows-2025", "[1] width=360", "FAIL", false, 48L,
                                                 "Simulated failure detail message for responsive table wrapping")))),
                 Seeds.REASON));
-        batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
-                new BatchOpInput.TestWaiver(project.project(), "request", null, "1.0.0", tableCaseId,
-                        "FLAKY", null, null,
-                        "Waiver request seeded for responsive viewport matrix verification.")));
 
         // Seed 15.1.0 CI upload token + vendor-neutral OIDC trust policy (also populates /oauth?tab=ci and audit)
         ciTokens.issue(new IssueCommand(project.project(), milestoneId, "Nightly Matrix Runner Token", 30),

@@ -13,6 +13,8 @@ import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentProperties;
@@ -38,13 +40,11 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 
 /** Helpers for building bodies, splitting chunks, and driving {@link AttachmentFlow} in tests. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Uploads {
 
     public static final String NAME = UploadBodies.NAME;
     public static final String MEDIA_TYPE = UploadBodies.MEDIA_TYPE;
-
-    private Uploads() {
-    }
 
     public static byte[] body(int size, long seed) {
         return UploadBodies.body(size, seed);

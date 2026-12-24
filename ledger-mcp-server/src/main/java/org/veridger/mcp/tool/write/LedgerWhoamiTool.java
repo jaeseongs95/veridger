@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.tool.write;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -12,13 +13,10 @@ import org.veridger.mcp.tool.WriteOutputs;
 
 /** MCP write-channel identity tool {@code ledger_whoami}. */
 @Component
+@RequiredArgsConstructor
 public class LedgerWhoamiTool implements ToolAdapter {
 
     private final WhoamiService whoami;
-
-    public LedgerWhoamiTool(WhoamiService whoami) {
-        this.whoami = whoami;
-    }
 
     @Override
     public String toolName() {

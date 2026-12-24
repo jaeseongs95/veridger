@@ -24,6 +24,8 @@ import java.util.jar.Attributes;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.files.NewFile;
@@ -41,12 +43,10 @@ import org.veridger.release.SemVer;
  * overwriting through symlinks or junctions), strict manifest version extraction without external Python/PowerShell,
  * private folder creation, and symlink-safe recursive cleanup.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class InstallFiles {
 
     private static final Pattern STRICT_VERSION = Pattern.compile("^([0-9]+\\.[0-9]+\\.[0-9]+)$");
-
-    private InstallFiles() {
-    }
 
     /** Resolves a rendered platform path onto this host, optionally rooted below {@code root}. */
     static Path hostPath(InstallPlatform.Kind kind, @Nullable Path root, String renderedPath) {

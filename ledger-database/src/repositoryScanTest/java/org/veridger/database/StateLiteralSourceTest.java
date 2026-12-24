@@ -41,7 +41,6 @@ import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.workrule.WorkRuleProposalState;
@@ -64,7 +63,6 @@ class StateLiteralSourceTest {
             Map.entry("MilestoneRepository.java", List.of(MilestoneStatus.class, IssueStatus.class, SpecStatus.class,
                     TaskState.class, CriterionState.class, HistoryEntity.class)),
             Map.entry("MilestoneEvidenceRepository.java", List.of(HistoryEntity.class, HistoryOp.class)),
-            Map.entry("TestWaiverRepository.java", List.of(TestWaiverState.class)),
             Map.entry("TestRunRepository.java", List.of(TestRunState.class, TestRunSource.class, TestOutcome.class,
                     TestCaseState.class)),
             Map.entry("TestIngestRepository.java", List.of(TestIngestState.class, TestIngestFormat.class)),
@@ -85,7 +83,7 @@ class StateLiteralSourceTest {
                     VerificationVerdict.class)),
             Map.entry("HistoryQueryRepository.java", List.of(HistoryEntity.class, HistoryOp.class)),
             Map.entry("AttentionSql.java", List.of(IssueStatus.class, SpecStatus.class, TaskState.class, CriterionState.class,
-                    MilestoneStatus.class, TestCaseState.class, TestWaiverState.class, TestOutcome.class)));
+                    MilestoneStatus.class, TestCaseState.class, TestOutcome.class)));
 
     /** A comparison of the kind of a milestone item with a literal; the token of a kind is bound (StateParameters). */
     private static final Pattern ITEM_KIND_LITERAL = Pattern.compile("item_kind\\s*(?:=|<>|(?:NOT\\s+)?IN\\s*\\()\\s*'",

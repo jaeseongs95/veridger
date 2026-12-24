@@ -36,6 +36,7 @@ import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.SimpleJavaFileObject;
 import javax.tools.ToolProvider;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -101,18 +102,13 @@ class ErrorTextArgumentsTest {
         return new Found(places, tooFew);
     }
 
+    @RequiredArgsConstructor
     private static final class Counter extends TreePathScanner<@Nullable Void, @Nullable Void> {
 
         private final Trees trees;
         private final CompilationUnitTree unit;
         private final List<String> tooFew;
         private int places;
-
-        Counter(Trees trees, CompilationUnitTree unit, List<String> tooFew) {
-            this.trees = trees;
-            this.unit = unit;
-            this.tooFew = tooFew;
-        }
 
         @Override
         public @Nullable Void visitNewClass(NewClassTree made, @Nullable Void unused) {

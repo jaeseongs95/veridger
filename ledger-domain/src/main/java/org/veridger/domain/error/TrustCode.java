@@ -2,7 +2,11 @@
 
 package org.veridger.domain.error;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
 /** Error tokens of category TRUST. */
+@RequiredArgsConstructor
 public enum TrustCode implements ErrorCode {
     HOST_ATTESTATION_REQUIRED("error.HOST_ATTESTATION_REQUIRED"),
     AUTHOR_ID_FORMAT("error.AUTHOR_ID_FORMAT"),
@@ -37,19 +41,11 @@ public enum TrustCode implements ErrorCode {
     /** The OIDC trust policy exceeded its per-minute exchange rate limit. */
     CI_OIDC_RATE_LIMITED("error.CI_OIDC_RATE_LIMITED");
 
+    @Getter
     private final String messageKey;
-
-    TrustCode(String messageKey) {
-        this.messageKey = messageKey;
-    }
 
     @Override
     public ErrorCategory category() {
         return ErrorCategory.TRUST;
-    }
-
-    @Override
-    public String messageKey() {
-        return messageKey;
     }
 }

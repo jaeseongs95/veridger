@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.KeywordMatch;
 import org.veridger.database.repository.MilestoneRepository;
@@ -40,6 +41,7 @@ import org.springframework.validation.annotation.Validated;
 @Service
 @Transactional(readOnly = true)
 @Validated
+@RequiredArgsConstructor
 public class SearchService {
 
     public static final int MAX_KEYWORDS = 20;
@@ -108,12 +110,6 @@ public class SearchService {
     private final SearchQueryRepository queries;
     private final Cursors cursors;
     private final MilestoneRepository milestones;
-
-    public SearchService(SearchQueryRepository queries, Cursors cursors, MilestoneRepository milestones) {
-        this.queries = queries;
-        this.cursors = cursors;
-        this.milestones = milestones;
-    }
 
     public Page<Hit> search(@Valid SearchQuery q) {
         return search(q, null);

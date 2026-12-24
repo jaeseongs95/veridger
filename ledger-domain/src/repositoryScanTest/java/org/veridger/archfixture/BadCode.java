@@ -19,16 +19,16 @@ import java.util.function.Function;
 import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Deliberately bad code (negative control): each nested class does one thing that an architecture rule must refuse, so a test
  * can show for every sample that its rule finds it. {@link ClockNow} is the one that is as it should be.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class BadCode {
-
-    private BadCode() {
-    }
 
     public static final class MutableCounter implements IntSupplier {
 

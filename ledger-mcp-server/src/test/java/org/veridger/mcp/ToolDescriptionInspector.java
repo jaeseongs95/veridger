@@ -11,6 +11,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Single-tool review inspector invoked via {@code ./gradlew :ledger-mcp-server:inspectToolDescription -Ptool=<name>}.
@@ -19,10 +21,8 @@ import java.util.ResourceBundle;
  * SHA-256 fingerprint. It takes exactly one tool at a time, so updating a changed tool's fingerprint always happens in
  * the context of reviewing its descriptions.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ToolDescriptionInspector {
-
-    private ToolDescriptionInspector() {
-    }
 
     public static void main(String[] args) throws IOException {
         inspect(args, System.out);

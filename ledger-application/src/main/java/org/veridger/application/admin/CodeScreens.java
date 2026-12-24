@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.read.CatalogService;
@@ -27,20 +28,13 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class CodeScreens {
 
     private final ChoiceLists choices;
     private final CommonCodeService codes;
     private final JsonMapper json;
     private final ProjectAttrRepository projectAttrs;
-
-    public CodeScreens(ChoiceLists choices, CommonCodeService codes, JsonMapper json,
-            ProjectAttrRepository projectAttrs) {
-        this.choices = choices;
-        this.codes = codes;
-        this.json = json;
-        this.projectAttrs = projectAttrs;
-    }
 
     /** The page: every code and the groups, states and directions the form offers. */
     @Transactional(readOnly = true)

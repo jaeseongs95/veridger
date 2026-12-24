@@ -10,6 +10,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -60,6 +62,7 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class WorkRulePublishService {
 
     private static final Runnable NO_REAUTH_CHECK = () -> {
@@ -76,17 +79,6 @@ public class WorkRulePublishService {
     private final OwnerAuditWriter audit;
     private final HistoryWriter history;
     private final Clock clock;
-
-    WorkRulePublishService(WorkRuleReadRepository read, WorkRuleMutationRepository mut, WorkRulePlanner planner,
-            WorkRuleSetService sets, OwnerAuditWriter audit, HistoryWriter history, Clock clock) {
-        this.read = read;
-        this.mut = mut;
-        this.planner = planner;
-        this.sets = sets;
-        this.audit = audit;
-        this.history = history;
-        this.clock = clock;
-    }
 
     /**
      * Previews a pending publish for {@code setCode}. Reads {@code work_rule_set.draft_rev} BEFORE reading

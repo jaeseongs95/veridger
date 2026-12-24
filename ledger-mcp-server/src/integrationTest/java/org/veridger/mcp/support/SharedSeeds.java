@@ -4,11 +4,14 @@ package org.veridger.mcp.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Holds the {@link SharedSeed} of one application context (a bean of it, so another context has a seed in its own database). */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class SharedSeeds {
 
     /** The seed and the history rows of its project when it was complete. */
@@ -17,10 +20,6 @@ public final class SharedSeeds {
 
     private final ApplicationContext context;
     private @Nullable Created created;
-
-    SharedSeeds(ApplicationContext context) {
-        this.context = context;
-    }
 
     /** The seed of the context, created by the first call (the server has to run, so it is not created with the bean). */
     synchronized SharedSeed get() {

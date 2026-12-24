@@ -2,18 +2,16 @@
 
 package org.veridger.database.repository;
 
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Spring Data fragment implementation of {@link SpecPin}. */
+@RequiredArgsConstructor
 public class SpecPinImpl implements SpecPin {
 
     private final JdbcClient jdbc;
-
-    public SpecPinImpl(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     @Override
     public boolean pinProject(SpecId spec, ProjectId project) {

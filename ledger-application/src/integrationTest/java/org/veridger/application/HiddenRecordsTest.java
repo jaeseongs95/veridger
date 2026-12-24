@@ -57,7 +57,6 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WorkRuleWriteService;
 import org.veridger.application.write.WriteResult.SaveResult;
-import org.veridger.application.write.WriteResult.TestWaiverResult;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
@@ -245,8 +244,6 @@ class HiddenRecordsTest {
                 of("record a verification of a task", task, w -> id -> verification(w.own(), "task", id)),
                 of("choose the tests of a task", task, w -> id -> new BatchOpInput.TestScope(w.own(), "task", id, "add",
                         null, MILESTONE, null, "CASE", "X-TC-UNIT-0001", null, Scenario.REASON)),
-                of("take back a waiver", HiddenRecordsTest::waiver, w -> id -> new BatchOpInput.TestWaiver(w.own(), "withdraw",
-                        null, null, null, null, id, 0L, Scenario.REASON)),
                 of("edit a test case", kase, w -> id -> batched(caseOf(w.own(), id))),
                 of("make a test case for a specification", spec, w -> id -> new BatchOpInput.TestCaseSave(w.own(), null, null,
                         "UNIT", "Total", "Checks the total", null, null, null, null, null, null, null, null, null, null, null,
@@ -293,8 +290,6 @@ class HiddenRecordsTest {
                 new Named<>("correct an entry of a review", w -> new Alone(Long.toString(w.s().newIssue("hidden").historyId()),
                         id -> w.s().bean(ReviewService.class).reviewCorrect(w.outsider(),
                                 new CorrectCommand(Scenario.uuid(), Long.valueOf(id), Scenario.REASON)))),
-                new Named<>("decide on a waiver", w -> new Alone(waiver(w), id -> w.s().bean(ReviewService.class)
-                        .review(w.outsider(), w.s().move("test_waiver", id, 0, "APPROVED", null)))),
                 new Named<>("edit a decision record", w -> new Alone(w.decisionIn(w.s().projectId()), id -> w.s()
                         .bean(AdrService.class).save(w.outsider(), decision(id, null, List.of(), List.of())))),
                 new Named<>("supersede a decision record", w -> new Alone(w.decisionIn(w.s().projectId()), id -> w.s()
@@ -351,8 +346,6 @@ class HiddenRecordsTest {
                 batched("choose tests", p -> new BatchOpInput.TestScope(p, "task", "any", "add", null, MILESTONE, null,
                         "CASE", "X-TC-UNIT-0001",
                         null, Scenario.REASON)),
-                batched("ask for a waiver", p -> new BatchOpInput.TestWaiver(p, "request", null, MILESTONE, "X-TC-UNIT-0001",
-                        "NOT_RUN", null, null, Scenario.REASON)),
                 batched("make a tag", p -> new BatchOpInput.TestTag(p, "create", "slow", "Slow", null, Scenario.REASON)),
                 batched("make a milestone", p -> new BatchOpInput.Milestone(p, "New", Scenario.REASON, true, null, null, null)));
     }
@@ -473,7 +466,7 @@ class HiddenRecordsTest {
                     o.projectId(), o.id(), o.expectedVersion(), o.kind(), o.title(), o.purpose(), null, null, null, null, null,
                     null, null, null, null, null, null, o.specIds(), o.reason()));
             // these are written in a batch only
-            case BatchOpInput.Milestone _, BatchOpInput.TestScope _, BatchOpInput.TestWaiver _, BatchOpInput.TestTag _ ->
+            case BatchOpInput.Milestone _, BatchOpInput.TestScope _, BatchOpInput.TestTag _ ->
                 s.bean(BatchService.class).batch(actor, key, List.of(op));
         };
     }
@@ -543,14 +536,5 @@ class HiddenRecordsTest {
                 List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Hidden", "Body"), TestOwners.OWNER);
         w.s().bean(WorkRulePublishService.class).publishAsOwner(set, Scenario.REASON, null, TestOwners.OWNER);
         return set + "-R-0001";
-    }
-
-    /** A waiver that the author asked for in the project of the scenario. */
-    private static String waiver(World w) {
-        Scenario s = w.s();
-        String kase = TestRuns.newCase(s, "Waived", MILESTONE).id();
-        return ((TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE, kase, "NOT_RUN", null, null,
-                        Scenario.REASON))).results().getFirst()).waiverId();
     }
 }

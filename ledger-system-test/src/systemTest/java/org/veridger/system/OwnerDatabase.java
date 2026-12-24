@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import lombok.RequiredArgsConstructor;
 import org.veridger.testing.database.TestDatabaseSettings;
 
 /**
@@ -23,6 +24,7 @@ import org.veridger.testing.database.TestDatabaseSettings;
  * {@link TestDatabaseSettings} and goes to the driver only; when the settings have no password file the driver reads the
  * pass file of the user.
  */
+@RequiredArgsConstructor
 final class OwnerDatabase {
 
     private static final String SET_SCHEMA_VAR = "SELECT pg_catalog.set_config('ledger.schema', ?, true)";
@@ -79,10 +81,6 @@ final class OwnerDatabase {
             "SELECT operation_key FROM request_receipt ORDER BY operation_key";
 
     private final TestDatabaseSettings settings;
-
-    OwnerDatabase(TestDatabaseSettings settings) {
-        this.settings = settings;
-    }
 
     /** Drops {@code schema} and its dependents if it exists, using transaction-local identifier formatting. */
     void dropSchemaIfExists(String schema) {

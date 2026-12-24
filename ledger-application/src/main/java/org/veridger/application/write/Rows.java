@@ -4,6 +4,7 @@ package org.veridger.application.write;
 
 import java.util.List;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.gate.Resolution;
@@ -35,6 +36,7 @@ import org.springframework.stereotype.Component;
  * Loads rows for write operations and performs optimistic-locking saves ({@code @Version}) without explicit locks.
  */
 @Component
+@RequiredArgsConstructor
 public class Rows {
 
     private static final int MAX_PIN_ATTEMPTS = 16;
@@ -45,16 +47,6 @@ public class Rows {
     private final SpecRepository specs;
     private final TaskRepository tasks;
     private final CriterionRepository criteria;
-
-    public Rows(ProjectRepository projects, ProjectPinner projectPinner, IssueRepository issues, SpecRepository specs,
-            TaskRepository tasks, CriterionRepository criteria) {
-        this.projects = projects;
-        this.projectPinner = projectPinner;
-        this.issues = issues;
-        this.specs = specs;
-        this.tasks = tasks;
-        this.criteria = criteria;
-    }
 
     public Optional<Issue> findIssue(IssueId id) {
         return issues.findById(id);

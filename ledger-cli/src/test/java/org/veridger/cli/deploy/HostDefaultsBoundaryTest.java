@@ -29,6 +29,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -76,19 +78,12 @@ class HostDefaultsBoundaryTest {
                 .containsEntry(HostDefaults.SETTINGS_SUFFIX, "");
     }
 
+    @RequiredArgsConstructor
     private static final class LayoutFileSystem extends FileSystem {
 
         private final Set<String> directories;
+        @Getter
         private final FileSystemProvider provider = new LayoutProvider();
-
-        LayoutFileSystem(Set<String> directories) {
-            this.directories = directories;
-        }
-
-        @Override
-        public FileSystemProvider provider() {
-            return provider;
-        }
 
         @Override
         public void close() {

@@ -3,6 +3,8 @@
 package org.veridger.cli.support;
 
 import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The PostgreSQL JDBC driver as a jar file, for the tests of the driver registration ({@code driver-register}): the product
@@ -10,6 +12,7 @@ import java.nio.file.Path;
  * resolves the jar and passes its path as the system property {@value #PROPERTY} (test only; the driver is on the test class
  * path through the test fixtures of the database module, the registration needs the file).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PostgresDriverJar {
 
     /** The system property that holds the path of the driver jar. */
@@ -20,9 +23,6 @@ public final class PostgresDriverJar {
     public static final String NOT_A_DRIVER_CLASS = "org.postgresql.util.PGobject";
     /** A class that the jar does not hold. */
     public static final String MISSING_CLASS = "org.postgresql.NoSuchDriver";
-
-    private PostgresDriverJar() {
-    }
 
     /**
      * The path of the driver jar.

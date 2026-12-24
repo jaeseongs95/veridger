@@ -2,7 +2,12 @@
 
 package org.veridger.application.oauth;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
 /** Closed set of standard OAuth 2.1 / RFC 6749 / RFC 8707 protocol error codes. */
+@RequiredArgsConstructor
+@Getter
 public enum OAuthProtocolError {
     INVALID_REQUEST("invalid_request", 400),
     INVALID_CLIENT("invalid_client", 401),
@@ -16,21 +21,8 @@ public enum OAuthProtocolError {
     /** Dynamic registration refused while the limit of live dynamically registered clients is reached. */
     TEMPORARILY_UNAVAILABLE("temporarily_unavailable", 503);
 
-    private final String wireCode;
-    private final int httpStatus;
-
-    OAuthProtocolError(String wireCode, int httpStatus) {
-        this.wireCode = wireCode;
-        this.httpStatus = httpStatus;
-    }
-
     /** RFC wire error token. */
-    public String wireCode() {
-        return wireCode;
-    }
-
+    private final String wireCode;
     /** Standard HTTP status code associated with this OAuth error. */
-    public int httpStatus() {
-        return httpStatus;
-    }
+    private final int httpStatus;
 }

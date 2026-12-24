@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.console.AdrsController.AdrFilter;
 import org.veridger.admin.console.DeliverablesController.DeliverableFilter;
@@ -44,16 +45,13 @@ import org.springframework.util.StringUtils;
  * This class calls no service.
  */
 @Component
+@RequiredArgsConstructor
 public class ListPages {
 
     private static final String DELIVERABLES = "/deliverables";
     private static final String VERIFICATIONS = "/verifications";
 
     private final Links links;
-
-    public ListPages(Links links) {
-        this.links = links;
-    }
 
     /** The filters of the issue list that its links keep. */
     private static Map<String, @Nullable String> issueFilters(IssueFilter filter, @Nullable String project) {

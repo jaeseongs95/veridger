@@ -4,12 +4,14 @@ package org.veridger.application.attachment;
 
 import java.time.Clock;
 import java.time.Instant;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.model.UploadStaging;
 import org.springframework.stereotype.Component;
 
 /** Cleans expired open upload rows (and their staging files) and completed staging rows already persisted in bundle tables. */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class AttachmentReaper {
 
     private static final int BATCH_SIZE = 100;
@@ -17,12 +19,6 @@ public class AttachmentReaper {
     private final AttachmentMaintenanceService maintenance;
     private final AttachmentStore store;
     private final Clock clock;
-
-    public AttachmentReaper(AttachmentMaintenanceService maintenance, AttachmentStore store, Clock clock) {
-        this.maintenance = maintenance;
-        this.store = store;
-        this.clock = clock;
-    }
 
     public int reap() {
         Instant now = clock.instant();

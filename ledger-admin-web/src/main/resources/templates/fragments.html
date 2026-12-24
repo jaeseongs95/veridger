@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="dialogRefused" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="activeTab" type="java.lang.String"*/-->
 <!--/*@thymesVar id="aliasForm" type="org.veridger.admin.console.GrantsController.AliasForm"*/-->
 <!--/*@thymesVar id="attachedFiles" type="java.util.Map<java.lang.String,java.util.List<org.veridger.domain.model.AttachmentFile>>"*/-->
@@ -44,7 +45,6 @@
 <!--/*@thymesVar id="statusFormFailed" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="syncForm" type="org.veridger.admin.console.GrantsController.SyncForm"*/-->
 <!--/*@thymesVar id="tagChoices" type="java.util.List<org.veridger.application.admin.TestScreens.TagChoiceView>"*/-->
-<!--/*@thymesVar id="testsDisabledNotice" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="testsNavProject" type="java.lang.String"*/-->
 <head th:fragment="head(title)">
   <meta charset="utf-8">
@@ -120,6 +120,10 @@
       <div>
         <div class="nav-group-label" th:text="#{nav.group.quality}">Quality</div>
         <ul class="nav-list">
+          <li><a th:href="@{/tests}" th:attr="aria-current=${active == 'tests'} ? 'page'">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 2v7.5a2 2 0 0 1-.2.9L4.7 20.6a1 1 0 0 0 .9 1.4h12.8a1 1 0 0 0 .9-1.4L14.2 10.4a2 2 0 0 1-.2-.9V2"></path><path d="M8.5 2h7"></path><path d="M7 16h10"></path></svg>
+            <span th:text="#{nav.tests}">Tests</span>
+          </a></li>
           <li><a th:href="@{/verifications}" th:attr="aria-current=${active == 'verifications'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3 8-8"></path><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"></path></svg>
             <span th:text="#{nav.verifications}">Verifications</span>
@@ -255,7 +259,7 @@
     <!--/* the one alert of a refused form that has no alert of its own: a dialog, the state panel (statusFormFailed) and the
            milestones of an item (linkedMilestones) show theirs. Of the pages with an editForm only the projects always show the
            refusal in its dialog: the page of a test case has one without a refusal too, and the milestones edit in the list */-->
-    <div th:if="${formErrorDetail != null and projectForm == null and (editForm == null or active != 'projects') and attrForm == null and codeForm == null and syncForm == null and authorGrantForm == null and revokeGrantForm == null and aliasForm == null and deleteSessionForm == null and presetForm == null and consentPreset == null and deletePresetForm == null and registerForm == null and editClientForm == null and revokeClientForm == null and revokeFamilyForm == null and revokeAllForm == null and retireKeyForm == null and failedWaiverId == null and statusFormFailed == null and linkedMilestones == null and !#bools.isTrue(editFormFailed) and !#bools.isTrue(retractFailed)}" class="alert alert-danger" role="alert">
+    <div th:if="${formErrorDetail != null and projectForm == null and (editForm == null or active != 'projects') and attrForm == null and codeForm == null and syncForm == null and authorGrantForm == null and revokeGrantForm == null and aliasForm == null and deleteSessionForm == null and presetForm == null and consentPreset == null and deletePresetForm == null and registerForm == null and editClientForm == null and revokeClientForm == null and revokeFamilyForm == null and revokeAllForm == null and retireKeyForm == null and failedWaiverId == null and statusFormFailed == null and linkedMilestones == null and !#bools.isTrue(editFormFailed) and !#bools.isTrue(retractFailed) and !#bools.isTrue(dialogRefused)}" class="alert alert-danger" role="alert">
       <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
       <p th:text="${formErrorDetail}">Validation failed.</p>
     </div>
@@ -307,32 +311,15 @@
   </nav>
 </th:block>
 
-<nav th:fragment="testsNav(activeTab)" class="view-switch" th:attr="aria-label=#{nav.verifications}">
-  <th:block th:if="${#bools.isTrue(showTestTabs)}">
-    <a class="button secondary btn-sm"
-       th:with="href=${@links.projectHref('/tests', testsNavProject)}" th:href="${href}"
-       th:attr="aria-current=${activeTab == 'cases'} ? 'page'"
-       th:text="#{tests.tab.cases}">Cases</a>
-    <a class="button secondary btn-sm"
-       th:with="href=${@links.projectHref('/tests/tags', testsNavProject)}" th:href="${href}"
-       th:attr="aria-current=${activeTab == 'tags'} ? 'page'"
-       th:text="#{tests.tab.tags}">Tags</a>
-    <a class="button secondary btn-sm"
-       th:with="href=${@links.projectHref('/tests/runs', testsNavProject)}" th:href="${href}"
-       th:attr="aria-current=${activeTab == 'runs'} ? 'page'"
-       th:text="#{tests.tab.runs}">Runs</a>
-    <a class="button secondary btn-sm"
-       th:with="href=${@links.projectHref('/tests/waivers', testsNavProject)}" th:href="${href}"
-       th:attr="aria-current=${activeTab == 'waivers'} ? 'page'"
-       th:text="#{tests.tab.waivers}">Waivers</a>
-  </th:block>
+<nav th:fragment="testsNav(activeTab)" th:if="${#bools.isTrue(showTestTabs)}" class="view-switch" th:attr="aria-label=#{nav.tests}">
   <a class="button secondary btn-sm"
-     th:with="href=${@links.projectHref('/verifications', testsNavProject)}" th:href="${href}"
-     th:attr="aria-current=${activeTab == 'verifications'} ? 'page'"
-     th:text="#{tests.tab.verifications}">Verifications</a>
-  <a th:if="${#bools.isTrue(testsDisabledNotice)}" class="button secondary btn-sm"
-     th:href="@{/projects}"
-     th:text="#{tests.disabled.enableLink}">Enable test cases in Projects</a>
+     th:with="href=${@links.projectHref('/tests', testsNavProject)}" th:href="${href}"
+     th:attr="aria-current=${activeTab == 'cases'} ? 'page'"
+     th:text="#{tests.tab.cases}">Cases</a>
+  <a class="button secondary btn-sm"
+     th:with="href=${@links.projectHref('/tests/tags', testsNavProject)}" th:href="${href}"
+     th:attr="aria-current=${activeTab == 'tags'} ? 'page'"
+     th:text="#{tests.tab.tags}">Tags</a>
 </nav>
 
 <div th:fragment="footer" th:remove="tag">
@@ -375,72 +362,6 @@
   <script th:src="@{/js/vendor/tabulator.min.js}" defer></script>
   <script type="module" th:src="@{/js/admin/main.js}"></script>
 </div>
-
-<dialog th:fragment="milestoneLifecycleModal(bulkAction, singleAction, project, tab, kind)"
-        id="modal-milestone-lifecycle" class="modal-dialog" aria-labelledby="modal-milestone-lifecycle-title"
-        th:attr="data-bulk-action=${bulkAction},data-single-action=${singleAction},
-                 data-title-closed=#{milestones.modal.title.CLOSED},
-                 data-title-archived=#{milestones.modal.title.ARCHIVED},
-                 data-title-active=#{milestones.modal.title.ACTIVE},
-                 data-subtitle-closed=#{milestones.modal.subtitle.CLOSED('{0}')},
-                 data-subtitle-archived=#{milestones.modal.subtitle.ARCHIVED('{0}')},
-                 data-subtitle-active=#{milestones.modal.subtitle.ACTIVE('{0}')},
-                 data-group-ready=#{milestones.modal.group.READY_TO_CLOSE('{0}')},
-                 data-group-empty=#{milestones.modal.group.EMPTY('{0}')},
-                 data-group-blocked=#{milestones.modal.group.BLOCKED('{0}')},
-                 data-closed-unverified=#{milestones.modal.closedUnverified('{0}')},
-                 data-submit-closed=#{milestones.modal.submit.CLOSED},
-                 data-submit-archived=#{milestones.modal.submit.ARCHIVED},
-                 data-submit-active=#{milestones.modal.submit.ACTIVE}">
-  <div class="modal-header">
-    <div class="modal-title-group">
-      <h2 id="modal-milestone-lifecycle-title" data-ms-modal-title th:text="#{milestones.modal.title.CLOSED}">Confirm closing milestones</h2>
-      <p class="hint" data-ms-modal-subtitle></p>
-    </div>
-    <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-        <path d="M18 6 6 18M6 6l12 12"></path>
-      </svg>
-    </button>
-  </div>
-  <div class="modal-body">
-    <p class="alert alert-warning" role="status" data-ms-archive-warning hidden
-       th:text="#{milestones.modal.archiveHidesCriteria}">Warning: archiving hides unverified or not-met release criteria.</p>
-    <p class="alert alert-info" role="status" data-ms-closed-unverified hidden></p>
-    <p class="alert alert-warning" role="status" data-ms-force-notice hidden
-       th:text="#{milestones.modal.forceNotice}">Empty or blocked milestones are included.</p>
-    <div class="milestone-modal-groups">
-      <section class="milestone-modal-group" data-ms-group="READY_TO_CLOSE" hidden>
-        <h3 data-ms-group-title>Ready to close</h3>
-        <ul class="milestone-modal-list" data-ms-group-list></ul>
-      </section>
-      <section class="milestone-modal-group" data-ms-group="EMPTY" hidden>
-        <h3 data-ms-group-title>Empty</h3>
-        <ul class="milestone-modal-list" data-ms-group-list></ul>
-      </section>
-      <section class="milestone-modal-group" data-ms-group="BLOCKED" hidden>
-        <h3 data-ms-group-title>Blocked</h3>
-        <ul class="milestone-modal-list" data-ms-group-list></ul>
-      </section>
-    </div>
-    <form id="milestone-lifecycle-modal-form" method="post" th:action="${bulkAction}" class="form-wide"
-          data-spa-preserve-scroll>
-      <input type="hidden" name="project" th:value="${project}">
-      <input th:if="${tab != null}" type="hidden" name="tab" th:value="${tab}">
-      <input th:if="${kind != null}" type="hidden" name="kind" th:value="${kind}">
-      <input type="hidden" name="status" value="" data-ms-modal-status>
-      <input type="hidden" name="force" value="false" data-ms-modal-force>
-      <div data-ms-modal-inputs></div>
-      <div class="modal-footer">
-        <span class="muted"></span>
-        <div class="modal-footer-actions">
-          <button type="button" class="secondary" data-modal-close data-initial-focus th:text="#{common.cancel}">Cancel</button>
-          <button type="submit" data-ms-modal-submit th:text="#{milestones.modal.submit.CLOSED}">Confirm</button>
-        </div>
-      </div>
-    </form>
-  </div>
-</dialog>
 
 <div th:fragment="milestoneFilter(project, selected)" class="filter-field">
   <label for="project-milestone" th:text="#{milestones.column}">Milestone</label>

@@ -250,7 +250,7 @@ java -cp path/to/ledger-test-adapter.jar \
 
 ## JavaScript and TypeScript
 
-The files are in `adapters/js/` and have no dependencies. Keep them together in one folder, because they load each other.
+The files are in `adapters/js/` and have no dependencies. Copy the whole folder, because they load each other. Its `package.json` states that they are CommonJS, so they also load in a project whose own `package.json` has `"type": "module"`.
 
 ```js
 const { veridgerCase, veridgerKind } = require('./adapters/js/veridger-sdk.js');

@@ -6,6 +6,8 @@ import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -15,6 +17,7 @@ import org.jspecify.annotations.Nullable;
  * {@code ProgramData} environment property or an existing {@code C:/ProgramData} directory when {@code /etc} is absent),
  * never from OS name sniffing or file-system ACL heuristics.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HostDefaults {
 
     /** The text that comes before the instance name in the settings directory of the host. */
@@ -26,9 +29,6 @@ public final class HostDefaults {
 
     /** Stands for the instance name while the layout is asked for the form of its settings directory. */
     private static final String NAME = "{name}";
-
-    private HostDefaults() {
-    }
 
     /**
      * Resolves the host settings placeholders from {@code programData} (supplied by Spring's environment) and the layout

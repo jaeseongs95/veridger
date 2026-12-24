@@ -4,6 +4,7 @@ package org.veridger.admin.reauth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,13 +23,10 @@ import org.veridger.domain.value.OwnerIdentity;
  * exactly one {@link ReauthService} method without branching ({@code ARC-021}).
  */
 @Controller
+@RequiredArgsConstructor
 public class ReauthController {
 
     private final ReauthService reauth;
-
-    public ReauthController(ReauthService reauth) {
-        this.reauth = reauth;
-    }
 
     @PostMapping("/reauth/token")
     String verifyToken(@RequestParam(name = "token", required = false) String token,

@@ -39,7 +39,6 @@ import org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
-import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TestCaseSaveCommand;
@@ -49,10 +48,8 @@ import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
-import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.WriteResult.LinkResult;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
-import org.veridger.application.write.WriteResult.TestWaiverResult;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
@@ -64,6 +61,7 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestTally;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -127,9 +125,9 @@ class TestCaseV17Test {
     }
 
     /** Changes the tags and the state of the case in the console and leaves its text. */
-    private static TestCaseSaveResult console(Scenario s, String id, List<String> tags, String state) {
+    private static void console(Scenario s, String id, List<String> tags, String state) {
         TestCaseRepository.Case c = stored(s, id);
-        return s.bean(ConsoleTestService.class).editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), id, c.version(),
+        s.bean(ConsoleTestService.class).editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), id, c.version(),
                 c.title(), c.purpose(), null, null, null, null, null, null, null, tags, state,
                 "Changed by the owner in the console", Scenario.uuid()));
     }
@@ -145,20 +143,6 @@ class TestCaseV17Test {
     private static TestReadService.CaseRow caseRow(Scenario s, String id) {
         return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
                 "case", id, null, null, null, null)).testCase());
-    }
-
-    private static TestWaiverResult approvedWaiver(Scenario s, String milestoneId, String caseId) {
-        TestWaiverResult waiver = (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", milestoneId, null, caseId, "NOT_RUN", null,
-                        null, Scenario.REASON))).results().getFirst();
-        s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), "test_waiver",
-                waiver.waiverId(), waiver.version(), "APPROVED", Scenario.REASON, null, null, null));
-        return waiver;
-    }
-
-    private static String waiverState(Scenario s, TestWaiverResult waiver) {
-        return s.ctx().jdbc().sql("SELECT state FROM test_case_waiver WHERE id = ?").param(waiver.waiverId())
-                .query(String.class).single();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7387")
@@ -312,8 +296,8 @@ class TestCaseV17Test {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7389")
     @Test
-    @DisplayName("V17-03: Anti-Gaming hard refuses Channel.AUTHOR on unlink, disable and retire (TEST_CASE_UNMET_PROTECTED and TEST_SCOPE_REDUCED) while Channel.ADMIN console overrides succeed")
-    void antiGamingAuthorHardRefusalsAndAdminOverrides(Scenario s) {
+    @DisplayName("V17-03: the author may not turn off the test of a case that the milestone or open work needs, but may retire that case or take it off the milestone, met or not, and the history keeps the reason")
+    void aCaseThatIsNoLongerNeededIsTakenOutOpenly(Scenario s) {
         enable(s);
         String ms1Id = milestoneId(s, MS1);
         TestCaseSaveResult c1 = TestRuns.newCase(s, "ag::c1", MS1);
@@ -322,23 +306,23 @@ class TestCaseV17Test {
                 List.of(TestRuns.rule(s, "task", taskIn(s, MS1), "INCLUDE", "CASE", c1.id())));
         List<TestInput> firstOff = List.of(TestRuns.test(s, "ag::c1", true));
 
-        // 1. Unmet c1 on gated active milestone, then c1 met but the SOLE case in the scope of the open task
+        // turning a test off in the source is refused: first c1 is unmet, then it is met but the only case of the open task
         for (ValidationReason reason : List.of(ValidationReason.TEST_CASE_UNMET_PROTECTED,
                 ValidationReason.TEST_SCOPE_REDUCED)) {
-            var unlink = Expect.failure(() -> TestRuns.unlink(s, "ag::c1", ms1Id), ValidationCode.VALIDATION_FAILED);
-            assertThat(Expect.firstIssue(unlink).reason()).isEqualTo(reason);
             var disable = Expect.failure(() -> TestRuns.sync(s, MS1, firstOff), ValidationCode.VALIDATION_FAILED);
             assertThat(Expect.firstIssue(disable).reason()).isEqualTo(reason);
-            var retire = Expect.failure(() -> save(s, change(s, c1.id(), c1.version(), "RETIRED", null)),
-                    ValidationCode.VALIDATION_FAILED);
-            assertThat(Expect.firstIssue(retire).reason()).isEqualTo(reason);
             pass(s, "ag::c1");
         }
 
-        // 2. Channel.ADMIN (owner console) overrides succeed cleanly on unmet cases and open scopes
-        assertThat(console(s, c2.id(), List.of(), "RETIRED").state()).isEqualTo("RETIRED");
-        s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, c1.id(), ms1Id, true, Scenario.uuid());
+        // a case that was never run is retired, and the case that the open task still names leaves the milestone
+        assertThat(save(s, change(s, c2.id(), c2.version(), "RETIRED", null)).state()).isEqualTo("RETIRED");
+        TestRuns.unlink(s, "ag::c1", ms1Id);
         assertThat(s.bean(TestCaseRepository.class).findMilestoneLink(s.projectId(), c1.id(), ms1Id)).isEmpty();
+        assertThat(s.bean(TestStandings.class).of(s.projectId(), ms1Id)).isEmpty();
+        assertThat(s.ctx().jdbc().sql("SELECT op FROM history WHERE entity = 'TEST_CASE' AND entity_id IN (?, ?) "
+                + "AND op IN ('EDIT', 'UNLINK') AND reason = ? AND author_id = ?")
+                .params(c1.id(), c2.id(), Scenario.REASON, Scenario.AUTHOR).query(String.class).list())
+                .containsExactlyInAnyOrder("EDIT", "UNLINK");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7390")
@@ -663,7 +647,7 @@ class TestCaseV17Test {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9997")
     @Test
-    @DisplayName("V17-07b: every way back into the count of a milestone runs the case again (a reactivation in the console or by a save) and ends an approved waiver; a change of tags or of the test that checks the case leaves its result")
+    @DisplayName("V17-07b: every way back into the count of a milestone runs the case again (a reactivation in the console or by a save); a change of tags or of the test that checks the case leaves its result")
     void reactivationPathsResetAndTagChangesKeepTheResult(Scenario s) {
         enable(s);
         String ms1Id = milestoneId(s, MS1);
@@ -683,9 +667,6 @@ class TestCaseV17Test {
         console(s, beta.id(), List.of("CORE"), "ACTIVE");
         assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.NOT_RUN);
 
-        // 3. an approved waiver ends when the case leaves and comes back, and neither the old result nor the waiver counts
-        TestWaiverResult waiver = approvedWaiver(s, ms1Id, beta.id());
-        assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.WAIVED);
         pass(s, "core::beta");
         TestCaseSaveResult retired = save(s, change(s, beta.id(), stored(s, beta.id()).version(), "RETIRED", null));
         TestCaseSaveResult back = save(s, change(s, beta.id(), retired.version(), "ACTIVE", null));
@@ -695,7 +676,6 @@ class TestCaseV17Test {
         assertThat(s.bean(TestCaseRepository.class).findMilestoneLink(s.projectId(), beta.id(), ms1Id).orElseThrow()
                 .linkedSeq()).isEqualTo(publishSeq);
         assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.NOT_RUN);
-        assertThat(waiverState(s, waiver)).isEqualTo("EXPIRED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9998")
@@ -723,5 +703,96 @@ class TestCaseV17Test {
 
         // while the case stays retired, the milestone neither counts it nor gets it back
         assertThat(save(s, change(s, id, version, null, List.of("U"))).state()).isEqualTo("RETIRED");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10058")
+    @Test
+    @DisplayName("V17-09a: after a case is created, linked, unlinked, retired or reactivated and after a waiver is approved, the summary of each milestone holds what a count of all its cases gives")
+    void theSummaryAfterAChangeOfOneCaseIsTheCountOfAllCases(Scenario s) {
+        enable(s);
+        s.ensureMilestone(MS2);
+        for (String title : List.of("s::pass", "s::fail", "s::skip", "s::open")) {
+            TestRuns.newCase(s, title, MS1, MS2);
+            assertSummariesAreFullCounts(s);
+        }
+        pass(s, "s::pass");
+        TestRuns.publish(s, MS1, "FAIL", "s::fail");
+        TestRuns.publish(s, MS1, "SKIP", "s::skip");
+        TestRuns.publish(s, MS2, "PASS", "s::fail");
+
+        assertSummariesAreFullCounts(s);
+
+        for (String title : List.of("s::pass", "s::fail", "s::skip", "s::open")) {
+            String id = TestRuns.caseId(s, title);
+            console(s, id, List.of(), "RETIRED");
+            assertSummariesAreFullCounts(s);
+            console(s, id, List.of(), "ACTIVE");
+            assertSummariesAreFullCounts(s);
+        }
+
+        pass(s, "s::pass");
+        String passed = TestRuns.caseId(s, "s::pass");
+        link(s, passed, milestoneId(s, MS1), true);
+        assertSummariesAreFullCounts(s);
+        link(s, passed, milestoneId(s, MS1), false);
+        assertSummariesAreFullCounts(s);
+        assertThat(summary(s, MS1).members()).isEqualTo(4);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10059")
+    @Test
+    @DisplayName("V17-09b: a change of one case moves the stored summary by that case alone; a summary that was never counted and a milestone that takes no work are counted whole")
+    void aChangeOfOneCaseMovesTheStoredSummary(Scenario s) {
+        enable(s);
+        TestRuns.newCase(s, "m::one", MS1);
+        TestRuns.newCase(s, "m::two", MS1);
+        String ms1Id = milestoneId(s, MS1);
+        String one = TestRuns.caseId(s, "m::one");
+
+        // counts that no count of the two cases gives: they stay but for the case that changes
+        s.ctx().jdbc().sql("UPDATE test_ms_summary SET member_count = 1002, not_run_count = 1002 WHERE project_id = ? "
+                + "AND milestone_id = ?").params(s.projectId(), ms1Id).update();
+        console(s, one, List.of(), "RETIRED");
+        assertThat(summary(s, MS1).members()).isEqualTo(1001);
+        console(s, one, List.of(), "ACTIVE");
+        assertThat(summary(s, MS1).members()).isEqualTo(1002);
+        link(s, one, ms1Id, true);
+        assertThat(summary(s, MS1).members()).isEqualTo(1001);
+        link(s, one, ms1Id, false);
+        assertThat(summary(s, MS1).members()).isEqualTo(1002);
+
+        // the row is missing: the empty one that is made for it holds no count yet
+        s.ctx().jdbc().sql("DELETE FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?")
+                .params(s.projectId(), ms1Id).update();
+        console(s, one, List.of(), "RETIRED");
+        assertThat(summary(s, MS1).members()).isEqualTo(1);
+
+        // the case leaves the closed milestone uncounted, so what is unlinked there counts the milestone again
+        console(s, one, List.of(), "ACTIVE");
+        s.bean(MilestoneService.class).changeStatus(s.projectId(), ms1Id, MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        console(s, one, List.of(), "RETIRED");
+        assertThat(summary(s, MS1).members()).isEqualTo(2);
+        link(s, one, ms1Id, true);
+        assertThat(summary(s, MS1).members()).isEqualTo(1);
+    }
+
+    /** Links the case to the milestone in the console, or takes it out. */
+    private static void link(Scenario s, String caseId, String milestoneId, boolean remove) {
+        s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, caseId, milestoneId, remove, Scenario.uuid());
+    }
+
+    private static TestRunRepository.Summary summary(Scenario s, String milestone) {
+        return s.bean(TestRunRepository.class).summary(s.projectId(), milestoneId(s, milestone)).orElseThrow();
+    }
+
+    private static void assertSummariesAreFullCounts(Scenario s) {
+        for (String milestone : List.of(MS1, MS2)) {
+            TestTally all = TestTally.of(s.bean(TestStandings.class).of(s.projectId(), milestoneId(s, milestone)).values());
+            TestRunRepository.Summary stored = summary(s, milestone);
+            assertThat(List.of(stored.members(), stored.pass(), stored.fail(), stored.notRun()))
+                    .as("members, met, failed and not run of %s", milestone)
+                    .containsExactly(all.members(), all.met(), all.failed() + all.errored() + all.unstable(),
+                            all.notRun() + all.skipped());
+        }
     }
 }

@@ -10,6 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -55,6 +57,7 @@ import org.jspecify.annotations.Nullable;
  * type), a non-finite number, an integer outside the range above and a string that holds an unpaired surrogate (it has
  * no UTF-8 form) is an {@link IllegalArgumentException}: the caller built something that is not canonical JSON.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class JsonCanonicalizer {
 
     private static final int ES_MAX_INTEGER_DIGITS = 21;
@@ -64,9 +67,6 @@ public final class JsonCanonicalizer {
     private static final long MAX_SAFE_INTEGER = (1L << 53) - 1;
     /** Deeper values are refused: the canonical form is built recursively, and real tool arguments are shallow. */
     private static final int MAX_DEPTH = 256;
-
-    private JsonCanonicalizer() {
-    }
 
     /**
      * The canonical text of the value.

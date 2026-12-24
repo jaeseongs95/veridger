@@ -4,12 +4,15 @@ package org.veridger.release;
 
 import java.util.List;
 import java.util.Locale;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The values of the options that name a release, and the lines of its {@code SHA256SUMS}, for the tests of every entry point
  * that takes them: the Java commands, the settings of the admin console and the scripts in {@code deploy/}. All of them must
  * agree on every value.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ReleaseOptionVectors {
 
     /** Repositories that every entry point accepts. */
@@ -57,7 +60,4 @@ public final class ReleaseOptionVectors {
             DIGEST + "  Com1.jar", DIGEST + "  *lpt0", DIGEST + "  é.jar", DIGEST + "  a&b", DIGEST + "  %PATH%",
             DIGEST + "  \"a\"", DIGEST + "\u000Ba", DIGEST + "  a\r" + DIGEST + "  b", DIGEST + "  ledger-cli.jar",
             DIGEST + "  LEDGER-CLI.JAR", DIGEST + "  a\n" + DIGEST + "  a", DIGEST + "  a\n" + DIGEST + "  *A");
-
-    private ReleaseOptionVectors() {
-    }
 }

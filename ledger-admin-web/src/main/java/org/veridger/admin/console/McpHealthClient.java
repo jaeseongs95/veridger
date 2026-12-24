@@ -4,10 +4,9 @@ package org.veridger.admin.console;
 
 import java.net.URI;
 import java.net.http.HttpTimeoutException;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.app.LedgerAdminProperties;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -21,13 +20,12 @@ import org.springframework.web.client.RestClientResponseException;
  * nothing secret in the request. Whatever happens, the answer is a {@link McpStatus}; the page still renders.
  */
 @Component
+@Slf4j
 public class McpHealthClient {
 
     /** The body of the health endpoint; only the status is read. */
     record HealthBody(String status) {
     }
-
-    private static final Logger LOG = LoggerFactory.getLogger(McpHealthClient.class);
 
     private final @Nullable URI url;
     private final RestClient client;

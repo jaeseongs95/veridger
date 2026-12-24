@@ -488,7 +488,7 @@ class WorkRulesWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7941")
     @Test
-    @DisplayName("Unauthenticated access refused, populated work-rules screens pass all 9 viewports with zero document and table-wrap overflow, the author preset leaves out verify/test_review/rule_publish/rule_propose, and OAuth consent supports scope presets and warnings")
+    @DisplayName("Unauthenticated access refused, populated work-rules screens pass all 9 viewports with zero document and table-wrap overflow, the author preset leaves out verify/rule_publish/rule_propose, and OAuth consent supports scope presets and warnings")
     void ac9And12_authzNineViewportsAndSensitiveScopeWarnings() throws Exception {
         Seeded p = seeds.project();
 
@@ -544,7 +544,7 @@ class WorkRulesWebTest {
             verifyNineViewportsPopulated(entry.getKey(), html);
         }
 
-        // Grants page: the author preset leaves out verify, test_review, rule_publish, rule_propose; sensitive warnings work
+        // Grants page: the author preset leaves out verify, rule_publish, rule_propose; sensitive warnings work
         String grantsHtml = owner.perform(owner.get("/grants")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         JsonNode grantsCheck = runInBrowser(grantsHtml, """
@@ -552,7 +552,6 @@ class WorkRulesWebTest {
                 const readBox = form.querySelector('input[name="scopes"][value="read"]');
                 const issueBox = form.querySelector('input[name="scopes"][value="issue_create"]');
                 const verifyBox = form.querySelector('input[name="scopes"][value="verify"]');
-                const testReviewBox = form.querySelector('input[name="scopes"][value="test_review"]');
                 const pubBox = form.querySelector('input[name="scopes"][value="rule_publish"]');
                 const propBox = form.querySelector('input[name="scopes"][value="rule_propose"]');
                 const pubChipSensitive = pubBox.closest(".scope-chip").hasAttribute("data-sensitive");
@@ -560,15 +559,14 @@ class WorkRulesWebTest {
                 const pubWarn = form.querySelector("[data-rule-publish-warning]");
                 const propWarn = form.querySelector("[data-rule-propose-warning]");
 
-                // 1) Pre-check ALL scopes first, then click the author preset: verify, test_review, rule_publish,
+                // 1) Pre-check ALL scopes first, then click the author preset: verify, rule_publish,
                 //    and rule_propose must ALL be unchecked while read and regular write scopes stay checked
                 form.querySelector('[data-scope-preset="all"]').click();
-                const preAllChecked = verifyBox.checked && testReviewBox.checked && pubBox.checked && propBox.checked;
+                const preAllChecked = verifyBox.checked && pubBox.checked && propBox.checked;
                 form.querySelector('[data-scope-preset="author"]').click();
                 const stdRead = readBox.checked;
                 const stdIssue = issueBox.checked;
                 const stdVerify = verifyBox.checked;
-                const stdTestReview = testReviewBox.checked;
                 const stdPub = pubBox.checked;
                 const stdProp = propBox.checked;
                 const stdPubWarnHidden = pubWarn.hidden;
@@ -576,7 +574,7 @@ class WorkRulesWebTest {
 
                 // 1b) The view preset checks ONLY read and clears all write/review scopes
                 form.querySelector('[data-scope-preset="view"]').click();
-                const roReadOnly = readBox.checked && !issueBox.checked && !verifyBox.checked && !testReviewBox.checked
+                const roReadOnly = readBox.checked && !issueBox.checked && !verifyBox.checked
                   && !pubBox.checked && !propBox.checked
                   && form.querySelectorAll('input[name="scopes"]:checked').length === 1;
 
@@ -594,7 +592,7 @@ class WorkRulesWebTest {
                 const allPropWarnShown = !propWarn.hidden && propBox.checked;
 
                 window.wrDone({ pubChipSensitive, propChipSensitive, preAllChecked, stdRead, stdIssue, stdVerify,
-                  stdTestReview, roReadOnly, stdPub, stdProp, stdPubWarnHidden, stdPropWarnHidden, directPubWarnShown,
+                  roReadOnly, stdPub, stdProp, stdPubWarnHidden, stdPropWarnHidden, directPubWarnShown,
                   directPropWarnShown, noneHidden, allPubWarnShown, allPropWarnShown });
                 """);
         assertThat(grantsCheck.get("pubChipSensitive").asBoolean()).isTrue();
@@ -603,7 +601,6 @@ class WorkRulesWebTest {
         assertThat(grantsCheck.get("stdRead").asBoolean()).isTrue();
         assertThat(grantsCheck.get("stdIssue").asBoolean()).isTrue();
         assertThat(grantsCheck.get("stdVerify").asBoolean()).isFalse();
-        assertThat(grantsCheck.get("stdTestReview").asBoolean()).isFalse();
         assertThat(grantsCheck.get("roReadOnly").asBoolean()).isTrue();
         assertThat(grantsCheck.get("stdPub").asBoolean()).isFalse();
         assertThat(grantsCheck.get("stdProp").asBoolean()).isFalse();
@@ -656,10 +653,10 @@ class WorkRulesWebTest {
                 const allWarningsShown = !pubWarn.hidden && !propWarn.hidden;
                 const chosenAll = chosenEl.textContent.trim();
 
-                // The author preset unchecks verify, test_review, rule_publish, rule_propose while keeping read & issue_create
+                // The author preset unchecks verify, rule_publish, rule_propose while keeping read & issue_create
                 group.querySelector('[data-scope-preset="author"]').click();
                 const stdTokens = checkedTokens();
-                const stdExcludedClear = !box("verify").checked && !box("test_review").checked
+                const stdExcludedClear = !box("verify").checked
                   && !pubBox.checked && !propBox.checked;
                 const stdRegularChecked = box("read").checked && box("issue_create").checked;
                 const stdWarningsHidden = pubWarn.hidden && propWarn.hidden;
@@ -693,11 +690,11 @@ class WorkRulesWebTest {
         assertThat(oauthCheck.get("allCount").asInt()).isEqualTo(totalScopes);
         assertThat(oauthCheck.get("allWarningsShown").asBoolean()).isTrue();
         assertThat(oauthCheck.get("chosenAll").asString()).contains(totalScopes + " of " + totalScopes);
-        assertThat(oauthCheck.get("stdCount").asInt()).isEqualTo(totalScopes - 4);
+        assertThat(oauthCheck.get("stdCount").asInt()).isEqualTo(totalScopes - 3);
         assertThat(oauthCheck.get("stdExcludedClear").asBoolean()).isTrue();
         assertThat(oauthCheck.get("stdRegularChecked").asBoolean()).isTrue();
         assertThat(oauthCheck.get("stdWarningsHidden").asBoolean()).isTrue();
-        assertThat(oauthCheck.get("chosenStd").asString()).contains((totalScopes - 4) + " of " + totalScopes);
+        assertThat(oauthCheck.get("chosenStd").asString()).contains((totalScopes - 3) + " of " + totalScopes);
         assertThat(oauthCheck.get("roTokens").size()).isEqualTo(1);
         assertThat(oauthCheck.get("roTokens").get(0).asString()).isEqualTo("read");
         assertThat(oauthCheck.get("chosenRo").asString()).contains("1 of " + totalScopes);

@@ -2,6 +2,8 @@
 
 package org.veridger.mcp.support;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
@@ -57,13 +59,10 @@ public class McpTestInfrastructure {
      */
     @Order(Ordered.HIGHEST_PRECEDENCE)
     @NullMarked
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     public static class SchedulerStoppedFirst implements ApplicationListener<ContextClosedEvent> {
 
         private final SimpleAsyncTaskScheduler scheduler;
-
-        SchedulerStoppedFirst(SimpleAsyncTaskScheduler scheduler) {
-            this.scheduler = scheduler;
-        }
 
         @Override
         public void onApplicationEvent(ContextClosedEvent event) {

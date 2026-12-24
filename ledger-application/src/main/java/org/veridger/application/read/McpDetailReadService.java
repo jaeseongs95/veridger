@@ -3,6 +3,7 @@
 package org.veridger.application.read;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ReadGate;
@@ -13,6 +14,7 @@ import org.veridger.application.gate.ReadGate;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class McpDetailReadService {
 
     private final ReadGate readGate;
@@ -20,15 +22,6 @@ public class McpDetailReadService {
     private final DetailService details;
     private final GetWithDetailsService get;
     private final AdrReadService adrs;
-
-    public McpDetailReadService(ReadGate readGate, VerifiedDetailService verifiedDetails, DetailService details,
-            GetWithDetailsService get, AdrReadService adrs) {
-        this.readGate = readGate;
-        this.verifiedDetails = verifiedDetails;
-        this.details = details;
-        this.get = get;
-        this.adrs = adrs;
-    }
 
     public VerifiedDetailService.Issue issue(String actor, String id) {
         ReadGate.ReadSession session = readGate.openAnyRead(actor);

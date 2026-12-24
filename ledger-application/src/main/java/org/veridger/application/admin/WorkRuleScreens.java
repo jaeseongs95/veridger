@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -60,6 +61,7 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class WorkRuleScreens {
 
     public static final List<String> PROJECT_TABS = List.of("rules", "publish", "revisions", "proposals",
@@ -106,16 +108,6 @@ public class WorkRuleScreens {
     private final WorkRulePublishService publish;
     private final ChoiceLists choices;
     private final PageSessions pageSessions;
-
-    public WorkRuleScreens(WorkRuleReadService read, WorkRuleSetService sets, WorkRuleDraftService drafts,
-            WorkRulePublishService publish, ChoiceLists choices, PageSessions pageSessions) {
-        this.read = read;
-        this.sets = sets;
-        this.drafts = drafts;
-        this.publish = publish;
-        this.choices = choices;
-        this.pageSessions = pageSessions;
-    }
 
     @Transactional(readOnly = true)
     public PageModel projectRulesPage(String projectId, @Nullable String tab, @Nullable RuleFilter filter,

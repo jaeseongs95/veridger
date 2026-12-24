@@ -2,7 +2,11 @@
 
 package org.veridger.cli;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
 /** Process exit codes of every command. */
+@RequiredArgsConstructor
 public enum ExitStatus {
 
     SUCCESS(0),
@@ -11,13 +15,6 @@ public enum ExitStatus {
     /** The command stopped because a step that only the operator can do is missing (a rerun continues where it stopped). */
     OPERATOR_STEP(3);
 
+    @Getter
     private final int code;
-
-    ExitStatus(int code) {
-        this.code = code;
-    }
-
-    public int code() {
-        return code;
-    }
 }

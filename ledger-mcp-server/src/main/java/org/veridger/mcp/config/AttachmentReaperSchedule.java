@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.config;
 
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentReaper;
 import org.veridger.application.write.TestIngestReaper;
@@ -21,17 +22,12 @@ import org.springframework.scheduling.config.ScheduledTaskRegistrar;
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class AttachmentReaperSchedule implements SchedulingConfigurer {
 
     private final AttachmentReaper reaper;
     private final TestIngestReaper testFiles;
     private final AttachmentProperties properties;
-
-    public AttachmentReaperSchedule(AttachmentReaper reaper, TestIngestReaper testFiles, AttachmentProperties properties) {
-        this.reaper = reaper;
-        this.testFiles = testFiles;
-        this.properties = properties;
-    }
 
     @Override
     public void configureTasks(ScheduledTaskRegistrar registrar) {

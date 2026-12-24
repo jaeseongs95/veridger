@@ -5,6 +5,8 @@ package org.veridger.application.tests.ingest;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.VisibleText;
@@ -13,6 +15,7 @@ import org.veridger.domain.value.VisibleText;
  * The names of a manifest, by the rules that every producer of one follows ({@code adapters/contract/manifest-vectors.json}):
  * the name of a test or of a part of its result, and the name of a suite or of a variant.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestNames {
 
     /** The most bytes of UTF-8 of the name of a test or of a part. */
@@ -29,9 +32,6 @@ public final class TestNames {
     private static final Pattern LABEL = Pattern.compile(LABEL_FORMAT);
     /** How many hexadecimal digits of the SHA-256 of a long name stand at its end. */
     private static final int DIGEST_CHARS = 16;
-
-    private TestNames() {
-    }
 
     /** Whether {@code text} may not name a suite or a variant. */
     public static boolean isInvalidLabel(String text) {

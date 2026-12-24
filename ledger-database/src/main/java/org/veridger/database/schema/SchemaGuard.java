@@ -2,6 +2,7 @@
 
 package org.veridger.database.schema;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.stereotype.Component;
 
@@ -12,17 +13,12 @@ import org.springframework.stereotype.Component;
  * checks on demand, see its {@code SchemaReadiness}).
  */
 @Component
+@RequiredArgsConstructor
 public class SchemaGuard implements InitializingBean {
 
     private final SchemaVerifier verifier;
     private final UtcSessionCheck utcCheck;
     private final SchemaProperties properties;
-
-    public SchemaGuard(SchemaVerifier verifier, UtcSessionCheck utcCheck, SchemaProperties properties) {
-        this.verifier = verifier;
-        this.utcCheck = utcCheck;
-        this.properties = properties;
-    }
 
     @Override
     public void afterPropertiesSet() {

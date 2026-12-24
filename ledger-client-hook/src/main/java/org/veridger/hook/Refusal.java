@@ -2,7 +2,12 @@
 
 package org.veridger.hook;
 
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
 /** Why a ledger call is denied. The wording is shown to the user by the host. */
+@RequiredArgsConstructor
 enum Refusal {
     MALFORMED_INPUT("ledger: hook input must be valid JSON"),
     ARGUMENTS_NOT_OBJECT("ledger: tool arguments must be an object"),
@@ -14,13 +19,6 @@ enum Refusal {
     HOST_KEY_UNAVAILABLE(
             "ledger: the host key of this PC cannot be used (see the key folder and its permissions; hook command host-key <server>)");
 
+    @Getter(AccessLevel.PACKAGE)
     private final String message;
-
-    Refusal(String message) {
-        this.message = message;
-    }
-
-    String message() {
-        return message;
-    }
 }

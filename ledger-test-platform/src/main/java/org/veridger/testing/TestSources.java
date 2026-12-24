@@ -6,19 +6,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The Java source roots of the tests of the module that runs the scan (the working directory of a test JVM is its module): one per
  * test suite that the module has, so a rule over the test sources reads the tests of every size.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestSources {
 
     /** The suites by size, in the order of their size. */
     public static final List<String> SUITES = List.of("test", "integrationTest", "processTest", "repositoryScanTest",
             "systemTest");
-
-    private TestSources() {
-    }
 
     /** {@code src/<suite>/java} of every suite of the module that exists. */
     public static Path[] javaRoots() {

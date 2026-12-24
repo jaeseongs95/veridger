@@ -47,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -400,13 +401,10 @@ public final class InMemoryFileSystem extends FileSystem {
         }
     }
 
+    @RequiredArgsConstructor
     private final class PosixView implements PosixFileAttributeView {
 
         private final Path path;
-
-        PosixView(Path path) {
-            this.path = path;
-        }
 
         @Override
         public String name() {
@@ -450,13 +448,10 @@ public final class InMemoryFileSystem extends FileSystem {
         }
     }
 
+    @RequiredArgsConstructor
     private final class DosView implements DosFileAttributeView {
 
         private final Path path;
-
-        DosView(Path path) {
-            this.path = path;
-        }
 
         @Override
         public String name() {
@@ -494,13 +489,10 @@ public final class InMemoryFileSystem extends FileSystem {
         }
     }
 
+    @RequiredArgsConstructor
     private final class AclView implements AclFileAttributeView {
 
         private final Path path;
-
-        AclView(Path path) {
-            this.path = path;
-        }
 
         @Override
         public String name() {

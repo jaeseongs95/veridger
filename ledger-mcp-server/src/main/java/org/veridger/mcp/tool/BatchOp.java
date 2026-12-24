@@ -34,7 +34,6 @@ import org.veridger.domain.rule.VerificationVerdict;
     @JsonSubTypes.Type(value = BatchOp.Milestone.class, name = "milestone"),
     @JsonSubTypes.Type(value = BatchOp.RecordVerification.class, name = "record_verification"),
     @JsonSubTypes.Type(value = BatchOp.TestScope.class, name = "test_scope"),
-    @JsonSubTypes.Type(value = BatchOp.TestWaiver.class, name = "test_waiver"),
     @JsonSubTypes.Type(value = BatchOp.TestTag.class, name = "test_tag"),
     @JsonSubTypes.Type(value = BatchOp.TestCaseSave.class, name = "test_case_save")
 })
@@ -142,22 +141,6 @@ public sealed interface BatchOp {
         public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.TestScope(projectId, entity, id, action, milestoneId, milestone, mode, kind, pattern,
                     selectorNo, reasonOr(defaultReason));
-        }
-    }
-
-    /** A waiver of a test case asked for or taken back. */
-    record TestWaiver(@JsonProperty("project_id") String projectId,
-            @JsonProperty("action") String action,
-            @JsonProperty("milestone_id") @Nullable String milestoneId, @JsonProperty("milestone") @Nullable String milestone,
-            @JsonProperty("case_id") @Nullable String caseId,
-            @JsonProperty("kind") String kind,
-            @JsonProperty("waiver_id") @Nullable String waiverId, @JsonProperty("expected_version") @Nullable Long expectedVersion,
-            @JsonProperty("reason") @Nullable String reason) implements BatchOp {
-
-        @Override
-        public BatchOpInput toInput(@Nullable String defaultReason) {
-            return new BatchOpInput.TestWaiver(projectId, action, milestoneId, milestone, caseId, kind, waiverId,
-                    expectedVersion, reasonOr(defaultReason));
         }
     }
 

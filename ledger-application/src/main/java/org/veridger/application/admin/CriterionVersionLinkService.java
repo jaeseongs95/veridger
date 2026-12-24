@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +59,7 @@ import org.veridger.domain.value.ProjectId;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class CriterionVersionLinkService {
 
     /** The field of the history changes under which a link of a criterion to a 12.x version names the version. */
@@ -136,18 +138,6 @@ public class CriterionVersionLinkService {
     private final OwnerAuditWriter audit;
     private final LedgerJson json;
     private final Clock clock;
-
-    public CriterionVersionLinkService(CriterionVersionArchiveRepository archive,
-            CriterionRepository criteria, MilestoneRepository milestones, ProjectPinner projectPinner,
-            OwnerAuditWriter audit, LedgerJson json, Clock clock) {
-        this.archive = archive;
-        this.criteria = criteria;
-        this.milestones = milestones;
-        this.projectPinner = projectPinner;
-        this.audit = audit;
-        this.json = json;
-        this.clock = clock;
-    }
 
     /**
      * The links that the history of the ledger holds, of one project or of all ({@code project} null), in the order of project,

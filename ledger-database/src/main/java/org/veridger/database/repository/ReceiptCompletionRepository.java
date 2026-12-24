@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.JsonDocument;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Repository;
 
 /** Fills in the response of a reserved receipt, once, before the transaction of the write commits. */
 @Repository
+@RequiredArgsConstructor
 public class ReceiptCompletionRepository {
 
     /** One receipt to complete as part of a batch flush. */
@@ -24,11 +26,6 @@ public class ReceiptCompletionRepository {
 
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
-
-    public ReceiptCompletionRepository(JdbcClient jdbc, JdbcTemplate batchJdbc) {
-        this.jdbc = jdbc;
-        this.batchJdbc = batchJdbc;
-    }
 
     /** True when the receipt of the author and key existed without a response and now has one. */
     public boolean finish(ActorId author, OperationKey operationKey, JsonDocument response) {

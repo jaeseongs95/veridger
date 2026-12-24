@@ -31,6 +31,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.veridger.testing.Waits;
 import org.veridger.testing.database.TestDatabase;
@@ -62,10 +63,16 @@ public final class InstalledProduct implements AutoCloseable {
     private final int mcpPort = freePort();
     private final int adminPort = freePort();
     private final List<Process> servers = new ArrayList<>();
+    /** The tools that the server offers, by name: the names of the arguments that each takes. */
+    @Getter
     private final Map<String, Set<String>> tools = new TreeMap<>();
     /** The connections of the sessions that signed in with OAuth, by the name of the session. */
     private final Map<String, McpSyncClient> connections = new LinkedHashMap<>();
+    /** The token that the owner signs in to the admin web with. */
+    @Getter
     private String adminToken = "";
+    /** The token that every agent of this computer reaches the MCP server with. */
+    @Getter
     private String agentToken = "";
     private boolean hookStarted;
     private final StepFact<McpSyncClient> client = new StepFact<>("the start of the MCP server");
@@ -203,11 +210,6 @@ public final class InstalledProduct implements AutoCloseable {
         return jar("ledger.test-adapter.jar");
     }
 
-    /** The tools that the server offers, by name: the names of the arguments that each takes. */
-    public Map<String, Set<String>> tools() {
-        return tools;
-    }
-
     /** The address that agents and the commands which send files reach the server at. */
     public URI mcpAddress() {
         return URI.create("http://127.0.0.1:" + mcpPort + "/mcp");
@@ -216,16 +218,6 @@ public final class InstalledProduct implements AutoCloseable {
     /** The address of the admin web, without a slash at its end. */
     public URI adminAddress() {
         return URI.create("http://127.0.0.1:" + adminPort);
-    }
-
-    /** The token that every agent of this computer reaches the MCP server with. */
-    public String agentToken() {
-        return agentToken;
-    }
-
-    /** The token that the owner signs in to the admin web with. */
-    public String adminToken() {
-        return adminToken;
     }
 
     @Override

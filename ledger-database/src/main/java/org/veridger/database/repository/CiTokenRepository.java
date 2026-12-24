@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.validation.annotation.Validated;
@@ -19,6 +20,7 @@ import org.veridger.domain.model.CiToken;
 /** Plain ANSI SQL persistence for project-scoped CI upload tokens ({@code test_ci_token}). */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class CiTokenRepository {
 
     private static final String COLUMNS = "id, project_id, milestone_id, label, token_prefix, token_hash, "
@@ -26,11 +28,6 @@ public class CiTokenRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
-
-    public CiTokenRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.sql = sql;
-    }
 
     public void insert(@Valid CiToken token) {
         jdbc.sql("INSERT INTO test_ci_token (" + COLUMNS + ") VALUES (:id, :projectId, :milestoneId, :label, "

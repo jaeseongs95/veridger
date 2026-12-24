@@ -5,15 +5,15 @@ package org.veridger.testing;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The permissions that a test grants together for the whole work on one kind of record, under the name of the kind. A test
  * that is about one permission names that permission: any other name stands for itself.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class GrantSets {
-
-    private GrantSets() {
-    }
 
     /** The scope tokens that {@code names} stand for, in the order given. */
     public static List<String> tokens(String... names) {

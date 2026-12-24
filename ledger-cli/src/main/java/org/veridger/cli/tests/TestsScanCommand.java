@@ -22,9 +22,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.adapter.junit5.TestCollection;
@@ -65,9 +64,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>Everything that is wrong with what the sources declare, in all languages, is told at once, and then nothing is written.
  */
 @Component
+@Slf4j
 public class TestsScanCommand implements Command {
-
-    private static final Logger LOG = LoggerFactory.getLogger(TestsScanCommand.class);
 
     static final String OUT = "out";
     static final String FRAMEWORK = "framework";

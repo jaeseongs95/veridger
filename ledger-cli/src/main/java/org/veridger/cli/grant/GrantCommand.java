@@ -4,6 +4,8 @@ package org.veridger.cli.grant;
 
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.admin.GrantService;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
@@ -25,6 +27,7 @@ import org.springframework.stereotype.Component;
  * any valid {@code <vendor>:<session_id>} author. An expiry without a zone is refused by the ledger.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class GrantCommand implements Command {
 
     static final String NOTE = "note";
@@ -33,12 +36,6 @@ public class GrantCommand implements Command {
     private final ObjectProvider<CliLedger> ledger;
     private final CliOutput output;
     private final CliMessages messages;
-
-    GrantCommand(ObjectProvider<CliLedger> ledger, CliOutput output, CliMessages messages) {
-        this.ledger = ledger;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

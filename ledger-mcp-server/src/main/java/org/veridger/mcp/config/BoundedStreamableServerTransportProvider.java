@@ -41,9 +41,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStdioDisabledCondition;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
@@ -89,6 +89,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @Conditional({McpServerStdioDisabledCondition.class, McpServerAutoConfiguration.EnabledStreamableServerCondition.class})
+@Slf4j
 public final class BoundedStreamableServerTransportProvider implements McpStreamableServerTransportProvider {
 
     public static final String MESSAGE_EVENT_TYPE = "message";
@@ -100,7 +101,6 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private static final long DEFAULT_MAX_SESSIONS_PER_PRINCIPAL = 16L;
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final SecureRandom SESSION_MAC_RANDOM = new SecureRandom();
-    private static final Logger LOG = LoggerFactory.getLogger(BoundedStreamableServerTransportProvider.class);
     private static final Duration MIN_SWEEP_INTERVAL = Duration.ofMillis(50);
     private static final Duration MAX_SWEEP_INTERVAL = Duration.ofMinutes(1);
     private static final Duration CAPACITY_IDLE_GRACE = Duration.ofMinutes(1);
@@ -1031,17 +1031,13 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
     }
 
+    @RequiredArgsConstructor
     private final class SseSessionTransport implements McpStreamableServerTransport {
 
         private final String sessionId;
         private final ServerResponse.SseBuilder sseBuilder;
         private final ReentrantLock lock = new ReentrantLock();
         private volatile boolean closed;
-
-        SseSessionTransport(String sessionId, ServerResponse.SseBuilder sseBuilder) {
-            this.sessionId = sessionId;
-            this.sseBuilder = sseBuilder;
-        }
 
         @Override
         public Mono<Void> sendMessage(McpSchema.JSONRPCMessage message) {

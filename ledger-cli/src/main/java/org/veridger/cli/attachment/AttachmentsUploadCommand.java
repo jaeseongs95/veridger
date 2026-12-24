@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliOptions;
@@ -27,6 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Prepares an ordered list of files and sends that list to one staged attachment. */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class AttachmentsUploadCommand implements Command {
 
     private static final String FILE_LIST = "file-list";
@@ -42,12 +45,6 @@ public class AttachmentsUploadCommand implements Command {
     private final UploadClient uploads;
     private final JsonMapper json;
     private final CliOutput output;
-
-    AttachmentsUploadCommand(UploadClient uploads, JsonMapper json, CliOutput output) {
-        this.uploads = uploads;
-        this.json = json;
-        this.output = output;
-    }
 
     @Override
     public CliCommand name() {

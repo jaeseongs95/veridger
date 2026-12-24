@@ -5,6 +5,7 @@
 // dialog, the confirmation before unsaved edits are dropped, and the focus that goes back to the trigger when a dialog closes.
 
 import { message, syncScrollLock, isComposingKey } from "./dom.js";
+import { menuButtonOf } from "./menu.js";
 
 // The element that opened each dialog: the focus goes back to it when the dialog closes.
 const dialogTriggers = new WeakMap();
@@ -124,7 +125,8 @@ export function openModal(dialog, triggerEl) {
   if (!dialog) { return; }
   dialog.querySelector("[data-dirty-confirm]")?.remove();
   delete dialog.dataset.dirty;
-  dialogTriggers.set(dialog, triggerEl || null);
+  // an entry of a menu is gone with the menu: the focus goes back to the button of the menu
+  dialogTriggers.set(dialog, menuButtonOf(triggerEl) || triggerEl || null);
   if (!dialog.open) {
     if (typeof dialog.showModal === "function") {
       dialog.showModal();

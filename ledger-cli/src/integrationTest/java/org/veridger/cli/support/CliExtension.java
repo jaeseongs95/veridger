@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sql.DataSource;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
@@ -74,6 +76,7 @@ public final class CliExtension implements ParameterResolver {
     /** The name the test application account is shown under in the refusal (the tests read it back from the message arguments). */
     public static final String APPLICATION_ACCOUNT_NAME = "test_app_account";
 
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class Cli {
 
         private final @Nullable DataSource database;
@@ -86,19 +89,6 @@ public final class CliExtension implements ParameterResolver {
 
         Cli() {
             this(null, null, List.of(), null, null, null, java.util.Map.of());
-        }
-
-        private Cli(@Nullable DataSource database, @Nullable String processUser, List<String> extraArguments,
-                byte @Nullable [] standardInput, @Nullable HostAccounts hostAccounts,
-                @Nullable DataSource applicationAccount,
-                java.util.Map<String, String> environmentVariables) {
-            this.hostAccounts = hostAccounts;
-            this.applicationAccount = applicationAccount;
-            this.database = database;
-            this.processUser = processUser;
-            this.extraArguments = extraArguments;
-            this.standardInput = standardInput;
-            this.environmentVariables = environmentVariables;
         }
 
         /** A Cli whose standard input holds these bytes (what a pipe would give {@code --stdin}); without it the input is empty. */

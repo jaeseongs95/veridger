@@ -12,6 +12,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.platform.engine.DiscoverySelector;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
@@ -33,12 +35,10 @@ import org.junit.platform.launcher.core.LauncherFactory;
  * JUnit Platform tag expression each, {@code --include-tags}/{@code --exclude-tags} a comma-separated list of them (a
  * comma inside parentheses does not separate), as Maven passes its {@code groups} and {@code excludedGroups}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class VeridgerJUnitDiscovery {
 
     public static final String DEFAULT_TOOL_NAME = "veridger-junit5-discovery";
-
-    private VeridgerJUnitDiscovery() {
-    }
 
     /**
      * CLI entry point:

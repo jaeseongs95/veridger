@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.AttestationException;
 import org.veridger.attestation.KeyBlock;
@@ -40,6 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class HostKeyService {
 
     /** The label and the public key (X.509 DER in base64, as the hook prints it) with an optional note. */
@@ -70,15 +72,6 @@ public class HostKeyService {
     private final IdAllocator ids;
     private final OwnerAuditWriter audit;
     private final Clock clock;
-
-    public HostKeyService(HostKeyStateRepository state, HostKeyRepository keys, IdAllocator ids, OwnerAuditWriter audit,
-            Clock clock) {
-        this.state = state;
-        this.keys = keys;
-        this.ids = ids;
-        this.audit = audit;
-        this.clock = clock;
-    }
 
     /**
      * Registers the key under the label and records who did it in the owner's audit trail. The same key live under the

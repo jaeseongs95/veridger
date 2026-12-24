@@ -329,8 +329,9 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                 browser.captureViewport(captureDir.resolve("desktop-1920x1080-projects-links-modal.png"));
             }
 
-            // 6. Verify /milestones Korean single-tilde range text has ZERO bogus strikethrough
+            // 6. Verify the description of a milestone: Korean single-tilde range text has ZERO bogus strikethrough
             browser.open(base + "/milestones?project=" + project.project());
+            browser.open(base + browser.evaluate("document.querySelector('.milestone-name').getAttribute('href')").asString());
             JsonNode msCheck = browser.evaluate("""
                     (() => {
                       const dels = [...document.querySelectorAll(".md-prose del")].map((d) => d.textContent.trim());

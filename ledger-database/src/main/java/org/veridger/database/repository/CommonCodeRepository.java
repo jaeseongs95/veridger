@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.model.CodeAttributes;
 import org.veridger.domain.model.CodeCatalog;
@@ -36,6 +37,7 @@ import org.springframework.validation.annotation.Validated;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class CommonCodeRepository {
 
     private static final String COLUMNS = "code_group, code, name_ko, name_en, description_ko, description_en, "
@@ -50,10 +52,6 @@ public class CommonCodeRepository {
 
     private final JdbcClient jdbc;
     private final AtomicReference<@Nullable Snapshot> cache = new AtomicReference<>();
-
-    public CommonCodeRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     public CodeCatalog catalog(CodeGroup group) {
         if (inReadWriteTransaction()) {

@@ -54,7 +54,7 @@ class ScopeTest {
     @DisplayName("TCM-DOM-07 the test scopes are assignable, and test rows map to them")
     void scopes() {
         assertThat(Scope.assignable()).contains(Scope.TEST_SYNC, Scope.TEST_UPLOAD, Scope.TEST_SCOPE,
-                Scope.TEST_REVIEW, Scope.VERIFY);
+                Scope.VERIFY);
         assertThat(HistoryEntity.TEST_CASE.updateScope()).isEqualTo(Scope.TEST_SYNC);
         assertThat(HistoryEntity.TEST_PLAN.createScope()).isEqualTo(Scope.TEST_SYNC);
         assertThat(HistoryEntity.TEST_RUN.updateScope()).isEqualTo(Scope.TEST_UPLOAD);

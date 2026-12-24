@@ -2,10 +2,14 @@
 
 package org.veridger.application.tests.ingest;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+
 /**
  * The limits of a file of test results or of a test manifest that this package reads: whatever a file holds, reading it costs
  * at most these bytes, levels and records, and a file that goes past one is refused, never read half way.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class IngestLimits {
 
     /** The most bytes of one file as it is stored or sent (compressed or not). */
@@ -45,7 +49,4 @@ public final class IngestLimits {
      * read differently.
      */
     public static final String PARSER_VERSION = "3";
-
-    private IngestLimits() {
-    }
 }

@@ -6,16 +6,16 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The secret store as a test fills it: a secret is a file named by its setting in the folder of its use below the secret directory,
  * which the command line tool imports as a configuration tree (the folders are {@code common}, {@code admin} and {@code mcp} of
  * {@code SecretFolder}). A test never gives a secret as an option of the command line: the runner refuses it.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class StoredSecrets {
-
-    private StoredSecrets() {
-    }
 
     /**
      * Writes the settings file {@code local.yaml} of the operator into this settings folder ({@code ledger.secrets.home}).

@@ -168,7 +168,7 @@ class WriteSchemaTest {
         assertThat(input(session, "ledger_transition").properties().get("entity").allowed())
                 .containsExactly("issue", "spec", "task", "criterion");
         assertThat(input(session, "ledger_review").properties().get("entity").allowed())
-                .containsExactly("test_waiver", "issue", "spec", "task", "criterion");
+                .containsExactly("issue", "spec", "task", "criterion");
         assertThat(input(session, "ledger_record_deliverable").properties().get("target_entity").allowed())
                 .containsExactly("issue", "spec", "task");
         assertThat(input(session, "ledger_record_deliverable").properties().get("kind").allowed())
@@ -193,7 +193,7 @@ class WriteSchemaTest {
     @Test
     @DisplayName("MCW-016: the kind of a batch operation is the kind of that operation: the active TEST_CASE_KIND codes "
             + "fill the kind of test_case_save only, link and record_deliverable have the kinds of their tools, and the kind of "
-            + "test_scope and test_waiver has no enumeration")
+            + "test_scope has no enumeration")
     void theKindOfABatchOperationBelongsToThatOperation(McpSession session, Scenario scenario) {
         SchemaView batch = input(session, "ledger_batch");
         List<CodeRow> testCaseKinds = CodeListing.active(session, scenario.actorWith("reader", "read"), "TEST_CASE_KIND");
@@ -205,7 +205,7 @@ class WriteSchemaTest {
         Map<String, List<String>> kinds = Map.of(
                 "link", input(session, "ledger_link").properties().get("kind").allowed(),
                 "record_deliverable", input(session, "ledger_record_deliverable").properties().get("kind").allowed(),
-                "test_scope", List.of(), "test_waiver", List.of());
+                "test_scope", List.of());
         for (String op : kinds.keySet()) {
             SchemaView kind = opProperty(batch, op, "kind");
             assertThat(kind.allowed()).as("enumeration of the kind of %s", op).isEqualTo(kinds.get(op));

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import lombok.Getter;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
@@ -25,14 +26,18 @@ import org.springframework.util.StringUtils;
  * refused as {@code PASSKEY_HOST_MISMATCH}.
  */
 @Component
+@Getter
 public final class PasskeyRelyingParty {
 
     private static final String LOOPBACK = "localhost";
     private static final Set<String> LOOPBACK_NAMES = Set.of("localhost", "127.0.0.1", "::1", "[::1]");
     private static final int DEFAULT_PORT = 8865;
 
+    /** The RP ID of WebAuthn. */
     private final String rpId;
+    /** The name an authenticator shows. */
     private final String rpName;
+    /** The origins the browser may show. */
     private final Set<String> origins;
 
     public PasskeyRelyingParty(LedgerAdminProperties properties, ServerProperties server) {
@@ -40,21 +45,6 @@ public final class PasskeyRelyingParty {
         this.rpName = passkey.rpName();
         this.rpId = rpId(passkey, properties.allowedHosts());
         this.origins = origins(passkey, rpId, server.getPort() == null ? DEFAULT_PORT : server.getPort());
-    }
-
-    /** The RP ID of WebAuthn. */
-    public String rpId() {
-        return rpId;
-    }
-
-    /** The name an authenticator shows. */
-    public String rpName() {
-        return rpName;
-    }
-
-    /** The origins the browser may show. */
-    public Set<String> origins() {
-        return origins;
     }
 
     private static String rpId(LedgerAdminProperties.Passkey passkey, List<String> allowedHosts) {

@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.HostKey;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -16,16 +17,13 @@ import org.springframework.stereotype.Repository;
  * registered again later.
  */
 @Repository
+@RequiredArgsConstructor
 public class HostKeyStateRepository {
 
     private static final String COLUMNS = "id, label, public_key, fingerprint, registered_by, registered_at, "
             + "revoked_at, note, label_key, fingerprint_key";
 
     private final JdbcClient jdbc;
-
-    public HostKeyStateRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * The live key with this fingerprint, if any. This is the read of every attested call: it is not locked, the

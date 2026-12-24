@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.DetailService;
@@ -47,6 +48,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class DetailScreens {
 
     /** What the owner sent to change a state; kept so that a refusal shows the page again with the choice and the reason. */
@@ -81,7 +83,7 @@ public class DetailScreens {
     /** Test scope, standings tally, and completion waivers rendered in the detail page tests-card. */
     public record TestsCardView(boolean enabled, boolean supported, boolean gateEnabled, boolean hasScope,
             String projectId, @Nullable String milestoneId, @Nullable String milestoneName, int members, int met,
-            int waived, int unmet, boolean blocks, List<ScopeSelectorView> selectors,
+            int unmet, boolean blocks, List<ScopeSelectorView> selectors,
             List<UnmetScopeCaseView> unmetPreview, boolean hasMoreUnmet,
             List<TestCompletionWaiverView> completionWaivers) {
     }
@@ -103,26 +105,6 @@ public class DetailScreens {
     private final TestCompletionWaiverRepository testCompletionWaivers;
     private final TestGate testGate;
     private final MilestoneRepository milestoneRepo;
-
-    public DetailScreens(DetailService details, MilestoneService milestones, ItemStatusService transitions,
-            PageSessions pageSessions, AttachmentPanels attachmentPanels, VerificationReadService verifications,
-            ProjectAttributeService attributes, TestScopeRepository testScopes, TestCaseRepository testCases,
-            TestStandings testStandings, TestCompletionWaiverRepository testCompletionWaivers, TestGate testGate,
-            MilestoneRepository milestoneRepo) {
-        this.details = details;
-        this.milestones = milestones;
-        this.transitions = transitions;
-        this.pageSessions = pageSessions;
-        this.attachmentPanels = attachmentPanels;
-        this.verifications = verifications;
-        this.attributes = attributes;
-        this.testScopes = testScopes;
-        this.testCases = testCases;
-        this.testStandings = testStandings;
-        this.testCompletionWaivers = testCompletionWaivers;
-        this.testGate = testGate;
-        this.milestoneRepo = milestoneRepo;
-    }
 
     @Transactional(readOnly = true)
     public PageModel issue(String id) {
@@ -304,7 +286,7 @@ public class DetailScreens {
             return null;
         }
         if (entity == HistoryEntity.SPEC) {
-            return new TestsCardView(true, false, attrs.testGate(), false, projectId, null, null, 0, 0, 0, 0,
+            return new TestsCardView(true, false, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
                     false, List.of(), List.of(), false, List.of());
         }
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
@@ -315,7 +297,7 @@ public class DetailScreens {
                         w.unmet(), w.reason(), w.waivedBy(), w.waivedAt()))
                 .toList();
         if (selectors.isEmpty()) {
-            return new TestsCardView(true, true, attrs.testGate(), false, projectId, null, null, 0, 0, 0, 0,
+            return new TestsCardView(true, true, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
                     attrs.testGate(), List.of(), List.of(), false, completionWaivers);
         }
         List<ScopeSelectorView> selectorViews = selectors.stream()
@@ -326,7 +308,7 @@ public class DetailScreens {
         Set<String> members = testScopes.members(owner);
         if (members.isEmpty()) {
             return new TestsCardView(true, true, attrs.testGate(), true, projectId, milestoneId, milestoneName,
-                    0, 0, 0, 0, attrs.testGate(), selectorViews, List.of(), false, completionWaivers);
+                    0, 0, 0, attrs.testGate(), selectorViews, List.of(), false, completionWaivers);
         }
         Optional<Instant> returned = testGate.returnedAt(entity, id);
         Map<String, TestStanding> scoped = testStandings.ofScope(projectId, milestoneId, members,
@@ -352,7 +334,7 @@ public class DetailScreens {
         }).toList();
         boolean blocks = attrs.testGate() && !tally.satisfied();
         return new TestsCardView(true, true, attrs.testGate(), true, projectId, milestoneId, milestoneName,
-                tally.members(), tally.met(), tally.waived(), tally.unmet(), blocks, selectorViews, preview, hasMore,
+                tally.members(), tally.met(), tally.unmet(), blocks, selectorViews, preview, hasMore,
                 completionWaivers);
     }
 

@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.StandaloneCommand;
 
@@ -15,6 +17,7 @@ import org.veridger.cli.StandaloneCommand;
  * the test. What it prints goes to the standard streams, as in the real program, so a test reads it with
  * {@code OutputCaptureExtension}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class HostUpdateRun {
 
     /** The process streams: standard output for what the command prints, standard error for a refusal. */
@@ -29,9 +32,6 @@ final class HostUpdateRun {
             System.err.println(text);
         }
     };
-
-    private HostUpdateRun() {
-    }
 
     /** The command line {@code host-update <operation> --name=value...}; the arguments are pairs of a name and a value. */
     static String[] line(String operation, Object... namesAndValues) {

@@ -5,6 +5,7 @@ package org.veridger.mcp.oauth;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.CacheControl;
@@ -31,6 +32,7 @@ import org.veridger.domain.rule.OAuthResponseType;
 @RestController
 @ConditionalOnOAuth
 @ConditionalOnProperty(prefix = "ledger.mcp.oauth", name = "dcr-enabled", havingValue = "true")
+@RequiredArgsConstructor
 public class OAuthRegistrationController {
 
     private static final List<String> SUPPORTED_GRANTS = OAuthGrantType.wireValues();
@@ -59,11 +61,6 @@ public class OAuthRegistrationController {
 
     private final OAuthEndpointPolicy policy;
     private final OAuthAdminService admin;
-
-    public OAuthRegistrationController(OAuthEndpointPolicy policy, OAuthAdminService admin) {
-        this.policy = policy;
-        this.admin = admin;
-    }
 
     @PostMapping(path = "/oauth/register", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)

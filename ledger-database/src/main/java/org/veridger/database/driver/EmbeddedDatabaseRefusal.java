@@ -3,6 +3,8 @@
 package org.veridger.database.driver;
 
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -15,6 +17,7 @@ import org.veridger.domain.error.InfrastructureException;
  * one check that the command line tool and the admin web share) and when the pool is made from a registration that was written
  * by hand ({@link DriverDataSources}).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class EmbeddedDatabaseRefusal {
 
     /** The one reason: it names no file and no value, so it can be shown to a web client as it is. */
@@ -23,9 +26,6 @@ public final class EmbeddedDatabaseRefusal {
 
     private static final String URL_PREFIX = "jdbc:h2:";
     private static final String CLASS_PREFIX = "org.h2.";
-
-    private EmbeddedDatabaseRefusal() {
-    }
 
     /**
      * @param jdbcUrl   the JDBC URL of the ledger database, or null when none is known yet

@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +34,7 @@ import org.veridger.domain.value.TextRule;
 /** Summary counts of issues, specifications, tasks, and milestone criteria, optionally scoped to one milestone. */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class StatsService {
 
     public record StatsQuery(@Nullable String project, @Nullable String bucket, @Nullable String milestone,
@@ -97,14 +99,6 @@ public class StatsService {
     private final CommonCodeRepository codes;
     private final MilestoneRepository milestones;
     private final ProjectAttrRepository attributes;
-
-    public StatsService(StatsQueryRepository queries, CommonCodeRepository codes, MilestoneRepository milestones,
-            ProjectAttrRepository attributes) {
-        this.queries = queries;
-        this.codes = codes;
-        this.milestones = milestones;
-        this.attributes = attributes;
-    }
 
     public Stats stats(StatsQuery q) {
         return stats(q, null);
@@ -209,7 +203,6 @@ public class StatsService {
         String scope = Texts.nullIfBlank(project);
         return queries.countCriteria(scope == null ? null : ProjectId.of(scope));
     }
-
 
     private List<DayCount> buildDayCounts(@Nullable ProjectId project, @Nullable String milestoneId,
             @Nullable Set<ProjectId> allowedProjects) {

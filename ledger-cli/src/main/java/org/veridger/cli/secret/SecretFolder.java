@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.properties.source.ConfigurationPropertyName;
 import org.springframework.boot.context.properties.source.ConfigurationPropertyName.Form;
 import org.veridger.cli.ErrorCode;
@@ -38,6 +40,7 @@ import org.veridger.cli.FailureException;
  * given as an option, so the names here are the one list of what a command line must not carry. The value of an option is
  * refused too when it is a JDBC URL with the password in it ({@link #carriesPassword}), whatever the option is called.
  */
+@RequiredArgsConstructor
 public enum SecretFolder {
 
     /** Read by both services and by the command line tool. */
@@ -77,16 +80,9 @@ public enum SecretFolder {
     private static final String JDBC_SCHEME = "jdbc:";
     private static final String PASSWORD_PARAMETER = "password";
 
-    private final String directory;
-
-    SecretFolder(String directory) {
-        this.directory = directory;
-    }
-
     /** The name of the folder below the secret directory. */
-    public String directory() {
-        return directory;
-    }
+    @Getter
+    private final String directory;
 
     /** Every folder, in the order the installer makes them. */
     public static List<SecretFolder> all() {

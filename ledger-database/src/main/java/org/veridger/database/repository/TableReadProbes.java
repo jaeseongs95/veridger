@@ -7,6 +7,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
@@ -16,8 +19,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * those of {@code db-templates/dml-grants.sql}; a test compares the two, so a table the template grants without a statement
  * here, or a statement here for a table the template does not grant, fails the build.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class TableReadProbes {
 
+    @RequiredArgsConstructor
     private enum Probe {
         PROJECT("project", "SELECT COUNT(*) FROM project WHERE 1 = 0"),
         DEFAULT_PROJECT("default_project", "SELECT COUNT(*) FROM default_project WHERE 1 = 0"),
@@ -43,7 +48,6 @@ final class TableReadProbes {
         TEST_RESULT_PART("test_result_part", "SELECT COUNT(*) FROM test_result_part WHERE 1 = 0"),
         TEST_CASE_STATE("test_case_state", "SELECT COUNT(*) FROM test_case_state WHERE 1 = 0"),
         TEST_MS_SUMMARY("test_ms_summary", "SELECT COUNT(*) FROM test_ms_summary WHERE 1 = 0"),
-        TEST_CASE_WAIVER("test_case_waiver", "SELECT COUNT(*) FROM test_case_waiver WHERE 1 = 0"),
         TEST_COMPLETION_WAIVER("test_completion_waiver", "SELECT COUNT(*) FROM test_completion_waiver WHERE 1 = 0"),
         TEST_INGEST("test_ingest", "SELECT COUNT(*) FROM test_ingest WHERE 1 = 0"),
         TEST_INGEST_FILE("test_ingest_file", "SELECT COUNT(*) FROM test_ingest_file WHERE 1 = 0"),
@@ -128,18 +132,10 @@ final class TableReadProbes {
 
         private final String table;
         private final String sql;
-
-        Probe(String table, String sql) {
-            this.table = table;
-            this.sql = sql;
-        }
     }
 
     private static final Map<String, Probe> PROBES = Arrays.stream(Probe.values())
             .collect(Collectors.toUnmodifiableMap(probe -> probe.table, probe -> probe));
-
-    private TableReadProbes() {
-    }
 
     /**
      * The statement that reads no row of {@code table}.

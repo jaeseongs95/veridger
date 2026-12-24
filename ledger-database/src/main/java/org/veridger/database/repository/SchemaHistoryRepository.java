@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -41,6 +42,7 @@ import org.veridger.domain.value.Sha256;
  * over that account's data source.
  */
 @Repository
+@RequiredArgsConstructor
 public class SchemaHistoryRepository {
 
     /** Result of one attempt to apply a version; a row starts as FAILED (the claim of the attempt) and turns to SUCCEEDED at its end. */
@@ -61,13 +63,8 @@ public class SchemaHistoryRepository {
     /** The name of the history table. */
     public static final String HISTORY_TABLE = "schema_history";
 
-    private final DataSource dataSource;
     private final JdbcClient jdbc;
-
-    public SchemaHistoryRepository(JdbcClient jdbc, DataSource dataSource) {
-        this.jdbc = jdbc;
-        this.dataSource = dataSource;
-    }
+    private final DataSource dataSource;
 
     /** The name as the database stores an unquoted identifier (JDBC metadata tells the folding). */
     public static String fold(DatabaseMetaData metaData, String name) throws SQLException {

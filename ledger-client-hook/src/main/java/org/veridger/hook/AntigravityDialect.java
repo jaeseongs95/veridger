@@ -14,8 +14,8 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Antigravity PreToolUse. The host conversation id is {@code conversationId}; a call of a subagent that only reads is signed
- * for {@code rootConversationId} instead (see {@link #author}). MCP calls arrive either directly
+ * Antigravity PreToolUse. The host conversation id is {@code conversationId}; a call of a subagent is signed for
+ * {@code rootConversationId} instead (see {@link #author}). MCP calls arrive either directly
  * (tool name {@code mcp:<server><sep>...}, arguments in {@code toolCall.args}) or wrapped in {@code call_mcp_tool},
  * whose {@code args} carry {@code ServerName}, {@code ToolName} and {@code Arguments} (an object or a JSON object
  * text). The server is the audience of the signature: only the shapes below are signed, for the server in the name or
@@ -75,7 +75,7 @@ record AntigravityDialect(JsonCodec codec) implements HostDialect {
         }
         if (toolName.startsWith(DIRECT_PREFIX)) {
             return directName(toolName)
-                    .<Intake>map(called -> new Intake.Attest(args, author(event, called.tool()), Intake.ArgumentForm.DIRECT,
+                    .<Intake>map(called -> new Intake.Attest(args, author(event), Intake.ArgumentForm.DIRECT,
                             called.tool(), called.server()))
                     .orElseGet(Intake.Skip::new);
         }
@@ -83,19 +83,15 @@ record AntigravityDialect(JsonCodec codec) implements HostDialect {
     }
 
     /**
-     * The conversation that the call is signed for. A subagent has its own {@code conversationId}, to which nobody grants
-     * anything, so its reads use the grants of the root conversation; the direct parent would not do, as it can be a subagent
-     * too. Everything else stays with the conversation that makes the call: the server keeps apart who wrote and who reviewed,
-     * and a subagent must not act as its root. An event without a valid root is signed for the calling conversation, and one
-     * without a valid {@code conversationId} is refused whatever its root says.
+     * The conversation that the call is signed for: the root one. A subagent has its own {@code conversationId}, which is new
+     * for every run, so nobody can grant it anything; it acts with the grants of the conversation that started it, as the
+     * subagents of the other hosts do. The direct parent would not do, as it can be a subagent too. An event without a valid
+     * root is signed for the calling conversation, and one without a valid {@code conversationId} is refused whatever its root
+     * says.
      */
-    private static HostIdentity author(AntigravityEvent event, WriteTool tool) {
+    private static HostIdentity author(AntigravityEvent event) {
         HostIdentity own = HostIdentity.of(event.conversationId());
-        return switch (tool.subagentAuthor()) {
-            case OWN -> own;
-            case ROOT -> own instanceof HostId && HostIdentity.of(event.rootConversationId()) instanceof HostId root
-                    ? root : own;
-        };
+        return own instanceof HostId && HostIdentity.of(event.rootConversationId()) instanceof HostId root ? root : own;
     }
 
     /** A direct MCP call: {@code mcp:<server><sep>[<server>_]<tool>}. */
@@ -129,7 +125,7 @@ record AntigravityDialect(JsonCodec codec) implements HostDialect {
         }
         return envelopeName(serverNode.stringValue(), toolNode.stringValue())
                 .flatMap(called -> codec.bindWrapper(args)
-                        .map(wrapper -> attestEnvelope(wrapper, called, author(event, called.tool()))))
+                        .map(wrapper -> attestEnvelope(wrapper, called, author(event))))
                 .orElseGet(Intake.Skip::new);
     }
 

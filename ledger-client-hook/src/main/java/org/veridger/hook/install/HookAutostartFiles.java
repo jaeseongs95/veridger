@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.ClassPathResource;
 import org.veridger.files.PathGuards;
@@ -28,6 +30,7 @@ import org.veridger.hookclient.WindowsCommandLine;
  * Generates and atomically writes user autostart definition files ({@code systemd --user} service unit and
  * {@code launchd} property list) and builds {@link AutostartEntry} instances compatible with {@link HookAutostart}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HookAutostartFiles {
 
     /** Scheduler entry name matching {@link HookAutostart#SAFE_NAME} for {@code systemd}. */
@@ -48,9 +51,6 @@ public final class HookAutostartFiles {
 
     private static final String WINDOWS_TASK_TEMPLATE = "resident-task.template";
     private static final Pattern TEMPLATE_VALUE = Pattern.compile("\\{([a-zA-Z]+)}");
-
-    private HookAutostartFiles() {
-    }
 
     /** Returns the scheduler entry name used for the given scheduler kind. */
     public static String entryName(SchedulerKind kind) {

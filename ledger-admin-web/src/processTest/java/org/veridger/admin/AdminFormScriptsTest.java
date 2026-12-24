@@ -307,32 +307,6 @@ class AdminFormScriptsTest {
         assertThat(result.get("focus").asString()).isEqualTo("open");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1530")
-    @Test
-    @DisplayName("the carry-over dialog starts from a milestone other than its target, and keeps a source that already differs")
-    void theCarryOverStartsFromAnotherMilestone() throws Exception {
-        JsonNode result = run("""
-                <main id="main"><h1>Waivers</h1><button type="button" id="open" data-modal-open="modal-tests-carry-over">Carry</button>
-                <dialog id="modal-tests-carry-over" class="modal-dialog"><form>
-                  <select id="carry-from-ms"><option>m1</option><option>m2</option><option>m3</option></select>
-                  <select id="carry-to-ms"><option>m1</option><option>m2</option><option>m3</option></select>
-                  <button type="button" data-modal-close>Cancel</button></form></dialog></main>
-                """, """
-                const from = document.getElementById("carry-from-ms");
-                const open = () => {
-                  document.getElementById("open").click();
-                  document.querySelector("[data-modal-close]").click();
-                  return from.value;
-                };
-                const same = open();
-                from.value = "m3";
-                return { same, differs: open() };
-                """);
-
-        assertThat(result.get("same").asString()).isEqualTo("m2");
-        assertThat(result.get("differs").asString()).isEqualTo("m3");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1531")
     @Test
     @DisplayName("a form that keeps the scroll position tells its result in a toast, where the reader is")

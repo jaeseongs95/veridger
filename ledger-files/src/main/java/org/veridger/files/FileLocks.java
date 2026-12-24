@@ -18,6 +18,10 @@ import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -34,13 +38,11 @@ import org.jspecify.annotations.Nullable;
  * folder reached through a junction or a link) share one turn. It is kept only while a thread holds or waits for it, so the
  * table does not grow with every lock file that ever was.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class FileLocks {
 
     private static final Map<Path, Turn> IN_PROCESS = new ConcurrentHashMap<>();
     private static final Duration LONGEST = Duration.ofNanos(Long.MAX_VALUE);
-
-    private FileLocks() {
-    }
 
     /** The turn of one file within this process, and how many threads hold or wait for it; changed only inside the map. */
     private static final class Turn {
@@ -50,25 +52,16 @@ public final class FileLocks {
     }
 
     /** The lock of one file and the channel it was taken on, both held until {@link #close}. */
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class Held implements java.io.Closeable {
 
         private final AsynchronousFileChannel channel;
+        /** The lock of the operating system. */
+        @Getter
         private final FileLock lock;
         private final Path key;
         private final Turn turn;
         private boolean released;
-
-        private Held(AsynchronousFileChannel channel, FileLock lock, Path key, Turn turn) {
-            this.channel = channel;
-            this.lock = lock;
-            this.key = key;
-            this.turn = turn;
-        }
-
-        /** The lock of the operating system. */
-        public FileLock lock() {
-            return lock;
-        }
 
         @Override
         public synchronized void close() throws IOException {

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -24,6 +25,7 @@ import org.veridger.domain.value.AuthorId;
  * Plain ANSI SQL persistence for {@code oauth_token_family} and single-use rotating {@code oauth_refresh_token} rows.
  */
 @Repository
+@RequiredArgsConstructor
 public class OAuthTokenRepository {
 
     public record PruneResult(int deletedFamilies, int deletedTokens) {
@@ -47,11 +49,6 @@ public class OAuthTokenRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
-
-    public OAuthTokenRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.sql = sql;
-    }
 
     public void insertFamily(OAuthTokenFamily family) {
         String reason = family.revocationReason() == null ? null : family.revocationReason().name();

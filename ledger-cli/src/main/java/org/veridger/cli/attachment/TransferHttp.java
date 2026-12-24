@@ -24,6 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -59,6 +60,7 @@ import tools.jackson.databind.json.JsonMapper;
  * syncs with no append, so its calls are sent once.
  */
 @Component
+@RequiredArgsConstructor
 final class TransferHttp {
 
     static final String DOWNLOAD_PATH = "/attachments/download";
@@ -154,11 +156,6 @@ final class TransferHttp {
     @Autowired
     TransferHttp(JsonMapper json) {
         this(json, Thread::sleep);
-    }
-
-    TransferHttp(JsonMapper json, Pause pause) {
-        this.json = json;
-        this.pause = pause;
     }
 
     static HttpClient client() {

@@ -5,12 +5,14 @@ package org.veridger.domain.error;
 import java.io.Serial;
 import java.util.List;
 import java.util.Map;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Root of every business failure. The message text is not carried here: it is resolved from the message bundle
  * through {@code code().messageKey()} and {@link #args()}; {@link #getMessage()} is a technical summary for logs.
  */
+@Getter
 public abstract sealed class LedgerException extends RuntimeException
         permits TrustException, ValidationException, TransitionException, ConflictException, LookupException,
         AdminException, InfrastructureException {
@@ -19,7 +21,9 @@ public abstract sealed class LedgerException extends RuntimeException
     private static final long serialVersionUID = 1L;
 
     private final transient ErrorCode code;
+    /** Positional arguments of the message pattern. */
     private final transient List<String> args;
+    /** Machine-readable context (for example valid codes); values are always lists. */
     private final transient Map<String, List<String>> details;
 
     protected LedgerException(ErrorCode code, List<String> args, Map<String, List<String>> details,
@@ -30,22 +34,8 @@ public abstract sealed class LedgerException extends RuntimeException
         this.details = Map.copyOf(details);
     }
 
-    public ErrorCode code() {
-        return code;
-    }
-
     public ErrorCategory category() {
         return code.category();
-    }
-
-    /** Positional arguments of the message pattern. */
-    public List<String> args() {
-        return args;
-    }
-
-    /** Machine-readable context (for example valid codes); values are always lists. */
-    public Map<String, List<String>> details() {
-        return details;
     }
 
     /**

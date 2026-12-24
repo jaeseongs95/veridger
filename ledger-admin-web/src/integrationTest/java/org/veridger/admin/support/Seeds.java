@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
@@ -41,6 +42,7 @@ import org.springframework.stereotype.Component;
  * author of the scenario holds the issue, spec, task, and deliverable grants, exactly as an installation does.
  */
 @Component
+@RequiredArgsConstructor
 public class Seeds {
 
     public static final String AUTHOR = "claude:admin-test-author";
@@ -66,22 +68,6 @@ public class Seeds {
     private final ObjectProvider<AttachmentFlow> uploads;
     private final AttachmentRepository archived;
     private final VerificationRepository verifications;
-
-    public Seeds(ProjectService projects, GrantService grants, MilestoneService milestones, SaveService saves,
-            TransitionService transitions, RecordCaseService cases, TestSyncService tests, MutableClock clock,
-            ObjectProvider<AttachmentFlow> uploads, AttachmentRepository archived, VerificationRepository verifications) {
-        this.verifications = verifications;
-        this.uploads = uploads;
-        this.projects = projects;
-        this.grants = grants;
-        this.milestones = milestones;
-        this.saves = saves;
-        this.transitions = transitions;
-        this.cases = cases;
-        this.tests = tests;
-        this.clock = clock;
-        this.archived = archived;
-    }
 
     /** Moves the clock on by a second, so rows made one after the other have different times. */
     public void tick() {

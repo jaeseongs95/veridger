@@ -5,6 +5,7 @@ package org.veridger.cli.token;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
@@ -16,16 +17,13 @@ import org.springframework.stereotype.Component;
  * <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/security/SecureRandom.html">SecureRandom</a>
  */
 @Component
+@RequiredArgsConstructor
 public final class TokenGenerator {
 
     /** The random bytes of a token. */
     static final int BYTES = 32;
 
     private final SecureRandom random;
-
-    public TokenGenerator(SecureRandom random) {
-        this.random = random;
-    }
 
     /** A new token; the caller wipes the returned array when it has stored it. */
     public char[] generate() {

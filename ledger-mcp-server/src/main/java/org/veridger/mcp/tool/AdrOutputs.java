@@ -6,16 +6,16 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.AdrReadService;
 import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteStatus;
 
 /** Payload records of the architecture decision record tools ({@code ledger_adr_save}, {@code ledger_adr}, {@code ledger_adrs}). */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AdrOutputs {
-
-    private AdrOutputs() {
-    }
 
     /** The answer of {@code ledger_adr_save}: the record after the call and the records it superseded. */
     @JsonInclude(JsonInclude.Include.NON_NULL)

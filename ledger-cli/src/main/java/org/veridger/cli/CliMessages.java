@@ -4,6 +4,7 @@ package org.veridger.cli;
 
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.ResourceBundleMessageSource;
@@ -11,13 +12,10 @@ import org.springframework.stereotype.Component;
 
 /** Every user-visible text comes from the one MessageSource. */
 @Component
+@RequiredArgsConstructor
 public class CliMessages {
 
     private final MessageSource messageSource;
-
-    public CliMessages(MessageSource messageSource) {
-        this.messageSource = messageSource;
-    }
 
     /**
      * The messages of a program that runs before, or without, its application context ({@link CliHelp},

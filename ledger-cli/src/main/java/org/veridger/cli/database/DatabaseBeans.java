@@ -2,6 +2,8 @@
 
 package org.veridger.cli.database;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.springframework.beans.factory.ObjectProvider;
@@ -11,10 +13,8 @@ import org.springframework.beans.factory.ObjectProvider;
  * CliDatabaseCondition}): DRIVER_NOT_CONFIGURED. Every command that works on the ledger database asks for its door through
  * this, so none repeats the check.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class DatabaseBeans {
-
-    private DatabaseBeans() {
-    }
 
     /**
      * The bean of the database configuration.

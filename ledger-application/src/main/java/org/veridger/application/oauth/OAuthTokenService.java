@@ -18,6 +18,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +46,7 @@ import org.veridger.domain.value.Sha256;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class OAuthTokenService {
 
     private static final Pattern PKCE_VERIFIER = Pattern.compile("[A-Za-z0-9._~-]{43,128}");
@@ -121,15 +123,6 @@ public class OAuthTokenService {
     private final OAuthAccessTokenCodec codec;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
-
-    public OAuthTokenService(OAuthClientRepository clients, OAuthAuthCodeRepository authCodes,
-            OAuthTokenRepository tokens, OAuthAccessTokenCodec codec, Clock clock) {
-        this.clients = clients;
-        this.authCodes = authCodes;
-        this.tokens = tokens;
-        this.codec = codec;
-        this.clock = clock;
-    }
 
     /** Handles both {@code authorization_code} and {@code refresh_token} grants on {@code POST /oauth/token}. */
     public TokenOutcome exchange(@Nullable TokenRequest request) {

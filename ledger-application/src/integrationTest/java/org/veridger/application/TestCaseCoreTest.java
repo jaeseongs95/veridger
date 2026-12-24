@@ -165,23 +165,17 @@ class TestCaseCoreTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7385")
     @Test
-    @DisplayName("TCM-APP-03: Anti-Gaming refuses unlinking or disabling unmet cases on a gated active milestone; met cases can be unlinked and relinking them resets their standing via linked_seq")
-    void antiGamingUnlinkAndRelink(Scenario s) {
+    @DisplayName("TCM-APP-03: the author takes a case off a gated active milestone whether it is met or not, and linking it again makes it start not run")
+    void unlinkAndRelink(Scenario s) {
         enable(s);
         TestRuns.sync(s, MILESTONE, titles(20));
         String milestoneId = s.bean(MilestoneService.class).list(s.projectId(), true).getFirst().id();
 
-        // Taking an unmet case out is refused without changing milestone links
-        var blocked = Expect.failure(() -> TestRuns.unlink(s, "suite::case20", milestoneId),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(blocked).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
-        assertThat(s.testCaseMilestoneCountInProject())
-                .isEqualTo(20);
-
-        // Passing all 20 cases lets 2 met cases be unlinked
-        run(s, null, Stream.of(titles(20)).map(title -> pass(s, title)).toArray(ResultInput[]::new));
-        TestRuns.unlink(s, "suite::case19", milestoneId);
+        // a case that was never run leaves, and so does one that passed
         TestRuns.unlink(s, "suite::case20", milestoneId);
+        assertThat(s.testCaseMilestoneCountInProject()).isEqualTo(19);
+        run(s, null, Stream.of(titles(19)).map(title -> pass(s, title)).toArray(ResultInput[]::new));
+        TestRuns.unlink(s, "suite::case19", milestoneId);
         assertThat(s.testCaseMilestoneCountInProject())
                 .isEqualTo(18);
 

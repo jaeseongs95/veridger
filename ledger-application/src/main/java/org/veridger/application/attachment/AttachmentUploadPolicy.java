@@ -2,6 +2,7 @@
 
 package org.veridger.application.attachment;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.database.repository.UploadStagingRepository;
@@ -14,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @ConditionalOnAttachments
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class AttachmentUploadPolicy {
 
     public static final int MIN_MANIFEST_KIB = 16;
@@ -21,11 +23,6 @@ public class AttachmentUploadPolicy {
 
     private final UploadStagingRepository uploads;
     private final OwnerAuditWriter audit;
-
-    public AttachmentUploadPolicy(UploadStagingRepository uploads, OwnerAuditWriter audit) {
-        this.uploads = uploads;
-        this.audit = audit;
-    }
 
     public int manifestLimitKiB() {
         return uploads.manifestLimitKiB();

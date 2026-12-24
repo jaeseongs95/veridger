@@ -2,13 +2,13 @@
 
 package org.veridger.application.read;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /** The one meaning of a blank text in a filter of a read call (the filter is not given), and of a NULL long text (it is empty). */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class Texts {
-
-    private Texts() {
-    }
 
     /**
      * The text of a field that may be empty: the row holds NULL for it (no column holds {@code ''}), and the tools show

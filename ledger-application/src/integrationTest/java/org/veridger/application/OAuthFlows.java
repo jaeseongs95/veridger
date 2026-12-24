@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
@@ -42,6 +44,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 
 /** The steps of an OAuth 2.1 authorization code flow that the OAuth service tests share. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class OAuthFlows {
 
     static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
@@ -50,9 +53,6 @@ final class OAuthFlows {
     static final TokenPolicy POLICY = new TokenPolicy(ISSUER, RESOURCE_URI, Duration.ofMinutes(15),
             Duration.ofDays(30));
     static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-oauth-flows";
-
-    private OAuthFlows() {
-    }
 
     /** Prepares a signing key in {@code directory}, records it and makes it the key that signs. */
     static OAuthSigningKey installKey(Scenario s, Path directory) {

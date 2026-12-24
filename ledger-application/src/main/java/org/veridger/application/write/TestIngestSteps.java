@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.ci.CiAuthService;
@@ -52,6 +53,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 class TestIngestSteps {
 
     /** What a staged file that was given up is marked with. */
@@ -65,18 +67,6 @@ class TestIngestSteps {
     private final TestResultRows resultRows;
     private final TestIngestProperties limits;
     private final Clock clock;
-
-    public TestIngestSteps(WriteGate gate, CiAuthService ciAuth, Rows rows, TestIngestRepository ingests,
-            TestRunRepository runs, TestResultRows resultRows, TestIngestProperties limits, Clock clock) {
-        this.gate = gate;
-        this.ciAuth = ciAuth;
-        this.rows = rows;
-        this.ingests = ingests;
-        this.runs = runs;
-        this.resultRows = resultRows;
-        this.limits = limits;
-        this.clock = clock;
-    }
 
     /** A chunk recorded, or found recorded already ({@code kept} false: the stored copy is not needed). */
     record ChunkRecorded(Progress progress, boolean kept) {

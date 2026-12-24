@@ -3,6 +3,7 @@
 package org.veridger.application.write;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.MilestoneService;
@@ -32,6 +33,7 @@ import org.veridger.domain.value.TaskId;
 
 /** A milestone and its item links are changed together in the author batch. */
 @Component
+@RequiredArgsConstructor
 class MilestoneBatchOperation {
 
     private final MilestoneService milestones;
@@ -39,15 +41,6 @@ class MilestoneBatchOperation {
     private final Rows rows;
     private final ReceiptService receipts;
     private final HistoryWriter history;
-
-    MilestoneBatchOperation(MilestoneService milestones, WriteGate gate, Rows rows, ReceiptService receipts,
-            HistoryWriter history) {
-        this.milestones = milestones;
-        this.gate = gate;
-        this.rows = rows;
-        this.receipts = receipts;
-        this.history = history;
-    }
 
     MilestoneResult run(AuthorId author, BatchOpInput.Milestone change, OperationKey key, @Nullable BatchBuffer batch) {
         ProjectId project = ProjectId.of(change.projectId());

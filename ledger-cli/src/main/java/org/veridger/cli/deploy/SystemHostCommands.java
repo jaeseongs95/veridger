@@ -22,9 +22,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import lombok.NoArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -33,9 +33,9 @@ import org.springframework.stereotype.Component;
  * interruption.
  */
 @Component
+@Slf4j
+@NoArgsConstructor
 public final class SystemHostCommands implements HostCommands {
-
-    private static final Logger LOG = LoggerFactory.getLogger(SystemHostCommands.class);
     private static final Duration DEFAULT_GRACE = Duration.ofSeconds(10);
     private static final Waiter DEFAULT_WAITER = Process::waitFor;
     private static final int DRAIN_CHUNK_BYTES = 8192;
@@ -49,9 +49,6 @@ public final class SystemHostCommands implements HostCommands {
     @FunctionalInterface
     interface Waiter {
         boolean await(Process running, Duration limit) throws IOException, InterruptedException;
-    }
-
-    public SystemHostCommands() {
     }
 
     @Override

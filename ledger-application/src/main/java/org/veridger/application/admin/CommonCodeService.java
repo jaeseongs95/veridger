@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -47,6 +48,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class CommonCodeService {
 
     /** The default position of a code that has none. */
@@ -97,15 +99,6 @@ public class CommonCodeService {
     private final OwnerAuditWriter audit;
     private final LinkRepository links;
     private final ProjectAttrRepository projectAttrs;
-
-    public CommonCodeService(CommonCodeRepository codes, CodeRevisionRepository revision, OwnerAuditWriter audit,
-            LinkRepository links, ProjectAttrRepository projectAttrs) {
-        this.codes = codes;
-        this.revision = revision;
-        this.audit = audit;
-        this.links = links;
-        this.projectAttrs = projectAttrs;
-    }
 
     /**
      * Sets the code and, when that changes anything, records who did it in the owner's audit trail. A code that does not exist

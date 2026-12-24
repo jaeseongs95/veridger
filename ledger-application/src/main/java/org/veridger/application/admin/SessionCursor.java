@@ -9,6 +9,8 @@ import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -17,6 +19,7 @@ import org.jspecify.annotations.Nullable;
  * that earlier editions used, a damaged text, or the cursor of another order) starts the list at its first page: a link
  * that was kept is never refused.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SessionCursor {
 
     private static final String PREFIX = "s2.";
@@ -24,9 +27,6 @@ public final class SessionCursor {
     private static final char TEXT = 't';
     private static final char TIME = 'i';
     private static final char NONE = 'n';
-
-    private SessionCursor() {
-    }
 
     /** The cursor of the page that follows the session at {@code key} in {@code sort}. */
     public static String encode(SessionListSort sort, SessionListKey key) {

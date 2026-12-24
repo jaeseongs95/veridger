@@ -4,6 +4,8 @@ package org.veridger.cli.oauth;
 
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -26,6 +28,7 @@ import org.veridger.domain.rule.OAuthClientAuthMethod;
  * authentication method is selected).
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class OAuthClientAddCommand implements Command {
 
     private static final Set<String> OPTIONS = Set.of("auth-method");
@@ -33,12 +36,6 @@ public class OAuthClientAddCommand implements Command {
     private final ObjectProvider<CliLedger> ledger;
     private final CliOutput output;
     private final CliMessages messages;
-
-    OAuthClientAddCommand(ObjectProvider<CliLedger> ledger, CliOutput output, CliMessages messages) {
-        this.ledger = ledger;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

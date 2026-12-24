@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -36,6 +38,7 @@ import org.veridger.files.PinnedDirectory;
  * nothing is done. The id is printed, never the key.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class AttachmentKeySetup {
 
     static final String LOCAL_FILE = "local.yaml";
@@ -47,15 +50,6 @@ public class AttachmentKeySetup {
     private final SecretsProperties secrets;
     private final CliOutput output;
     private final CliMessages messages;
-
-    AttachmentKeySetup(ObjectProvider<AttachmentKeys> keys, ObjectProvider<AttachmentProperties> properties,
-            SecretsProperties secrets, CliOutput output, CliMessages messages) {
-        this.keys = keys;
-        this.properties = properties;
-        this.secrets = secrets;
-        this.output = output;
-        this.messages = messages;
-    }
 
     /** Makes the first key and its setting when there is none; the schema is migrated (the door is {@code target}). */
     void ensure(CliLedger target) {

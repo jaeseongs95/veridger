@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -25,6 +26,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * Every handler makes exactly one call to {@link WorkRuleConsoleService} with zero branches ({@code ARC-021}).
  */
 @Controller
+@RequiredArgsConstructor
 public class WorkRulesController {
 
     private static final String PROJECT_VIEW = "project-rules";
@@ -33,11 +35,6 @@ public class WorkRulesController {
 
     private final WorkRuleConsoleService rules;
     private final Pages pages;
-
-    public WorkRulesController(WorkRuleConsoleService rules, Pages pages) {
-        this.rules = rules;
-        this.pages = pages;
-    }
 
     @GetMapping("/projects/{id}/rules")
     ModelAndView projectRules(@PathVariable("id") String id,

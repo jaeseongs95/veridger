@@ -6,6 +6,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.ci.CiCaller;
@@ -35,17 +37,12 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestManifestService {
 
     private final TestIngestSteps steps;
     private final TestIngestStore store;
     private final TestSyncService publisher;
-
-    TestManifestService(TestIngestSteps steps, TestIngestStore store, TestSyncService publisher) {
-        this.steps = steps;
-        this.store = store;
-        this.publisher = publisher;
-    }
 
     /** Reads the file of {@code command.ingestId()} and syncs the suite from the tests it holds. */
     public TestSyncResult sync(@Nullable String actor, TestSyncCommand command) {

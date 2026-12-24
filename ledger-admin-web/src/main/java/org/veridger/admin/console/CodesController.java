@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotBlank;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.admin.web.FormErrors;
@@ -39,6 +40,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * leaves the attributes as they are, and a blank value clears its column.
  */
 @Controller
+@RequiredArgsConstructor
 public class CodesController {
 
     /** The inputs of the form by the wire path of the failure; an attribute column is the name of its own input. */
@@ -95,12 +97,6 @@ public class CodesController {
     private final CodeScreens screens;
     private final Pages pages;
     private final FormErrors forms;
-
-    public CodesController(CodeScreens screens, Pages pages, FormErrors forms) {
-        this.screens = screens;
-        this.pages = pages;
-        this.forms = forms;
-    }
 
     @GetMapping("/codes")
     ModelAndView page() {

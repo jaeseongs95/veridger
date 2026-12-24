@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -43,10 +45,8 @@ class MavenWrapperProcessTest {
     Path tmp;
 
     /** The stand-in for Maven: records its arguments, writes the named outputs when told to, and ends with the exit given. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
     static final class FakeMaven {
-        private FakeMaven() {
-        }
-
         static void main(String[] args) throws IOException {
             Files.writeString(Path.of(System.getenv("VERIDGER_FAKE_LOG")), String.join("\n", args), StandardCharsets.UTF_8);
             if ("1".equals(System.getenv("VERIDGER_FAKE_WRITE"))) {

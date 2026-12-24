@@ -4,6 +4,8 @@ package org.veridger.application.workrule;
 
 import java.time.Instant;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.workrule.RulesEnforce;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
@@ -18,10 +20,8 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  * Application-layer DTOs for project work rules, sets, drafts, proposals, revisions, acknowledgements, and enforcement.
  * Kept free of database repository types to satisfy {@code AWM-05}/{@code AWM-06}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class WorkRuleModels {
-
-    private WorkRuleModels() {
-    }
 
     private static <T> List<T> listOf(@Nullable List<T> given) {
         return given == null ? List.of() : List.copyOf(given);

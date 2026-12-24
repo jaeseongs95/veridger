@@ -25,6 +25,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.Sha256Hex;
 import org.veridger.domain.error.ConflictCode;
@@ -64,6 +66,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public class AttachmentStore {
 
     /**
@@ -122,17 +125,6 @@ public class AttachmentStore {
     @Autowired
     public AttachmentStore(AttachmentProperties properties, PrivateFiles files, AttachmentKeys keys, SegmentCipher cipher) {
         this(properties, files, keys, cipher, properties.directory(), true, false);
-    }
-
-    private AttachmentStore(AttachmentProperties properties, PrivateFiles files, AttachmentKeys keys, SegmentCipher cipher,
-            Path directory, boolean installationDefault, boolean productFolder) {
-        this.properties = properties;
-        this.files = files;
-        this.keys = keys;
-        this.cipher = cipher;
-        this.directory = directory;
-        this.installationDefault = installationDefault;
-        this.productFolder = productFolder;
     }
 
     /** Rows without a selected directory use the installation directory. */

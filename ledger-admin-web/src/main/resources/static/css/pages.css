@@ -442,23 +442,13 @@
     color: var(--text-secondary);
   }
 
-  .version-project-filter .filter-grid {
-    align-items: flex-end;
-  }
-
-  .version-project-filter .filter-grid .filter-field {
-    flex: 1 1 12rem;
-    max-width: 24rem;
-  }
-
-  #version-description,
-  .version-list textarea {
-    min-height: 4rem;
-  }
-
   .issues-filters .filter-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  }
+
+  .version-list textarea {
+    min-height: 4rem;
   }
 
   .version-kinds {
@@ -466,15 +456,6 @@
     flex-wrap: wrap;
     gap: var(--space-2);
     margin-bottom: var(--space-4);
-  }
-
-  .version-entry summary {
-    cursor: pointer;
-    font-weight: var(--weight-semibold);
-  }
-
-  .version-entry form {
-    margin-top: var(--space-4);
   }
 
   .version-list, .version-links {
@@ -530,21 +511,6 @@
     margin-bottom: var(--space-3);
   }
 
-  .milestone-bulk-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    margin-bottom: var(--space-3);
-    padding: var(--space-2) var(--space-3);
-    background: var(--bg-surface-subtle);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-  }
-
-  .milestone-bulk-select,
-  .milestone-bulk-actions,
   .milestone-row-head,
   .milestone-card-head {
     display: flex;
@@ -557,10 +523,6 @@
     justify-content: space-between;
   }
 
-  .milestone-selected-count {
-    font-size: var(--text-md);
-  }
-
   .milestone-select-box {
     flex-shrink: 0;
   }
@@ -571,7 +533,7 @@
     margin: var(--space-3) 0;
   }
 
-  .milestone-modal-group h3 {
+  .milestone-modal-groups h3 {
     margin: 0 0 var(--space-1);
     font-size: var(--text-md);
   }
@@ -581,6 +543,381 @@
     padding-left: 1.25rem;
     max-height: 10rem;
     overflow-y: auto;
+  }
+
+  /* The milestone pages: a list, or one milestone with what is left of it and the rows of one tab. Their tables turn into
+     cards by the room that the page has, not by the size of the window (the sidebar takes a part of it). */
+  .milestone-page {
+    container: milestone-page / inline-size;
+  }
+
+  .milestone-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .milestone-heading h1 {
+    margin: 0;
+  }
+
+  .milestone-project,
+  .milestone-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    max-width: none;
+  }
+
+  .milestone-project > select {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+  }
+
+  .milestone-filter > :is(select, input[type="search"]) {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .milestone-toolbar,
+  .milestone-toolbar-actions,
+  /* the bar stays in view for rows that are ticked far down the list */
+  .milestone-selection {
+    position: sticky;
+    top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px));
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .milestone-toolbar {
+    justify-content: space-between;
+    margin-bottom: var(--space-3);
+  }
+
+  .milestone-selection[hidden] {
+    display: none;
+  }
+
+  .milestone-selection-clear {
+    margin-inline-start: auto;
+  }
+
+  .milestone-selection > .hint {
+    flex-basis: 100%;
+    margin: 0;
+  }
+
+  .milestone-selection > .hint:empty {
+    display: none;
+  }
+
+  .milestone-description {
+    margin-bottom: var(--space-3);
+  }
+
+  .milestone-description > summary,
+  .milestone-rules summary {
+    cursor: pointer;
+  }
+
+  .milestone-description > summary {
+    list-style: none;
+  }
+
+  .milestone-description > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .milestone-more,
+  .milestone-fewer {
+    color: var(--accent);
+    font-size: var(--text-md);
+  }
+
+  .milestone-description[open] :is(.milestone-more, .milestone-line),
+  .milestone-description:not([open]) .milestone-fewer {
+    display: none;
+  }
+
+  .milestone-line {
+    display: block;
+    color: var(--text-muted);
+    font-size: var(--text-md);
+    overflow-wrap: anywhere;
+  }
+
+  /* one line of a description where it only introduces the milestone */
+  .milestone-table-choice .milestone-line,
+  .milestone-description .milestone-line {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .milestone-left {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+  }
+
+  .milestone-left > a {
+    padding: var(--space-3);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    color: var(--text-primary);
+    text-decoration: none;
+  }
+
+  .milestone-left strong {
+    display: block;
+    font-size: var(--text-2xl);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .milestone-left .is-aside strong {
+    color: var(--text-muted);
+  }
+
+  .milestone-left small {
+    display: block;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .milestone-unverified {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    margin: var(--space-3) 0 0;
+  }
+
+  /* A row of tabs, each a page of its own. Only the row scrolls sideways where the tabs need more room. */
+  .tab-row {
+    display: flex;
+    gap: var(--space-1);
+    margin: var(--space-4) 0 var(--space-3);
+    border-bottom: 1px solid var(--border-default);
+    overflow-x: auto;
+  }
+
+  .tab-row > a {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 3px solid transparent;
+    color: var(--text-secondary);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .tab-row > a:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .tab-row > a[aria-current="page"] {
+    border-bottom-color: var(--accent);
+    color: var(--accent);
+    font-weight: var(--weight-bold);
+  }
+
+  .milestone-table {
+    width: 100%;
+    margin-top: var(--space-2);
+    border-collapse: collapse;
+  }
+
+  .milestone-table :is(th, td) {
+    padding: var(--space-2);
+    border-bottom: 1px solid var(--border-subtle);
+    text-align: start;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+  }
+
+  .milestone-table th {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+
+  /* the name takes the room that the other columns leave, however long the description is */
+  .milestone-table-choice .cell-main {
+    width: 100%;
+    max-width: 0;
+  }
+
+  .milestone-table .cell-done {
+    min-width: 11rem;
+  }
+
+  .milestone-table .cell-left {
+    min-width: 13rem;
+  }
+
+  .milestone-table .badge,
+  .milestone-done > .muted,
+  .milestone-table .cell-main > .code {
+    white-space: nowrap;
+  }
+
+  .milestone-table .cell-menu {
+    text-align: end;
+  }
+
+  .milestone-name {
+    font-weight: var(--weight-bold);
+  }
+
+  .milestone-done {
+    display: grid;
+    grid-template-columns: minmax(5rem, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .milestone-cell-label {
+    display: none;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .milestone-none {
+    padding: var(--space-6) 0;
+    text-align: center;
+  }
+
+  .milestone-rules {
+    margin-top: var(--space-6);
+  }
+
+  .milestone-link-results {
+    max-height: 18rem;
+    overflow-y: auto;
+  }
+
+  .milestone-link-results > label {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 var(--space-2);
+    padding: var(--space-2);
+    border-bottom: 1px solid var(--border-subtle);
+    font-weight: var(--weight-regular);
+    overflow-wrap: anywhere;
+  }
+
+  .milestone-link-results > label > :nth-child(3) {
+    grid-row: 2;
+    grid-column: 2 / 4;
+  }
+
+  .milestone-link-results > label > :nth-child(4) {
+    grid-row: 1;
+    grid-column: 3;
+  }
+
+  /* A menu of actions: a popover that the script puts at its button */
+  .menu {
+    position: fixed;
+    inset: auto;
+    min-width: 12rem;
+    max-width: calc(100% - 2 * var(--space-4));
+    margin: 0;
+    padding: var(--space-1);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-md);
+  }
+
+  .menu form {
+    display: block;
+    max-width: none;
+  }
+
+  .menu [role="menuitem"] {
+    display: block;
+    width: 100%;
+    padding: var(--space-2) var(--space-3);
+    border-color: transparent;
+    background: transparent;
+    color: var(--text-primary);
+    font-weight: var(--weight-regular);
+    text-align: start;
+  }
+
+  .menu [role="menuitem"]:is(:hover, :focus-visible) {
+    background: var(--bg-surface-hover);
+  }
+
+  @container milestone-page (max-width: 56.25rem) {
+    .milestone-table,
+    .milestone-table tbody {
+      display: block;
+    }
+
+    .milestone-table thead {
+      display: none;
+    }
+
+    .milestone-table tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--space-1) var(--space-2);
+      padding: var(--space-3) 0;
+      border-bottom: 1px solid var(--border-default);
+    }
+
+    .milestone-table td {
+      grid-column: 1 / -1;
+      padding: 0;
+      border: 0;
+    }
+
+    .milestone-table .cell-main {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    .milestone-table .cell-menu {
+      grid-column: -2;
+      grid-row: 1;
+    }
+
+    .milestone-table-choice tr {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+
+    .milestone-table-choice td {
+      grid-column: 2 / -1;
+    }
+
+    .milestone-table-choice .cell-choice {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    .milestone-table-choice .cell-main {
+      grid-column: 2;
+      width: auto;
+      max-width: none;
+    }
+
+    .milestone-cell-label {
+      display: inline;
+      margin-inline-end: var(--space-1);
+    }
   }
 
   .version-link-form {
@@ -2495,8 +2832,11 @@
     .oauth-howto > summary,
     .oauth-project-scopes > summary,
     .attachment-disclosure summary,
-    .version-entry summary,
     .milestone-add-details > summary,
+    .milestone-description > summary,
+    .milestone-rules summary,
+    .tab-row > a,
+    .menu [role="menuitem"],
     .danger-zone > summary,
     .session-link,
     .project-toggle-btn {

@@ -3,12 +3,12 @@
 package org.veridger.testplatform.database;
 
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /** The end of what holds several resources. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class Closing {
-
-    private Closing() {
-    }
 
     /** Runs every step in order, also after one that failed; the first failure is thrown with the later ones suppressed in it. */
     static void runAll(List<Runnable> steps) {

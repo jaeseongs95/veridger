@@ -4,6 +4,8 @@ package org.veridger.cli.oauth;
 
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -23,6 +25,7 @@ import org.veridger.domain.model.OAuthKeyRequest;
  * generates and activates a fresh Ed25519 key on its next startup.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class OAuthKeyRotateCommand implements Command {
 
     static final String NOTE = "note";
@@ -30,12 +33,6 @@ public class OAuthKeyRotateCommand implements Command {
     private final ObjectProvider<CliLedger> ledger;
     private final CliOutput output;
     private final CliMessages messages;
-
-    OAuthKeyRotateCommand(ObjectProvider<CliLedger> ledger, CliOutput output, CliMessages messages) {
-        this.ledger = ledger;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

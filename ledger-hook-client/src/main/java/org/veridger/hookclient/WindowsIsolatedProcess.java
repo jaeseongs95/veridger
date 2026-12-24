@@ -13,6 +13,9 @@ import java.io.Serial;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -26,6 +29,7 @@ import org.jspecify.annotations.Nullable;
  * ({@code StdCallLibrary}) to invoke Win32 {@code kernel32} functions without {@code jna-platform} or
  * {@code java.lang.foreign}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class WindowsIsolatedProcess {
 
     private static final int GENERIC_READ = 0x80000000;
@@ -44,8 +48,6 @@ final class WindowsIsolatedProcess {
     private static final int ERROR_INSUFFICIENT_BUFFER = 122;
     private static final int WAIT_OBJECT_0 = 0x00000000;
     private static final int WAIT_TIMEOUT = 0x00000102;
-
-    private WindowsIsolatedProcess() {}
 
     /**
      * Win32 {@code SECURITY_ATTRIBUTES} that lets a child process inherit the opened handle. The security descriptor between the
@@ -271,14 +273,11 @@ final class WindowsIsolatedProcess {
     }
 
     /** A Win32 handle that is closed at the end of its block, unless it was handed over to its next owner before. */
+    @RequiredArgsConstructor
     private static final class OwnedHandle implements AutoCloseable {
 
         private final Kernel32 kernel;
         private @Nullable Pointer handle;
-
-        OwnedHandle(Kernel32 kernel) {
-            this.kernel = kernel;
-        }
 
         void hold(@Nullable Pointer opened) {
             this.handle = opened;
@@ -301,15 +300,12 @@ final class WindowsIsolatedProcess {
      * The attribute list of the start, once it is initialized, and the buffer of the handles that it points to, which must stay
      * reachable until the list is deleted.
      */
+    @RequiredArgsConstructor
     private static final class AttributeList implements AutoCloseable {
 
         private final Kernel32 kernel;
         private @Nullable Memory list;
         private @Nullable Memory handles;
-
-        AttributeList(Kernel32 kernel) {
-            this.kernel = kernel;
-        }
 
         void initialized(Memory initializedList) {
             this.list = initializedList;
@@ -335,16 +331,12 @@ final class WindowsIsolatedProcess {
         }
     }
 
+    @RequiredArgsConstructor
     static final class StartedProcess implements ResidentLauncher.StartedResident {
 
         private final Kernel32 kernel;
         private final Pointer processHandle;
         private final AtomicBoolean closed = new AtomicBoolean();
-
-        StartedProcess(Kernel32 kernel, Pointer processHandle) {
-            this.kernel = kernel;
-            this.processHandle = processHandle;
-        }
 
         @Override
         public boolean isAlive() {
@@ -419,11 +411,10 @@ final class WindowsIsolatedProcess {
      * and no handle list, so the child inherits every inheritable handle of the caller, including the pipes of an enclosing
      * caller; only {@code PROC_THREAD_ATTRIBUTE_HANDLE_LIST} limits the inheritance, and the JDK offers no way to set it.
      */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class Functions {
 
         static final @Nullable Kernel32 KERNEL32 = linkKernel32(new NativeKernel32());
-
-        private Functions() {}
     }
 
     /** Links the {@code kernel32} of the host through JNA. */

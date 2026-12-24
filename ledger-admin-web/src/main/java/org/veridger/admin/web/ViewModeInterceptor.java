@@ -4,6 +4,7 @@ package org.veridger.admin.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
@@ -13,13 +14,10 @@ import org.springframework.web.servlet.HandlerInterceptor;
  * intermediaries never mix desktop and mobile shells.
  */
 @Component
+@RequiredArgsConstructor
 public class ViewModeInterceptor implements HandlerInterceptor {
 
     private final ViewModeService viewModes;
-
-    public ViewModeInterceptor(ViewModeService viewModes) {
-        this.viewModes = viewModes;
-    }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {

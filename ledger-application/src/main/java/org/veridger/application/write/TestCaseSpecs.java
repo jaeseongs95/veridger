@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.TreeSet;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Resolution;
@@ -33,6 +34,7 @@ import org.veridger.domain.value.VisibleText;
  * then the specifications ({@link #pin}).
  */
 @Component
+@RequiredArgsConstructor
 public class TestCaseSpecs {
 
     /** The field that names the specifications of a new case. */
@@ -42,13 +44,6 @@ public class TestCaseSpecs {
     private final Rows rows;
     private final TestCaseSpecRepository links;
     private final HistoryWriter history;
-
-    public TestCaseSpecs(WriteGate gate, Rows rows, TestCaseSpecRepository links, HistoryWriter history) {
-        this.gate = gate;
-        this.rows = rows;
-        this.links = links;
-        this.history = history;
-    }
 
     /** The ids of the {@code spec_ids} of a new case, each once and in the order in which they are pinned. */
     static List<SpecId> ids(@Nullable List<@Nullable String> input) {

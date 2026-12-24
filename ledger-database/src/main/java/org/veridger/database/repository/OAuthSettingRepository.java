@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -18,6 +19,7 @@ import org.veridger.domain.value.JsonDocument;
 /** Plain ANSI SQL persistence for the singleton {@code oauth_setting} table. */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class OAuthSettingRepository {
 
     public record SettingRow(OAuthOperationalState opState, @Nullable Integer dcrEnabledFlag,
@@ -26,10 +28,6 @@ public class OAuthSettingRepository {
     }
 
     private final JdbcClient jdbc;
-
-    public OAuthSettingRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     public SettingRow read() {
         return jdbc.sql("SELECT op_state, dcr_enabled, dcr_max_clients, prune_retention_sec, dcr_redirect_hosts, "

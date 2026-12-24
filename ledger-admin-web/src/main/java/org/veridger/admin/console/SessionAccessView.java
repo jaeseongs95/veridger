@@ -13,6 +13,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectGrantTerms;
 import org.veridger.domain.model.SessionGrant;
@@ -25,6 +27,7 @@ import org.veridger.domain.rule.Scope;
  * record, test and work rule groups, and the verify permission) for the matrix of the detail panel and the groups of the
  * scope editor, and the counts the list row shows.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SessionAccessView {
 
     /**
@@ -138,9 +141,6 @@ public final class SessionAccessView {
             }
             return null;
         }
-    }
-
-    private SessionAccessView() {
     }
 
     /** Aggregates active grants by author id into session cards, in the order of {@code visibleAuthors} (the order of the page). */

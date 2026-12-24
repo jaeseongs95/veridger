@@ -21,9 +21,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.files.NewFile;
@@ -38,9 +37,8 @@ import org.veridger.files.PinnedDirectory.NewFileMode;
  * new file and gives it its name when it is complete, so the external host updater never observes a half-written request.
  */
 @Component
+@Slf4j
 public final class FileUpdateQueue implements UpdateQueue {
-
-    private static final Logger LOG = LoggerFactory.getLogger(FileUpdateQueue.class);
     private static final String REQUEST_FILE = "request.properties";
     private static final String STATUS_FILE = "status.properties";
     private static final String STAGED_DIR = "staged";

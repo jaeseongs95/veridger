@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,6 +49,7 @@ import org.veridger.domain.value.UtcInstant;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class ListService {
 
     public record IssuesQuery(@Nullable String project, @Nullable String status, @Nullable String severity,
@@ -227,18 +229,6 @@ public class ListService {
     private final Cursors cursors;
     private final MilestoneRepository milestones;
     private final EntityLookupRepository entityLookup;
-
-    public ListService(IssueQueryRepository issues, SpecQueryRepository specs, TaskQueryRepository tasks,
-            CriterionQueryRepository criteria, Cursors cursors, MilestoneRepository milestones,
-            EntityLookupRepository entityLookup) {
-        this.issues = issues;
-        this.specs = specs;
-        this.tasks = tasks;
-        this.criteria = criteria;
-        this.cursors = cursors;
-        this.milestones = milestones;
-        this.entityLookup = entityLookup;
-    }
 
     public Page<IssueItem> issues(IssuesQuery q) {
         return issues(q, DateRange.NONE, false, null);

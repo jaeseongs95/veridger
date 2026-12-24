@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -150,16 +151,12 @@ public class PrivateFiles {
      * An open channel that is still being checked: closed unless it passed, whatever stopped the check, and a failure to close it is
      * kept as a suppressed exception of that. A file that was created for it is deleted as well.
      */
+    @RequiredArgsConstructor
     private static final class Checked implements AutoCloseable {
 
         private final FileChannel channel;
         private final @Nullable Path created;
         private boolean passed;
-
-        Checked(FileChannel channel, @Nullable Path created) {
-            this.channel = channel;
-            this.created = created;
-        }
 
         FileChannel pass() {
             passed = true;

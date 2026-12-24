@@ -4,6 +4,7 @@ package org.veridger.admin.passkey;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.domain.value.OwnerIdentity;
@@ -28,17 +29,12 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * and expires both cookies and sends the browser to the sign-in page, as a sign-out does.
  */
 @Controller
+@RequiredArgsConstructor
 public class PasskeysController {
 
     private final PasskeyService passkeys;
     private final PasskeyPages view;
     private final AdminSessionCookies cookies;
-
-    public PasskeysController(PasskeyService passkeys, PasskeyPages view, AdminSessionCookies cookies) {
-        this.passkeys = passkeys;
-        this.view = view;
-        this.cookies = cookies;
-    }
 
     @GetMapping("/passkeys")
     ModelAndView page(HttpServletRequest request, Authentication authentication) {

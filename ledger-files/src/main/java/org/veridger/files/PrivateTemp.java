@@ -7,6 +7,8 @@ import java.nio.file.FileSystem;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -17,10 +19,8 @@ import org.jspecify.annotations.Nullable;
  * name of the operating system (rule ARC-033), and no other module makes the permission attribute of a temporary file or folder
  * itself.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PrivateTemp {
-
-    private PrivateTemp() {
-    }
 
     /** A new empty file in {@code directory}, private to its owner from its first moment. */
     public static Path file(Path directory, String prefix, String suffix) throws IOException {

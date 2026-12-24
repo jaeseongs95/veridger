@@ -4,6 +4,7 @@ package org.veridger.database.repository;
 
 import java.sql.Types;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -13,13 +14,10 @@ import org.springframework.stereotype.Repository;
  * console. Always joins {@code project} with {@code active = 1} on reads so an inactive project is never returned.
  */
 @Repository
+@RequiredArgsConstructor
 public class DefaultProjectRepository {
 
     private final JdbcClient jdbc;
-
-    public DefaultProjectRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Returns the active default project id, or empty when none is configured. */
     public Optional<String> findDefaultProjectId() {

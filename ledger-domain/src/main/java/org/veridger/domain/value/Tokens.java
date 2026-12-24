@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -16,10 +18,8 @@ import org.veridger.domain.error.ValidationReason;
  * {@link Token}) or by constant name (the sets that have no wire token of their own). An unknown text is a validation
  * failure that lists the allowed ones.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Tokens {
-
-    private Tokens() {
-    }
 
     public static <T extends Enum<T> & Token> T parse(String path, @Nullable String raw, T[] values) {
         return find(raw, values).orElseThrow(() -> unknown(path, raw, values));

@@ -10,6 +10,8 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -18,6 +20,7 @@ import org.jspecify.annotations.Nullable;
  * as it likes: {@link #remaining()} is the timeout of the next request, and {@link #guard(InputStream)} closes the body, and with
  * it the connection, when the time is up, which ends a read that is waiting.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ResponseDeadline {
 
     /** The longest time that is counted; a longer one would overflow the arithmetic of {@link System#nanoTime()}. */
@@ -25,10 +28,6 @@ public final class ResponseDeadline {
 
     private final long startedAt = System.nanoTime();
     private final long allowedNanos;
-
-    private ResponseDeadline(long allowedNanos) {
-        this.allowedNanos = allowedNanos;
-    }
 
     /** The deadline that ends {@code timeout} from now. */
     public static ResponseDeadline after(Duration timeout) {

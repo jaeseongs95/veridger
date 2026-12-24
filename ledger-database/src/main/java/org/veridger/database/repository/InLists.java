@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.function.ToLongFunction;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -19,14 +21,12 @@ import org.jspecify.annotations.Nullable;
  * in the order it came in. A query run once per chunk is merged here too, so every repository cuts and merges the same
  * way.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class InLists {
 
     static final int CHUNK_SIZE = 500;
     /** The most IN-list parameters that one statement binds, however often it names the list. */
     static final int MAX_SQL_PARAMETERS = 2000;
-
-    private InLists() {
-    }
 
     /** The distinct values in the order they came in, cut into lists of at most {@value #CHUNK_SIZE}. */
     static <T> List<List<T>> chunks(@Nullable Collection<T> values) {

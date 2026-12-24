@@ -12,6 +12,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.ErrorCode;
@@ -21,8 +25,6 @@ import org.veridger.cli.attachment.AttachmentsUploadCommand.BundleSent;
 import org.veridger.cli.attachment.AttachmentsUploadCommand.FileSent;
 import org.veridger.cli.attachment.AttachmentsUploadCommand.StagedFile;
 import org.veridger.cli.attachment.AttachmentsUploadCommand.Staging;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -32,9 +34,9 @@ import org.springframework.stereotype.Component;
  * connection, no bearer token and no browser sign-in, so the bytes of a large file never pass through the context of a model.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class UploadClient {
-
-    private static final Logger LOG = LoggerFactory.getLogger(UploadClient.class);
 
     /** Outcome of a send attempt: either complete or stopped with server resume coordinates. */
     public sealed interface Outcome {
@@ -60,11 +62,6 @@ public class UploadClient {
 
     private final TransferEndpoint endpoint;
     private final TransferHttp transfer;
-
-    UploadClient(TransferEndpoint endpoint, TransferHttp transfer) {
-        this.endpoint = endpoint;
-        this.transfer = transfer;
-    }
 
     /** Sends {@code file} to the staged {@code uploadId} at {@code urlOption} (or the default local server). */
     public Outcome send(Path file, String uploadId, String ticket, @Nullable String urlOption) {
@@ -154,14 +151,10 @@ public class UploadClient {
     }
 
     /** How far the server acknowledged a file in this run: the bytes it holds and the number of the next chunk. */
+    @AllArgsConstructor
     private static final class Position {
         private long received;
         private long nextSequence;
-
-        Position(long received, long nextSequence) {
-            this.received = received;
-            this.nextSequence = nextSequence;
-        }
 
         void advance(long newReceived, long newNextSequence) {
             received = newReceived;

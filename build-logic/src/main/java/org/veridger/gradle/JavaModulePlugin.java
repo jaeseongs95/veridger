@@ -118,12 +118,21 @@ public class JavaModulePlugin implements Plugin<Project> {
             String compileOnly = sourceSet.getCompileOnlyConfigurationName();
             dependencies.add(compileOnly, dependencies.platform(Catalog.SPRING_BOOT_BOM));
             dependencies.add(compileOnly, "org.jspecify:jspecify");
+            // Lombok writes constructors, accessors and loggers while javac runs. Like JSpecify it stays out of every runtime
+            // classpath (VerifyRuntimeClasspath); its settings are in lombok.config of the root directory.
+            dependencies.add(compileOnly, Catalog.LOMBOK);
+            dependencies.add(sourceSet.getAnnotationProcessorConfigurationName(), Catalog.LOMBOK);
         });
 
         project.getTasks().withType(JavaCompile.class).configureEach(compile -> {
             compile.getOptions().getRelease().set(25);
             compile.getOptions().setEncoding("UTF-8");
-            compile.getOptions().getCompilerArgs().addAll(List.of("-Werror", "-Xlint:all", "-parameters"));
+            // Without "processing": with a processor on the path javac also reports each annotation that no processor claims, and
+            // those of JSpecify, Spring and JUnit are meant for other readers.
+            compile.getOptions().getCompilerArgs().addAll(List.of("-Werror", "-Xlint:all,-processing", "-parameters"));
+            // Lombok reads this file by itself, so Gradle has to be told that the classes depend on it.
+            compile.getInputs().file(root.file("lombok.config")).withPropertyName("lombokConfig")
+                    .withPathSensitivity(PathSensitivity.NONE);
         });
 
         project.getTasks().withType(Test.class).configureEach(test -> configureTest(project, test));

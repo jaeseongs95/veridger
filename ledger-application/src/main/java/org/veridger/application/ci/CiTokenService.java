@@ -11,6 +11,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +37,7 @@ import org.veridger.domain.value.VisibleText;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class CiTokenService {
 
     public static final int DEFAULT_TTL_DAYS = 30;
@@ -60,15 +62,6 @@ public class CiTokenService {
     private final OwnerAuditWriter audit;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
-
-    public CiTokenService(CiTokenRepository tokens, ProjectRepository projects, MilestoneRepository milestones,
-            OwnerAuditWriter audit, Clock clock) {
-        this.tokens = tokens;
-        this.projects = projects;
-        this.milestones = milestones;
-        this.audit = audit;
-        this.clock = clock;
-    }
 
     public IssuedToken issue(@Nullable IssueCommand command, OwnerIdentity actor) {
         if (command == null) {

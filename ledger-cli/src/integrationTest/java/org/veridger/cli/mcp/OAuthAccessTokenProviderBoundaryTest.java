@@ -40,6 +40,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import lombok.AccessLevel;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -637,8 +639,11 @@ class OAuthAccessTokenProviderBoundaryTest {
         private final @Nullable List<String> scopesSupported;
         private final Map<String, Reply> overrides = new ConcurrentHashMap<>();
         private final ConcurrentLinkedQueue<Reply> tokenResponses = new ConcurrentLinkedQueue<>();
+        @Getter(AccessLevel.PACKAGE)
         private final List<String> requestedPaths = new CopyOnWriteArrayList<>();
+        @Getter(AccessLevel.PACKAGE)
         private final List<String> registrations = new CopyOnWriteArrayList<>();
+        @Getter(AccessLevel.PACKAGE)
         private final List<Map<String, String>> tokenRequests = new CopyOnWriteArrayList<>();
         private final AtomicInteger clientSequence = new AtomicInteger();
         private final Map<String, Integer> stalled = new ConcurrentHashMap<>();
@@ -681,18 +686,6 @@ class OAuthAccessTokenProviderBoundaryTest {
         /** The redirect at {@code path} takes more than half of the time of a request of an impatient provider. */
         void delayedRedirect(String path, String location) {
             delayedRedirects.put(path, location);
-        }
-
-        List<String> requestedPaths() {
-            return requestedPaths;
-        }
-
-        List<String> registrations() {
-            return registrations;
-        }
-
-        List<Map<String, String>> tokenRequests() {
-            return tokenRequests;
         }
 
         List<Map<String, String>> codeRequests() {

@@ -4,6 +4,7 @@ package org.veridger.application.write;
 
 import java.util.List;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.database.repository.VerificationRepository;
@@ -21,15 +22,11 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class ConsoleRetractionService {
 
     private final CorrectOperation operation;
     private final VerificationRepository verifications;
-
-    public ConsoleRetractionService(CorrectOperation operation, VerificationRepository verifications) {
-        this.operation = operation;
-        this.verifications = verifications;
-    }
 
     /**
      * Retracts the record {@code verificationId} for {@code reason}.

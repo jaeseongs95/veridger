@@ -70,6 +70,7 @@ import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
@@ -308,7 +309,7 @@ class AdminServicesBranchTest {
 
         MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L);
 
-        // Read queries: list, readiness, items (truncated, non-truncated, missing)
+        // Read queries: list, readiness, items
         when(milestones.list(List.of("p1"), false))
                 .thenReturn(List.of(new MilestoneRepository.Entry("p1", "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L)));
         when(milestones.readiness("p1", false)).thenReturn(List.of(new MilestoneRepository.Readiness(
@@ -318,19 +319,13 @@ class AdminServicesBranchTest {
 
         when(milestones.findById("p1", "mid-1")).thenReturn(Optional.of(m1));
         when(milestones.findById("p1", "missing")).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.items("p1", "missing", HistoryEntity.ISSUE, null, 10))
+        assertThatThrownBy(() -> service.items("p1", "missing", HistoryEntity.ISSUE, MilestoneItemView.OPEN, null, 0, 10))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
-        MilestoneRepository.Item itemA = new MilestoneRepository.Item("PRJ-I-0001", "a", "OPEN");
-        MilestoneRepository.Item itemB = new MilestoneRepository.Item("PRJ-I-0002", "b", "OPEN");
-        when(milestones.items("p1", "mid-1", HistoryEntity.ISSUE, null, 2)).thenReturn(List.of(itemA, itemB));
-        MilestoneItems page1 = service.items("p1", "mid-1", HistoryEntity.ISSUE, null, 1);
-        assertThat(page1.items()).containsExactly(new MilestoneService.Item("PRJ-I-0001", "a", "OPEN"));
-        assertThat(page1.next()).isEqualTo("PRJ-I-0001");
-
-        when(milestones.items("p1", "mid-1", HistoryEntity.ISSUE, "PRJ-I-0001", 2)).thenReturn(List.of(itemB));
-        MilestoneItems page2 = service.items("p1", "mid-1", HistoryEntity.ISSUE, "PRJ-I-0001", 1);
-        assertThat(page2.next()).isNull();
+        when(milestones.itemPage("p1", "mid-1", HistoryEntity.ISSUE, MilestoneItemView.OPEN, "a", 3, 1)).thenReturn(
+                new MilestoneRepository.ItemPage(List.of(new MilestoneRepository.Item("PRJ-I-0001", "a", "OPEN", "P1")), 9));
+        assertThat(service.items("p1", "mid-1", HistoryEntity.ISSUE, MilestoneItemView.OPEN, "a", 3, 1)).isEqualTo(
+                new MilestoneItems(List.of(new MilestoneService.Item("PRJ-I-0001", "a", "OPEN", "P1")), 9));
 
         // projectPinner failures propagate NOT_FOUND and CONCURRENT_MODIFICATION
         doThrow(new LookupException(LookupCode.NOT_FOUND, List.of("project", "p1")))
@@ -433,10 +428,7 @@ class AdminServicesBranchTest {
         // MilestoneScreens.changeStatus recovery tab normalization (null, blank, ALL, CLOSED, invalid) & no-op result
         ChoiceLists choiceLists = mock(ChoiceLists.class);
         when(choiceLists.project("p1")).thenReturn(new ChoiceLists.ProjectChoice(List.of(), "p1"));
-        MilestoneScreens msScreens = new MilestoneScreens(choiceLists, service,
-                mock(ProjectAttributeService.class),
-                mock(org.veridger.application.tests.TestStandings.class),
-                mock(org.veridger.application.workrule.WorkRuleReadService.class));
+        MilestoneScreens msScreens = new MilestoneScreens(choiceLists, service);
         java.util.List<@Nullable String> recoveredTabs = new java.util.ArrayList<>();
         FailurePage<PageModel> captureTab = supplier -> recoveredTabs.add((String) supplier.get().attributes().get("statusTab"));
         assertThat(msScreens.changeStatus("p1", "mid-1", "ACTIVE", false, null, OWNER, captureTab).unchangedCount())

@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.tool.read;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -14,13 +15,10 @@ import org.veridger.mcp.tool.ToolAdapter;
 
 /** MCP read tool {@code ledger_tasks}. */
 @Component
+@RequiredArgsConstructor
 public class LedgerTasksTool implements ToolAdapter {
 
     private final McpCatalogReadService reads;
-
-    public LedgerTasksTool(McpCatalogReadService reads) {
-        this.reads = reads;
-    }
 
     @Override
     public String toolName() {

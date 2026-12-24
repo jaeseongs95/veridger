@@ -20,6 +20,8 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.value.Sha256;
 
 /**
@@ -28,17 +30,12 @@ import org.veridger.domain.value.Sha256;
  * {@link #loads()}: one entry per load, the private copy the load was made from. Every jar has a key of its own, so the counts
  * of tests that run at the same time stay apart.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class CountingDriverJar {
 
     private final Path jar;
     private final String id;
     private final String sha256;
-
-    private CountingDriverJar(Path jar, String id, String sha256) {
-        this.jar = jar;
-        this.id = id;
-        this.sha256 = sha256;
-    }
 
     /** A jar in {@code directory} whose driver loads and connects as the PostgreSQL driver does. */
     public static CountingDriverJar loading(Path directory) {

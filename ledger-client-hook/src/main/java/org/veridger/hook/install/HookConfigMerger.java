@@ -18,9 +18,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.hook.Client;
 import tools.jackson.core.JacksonException;
@@ -35,6 +34,7 @@ import tools.jackson.databind.node.ObjectNode;
  * replaced atomically through {@link PinnedDirectory}, as UTF-8 without a byte-order mark. An entry whose command is Base64
  * text of PowerShell is decoded only to recognize and remove it; no text of a configuration is ever run.
  */
+@Slf4j
 public final class HookConfigMerger {
 
     /** Exact tool matcher written into Claude Code and Codex configurations. */
@@ -54,8 +54,6 @@ public final class HookConfigMerger {
                     + "rule_propose|rules_ack|rule_drafts|rule_decide|rules_publish|get|issue|spec|task|criterion|"
                     + "history|search|issues|specs|tasks|criteria|attention|stats|projects|codes|adr|adrs|"
                     + "verifications|verification|tests|rules)|artifact_(begin|chunk|finish|status|read)))$";
-
-    private static final Logger LOG = LoggerFactory.getLogger(HookConfigMerger.class);
     private static final String HOOK_JAR_MARKER = "ledger-client-hook.jar";
     private static final String ANTIGRAVITY_SECTION = "veridger-host-attestation";
     private static final String PRIOR_PG_SECTION = "pg-ledger-host-attestation";

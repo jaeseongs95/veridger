@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectService.ActiveCommand;
 import org.veridger.application.admin.ProjectService.DefaultCommand;
@@ -36,6 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class ProjectScreens {
 
     /** The prefix of the request parameters that carry the values of an attribute. */
@@ -81,16 +83,6 @@ public class ProjectScreens {
     private final CommonCodeService codes;
     private final JsonMapper json;
     private final WorkRuleReadService workRules;
-
-    public ProjectScreens(ChoiceLists choices, ProjectService projects, ProjectAttributeService attributes,
-            CommonCodeService codes, JsonMapper json, WorkRuleReadService workRules) {
-        this.choices = choices;
-        this.projects = projects;
-        this.attributes = attributes;
-        this.codes = codes;
-        this.json = json;
-        this.workRules = workRules;
-    }
 
     /**
      * The attribute values of a form from its request parameters: one input for each name in {@code attr_names}, with the

@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +24,7 @@ import org.veridger.domain.value.Tokens;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class AdrService {
 
     /** The moves the owner makes at the console; superseding needs the record that supersedes, so it stays with MCP. */
@@ -30,10 +32,6 @@ public class AdrService {
             AdrStatus.DEPRECATED);
 
     private final AdrSaveOperation operation;
-
-    public AdrService(AdrSaveOperation operation) {
-        this.operation = operation;
-    }
 
     public AdrResult save(@Nullable String actor, AdrSaveCommand command) {
         return operation.run(actor, Channel.AUTHOR, command);

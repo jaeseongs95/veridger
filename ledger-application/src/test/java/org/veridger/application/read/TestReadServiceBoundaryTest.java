@@ -36,7 +36,6 @@ import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -50,8 +49,6 @@ import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTagState;
-import org.veridger.domain.rule.TestWaiverKind;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.VisibleText;
 
@@ -62,7 +59,7 @@ class TestReadServiceBoundaryTest {
 
     private record Harness(TestReadService service, ProjectRepository projects, TestMilestones milestones,
             TestCaseRepository cases, LinkedTestRepository linkedTests, TestCaseSpecRepository specs, TestTagRepository tags,
-            TestRunRepository runs, TestStandings standings, TestScopeRepository scopes, TestWaiverRepository waivers,
+            TestRunRepository runs, TestStandings standings, TestScopeRepository scopes,
             EntityLookupRepository lookup) {
     }
 
@@ -76,14 +73,13 @@ class TestReadServiceBoundaryTest {
         TestRunRepository runs = mock(TestRunRepository.class);
         TestStandings standings = mock(TestStandings.class);
         TestScopeRepository scopes = mock(TestScopeRepository.class);
-        TestWaiverRepository waivers = mock(TestWaiverRepository.class);
         EntityLookupRepository lookup = mock(EntityLookupRepository.class);
         when(projects.existsById(ProjectId.of("P1"))).thenReturn(true);
         when(milestones.milestone(eq("P1"), any(), any())).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
         TestReadService service = new TestReadService(projects, milestones, cases, linkedTests, specs, tags, runs,
-                standings, scopes, waivers, lookup, new Cursors());
+                standings, scopes, lookup, new Cursors());
         return new Harness(service, projects, milestones, cases, linkedTests, specs, tags, runs, standings, scopes,
-                waivers, lookup);
+                lookup);
     }
 
     private static TestTagRepository.Tag tag(String code, String name) {
@@ -329,8 +325,6 @@ class TestReadServiceBoundaryTest {
         when(h.standings.of("P1", "M1")).thenReturn(Map.of(
                 "ACME-TC-UNIT-0001", TestStanding.FAIL,
                 "ACME-TC-UNIT-0002", TestStanding.NOT_RUN));
-        when(h.waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.REQUESTED, TestWaiverState.APPROVED)))
-                .thenReturn(List.of());
         when(h.cases.cases(any())).thenReturn(Map.of());
         when(h.linkedTests.ofCases("P1", List.of("ACME-TC-UNIT-0002"))).thenReturn(Map.of("ACME-TC-UNIT-0002",
                 new LinkedTestRepository.LinkedTest("ACME-TC-UNIT-0002", "backend", "pkg.A.t2()", null, null, false)));
@@ -341,25 +335,12 @@ class TestReadServiceBoundaryTest {
         assertThat(scopePage2.gaps()).singleElement()
                 .satisfies(g -> assertThat(g.caseId()).isEqualTo("ACME-TC-UNIT-0002"));
 
-        // GAPS & WAIVERS paging with cursor exercises compareTo(after) false branch.
+        // GAPS paging with cursor exercises compareTo(after) false branch.
         View gapsPage1 = h.service.read(new Query("P1", "M1", null, "gaps", null, null, null, 1, null));
         assertThat(gapsPage1.truncated()).isTrue();
         assertThat(gapsPage1.gaps()).singleElement().satisfies(g -> assertThat(g.withoutTest()).isTrue());
         View gapsPage2 = h.service.read(new Query("P1", "M1", null, "gaps", null, null, null, 1, gapsPage1.nextCursor()));
         assertThat(gapsPage2.gaps()).singleElement().satisfies(g -> assertThat(g.withoutTest()).isFalse());
-
-        TestWaiverRepository.Waiver w1 = new TestWaiverRepository.Waiver("00000000-0000-0000-0000-000000000001",
-                "P1", "M1", "ACME-TC-UNIT-0001", TestWaiverKind.FLAKY, "r",
-                TestWaiverState.REQUESTED, "a", NOW, null, null, null, 0L);
-        TestWaiverRepository.Waiver w2 = new TestWaiverRepository.Waiver("00000000-0000-0000-0000-000000000002",
-                "P1", "M1", "ACME-TC-UNIT-0002", TestWaiverKind.FLAKY, "r",
-                TestWaiverState.APPROVED, "a", NOW, "rev", NOW, "ok", 1L);
-        when(h.waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.REQUESTED, TestWaiverState.APPROVED)))
-                .thenReturn(List.of(w1, w2));
-        View wPage1 = h.service.read(new Query("P1", "M1", null, "waivers", null, null, null, 1, null));
-        assertThat(wPage1.truncated()).isTrue();
-        View wPage2 = h.service.read(new Query("P1", "M1", null, "waivers", null, null, null, 1, wPage1.nextCursor()));
-        assertThat(wPage2.waivers()).singleElement().satisfies(w -> assertThat(w.id()).isEqualTo(w2.id()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7699")

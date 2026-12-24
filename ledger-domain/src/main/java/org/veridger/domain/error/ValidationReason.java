@@ -4,6 +4,8 @@ package org.veridger.domain.error;
 
 import java.util.Arrays;
 import java.util.Objects;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Why a value failed validation, as a closed set. A reason carries no sentence: the sentence is the
@@ -11,6 +13,7 @@ import java.util.Objects;
  * (English) and {@code messages/ledger-reasons_ko}; the data of the failure travels as the reason arguments of the
  * {@link ValidationIssue}, in the order of the placeholders {0}, {1} ... of the pattern.
  */
+@RequiredArgsConstructor
 public enum ValidationReason {
 
     /** The value is missing or blank. */
@@ -157,8 +160,6 @@ public enum ValidationReason {
     TEST_CASE_NOT_IN_MILESTONE("reason.TEST_CASE_NOT_IN_MILESTONE"),
     /** The parts of a result name one part twice, or one of them is graver than the outcome of the result. */
     TEST_PARTS_DIFFER("reason.TEST_PARTS_DIFFER"),
-    /** {0} = the state of the waiver: only a requested waiver can be decided or withdrawn. */
-    TEST_WAIVER_NOT_REQUESTED("reason.TEST_WAIVER_NOT_REQUESTED"),
     /** The milestone has no active linked test cases yet. */
     TEST_MILESTONE_EMPTY("reason.TEST_MILESTONE_EMPTY"),
     /** {0} = the run: the run key was used by that run with other results. */
@@ -185,13 +186,9 @@ public enum ValidationReason {
     TEST_SCOPE_REDUCED("reason.TEST_SCOPE_REDUCED"),
     /**
      * {0} = the case id, {1} = the active milestone name or id: an author or CI session cannot unlink, disable, retire,
-     * or turn off the test of an unmet case on a gated active milestone; pass the test or request a waiver.
+     * or turn off the test of an unmet case on a gated active milestone; pass the test, or the owner retires or unlinks the case.
      */
     TEST_CASE_UNMET_PROTECTED("reason.TEST_CASE_UNMET_PROTECTED"),
-    /** {0} = the waiver: a waiver of the case is already asked or approved for the milestone. */
-    TEST_WAIVER_STANDING("reason.TEST_WAIVER_STANDING"),
-    /** {0} = the case id: the waiver cannot be approved because the case is no longer active and enabled in the milestone. */
-    TEST_WAIVER_CASE_INACTIVE("reason.TEST_WAIVER_CASE_INACTIVE"),
     /**
      * {0} = what is wrong with an uploaded test file (a problem of the reader, such as {@code DOCTYPE}), {1} = its line (0 when no
      * line applies): the file was refused and nothing of it was published. Nothing of its content is named.
@@ -255,16 +252,9 @@ public enum ValidationReason {
      */
     CONTAINS_CONTROL_CHAR("reason.CONTAINS_CONTROL_CHAR");
 
-    private final String messageKey;
-
-    ValidationReason(String messageKey) {
-        this.messageKey = messageKey;
-    }
-
     /** The key of the pattern in the reason bundles. */
-    public String messageKey() {
-        return messageKey;
-    }
+    @Getter
+    private final String messageKey;
 
     /**
      * The reason of a Jakarta Validation message template: {@code {reason.REQUIRED}} is {@link #REQUIRED}.

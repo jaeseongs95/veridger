@@ -5,16 +5,16 @@ package org.veridger.database.repository;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The project scope of a list query: a chosen project, an allow-list of the projects the caller may read, both, or
  * neither. A query with an allow-list and no chosen project runs once per chunk of the list ({@link InLists}).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class ProjectScope {
-
-    private ProjectScope() {
-    }
 
     /** Whether the scope lets no row through: an empty allow-list, or a chosen project outside the allow-list. */
     static <T> boolean excludesAll(@Nullable T project, @Nullable Set<T> allowed) {

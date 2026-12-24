@@ -3,74 +3,133 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
-import org.veridger.application.admin.MilestoneScreens;
+import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.MilestoneService.ItemForm;
-import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.application.admin.MilestoneWorkspaceScreens;
+import org.veridger.application.admin.MilestoneWorkspaceScreens.CasesLinked;
+import org.veridger.application.admin.MilestoneWorkspaceScreens.WorkspaceRequest;
+import org.veridger.application.admin.PageModel;
+import org.veridger.domain.value.MilestoneIds;
 import org.veridger.domain.value.OwnerIdentity;
-import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.ProjectId;
 
+/** One milestone: how far it is, and its issues, tasks, specifications, release criteria, test cases and test runs. */
 @Controller
-@RequestMapping("/milestones/workspace")
+@RequestMapping(MilestonePages.WORKSPACE)
+@RequiredArgsConstructor
 public class MilestoneWorkspaceController {
 
     private static final String VIEW = "milestone-workspace";
 
-    private final MilestoneScreens screens;
-    private final Pages pages;
+    /**
+     * The page of a milestone that is shown: which rows and where they start. Every form of the page sends it along, so a write
+     * comes back to the same rows.
+     */
+    public record Shown(@Nullable String project, @Nullable String milestoneId, @Nullable String kind, @Nullable String view,
+            @Nullable String q, @Nullable String runState, @Nullable String runSource, @Nullable String cursor,
+            @Nullable String back) {
 
-    public MilestoneWorkspaceController(MilestoneScreens screens, Pages pages) {
-        this.screens = screens;
-        this.pages = pages;
+        WorkspaceRequest request() {
+            return new WorkspaceRequest(ProjectId.of(project).value(), MilestoneIds.required("milestoneId", milestoneId), kind,
+                    view, q, runState, runSource, cursor);
+        }
+
+        Shown firstPage() {
+            return new Shown(project, milestoneId, kind, view, q, runState, runSource, null, null);
+        }
     }
 
+    /** The name and the description of the milestone as they were typed. */
+    public record EditForm(@Nullable String name, @Nullable String description) {
+    }
+
+    /** An item that the dialog offers for a link; {@code state} is the name of its state. */
+    public record LinkChoice(String id, String title, String state, boolean linked) {
+    }
+
+    private final MilestoneWorkspaceScreens screens;
+    private final MilestonePages milestonePages;
+    private final Labels labels;
+    private final Pages pages;
+
     @GetMapping
-    ModelAndView view(@RequestParam String milestoneId, @RequestParam String project,
-            @RequestParam(defaultValue = "spec") String kind, @RequestParam(required = false) String after) {
-        return pages.page(VIEW, screens.workspace(project, milestoneId, kind(kind), after));
+    ModelAndView view(@ModelAttribute Shown shown) {
+        return pages.page(VIEW, milestonePages.workspace(shown, screens.page(shown.request())));
+    }
+
+    @GetMapping("/candidates")
+    @ResponseBody
+    List<LinkChoice> candidates(@RequestParam String project, @RequestParam String milestoneId, @RequestParam String kind,
+            @RequestParam(required = false) String q) {
+        return screens.linkCandidates(project, milestoneId, kind, q).stream()
+                .map(c -> new LinkChoice(c.id(), c.title(), labels.historyState(kind, c.state()), c.linked())).toList();
+    }
+
+    @PostMapping("/edit")
+    String edit(@ModelAttribute Shown shown, @ModelAttribute EditForm form, HttpServletRequest request,
+            RedirectAttributes redirect) {
+        screens.update(shown.request(), form.name(), form.description(), form, failure(request, shown));
+        return saved(shown, "milestones.saved", redirect);
     }
 
     @PostMapping("/items")
-    String create(@RequestParam String milestoneId, @RequestParam String project, @RequestParam String kind,
-            @ModelAttribute ItemForm form, OwnerIdentity owner, HttpServletRequest request, RedirectAttributes redirect) {
-        screens.createItem(owner, project, milestoneId, kind(kind), form, pages.failure(request, VIEW));
-        return saved(project, milestoneId, kind, "milestones.itemSaved", redirect);
+    String create(@ModelAttribute Shown shown, @ModelAttribute ItemForm form, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes redirect) {
+        screens.createItem(owner, shown.request(), form, failure(request, shown));
+        return saved(shown, "milestones.itemSaved", redirect);
     }
 
     @PostMapping("/relationships")
-    String relationship(@RequestParam String milestoneId, @RequestParam String project, @RequestParam String kind,
-            @RequestParam String itemId, @RequestParam(defaultValue = "false") boolean remove,
-            HttpServletRequest request, RedirectAttributes redirect) {
-        screens.changeItemLink(project, milestoneId, kind(kind), itemId, remove, pages.failure(request, VIEW));
-        return saved(project, milestoneId, kind, "milestones.relationshipSaved", redirect);
+    String relationship(@ModelAttribute Shown shown, @RequestParam(required = false) String itemId,
+            @RequestParam(defaultValue = "false") boolean remove, HttpServletRequest request, RedirectAttributes redirect) {
+        screens.changeItemLink(shown.request(), itemId, remove, failure(request, shown));
+        return saved(shown, "milestones.relationshipSaved", redirect);
     }
 
     @PostMapping("/status")
-    String status(@RequestParam String milestoneId, @RequestParam String project,
-            @RequestParam(defaultValue = "spec") String kind, @RequestParam String status,
-            @RequestParam(defaultValue = "false") boolean force, OwnerIdentity owner, HttpServletRequest request,
-            RedirectAttributes redirect) {
-        boolean changed = screens.changeWorkspaceStatus(project, milestoneId, kind(kind), status, force, owner,
-                pages.failure(request, VIEW));
-        return saved(project, milestoneId, kind, FlashKeys.milestoneSingleStatus(changed), redirect);
+    String status(@ModelAttribute Shown shown, @RequestParam String status, @RequestParam(defaultValue = "false") boolean force,
+            OwnerIdentity owner, HttpServletRequest request, RedirectAttributes redirect) {
+        boolean changed = screens.changeStatus(shown.request(), status, force, owner, failure(request, shown));
+        return saved(shown, FlashKeys.milestoneSingleStatus(changed), redirect);
     }
 
-    private static HistoryEntity kind(String token) {
-        return Tokens.parse("entity", token, MilestoneScreens.KINDS.toArray(HistoryEntity[]::new));
+    @PostMapping("/cases/link-all")
+    String linkAllCases(@ModelAttribute Shown shown, @RequestParam(required = false) String operationKey, OwnerIdentity owner,
+            HttpServletRequest request, RedirectAttributes redirect) {
+        CasesLinked linked = screens.linkAllCases(owner, shown.request(), operationKey, failure(request, shown));
+        return saved(shown, FlashKeys.linkedCases("milestones.tests.allLinked", linked), redirect);
     }
 
-    private static String saved(String project, String milestoneId, String kind, String message,
+    @PostMapping("/cases/carry-over")
+    String carryOverCases(@ModelAttribute Shown shown, @RequestParam String fromMilestoneId,
+            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes redirect) {
-        redirect.addAttribute("milestoneId", milestoneId);
-        redirect.addAttribute("project", project);
-        redirect.addAttribute("kind", kind);
-        return FlashKeys.redirect(redirect, message, "/milestones/workspace");
+        CasesLinked linked = screens.carryOverCases(owner, shown.request(), fromMilestoneId, operationKey,
+                failure(request, shown));
+        return saved(shown, FlashKeys.linkedCases("milestones.tests.carriedOver", linked), redirect);
+    }
+
+    private FailurePage<PageModel> failure(HttpServletRequest request, Shown shown) {
+        return pages.failureFrom(request, VIEW, page -> milestonePages.workspace(shown, page));
+    }
+
+    private static String saved(Shown shown, String message, RedirectAttributes redirect) {
+        return saved(shown, FlashKeys.FlashMessage.of(message), redirect);
+    }
+
+    private static String saved(Shown shown, FlashKeys.FlashMessage message, RedirectAttributes redirect) {
+        return FlashKeys.redirect(redirect, message, MilestonePages.address(shown));
     }
 }

@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Whether the same request sent later can succeed, for the error codes of the upload tools (common design 3.2, edition 8, with the
@@ -20,6 +22,7 @@ import java.util.Set;
  * {@code ARTIFACT_STORAGE_UNSAFE} and {@code ARTIFACT_KEY_MISSING} (the owner has to repair the disk, the storage path that cannot be used, or restore the key file: missing, empty or of the wrong length),
  * and for the expired, not found, hash, conflict, corrupted and purpose errors. A code that is no upload code has no answer.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ArtifactRetry {
 
     /** The detail that carries the answer: one value, {@code "true"} or {@code "false"}. */
@@ -35,9 +38,6 @@ public final class ArtifactRetry {
             LookupCode.ARTIFACT_NOT_FOUND, InfrastructureCode.ARTIFACT_CORRUPTED, InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
             InfrastructureCode.ARTIFACT_STORAGE_UNSAFE, InfrastructureCode.ARTIFACT_KEY_MISSING,
             ValidationCode.ARTIFACT_UNSUPPORTED_PURPOSE);
-
-    private ArtifactRetry() {
-    }
 
     /** The answer for the code, or empty when the code is no code of the upload tools. */
     public static Optional<Boolean> retryable(ErrorCode code, Map<String, List<String>> details) {

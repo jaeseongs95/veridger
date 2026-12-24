@@ -5,9 +5,12 @@ package org.veridger.hook;
 import java.util.Collection;
 import java.util.List;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.junit.jupiter.params.provider.Arguments;
 
 /** The three hosts and the case sources built on them; one case is one invocation of a parameterized test. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class Hosts {
 
     /** The twenty-three write/signed tools of the external contract, written out here and not taken from the product. */
@@ -31,8 +34,6 @@ final class Hosts {
             "artifact_begin", "artifact_chunk", "artifact_finish", "artifact_status", "artifact_read");
 
     static final List<HostScenario> ALL = List.of(new ClaudeHost(), new CodexHost(), AntigravityHost.INSTANCE);
-
-    private Hosts() {}
 
     /**
      * The canonical tool name an attestation is issued for: {@code ledger_<op>}, or the attachment tool's own name (an

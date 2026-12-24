@@ -10,6 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.ResidentClient;
@@ -23,18 +26,16 @@ import org.veridger.testing.Waits;
  * client starts it ({@code java <options> -jar ledger-hook-resident.jar start <state-folder> <build>}), so that a test can look at
  * the program itself (the classes it loads, its log) without a light client in front of it. {@link #close()} ends it.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class ResidentProbe implements AutoCloseable {
 
     static final Path RESIDENT_JAR = Path.of(System.getProperty("ledger.hook.resident.jar"));
 
+    @Getter(AccessLevel.PACKAGE)
     private final Process process;
     private final Path state;
+    @Getter(AccessLevel.PACKAGE)
     private final ResidentClient client = new ResidentClient(new Wire(), 10_000);
-
-    private ResidentProbe(Process process, Path state) {
-        this.process = process;
-        this.state = state;
-    }
 
     /**
      * Starts the program for this state folder.
@@ -69,14 +70,6 @@ final class ResidentProbe implements AutoCloseable {
         AddressFile file = new AddressFile(state.resolve("address"));
         Waits.until(wait, () -> !process.isAlive() || file.read().isPresent());
         return file.read();
-    }
-
-    ResidentClient client() {
-        return client;
-    }
-
-    Process process() {
-        return process;
     }
 
     /** Whether the program ended within the time, by itself or because it was asked to. */

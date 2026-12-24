@@ -6,9 +6,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /** Token-endpoint client authentication method of an OAuth 2.1 client. */
+@RequiredArgsConstructor
 public enum OAuthClientAuthMethod {
     NONE("none"),
     CLIENT_SECRET_POST("client_secret_post"),
@@ -17,16 +20,9 @@ public enum OAuthClientAuthMethod {
     private static final List<String> WIRE_VALUES = Arrays.stream(values()).map(OAuthClientAuthMethod::wireValue)
             .toList();
 
-    private final String wireValue;
-
-    OAuthClientAuthMethod(String wireValue) {
-        this.wireValue = wireValue;
-    }
-
     /** RFC 7591 / RFC 8414 wire value. */
-    public String wireValue() {
-        return wireValue;
-    }
+    @Getter
+    private final String wireValue;
 
     /** Immutable wire values of all supported authentication methods in declaration order. */
     public static List<String> wireValues() {

@@ -10,6 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.McpCallerResolver.Proof;
 import org.veridger.attestation.AttestationClaims;
@@ -22,8 +25,6 @@ import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.model.HostKey;
 import org.veridger.domain.value.AuthorId;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -41,10 +42,14 @@ import org.springframework.stereotype.Component;
  * the session may do is decided by its grants.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class SignedAttestationVerifier implements AttestationVerifier {
 
-    private static final Logger LOG = LoggerFactory.getLogger(SignedAttestationVerifier.class);
+    private final HostKeyStateRepository keys;
 
+    private final AttestationProperties properties;
+    private final Clock clock;
     /**
      * The public key of an Ed25519 key pair that is generated when the verifier is made (JDK {@code KeyPairGenerator},
      * <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/security/KeyPairGenerator.html">Javadoc</a>) and whose private
@@ -54,22 +59,9 @@ public class SignedAttestationVerifier implements AttestationVerifier {
      */
     private final String dummyPublicKey;
 
-    private final HostKeyStateRepository keys;
-    private final AttestationProperties properties;
-    private final Clock clock;
-
     @Autowired
     public SignedAttestationVerifier(HostKeyStateRepository keys, AttestationProperties properties, Clock clock) {
         this(keys, properties, clock, newDummyKey());
-    }
-
-    /** @param dummyPublicKey the key that a token naming no live key is checked against ({@link #dummyPublicKey}) */
-    SignedAttestationVerifier(HostKeyStateRepository keys, AttestationProperties properties, Clock clock,
-            String dummyPublicKey) {
-        this.keys = keys;
-        this.properties = properties;
-        this.clock = clock;
-        this.dummyPublicKey = dummyPublicKey;
     }
 
     private static String newDummyKey() {

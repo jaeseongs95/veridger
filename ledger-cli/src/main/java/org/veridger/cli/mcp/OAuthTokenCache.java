@@ -24,6 +24,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -65,6 +68,8 @@ public final class OAuthTokenCache {
     static final Duration LOCK_WAIT = Duration.ofMinutes(6);
     private final JsonMapper json;
     private final ProcessUser processUser;
+    /** The folder of the credentials, for messages that tell the user where the cache would live. */
+    @Getter(AccessLevel.PACKAGE)
     private final Path directory;
     private final WellKnownAccounts accounts;
     private final UnaryOperator<FileProtection> protectionOf;
@@ -98,11 +103,6 @@ public final class OAuthTokenCache {
         this.processUser = Objects.requireNonNull(processUser);
         this.directory = Objects.requireNonNull(directory).toAbsolutePath();
         this.accounts = Objects.requireNonNull(accounts);
-    }
-
-    /** The folder of the credentials, for messages that tell the user where the cache would live. */
-    Path directory() {
-        return directory;
     }
 
     /** Locks a resource/issuer identity until its cached token has been read, refreshed or replaced. */
@@ -400,6 +400,7 @@ public final class OAuthTokenCache {
     private record Index(@JsonProperty("client_id") @Nullable String clientId) {
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     final class Locked implements AutoCloseable {
 
         private final Identity identity;
@@ -407,13 +408,6 @@ public final class OAuthTokenCache {
         private final UserPrincipal owner;
         private final FileLocks.Held fileLock;
         private boolean closed;
-
-        private Locked(Identity identity, FileProtection protection, UserPrincipal owner, FileLocks.Held fileLock) {
-            this.identity = identity;
-            this.protection = protection;
-            this.owner = owner;
-            this.fileLock = fileLock;
-        }
 
         Optional<Entry> read() throws IOException {
             Path indexPath = indexPath(identity);

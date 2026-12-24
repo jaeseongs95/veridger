@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -24,6 +25,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * session, the response itself invalidates the server session, expires both cookies and goes to the sign-in page.
  */
 @Controller
+@RequiredArgsConstructor
 public class SessionsController {
 
     private static final Map<String, String> POLICY_INPUTS = Map.of("ttlValue", "ttlValue", "ttlUnit", "ttlUnit");
@@ -31,12 +33,6 @@ public class SessionsController {
     private final SessionScreens screens;
     private final Pages pages;
     private final AdminSessionCookies cookies;
-
-    public SessionsController(SessionScreens screens, Pages pages, AdminSessionCookies cookies) {
-        this.screens = screens;
-        this.pages = pages;
-        this.cookies = cookies;
-    }
 
     @GetMapping("/sessions")
     ModelAndView page(

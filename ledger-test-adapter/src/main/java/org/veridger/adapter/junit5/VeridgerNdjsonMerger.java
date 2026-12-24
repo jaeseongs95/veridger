@@ -16,6 +16,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.adapter.junit5.RunResult.Outcome;
 import org.veridger.adapter.junit5.StrictNdjson.JsonObject;
@@ -39,15 +42,13 @@ import org.veridger.adapter.junit5.StrictNdjson.JsonObject;
  * are masked, as the server masks them when it reads the file. A joined result whose line is longer than the server reads is
  * refused.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class VeridgerNdjsonMerger {
 
     public static final String DEFAULT_TOOL_NAME = "veridger-ndjson-merger";
 
     /** The longest {@code kind} or {@code outcome} token. */
     private static final int MAX_TOKEN = 16;
-
-    private VeridgerNdjsonMerger() {
-    }
 
     /**
      * CLI entry point:
@@ -105,6 +106,7 @@ public final class VeridgerNdjsonMerger {
     }
 
     /** What the files read so far hold. */
+    @RequiredArgsConstructor
     private static final class Merge {
 
         private final boolean manifest;
@@ -112,10 +114,6 @@ public final class VeridgerNdjsonMerger {
         private final Map<String, CaseResult> results = new LinkedHashMap<>();
         private final Set<String> suites = new LinkedHashSet<>();
         private final Set<@Nullable String> variants = new HashSet<>();
-
-        Merge(boolean manifest) {
-            this.manifest = manifest;
-        }
 
         String onlySuite() {
             if (suites.size() > 1) {

@@ -2,6 +2,8 @@
 
 package org.veridger.mcp.upload;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.attestation.AttestationToken;
 import org.veridger.attestation.ProductVersion;
 import org.jspecify.annotations.Nullable;
@@ -13,13 +15,11 @@ import org.jspecify.annotations.Nullable;
  * the controller, after the signed ticket was proven by the security chain, so a caller without a ticket learns nothing about
  * the version of the server; and before the transfer changes or reads anything.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TransferClientVersion {
 
     /** What a refusal names as the version of a client that sent a header that is no version. */
     static final String NOT_A_VERSION = "-";
-
-    private TransferClientVersion() {
-    }
 
     /**
      * Passes a client of the major version of this server, whatever its minor and patch versions.

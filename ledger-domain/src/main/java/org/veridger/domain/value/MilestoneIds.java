@@ -2,6 +2,8 @@
 
 package org.veridger.domain.value;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -13,6 +15,7 @@ import org.veridger.domain.error.ValidationReason;
  * bidirectional, unassigned, private-use: {@link VisibleText#firstDisallowed}) and has a visible glyph. The id is compared as it
  * is: it is never stripped or normalized.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class MilestoneIds {
 
     /** The length of {@code milestone.id}, in characters (code points). */
@@ -20,9 +23,6 @@ public final class MilestoneIds {
 
     /** The field name of a milestone id in requests. */
     public static final String FIELD = "milestone_id";
-
-    private MilestoneIds() {
-    }
 
     /** The id given as {@link #FIELD}, or a validation failure when it is blank, too long or holds a control character. */
     public static String required(@Nullable String raw) {

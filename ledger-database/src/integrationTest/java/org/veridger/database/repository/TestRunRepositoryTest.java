@@ -125,11 +125,12 @@ class TestRunRepositoryTest {
         assertThat(runs.runByKey(project, "rk-9")).isEmpty();
         assertThat(runs.runPage(project, milestone, Long.MAX_VALUE, 10)).extracting(Run::runNo).containsExactly(4L, 2L, 1L);
         assertThat(runs.runPage(project, milestone, 4, 1)).extracting(Run::runNo).containsExactly(2L);
-        assertThat(runs.runPage(project, null, null, null, Long.MAX_VALUE, 10)).extracting(Run::runNo).containsExactly(4L, 3L, 2L, 1L);
-        assertThat(runs.runPage(project, null, TestRunState.OPEN, null, Long.MAX_VALUE, 10)).extracting(Run::runNo)
-                .containsExactly(4L, 3L, 1L);
-        assertThat(runs.runPage(project, null, null, TestRunSource.CI, Long.MAX_VALUE, 10)).extracting(Run::runNo)
-                .containsExactly(3L, 2L);
+        assertThat(runs.runPage(project, milestone, TestRunState.OPEN, null, Long.MAX_VALUE, 10)).extracting(Run::runNo)
+                .containsExactly(4L, 1L);
+        assertThat(runs.runPage(project, milestone, null, TestRunSource.CI, Long.MAX_VALUE, 10)).extracting(Run::runNo)
+                .containsExactly(2L);
+        assertThat(runs.runCount(project, milestone, null, null)).isEqualTo(3);
+        assertThat(runs.runCount(project, milestone, TestRunState.OPEN, TestRunSource.LOCAL)).isEqualTo(1);
         assertThat(runs.runPage(project, milestone, TestRunState.OPEN, TestRunSource.LOCAL, Long.MAX_VALUE, 10)).extracting(Run::runNo)
                 .containsExactly(1L);
     }
@@ -416,12 +417,12 @@ class TestRunRepositoryTest {
         ctx.txVoid(() -> {
             ctx.bean(JdbcClient.class).sql("DELETE FROM test_ms_summary WHERE project_id = :project AND milestone_id = :milestone")
                     .param("project", project).param("milestone", later).update();
-            runs.putSummary(new TestRunRepository.Summary(project, later, 3, 1, 1, 1, 0, 7, 0));
+            runs.putSummary(new TestRunRepository.Summary(project, later, 3, 1, 1, 1, 7, 0));
         });
-        assertThat(runs.summary(project, later)).contains(new TestRunRepository.Summary(project, later, 3, 1, 1, 1, 0, 7, 0));
+        assertThat(runs.summary(project, later)).contains(new TestRunRepository.Summary(project, later, 3, 1, 1, 1, 7, 0));
 
-        ctx.txVoid(() -> runs.putSummary(new TestRunRepository.Summary(project, later, 3, 2, 0, 0, 1, 8, 0)));
-        assertThat(runs.summary(project, later)).contains(new TestRunRepository.Summary(project, later, 3, 2, 0, 0, 1, 8, 1));
+        ctx.txVoid(() -> runs.putSummary(new TestRunRepository.Summary(project, later, 3, 2, 0, 0, 8, 0)));
+        assertThat(runs.summary(project, later)).contains(new TestRunRepository.Summary(project, later, 3, 2, 0, 0, 8, 1));
         assertThat(runs.summaries(project)).containsOnlyKeys(milestone, later);
     }
 }

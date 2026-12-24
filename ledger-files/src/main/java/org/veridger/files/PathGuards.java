@@ -17,6 +17,8 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -27,6 +29,7 @@ import org.jspecify.annotations.Nullable;
  * <p>It is also the one check of a path that a person gives a command ({@link #userPath}): every command that takes a path
  * from its arguments or its input reads it through here, so that they all refuse the same paths.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PathGuards {
 
     /**
@@ -57,9 +60,6 @@ public final class PathGuards {
     private static final String EDGE_CHARACTER =
             "[\\x00-\\x20\\x7F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]";
     private static final Pattern EDGE = Pattern.compile(EDGE_CHARACTER + "\\z|\\A" + EDGE_CHARACTER);
-
-    private PathGuards() {
-    }
 
     /** The refusal of a symbolic link or a reparse point, for a caller that has to tell it from a failure to look. */
     public static final class LinkException extends FileSystemException {

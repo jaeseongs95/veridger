@@ -4,6 +4,7 @@ package org.veridger.mcp.upload;
 
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.attachment.UploadService.FileView;
@@ -23,15 +24,11 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @RestController
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class AttachmentDownloadController {
 
     private final AttachmentFlow flow;
     private final AttachmentDownloadTickets tickets;
-
-    public AttachmentDownloadController(AttachmentFlow flow, AttachmentDownloadTickets tickets) {
-        this.flow = flow;
-        this.tickets = tickets;
-    }
 
     @GetMapping("/attachments/download")
     public void download(@RequestHeader(value = TransferHeaders.DOWNLOAD, required = false) String ticket,

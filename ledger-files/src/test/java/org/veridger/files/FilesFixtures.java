@@ -13,18 +13,18 @@ import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.EnumSet;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.testing.files.InMemoryFileSystem.Account;
 
 /** What the tests of this module share: the accounts of an in-memory file system and the ACL entries the tests build. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class FilesFixtures {
 
     /** The file system the tests run on: one kind or the other, so a test of the host says which kind it needs. */
     static final FileSystem HOST = FileSystems.getDefault();
     static final Account OWNER = new Account("owner");
     static final Account OTHER = new Account("other");
-
-    private FilesFixtures() {
-    }
 
     static AclEntry allow(UserPrincipal who, Set<AclEntryPermission> permissions) {
         return AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(who).setPermissions(permissions).build();

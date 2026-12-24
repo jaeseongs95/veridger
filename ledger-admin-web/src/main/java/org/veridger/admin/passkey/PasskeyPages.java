@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.veridger.admin.web.QueryFlags;
 import org.veridger.domain.model.OwnerPasskey;
 import org.springframework.security.core.Authentication;
@@ -18,13 +19,10 @@ import org.springframework.stereotype.Component;
  * to and whether the page is shown after a registration. This class calls no service.
  */
 @Component
+@RequiredArgsConstructor
 public class PasskeyPages {
 
     private final PasskeyRelyingParty party;
-
-    public PasskeyPages(PasskeyRelyingParty party) {
-        this.party = party;
-    }
 
     Map<String, Object> model(List<OwnerPasskey> live, Authentication authentication, HttpServletRequest request) {
         return model(live, authentication, QueryFlags.has(request, "success"));

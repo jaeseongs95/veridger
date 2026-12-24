@@ -21,15 +21,15 @@ import java.time.Clock;
 import java.util.Date;
 import java.util.Set;
 import java.util.TimeZone;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Architecture rules shared by the modules. Each method is one rule of the test catalogue (ARC-*); a module
  * test imports its own production classes and checks the rules that apply to it.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ArchitectureRules {
-
-    private ArchitectureRules() {
-    }
 
     private static final java.util.Map<String, JavaClasses> PRODUCTION_CLASSES = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<String, JavaClasses> CLASSES_WITH_TESTS = new java.util.concurrent.ConcurrentHashMap<>();
@@ -69,7 +69,7 @@ public final class ArchitectureRules {
     private static final ImportOption NO_OTHER_SOURCE_SET = location -> !location.matches(
             java.util.regex.Pattern.compile(".*/build/classes/[^/]+/(?!main/)[^/]+/.*"));
 
-    /** ARC-001. */
+    /** ARC-001: Lombok writes code while javac runs, and no class file refers to it, for it is on no runtime classpath. */
     public static ArchRule noLombok() {
         return noClasses().should().dependOnClassesThat().resideInAnyPackage("lombok..");
     }

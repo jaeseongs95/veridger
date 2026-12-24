@@ -15,7 +15,7 @@ export function startNavigation() {
   const navLinks = [...document.querySelectorAll("#sidebar .sidebar-nav a[href]")];
   const base = appBase();
   const detailPaths = ["specs/detail", "tasks/detail", "criteria/detail", "codes", "project-attributes",
-    "tests", "tests/new", "tests/waivers", "tests/runs"];
+    "tests/new", "tests/runs"];
   const pages = new Set([...navLinks.map((link) => new URL(link.href).pathname),
     ...detailPaths.map((path) => new URL(path, base).pathname)]);
   const detailPrefixes = ["issues/", "milestones/", "deliverables/", "adrs/", "verifications/",

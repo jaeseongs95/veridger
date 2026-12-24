@@ -31,6 +31,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.tools.ToolProvider;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.Assumptions;
 import org.veridger.release.TestSshSignatures;
 import org.veridger.testing.HostShells;
@@ -100,14 +103,11 @@ final class DeployScriptSandbox {
     private static final Charset NATIVE = Charset.forName(System.getProperty("native.encoding"));
 
     /** The two forms of every script. */
+    @RequiredArgsConstructor
     enum Shell {
         CMD(".cmd"), SH(".sh");
 
         private final String extension;
-
-        Shell(String extension) {
-            this.extension = extension;
-        }
     }
 
     record Result(int exitCode, String output) {
@@ -118,15 +118,20 @@ final class DeployScriptSandbox {
         }
     }
 
+    @Getter(AccessLevel.PACKAGE)
     private final Path root;
     private final Path work;
     private final Path local;
     private final Path temporary;
+    @Getter(AccessLevel.PACKAGE)
     private final Path fakeJar;
+    /** The folder with the files that a download finds, by their names. */
+    @Getter(AccessLevel.PACKAGE)
     private final Path served;
     private final Path requests;
     /** Tells the private folders of this sandbox from those of a test that runs at the same time. */
     private final String id = UUID.randomUUID().toString().substring(0, 8);
+    @Getter(AccessLevel.PACKAGE)
     private final KeyPair releaseKey = TestSshSignatures.newKey();
 
     DeployScriptSandbox(Path directory) throws IOException {
@@ -138,14 +143,6 @@ final class DeployScriptSandbox {
         requests = root.resolve("requests");
         fakeJar = root.resolve("fake.jar");
         buildFakeJar();
-    }
-
-    Path root() {
-        return root;
-    }
-
-    Path fakeJar() {
-        return fakeJar;
     }
 
     /** The folder of the test in which a script makes its private folder, unless it {@linkplain #stagesInWindowsFolder does not}. */
@@ -161,11 +158,6 @@ final class DeployScriptSandbox {
         return shell == Shell.CMD && Files.isWritable(Path.of(System.getenv("SystemRoot")));
     }
 
-    /** The folder with the files that a download finds, by their names. */
-    Path served() {
-        return served;
-    }
-
     /** The command line of each download so far. */
     List<String> requests() throws IOException {
         return Files.exists(requests) ? Files.readAllLines(requests, StandardCharsets.ISO_8859_1) : List.of();
@@ -174,10 +166,6 @@ final class DeployScriptSandbox {
     /** The addresses of the downloads so far. */
     List<String> requestedUrls() throws IOException {
         return requests().stream().flatMap(line -> URL.matcher(line).results()).map(MatchResult::group).toList();
-    }
-
-    KeyPair releaseKey() {
-        return releaseKey;
     }
 
     static Path java() {

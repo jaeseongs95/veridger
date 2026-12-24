@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.domain.model.PasskeyUser;
@@ -24,6 +25,7 @@ import org.springframework.validation.annotation.Validated;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class PasskeyRepository {
 
     private static final String COLUMNS = "p.credential_id, p.user_id, p.public_key, "
@@ -36,10 +38,6 @@ public class PasskeyRepository {
             + "WHERE r.credential_id = p.credential_id)";
 
     private final JdbcClient jdbc;
-
-    public PasskeyRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Inserts a new passkey row along with its initial monotonic counter row. */
     public void insert(@Valid OwnerPasskey passkey) {

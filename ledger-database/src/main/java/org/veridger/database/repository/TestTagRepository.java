@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -27,6 +28,7 @@ import org.veridger.domain.rule.TestTagState;
  * callers that write hold the row of the project.
  */
 @Repository
+@RequiredArgsConstructor
 public class TestTagRepository {
 
     /** A tag of a project: its code never changes, its name and its state do. */
@@ -45,12 +47,6 @@ public class TestTagRepository {
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
     private final SqlBuilder sqlBuilder;
-
-    public TestTagRepository(JdbcClient jdbc, JdbcTemplate batchJdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
-        this.batchJdbc = batchJdbc;
-        this.sqlBuilder = sqlBuilder;
-    }
 
     // ---- tags
 

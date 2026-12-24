@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The folder of a program of the host that only the accounts it names can reach, for the files with a secret in them. The kind of
@@ -27,6 +29,7 @@ import java.util.Set;
  * file system with neither is refused, as a private file cannot be made on it. Symbolic links, reparse points, and non-directories
  * are always refused.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PrivateFolder {
 
     /** The ACL of the folder on a file system with ACLs; asked only there, because the accounts are looked up for it. */
@@ -34,9 +37,6 @@ public final class PrivateFolder {
     public interface AclEntries {
 
         List<AclEntry> on(FileSystem fileSystem) throws IOException;
-    }
-
-    private PrivateFolder() {
     }
 
     /**

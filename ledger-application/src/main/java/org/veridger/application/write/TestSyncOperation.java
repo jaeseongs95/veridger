@@ -39,7 +39,6 @@ import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
@@ -88,7 +87,6 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     private final TestCaseRepository caseRepo;
     private final LinkedTestRepository linkedTests;
     private final TestRunRepository runs;
-    private final TestWaiverRepository waivers;
     private final TestMilestonePin milestonePin;
     private final TestStandings standings;
     private final TestScopes scopes;
@@ -101,7 +99,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
 
     TestSyncOperation(WriteGate gate, ReceiptService receipts, Rows rows, CommonCodeRepository codes,
             ProjectAttributeService attributes, TestMilestones milestones, TestCaseRepository caseRepo,
-            LinkedTestRepository linkedTests, TestRunRepository runs, TestWaiverRepository waivers,
+            LinkedTestRepository linkedTests, TestRunRepository runs,
             TestMilestonePin milestonePin, TestStandings standings, TestScopes scopes, HistoryWriter history,
             Clock clock, TestIngestRepository ingests, ObjectProvider<TestIngestStore> store,
             TestIngestProperties limits, TestIngestRoom room) {
@@ -114,7 +112,6 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         this.caseRepo = caseRepo;
         this.linkedTests = linkedTests;
         this.runs = runs;
-        this.waivers = waivers;
         this.milestonePin = milestonePin;
         this.standings = standings;
         this.scopes = scopes;
@@ -488,7 +485,6 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 tally.enabled++;
             } else if (!prev.disabled() && test.disabled()) {
                 caseRepo.updateMilestoneLink(project.value(), caseId, milestoneId, true, prev.linkedSeq(), author, now);
-                waivers.expireStandingOfCase(project.value(), milestoneId, caseId, author, now, "disabled in manifest");
                 tally.disabled++;
             }
         }

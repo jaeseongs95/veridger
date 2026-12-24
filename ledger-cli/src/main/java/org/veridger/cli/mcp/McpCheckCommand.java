@@ -19,6 +19,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.cli.CliCommand;
@@ -32,8 +35,6 @@ import org.veridger.cli.UsageException;
 import org.veridger.cli.net.WebAddress;
 import org.veridger.cli.seed.InstallDefaults;
 import org.veridger.domain.rule.ToolContract;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -61,33 +62,23 @@ import tools.jackson.databind.json.JsonMapper;
  * names them too, so nothing is swallowed.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class McpCheckCommand implements Command {
 
     static final String URL = "url";
     public static final String OAUTH = "oauth";
-
-    private static final Logger LOG = LoggerFactory.getLogger(McpCheckCommand.class);
 
     private static final String DEFAULT_PATH = "/mcp";
     private static final Duration TIMEOUT = Duration.ofSeconds(15);
 
     private final McpCheckProperties properties;
     private final InstallDefaults defaults;
+    /** The {@code JsonMapper} bean of Spring Boot, which the MCP client of this command writes its JSON with. */
     private final JsonMapper json;
     private final CliOutput output;
     private final CliMessages messages;
     private final OAuthAccessTokenProvider tokens;
-
-    /** @param json the {@code JsonMapper} bean of Spring Boot, which the MCP client of this command writes its JSON with */
-    McpCheckCommand(McpCheckProperties properties, InstallDefaults defaults, JsonMapper json, CliOutput output,
-            CliMessages messages, OAuthAccessTokenProvider tokens) {
-        this.properties = properties;
-        this.defaults = defaults;
-        this.json = json;
-        this.output = output;
-        this.messages = messages;
-        this.tokens = tokens;
-    }
 
     /** The address the MCP server binds to by default (the server listens on {@code 127.0.0.1} only, see {@code LoopbackOnly} of the MCP server): loopback, the MCP port of {@link InstallDefaults}. */
     private String defaultUrl() {

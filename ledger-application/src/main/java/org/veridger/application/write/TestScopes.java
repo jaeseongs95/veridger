@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.jspecify.annotations.Nullable;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -35,6 +35,7 @@ import org.veridger.domain.rule.TestStanding;
  * matched fields mutated. Runs inside the caller's transaction under the project lock.
  */
 @Component
+@RequiredArgsConstructor
 class TestScopes {
 
     /**
@@ -71,16 +72,6 @@ class TestScopes {
     private final EntityLookupRepository lookup;
     private final TestGate testGate;
     private final TestStandings standings;
-
-    TestScopes(TestCaseRepository cases, TestTagRepository tags, TestScopeRepository scopes,
-            EntityLookupRepository lookup, TestGate testGate, TestStandings standings) {
-        this.cases = cases;
-        this.tags = tags;
-        this.scopes = scopes;
-        this.lookup = lookup;
-        this.testGate = testGate;
-        this.standings = standings;
-    }
 
     /** The selectors of the scope as the domain rule reads them. */
     static List<TestSelector> rules(List<TestScopeRepository.Selector> selectors) {
@@ -186,12 +177,12 @@ class TestScopes {
     }
 
     /**
-     * Checks whether removing or altering one case in {@code milestone} would drop an unmet case from, or empty, any
-     * open issue/task scope in that milestone. {@code candidateAfter} is the case after the change and {@code tagsAfter} the
-     * codes of its tags then.
+     * Checks whether new tags of one case in {@code milestone} would drop an unmet case from, or empty, any open issue/task
+     * scope in that milestone. {@code candidateAfter} is the case after the change and {@code tagsAfter} the codes of its tags
+     * then.
      */
     ScopeReduction checkSingleCaseReduction(String project, String milestone, TestCaseRepository.Case candidateAfter,
-            Set<String> tagsAfter, boolean stillEnabledInMilestone, @Nullable TestStanding currentStanding) {
+            Set<String> tagsAfter, TestStanding currentStanding) {
         List<TestScopeRepository.Owner> holders = scopes.ownersOfCaseInMilestone(project, milestone,
                 candidateAfter.id());
         if (holders.isEmpty()) {
@@ -203,7 +194,7 @@ class TestScopes {
         }
         Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> selectors = scopes.selectorsOfMilestone(
                 project, milestone);
-        boolean satisfied = currentStanding != null && currentStanding.satisfied();
+        boolean satisfied = currentStanding.satisfied();
         List<String> blocked = new ArrayList<>();
         boolean unmet = false;
         int maxBefore = 0;
@@ -213,7 +204,7 @@ class TestScopes {
                 continue;
             }
             List<TestScopeRepository.Selector> ownerSelectors = selectors.getOrDefault(owner, List.of());
-            if (stillEnabledInMilestone && matchesSingle(rules(ownerSelectors), candidateAfter, tagsAfter)) {
+            if (matchesSingle(rules(ownerSelectors), candidateAfter, tagsAfter)) {
                 continue;
             }
             boolean ownerSatisfied = satisfied && satisfiedSinceReturn(project, milestone, owner, candidateAfter.id());
@@ -232,24 +223,6 @@ class TestScopes {
             return new ScopeReduction(0, 0, 0, List.of());
         }
         return new ScopeReduction(unmet ? 1 : 0, maxBefore, minAfter, List.copyOf(blocked));
-    }
-
-    /** Whether any open issue or task holding {@code caseId} in {@code milestone} was returned after its latest result. */
-    boolean hasUnmetReturnedOwner(String project, String milestone, String caseId) {
-        List<TestScopeRepository.Owner> holders = scopes.ownersOfCaseInMilestone(project, milestone, caseId);
-        if (holders.isEmpty()) {
-            return false;
-        }
-        Set<String> open = openOwners(holders);
-        if (open.isEmpty()) {
-            return false;
-        }
-        for (TestScopeRepository.Owner owner : holders) {
-            if (open.contains(owner.id()) && !satisfiedSinceReturn(project, milestone, owner, caseId)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private boolean satisfiedSinceReturn(String project, String milestone, TestScopeRepository.Owner owner,

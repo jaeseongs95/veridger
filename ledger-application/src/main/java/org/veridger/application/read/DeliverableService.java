@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.DetailService.DeliverableView;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -42,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class DeliverableService {
 
     /** The longest target id (the column of the deliverable). */
@@ -99,14 +101,6 @@ public class DeliverableService {
     private final MilestoneRepository milestones;
     private final CommonCodeRepository codes;
     private final Cursors cursors;
-
-    public DeliverableService(DeliverableQueryRepository queries, MilestoneRepository milestones, CommonCodeRepository codes,
-            Cursors cursors) {
-        this.queries = queries;
-        this.milestones = milestones;
-        this.codes = codes;
-        this.cursors = cursors;
-    }
 
     /**
      * A page of the deliverables that match, newest first, with the number that match. Only the date range of {@code dates} is

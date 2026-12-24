@@ -4,6 +4,7 @@ package org.veridger.cli;
 
 import java.io.Serial;
 import java.util.List;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -15,6 +16,7 @@ public abstract sealed class CliException extends RuntimeException permits Usage
     @Serial
     private static final long serialVersionUID = 1L;
 
+    @Getter
     private final ErrorKey code;
     private final String[] arguments;
 
@@ -22,10 +24,6 @@ public abstract sealed class CliException extends RuntimeException permits Usage
         super(code.name(), cause);
         this.code = code;
         this.arguments = arguments.clone();
-    }
-
-    public ErrorKey code() {
-        return code;
     }
 
     public List<String> arguments() {

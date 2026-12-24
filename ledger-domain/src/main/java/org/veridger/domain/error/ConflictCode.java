@@ -2,7 +2,11 @@
 
 package org.veridger.domain.error;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
 /** Error tokens of category CONFLICT. */
+@RequiredArgsConstructor
 public enum ConflictCode implements ErrorCode {
     VERSION_CONFLICT("error.VERSION_CONFLICT"),
     OPERATION_CONFLICT("error.OPERATION_CONFLICT"),
@@ -64,19 +68,11 @@ public enum ConflictCode implements ErrorCode {
     /** Creating a session permission preset would exceed the maximum number of presets ({@code 50}). Argument: limit. */
     GRANT_PRESET_LIMIT("error.GRANT_PRESET_LIMIT");
 
+    @Getter
     private final String messageKey;
-
-    ConflictCode(String messageKey) {
-        this.messageKey = messageKey;
-    }
 
     @Override
     public ErrorCategory category() {
         return ErrorCategory.CONFLICT;
-    }
-
-    @Override
-    public String messageKey() {
-        return messageKey;
     }
 }

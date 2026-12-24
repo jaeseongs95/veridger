@@ -6,6 +6,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.workrule.WorkRuleModels;
 import org.veridger.application.write.WriteResult;
@@ -17,10 +19,8 @@ import org.veridger.domain.workrule.WorkRulePhase;
  * {@code ledger_rules_ack}, {@code ledger_rule_drafts}, {@code ledger_rule_decide}, {@code ledger_rules_publish}),
  * dynamic {@code rules_notice} entries on write responses, and verification rule-check tables.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class WorkRuleOutputs {
-
-    private WorkRuleOutputs() {
-    }
 
     /** Dynamic out-of-date acknowledgement notice attached to write responses (never stored in receipts). */
     @JsonInclude(JsonInclude.Include.NON_NULL)

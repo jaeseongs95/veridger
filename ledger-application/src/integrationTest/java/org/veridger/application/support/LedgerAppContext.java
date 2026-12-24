@@ -4,6 +4,7 @@ package org.veridger.application.support;
 
 import java.util.function.Supplier;
 import javax.sql.DataSource;
+import lombok.RequiredArgsConstructor;
 import org.veridger.apptest.TestKeyRing;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -16,13 +17,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * class assembles nothing. Every test works in its own project (see {@link Scenario}), so tests that share a
  * context do not collide.
  */
+@RequiredArgsConstructor
 public final class LedgerAppContext {
 
     private final ApplicationContext context;
-
-    public LedgerAppContext(ApplicationContext context) {
-        this.context = context;
-    }
 
     /** The data source of the context, which records every SQL text that passes through it. */
     public RecordingDataSource spy() {

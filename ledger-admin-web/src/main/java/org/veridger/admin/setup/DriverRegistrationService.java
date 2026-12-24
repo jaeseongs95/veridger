@@ -5,6 +5,8 @@ package org.veridger.admin.setup;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.veridger.application.admin.DriverAuditService;
 import org.veridger.database.driver.DriverRegistrar;
 import org.veridger.database.driver.DriverRegistration;
@@ -12,8 +14,6 @@ import org.veridger.database.driver.DriverRegistrationFile;
 import org.veridger.database.driver.LedgerJdbcProperties;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.OwnerIdentity;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
@@ -37,9 +37,9 @@ import org.springframework.stereotype.Service;
  * <p>Standard API: {@link Path#toRealPath} and {@link Path#startsWith}.
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class DriverRegistrationService {
-
-    private static final Logger LOG = LoggerFactory.getLogger(DriverRegistrationService.class);
 
     /** Whether a driver is registered: the file holds one ({@link Present}) or nothing is registered yet ({@link None}). */
     public sealed interface Registration {
@@ -59,22 +59,10 @@ public class DriverRegistrationService {
 
     private final DriverRegistrationFile file;
     private final DriverRegistrar registrar;
-    private final Clock clock;
-    private final ObjectProvider<DriverAuditService> audit;
     private final LedgerJdbcProperties jdbc;
-
-    /**
-     * @param audit the audit rows of a registration, a service of its own transaction; absent in setup mode, where there is
-     *              no database
-     */
-    public DriverRegistrationService(DriverRegistrationFile file, DriverRegistrar registrar, LedgerJdbcProperties jdbc,
-            Clock clock, ObjectProvider<DriverAuditService> audit) {
-        this.file = file;
-        this.registrar = registrar;
-        this.jdbc = jdbc;
-        this.clock = clock;
-        this.audit = audit;
-    }
+    private final Clock clock;
+    /** The audit rows of a registration, a service of its own transaction; absent in setup mode, where there is no database. */
+    private final ObjectProvider<DriverAuditService> audit;
 
     /**
      * Registers the driver for the signed-in owner. The file is a thing a transaction cannot roll back, so it is not

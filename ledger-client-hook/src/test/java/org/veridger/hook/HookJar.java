@@ -11,6 +11,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.JsonNode;
 import org.veridger.testing.ChildEnvironment;
 
@@ -24,6 +27,7 @@ import org.veridger.testing.ChildEnvironment;
  * first call starts is the test's own (it is ended with the workspace, {@link TestWorkspace}); the resident program uses the
  * real system clock, so the issue time of a token is checked against a window around the run ({@link #stamp}).
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class HookJar {
 
     static final Path JAR = Path.of(System.getProperty("ledger.hook.jar"));
@@ -36,7 +40,10 @@ final class HookJar {
     record Timed(Run run, long millis) {}
 
     private final Path work;
+    /** The home folder of the processes this jar starts. */
+    @Getter(AccessLevel.PACKAGE)
     private final Path home;
+    @Getter(AccessLevel.PACKAGE)
     private final Path keyDirectory;
     private final Path clientJar;
     private final boolean keyFolderVariable;
@@ -46,14 +53,6 @@ final class HookJar {
 
     HookJar(Path work, Path home, Path keyDirectory) {
         this(work, home, keyDirectory, JAR, true);
-    }
-
-    private HookJar(Path work, Path home, Path keyDirectory, Path clientJar, boolean keyFolderVariable) {
-        this.work = work;
-        this.home = home;
-        this.keyDirectory = keyDirectory;
-        this.clientJar = clientJar;
-        this.keyFolderVariable = keyFolderVariable;
     }
 
     /** The same workspace, started from another copy of the client jar (a test of a plugin folder of its own). */
@@ -71,15 +70,6 @@ final class HookJar {
      */
     HookJar withoutKeyFolderVariable() {
         return new HookJar(work, home, home.resolve(".veridger").resolve("host-keys"), clientJar, false);
-    }
-
-    /** The home folder of the processes this jar starts. */
-    Path home() {
-        return home;
-    }
-
-    Path keyDirectory() {
-        return keyDirectory;
     }
 
     Timed start(Path javaExecutable, List<String> jvmArgs, Map<String, String> env, byte[] stdin, String... args) throws IOException {

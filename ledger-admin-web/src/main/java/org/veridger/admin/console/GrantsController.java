@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.FailurePage;
@@ -38,6 +39,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * refusal shows that page again with the form as it was typed.
  */
 @Controller
+@RequiredArgsConstructor
 public class GrantsController {
 
     /**
@@ -118,12 +120,6 @@ public class GrantsController {
     private final GrantScreens grants;
     private final GrantPages grantPages;
     private final Pages pages;
-
-    public GrantsController(GrantScreens grants, GrantPages grantPages, Pages pages) {
-        this.grants = grants;
-        this.grantPages = grantPages;
-        this.pages = pages;
-    }
 
     /**
      * The service takes null as "keep the expiry and the note", so one that the owner emptied must not become null here as it

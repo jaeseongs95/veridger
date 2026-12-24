@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
@@ -18,20 +19,12 @@ import org.springframework.transaction.annotation.Transactional;
 /** Read-only query service for kept attachment bundle metadata (requires no agent attestation or configured disk). */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class AttachmentReadService {
 
     private final AttachmentRepository attachments;
     private final AttachmentFileRepository files;
     private final AttachmentStorageRepository storages;
-
-    public AttachmentReadService(
-            AttachmentRepository attachments,
-            AttachmentFileRepository files,
-            AttachmentStorageRepository storages) {
-        this.attachments = attachments;
-        this.files = files;
-        this.storages = storages;
-    }
 
     public Optional<Attachment> find(String attachmentId) {
         return attachments.findById(attachmentId);

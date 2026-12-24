@@ -3,14 +3,15 @@
 package org.veridger.hookclient;
 
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The one text that Windows takes as the command line of a process, made from the words of a command. The words are quoted by the
  * rules of {@code CommandLineToArgvW}, by which the started program takes the text apart again.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class WindowsCommandLine {
-
-    private WindowsCommandLine() {}
 
     /**
      * The command line of these words, the program first.

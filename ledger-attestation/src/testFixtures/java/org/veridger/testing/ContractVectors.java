@@ -5,6 +5,8 @@ package org.veridger.testing;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The contract vectors that the hook and the server share: JSON files under {@code contract/} of this test fixture.
@@ -12,6 +14,7 @@ import java.io.UncheckedIOException;
  * define the author format and the tool names; both test against the same files, so the two definitions cannot drift
  * apart unnoticed. The files are JSON so that the vectors can hold a line feed, a non ASCII character or a null.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ContractVectors {
 
     /** Authors: {@code valid} is a list of texts, {@code invalid} a list of {@code {value, why}}; a null value is allowed. */
@@ -33,9 +36,6 @@ public final class ContractVectors {
      * {@code ArgumentsDigest}; both are tested against this file.
      */
     public static final String ARGUMENTS_DIGESTS = "/contract/arguments-digest-vectors.json";
-
-    private ContractVectors() {
-    }
 
     /** The bytes (UTF-8 JSON) of one of the vector files named by the constants of this class. */
     public static byte[] read(String resource) {

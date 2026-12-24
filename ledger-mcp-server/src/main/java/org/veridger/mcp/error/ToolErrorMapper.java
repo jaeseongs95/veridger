@@ -5,6 +5,8 @@ package org.veridger.mcp.error;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.ArtifactRetry;
 import org.veridger.domain.error.ConflictCode;
@@ -20,8 +22,6 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.workrule.WorkRuleText;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.context.support.MessageSourceAccessor;
@@ -37,15 +37,11 @@ import org.springframework.stereotype.Component;
  * with its cause, and nowhere else.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class ToolErrorMapper {
 
-    private static final Logger LOG = LoggerFactory.getLogger(ToolErrorMapper.class);
-
     private final MessageSourceAccessor messages;
-
-    public ToolErrorMapper(MessageSourceAccessor modelMessages) {
-        this.messages = modelMessages;
-    }
 
     public ToolError map(RuntimeException failure) {
         return switch (failure) {

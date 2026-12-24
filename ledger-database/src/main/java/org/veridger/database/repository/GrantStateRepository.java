@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.SessionGrant;
@@ -28,13 +29,10 @@ import org.springframework.stereotype.Repository;
  * until the write's transaction ends is what any UPDATE of a row does; no statement exists only for that (principle 4.4).
  */
 @Repository
+@RequiredArgsConstructor
 public class GrantStateRepository {
 
     private final JdbcClient jdbc;
-
-    public GrantStateRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * Read-only pre-check that the author holds a live grant (not revoked, not expired) for the scope without taking a

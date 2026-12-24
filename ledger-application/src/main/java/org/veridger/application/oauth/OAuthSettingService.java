@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +30,7 @@ import org.veridger.domain.value.OwnerIdentity;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class OAuthSettingService {
 
     public static final int DEFAULT_DCR_MAX_CLIENTS = 100;
@@ -80,14 +82,6 @@ public class OAuthSettingService {
     private final LedgerJson json;
     private final OwnerAuditWriter audit;
     private final Clock clock;
-
-    public OAuthSettingService(OAuthSettingRepository repository, LedgerJson json, OwnerAuditWriter audit,
-            Clock clock) {
-        this.repository = repository;
-        this.json = json;
-        this.audit = audit;
-        this.clock = clock;
-    }
 
     @Transactional(readOnly = true)
     public OAuthSetting readStored() {

@@ -31,6 +31,7 @@ import java.util.Properties;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import javax.sql.DataSource;
+import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -63,9 +64,8 @@ class ApplicationAccountDriverBoundaryTest {
     }
 
     /** Abstract fake driver, exercising InstantiationException in DriverLoader. */
+    @NoArgsConstructor
     public abstract static class AbstractFakeDriver extends BaseFakeDriver {
-        public AbstractFakeDriver() {
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0129")

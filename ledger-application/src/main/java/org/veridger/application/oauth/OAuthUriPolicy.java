@@ -12,6 +12,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -19,6 +21,7 @@ import org.veridger.domain.error.ValidationReason;
 /**
  * Canonical URI normalization and scope validation rules for OAuth 2.1 (RFC 8414, RFC 8707, RFC 9728, RFC 7591).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class OAuthUriPolicy {
 
     public static final String SCOPE_MCP_TOOLS = "mcp:tools";
@@ -34,9 +37,6 @@ public final class OAuthUriPolicy {
     private static final Pattern DOT = Pattern.compile("\\.");
     private static final Pattern WILDCARD_SEGMENT = Pattern.compile("[A-Za-z0-9._-]+");
     private static final int MAX_WILDCARD_SEGMENT_LENGTH = 512;
-
-    private OAuthUriPolicy() {
-    }
 
     /**
      * Normalizes an absolute resource or endpoint URI (lowercased scheme and host, default port omitted, trailing slash

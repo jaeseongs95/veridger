@@ -5,6 +5,8 @@ package org.veridger.adapter.junit5;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.Locale;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -15,10 +17,8 @@ import org.jspecify.annotations.Nullable;
  * <p>{@link #strict} reads a text as the server reads it: a character that the field may not hold is refused before anything
  * is trimmed. {@link #cleaned} makes a text that the server takes out of any text: such a character is dropped.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class ManifestText {
-
-    private ManifestText() {
-    }
 
     /**
      * The value of a text field: Unicode NFC, without its invisible edges; null when it is null or has no visible character.

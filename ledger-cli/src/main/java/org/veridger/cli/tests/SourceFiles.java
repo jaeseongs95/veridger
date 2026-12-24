@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
 import org.veridger.application.tests.ingest.IngestProblem;
@@ -35,6 +36,7 @@ import org.veridger.files.PathGuards;
  * The source files of tests that the operands of a command name, found and read in one way for every command: a file given by its
  * name, and in a folder every Java file and the JS/TS and Python files with the name of a test. No link is followed.
  */
+@RequiredArgsConstructor
 final class SourceFiles {
 
     static final String ROOT_OPTION = "root";
@@ -68,12 +70,6 @@ final class SourceFiles {
     private final CliMessages messages;
     private final int maxFiles;
     private final DirectoryLister lister;
-
-    SourceFiles(CliMessages messages, int maxFiles, DirectoryLister lister) {
-        this.messages = messages;
-        this.maxFiles = maxFiles;
-        this.lister = lister;
-    }
 
     /** The files that {@code operands} name, as far as {@code --lang} and {@code --exclude} let them through. */
     Found find(List<String> operands, Path projectRoot, ApplicationArguments arguments) {

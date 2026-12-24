@@ -5,6 +5,8 @@ package org.veridger.database.driver;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.domain.error.InfrastructureCode;
@@ -26,10 +28,8 @@ import java.util.Objects;
  * {@link SimpleDriverDataSource} (Spring's own {@code DataSource} for a given driver). That one is handed to Hikari, which
  * Boot would have used too. The pool settings are the ones of {@code ledger.jdbc.*}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class DriverDataSources {
-
-    private DriverDataSources() {
-    }
 
     /**
      * The pool is made ready after the product of its connections is checked against the configured JDBC URL

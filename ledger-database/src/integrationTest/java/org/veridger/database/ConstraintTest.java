@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.groups.Tuple.tuple;
 
 import java.sql.SQLException;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -190,6 +191,7 @@ class ConstraintTest {
         assertThat(links.tasksOfSpec(spec.id())).containsExactly(task.id().value());
     }
 
+    @RequiredArgsConstructor
     private enum OrphanRow {
         ORPHAN_TASK("INSERT INTO task (id, id_key, project_id, title, purpose, success_condition, state, version, created_at, "
                 + "updated_at, created_by) VALUES ('ORPHAN-T', 'ORPHAN-T', 'nope', 't', 'p', 's', 'PLANNED', 1, "
@@ -221,10 +223,6 @@ class ConstraintTest {
                 + "'a reason of length', 424242, '11111111-1111-1111-1111-111111111111')");
 
         private final String sql;
-
-        OrphanRow(String sql) {
-            this.sql = sql;
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9529")

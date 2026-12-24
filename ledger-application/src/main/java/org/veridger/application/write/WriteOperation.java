@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.gate.GateSession;
@@ -30,6 +32,7 @@ import org.veridger.domain.value.Sha256;
  * ({@link #targetsAnswered}). Each write is a subclass that fills in the three steps that differ.
  * The class has no transaction of its own: it runs inside the transaction of the service that calls it.
  */
+@RequiredArgsConstructor(access = AccessLevel.PROTECTED)
 public abstract class WriteOperation<C extends WriteCommand, R extends WriteResult> {
 
     /** The validated input of a request: what the receipt digest covers, and the work to do once it is the first. */
@@ -40,14 +43,6 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
     private final ReceiptService receipts;
     private final ReceiptOperation operation;
     private final Class<R> resultType;
-
-    protected WriteOperation(WriteGate gate, ReceiptService receipts, ReceiptOperation operation,
-            Class<R> resultType) {
-        this.gate = gate;
-        this.receipts = receipts;
-        this.operation = operation;
-        this.resultType = resultType;
-    }
 
     /**
      * What the request touches; the gate asks once its author is proven. Ids and tokens are checked for their form before

@@ -16,6 +16,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.application.tests.ingest.TestFileInput;
 import org.veridger.application.tests.ingest.TestFileSyntax;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
@@ -27,13 +29,11 @@ import org.veridger.application.tests.ingest.TestRecord.TestLine;
 import org.veridger.domain.rule.TestCaseResult;
 
 /** The files that the adapter writes, read by the reader of the server. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class ManifestFiles {
 
     /** The header line that a hand-written file of a test starts with. */
     static final String HEADER = "{\"format_version\":3,\"kind\":\"header\",\"suite\":\"backend\"}\n";
-
-    private ManifestFiles() {
-    }
 
     static List<TestRecord> read(Path file) throws IOException {
         byte[] bytes = Files.readAllBytes(file);

@@ -6,6 +6,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
@@ -51,6 +53,7 @@ import org.springframework.stereotype.Component;
  * behind) is finished by the next one, and a run on a complete installation changes nothing and prints the same report.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class SetupCommand implements Command {
 
     private final SchemaMigration migration;
@@ -60,17 +63,6 @@ public class SetupCommand implements Command {
     private final AttachmentKeySetup attachmentKey;
     private final CliOutput output;
     private final CliMessages messages;
-
-    SetupCommand(SchemaMigration migration, PackagedSeed seed, ObjectProvider<ApplicationAccountAccess> applicationAccount,
-            ObjectProvider<CliLedger> ledger, AttachmentKeySetup attachmentKey, CliOutput output, CliMessages messages) {
-        this.migration = migration;
-        this.seed = seed;
-        this.applicationAccount = applicationAccount;
-        this.ledger = ledger;
-        this.attachmentKey = attachmentKey;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

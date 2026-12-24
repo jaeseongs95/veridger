@@ -2,6 +2,8 @@
 
 package org.veridger.database.repository;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.CriterionState;
@@ -13,13 +15,13 @@ import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
-import org.veridger.domain.rule.TestWaiverState;
 
 /**
  * What each kind of attention means in SQL, in one place: the condition on the row of the issue, spec, task, or
  * criterion that makes it an item of the kind. Every state and kind it compares is a parameter of {@link StateParameters}:
  * a statement that holds a fragment binds them with {@link StateParameters#binding}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class AttentionSql {
 
     private static final String HAS_DELIVERABLE = "EXISTS (SELECT 1 FROM deliverable x "
@@ -31,9 +33,6 @@ final class AttentionSql {
     private static final String ISSUE = text(HistoryEntity.ISSUE);
     private static final String TASK = text(HistoryEntity.TASK);
     private static final String FAILED = text(TestOutcome.FAIL, TestOutcome.ERROR);
-
-    private AttentionSql() {
-    }
 
     /** The parameters of {@code constants} (see {@link StateParameters}); the statement binds them. */
     private static String text(Enum<?>... constants) {
@@ -71,9 +70,6 @@ final class AttentionSql {
                 + "JOIN test_case_state ts ON ts.project_id = tm.project_id AND ts.milestone_id = tm.milestone_id "
                 + "AND ts.case_id = tm.case_id "
                 + "WHERE tm.owner_entity = " + entity + " AND tm.owner_id = " + table + ".id "
-                + "AND NOT EXISTS (SELECT 1 FROM test_case_waiver tcw WHERE tcw.project_id = tm.project_id "
-                + "AND tcw.milestone_id = tm.milestone_id AND tcw.case_id = tm.case_id AND tcw.state = "
-                + text(TestWaiverState.APPROVED) + ") "
                 + "AND ((" + ciGateOn + " AND ts.publish_seq > tcm.linked_seq "
                 + "AND ts.outcome IN (" + FAILED + ") AND ts.result_at > " + completedAt + ") "
                 + "OR (NOT " + ciGateOn + " AND ts.non_ci_publish_seq > tcm.linked_seq "

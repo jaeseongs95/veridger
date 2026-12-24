@@ -5,6 +5,7 @@ package org.veridger.application.workrule;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,15 +25,11 @@ import org.veridger.domain.workrule.RulesEnforce;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class WorkRuleEnforcementPolicy {
 
     private final ProjectAttrRepository attrs;
     private final VerificationRepository verifications;
-
-    public WorkRuleEnforcementPolicy(ProjectAttrRepository attrs, VerificationRepository verifications) {
-        this.attrs = attrs;
-        this.verifications = verifications;
-    }
 
     /** Validates a candidate {@code rules_enforce} code against the closed set. */
     @Transactional(readOnly = true)

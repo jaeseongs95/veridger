@@ -2,16 +2,17 @@
 
 package org.veridger.files;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+
 /**
  * Text for the files that register a program with a service manager: one word of a systemd command line and the text of an XML
  * element (a scheduled task of Windows, a property list of launchd). The server installer and the hook installer both write
  * such files and refuse the same characters: a control character, half of a surrogate pair and the two code points that XML
  * 1.0 excludes.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ServiceFileText {
-
-    private ServiceFileText() {
-    }
 
     /**
      * The value as one quoted word of a systemd command line, with {@code \}, {@code "}, {@code %} and {@code $} escaped.

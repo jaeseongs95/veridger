@@ -30,6 +30,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
 
@@ -37,21 +40,17 @@ import org.jspecify.annotations.Nullable;
  * {@link PinnedDirectory} backed by a {@link SecureDirectoryStream}, issuing every operation relative to the pinned
  * directory descriptor with {@link LinkOption#NOFOLLOW_LINKS}.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
 
     private static final int READ_BUFFER_BYTES = 8192;
     private static final Path SELF_ENTRY = Path.of(".");
 
+    @Getter
     private final Path path;
     private final Object fileKey;
     private final SecureDirectoryStream<Path> stream;
     private final AtomicBoolean closed = new AtomicBoolean();
-
-    private SecureDirectoryStreamPinnedDirectory(Path path, Object fileKey, SecureDirectoryStream<Path> stream) {
-        this.path = path;
-        this.fileKey = fileKey;
-        this.stream = stream;
-    }
 
     static SecureDirectoryStreamPinnedDirectory create(Path path, BasicFileAttributes expected,
             SecureDirectoryStream<Path> stream) throws IOException {
@@ -73,14 +72,11 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
     }
 
     /** A stream that no pinned directory owns yet: closed when the checks of {@link #create} do not end in one. */
+    @RequiredArgsConstructor
     private static final class Unowned implements AutoCloseable {
 
         private final SecureDirectoryStream<Path> stream;
         private boolean taken;
-
-        Unowned(SecureDirectoryStream<Path> stream) {
-            this.stream = stream;
-        }
 
         SecureDirectoryStream<Path> take() {
             taken = true;
@@ -93,11 +89,6 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
                 stream.close();
             }
         }
-    }
-
-    @Override
-    public Path path() {
-        return path;
     }
 
     @Override
@@ -416,14 +407,11 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
      * The temporary file of a write, deleted unless the write finished; a failure to delete it is kept as a suppressed exception
      * of what stopped the write.
      */
+    @RequiredArgsConstructor
     private final class Unfinished implements AutoCloseable {
 
         private final Path temp;
         private boolean finished;
-
-        Unfinished(Path temp) {
-            this.temp = temp;
-        }
 
         void finish() {
             finished = true;

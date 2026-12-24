@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -151,16 +152,13 @@ class DriverRegistrationServiceTest {
      * A transaction manager that does what Spring's does around a commit (it runs the synchronizations after the
      * commit and after the completion) with nothing behind it: {@code commit} is what the test says it is.
      */
+    @RequiredArgsConstructor
     private static final class CommitOf extends AbstractPlatformTransactionManager {
 
         @Serial
         private static final long serialVersionUID = 1L;
 
         private final transient Runnable atCommit;
-
-        CommitOf(Runnable atCommit) {
-            this.atCommit = atCommit;
-        }
 
         @Override
         protected Object doGetTransaction() {

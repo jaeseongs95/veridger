@@ -9,6 +9,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
@@ -23,6 +25,7 @@ final class RunRecorder {
     /** The part of a test that a failure around it makes: a set-up or a tear-down of the class, or a source of values. */
     static final String OUTSIDE_PART = "(outside the test)";
 
+    @Getter(AccessLevel.PACKAGE)
     private final TestCollection collection;
     /** The runs of each test, by what tells the runs apart. */
     private final Map<String, Map<String, Run>> runsOfTest = new LinkedHashMap<>();
@@ -35,10 +38,6 @@ final class RunRecorder {
 
     RunRecorder(int maxTests) {
         this.collection = new TestCollection(maxTests);
-    }
-
-    TestCollection collection() {
-        return collection;
     }
 
     /** Records one try of the test {@code test}, which {@code identifier} is a run of. */

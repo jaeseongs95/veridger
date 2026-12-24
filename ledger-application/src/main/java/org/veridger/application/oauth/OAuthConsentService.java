@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -72,6 +73,7 @@ import org.veridger.domain.value.Tokens;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class OAuthConsentService {
 
     public static final Duration HANDOFF_TTL = Duration.ofSeconds(60);
@@ -134,26 +136,6 @@ public class OAuthConsentService {
     private final OAuthPendingConsentRepository pendingConsents;
     private final OAuthSettingRepository settings;
     private final SecureRandom random = new SecureRandom();
-
-    public OAuthConsentService(OAuthClientRepository clients, OAuthAuthCodeRepository authCodes,
-            ProjectRepository projects, ProjectPinner projectPinner, LedgerSessionRepository sessions,
-            SessionGrantRepository sessionGrants, GrantStateRepository grantState, IdAllocator ids, LedgerJson json,
-            OwnerAuditWriter audit, Clock clock, OAuthPendingConsentRepository pendingConsents,
-            OAuthSettingRepository settings) {
-        this.clients = clients;
-        this.authCodes = authCodes;
-        this.projects = projects;
-        this.projectPinner = projectPinner;
-        this.sessions = sessions;
-        this.sessionGrants = sessionGrants;
-        this.grantState = grantState;
-        this.ids = ids;
-        this.json = json;
-        this.audit = audit;
-        this.clock = clock;
-        this.pendingConsents = pendingConsents;
-        this.settings = settings;
-    }
 
     /**
      * Validates {@code client_id}, exact {@code redirect_uri}, {@code response_type=code}, PKCE {@code S256},

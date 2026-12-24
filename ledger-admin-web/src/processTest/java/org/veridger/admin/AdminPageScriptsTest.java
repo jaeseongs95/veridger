@@ -663,7 +663,7 @@ class AdminPageScriptsTest {
                 <main id="main">
                 <dialog id="modal-milestone-lifecycle" class="modal-dialog">
                   <div class="modal-body">
-                    <form id="milestone-lifecycle-modal-form" method="post" action="milestones/status">
+                    <form id="milestone-lifecycle-modal-form" method="post" action="milestones/status" data-send-once>
                       <div class="modal-footer"><div class="modal-footer-actions">
                         <button type="button" id="cancel" class="secondary" data-modal-close>Cancel</button>
                         <button type="submit" id="confirm">Close milestones</button>
@@ -887,7 +887,7 @@ class AdminPageScriptsTest {
                 <form id="first" method="post" action="codes"><button type="submit" id="first-send">Save</button></form>
                 <button type="button" id="open" data-modal-open="modal-milestone-lifecycle">Open</button>
                 <dialog id="modal-milestone-lifecycle" class="modal-dialog">
-                  <form id="milestone-lifecycle-modal-form" method="post" action="milestones/status">
+                  <form id="milestone-lifecycle-modal-form" method="post" action="milestones/status" data-send-once>
                     <input id="reason" name="reason">
                     <button type="button" id="cancel" data-modal-close>Cancel</button>
                     <button type="submit" id="confirm" data-busy-text="Sending">Close milestones</button>

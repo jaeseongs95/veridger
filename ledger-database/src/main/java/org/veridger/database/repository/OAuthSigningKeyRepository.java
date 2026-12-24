@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -20,15 +21,12 @@ import org.veridger.domain.rule.OAuthKeyState;
 /** Plain ANSI SQL persistence for {@code oauth_signing_key} public key metadata. */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class OAuthSigningKeyRepository {
 
     private static final String COLUMNS = "key_id, public_key, key_state, created_at, retired_at";
 
     private final JdbcClient jdbc;
-
-    public OAuthSigningKeyRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     public void insert(@Valid OAuthSigningKey key) {
         jdbc.sql("INSERT INTO oauth_signing_key (" + COLUMNS + ") VALUES (:keyId, :publicKey, :state, :createdAt, :retiredAt)")

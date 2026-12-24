@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.assertj.core.api.AbstractThrowableAssert;
 import org.junit.jupiter.api.DisplayName;
@@ -617,17 +618,12 @@ class InstallWorkflowTest {
         return target;
     }
 
+    @RequiredArgsConstructor
     private static class RecordingPlatform implements InstallPlatform {
 
         private final Kind kind;
         private final Set<String> running;
         private final List<String> events;
-
-        RecordingPlatform(Kind kind, Set<String> running, List<String> events) {
-            this.kind = kind;
-            this.running = running;
-            this.events = events;
-        }
 
         @Override
         public boolean initializesAttachmentKeyAsInstaller() {
@@ -691,13 +687,10 @@ class InstallWorkflowTest {
         }
     }
 
+    @RequiredArgsConstructor
     private static class RecordingSteps implements InstallStepRunner {
 
         private final List<String> events;
-
-        RecordingSteps(List<String> events) {
-            this.events = events;
-        }
 
         @Override
         public void renderDeployCheck(InstallPlan plan) {

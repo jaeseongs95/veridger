@@ -3,12 +3,12 @@
 package org.veridger.domain.value;
 
 import java.time.Duration;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /** The text of a time span as the owner writes it: whole seconds in the largest exact unit ({@code d}, {@code h}, {@code m}, {@code s}). */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class DurationText {
-
-    private DurationText() {
-    }
 
     public static String format(Duration duration) {
         long seconds = duration.getSeconds();

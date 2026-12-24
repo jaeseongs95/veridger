@@ -5,6 +5,8 @@ package org.veridger.cli.deploy;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
@@ -29,6 +31,7 @@ import org.springframework.stereotype.Component;
  * besides the loopback names; a reverse proxy and its certificate are the operator's).
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class RenderDeployCommand implements Command {
 
     /** The options of the command; the documentation test reads this set, so an option cannot be added undocumented. */
@@ -40,16 +43,6 @@ public class RenderDeployCommand implements Command {
     private final ServicePlatforms platforms;
     private final CliOutput output;
     private final CliMessages messages;
-
-    RenderDeployCommand(DeployInputReader inputs, DeployRenderer renderer, DeployFiles files, ServicePlatforms platforms,
-            CliOutput output, CliMessages messages) {
-        this.inputs = inputs;
-        this.renderer = renderer;
-        this.files = files;
-        this.platforms = platforms;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

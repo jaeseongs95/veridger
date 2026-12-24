@@ -46,6 +46,7 @@ import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueRelation;
 import org.veridger.domain.model.IssueSpecLink;
 import org.veridger.domain.model.TaskFields;
+import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.model.IssueTaskLink;
 import org.veridger.domain.model.Project;
@@ -652,7 +653,8 @@ class QueryRepositoriesBoundaryTest {
         assertThat(critQueries.page(project.id(), new CriterionQueryRepository.Filter(null, activeId, null),
                 MaxRows.DEFAULT, DateQuery.NONE, null).rows())
                 .extracting(CriterionQueryRepository.CriterionSummary::milestone).containsOnly("m-renamed");
-        assertThat(milestones.items(project.id().value(), activeId, HistoryEntity.CRITERION, null, 10)).hasSize(6);
+        assertThat(milestones.itemPage(project.id().value(), activeId, HistoryEntity.CRITERION, MilestoneItemView.ALL, null, 0, 10)
+                .total()).isEqualTo(6);
 
         assertThat(critQueries.linkCounts(null)).isEmpty();
         assertThat(critQueries.linkCounts(List.of())).isEmpty();

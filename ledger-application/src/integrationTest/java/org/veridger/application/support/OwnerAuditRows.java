@@ -3,12 +3,12 @@
 package org.veridger.application.support;
 
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /** The audit rows of the owner's operations, and the counter that numbers them. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class OwnerAuditRows {
-
-    private OwnerAuditRows() {
-    }
 
     /** The details of the audit rows of {@code operation} in the order they were written; an empty text for a row without one. */
     public static List<String> details(Scenario s, String operation) {

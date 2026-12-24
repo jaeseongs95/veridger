@@ -10,6 +10,9 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.driver.DatabaseProductName;
 import org.veridger.database.driver.RegisteredDriver;
@@ -39,18 +42,15 @@ import org.springframework.stereotype.Component;
  * a transaction reuses the connection of that transaction, and is released the same way.
  */
 @Component
+@RequiredArgsConstructor
 public class SqlBuilder {
 
     /** The oldest major version of PostgreSQL that the ledger runs on (docs/compatibility.md): the one place that names it. */
     private static final int MINIMUM_MAJOR_VERSION = 18;
 
+    /** The one DataSource of the application (principle 3.9). */
     private final DataSource dataSource;
     private volatile boolean confirmed;
-
-    /** @param dataSource the one DataSource of the application (principle 3.9) */
-    public SqlBuilder(DataSource dataSource) {
-        this.dataSource = dataSource;
-    }
 
     /**
      * Refuses, on the first ask, a database whose connection does not report PostgreSQL; a refusal is not remembered, so every
@@ -130,6 +130,7 @@ public class SqlBuilder {
     }
 
     /** Tables locked before a schema file that checks or moves their rows. */
+    @RequiredArgsConstructor
     enum LockTable {
         TEST_CASE("test_case", "LOCK TABLE test_case IN EXCLUSIVE MODE"),
         TEST_CASE_ALIAS("test_case_alias", "LOCK TABLE test_case_alias IN EXCLUSIVE MODE"),
@@ -141,17 +142,9 @@ public class SqlBuilder {
         TEST_CASE_MILESTONE("test_case_milestone", "LOCK TABLE test_case_milestone IN EXCLUSIVE MODE"),
         HISTORY("history", "LOCK TABLE history IN EXCLUSIVE MODE");
 
+        @Getter(AccessLevel.PACKAGE)
         private final String tableName;
         private final String lockSql;
-
-        LockTable(String tableName, String lockSql) {
-            this.tableName = tableName;
-            this.lockSql = lockSql;
-        }
-
-        String tableName() {
-            return tableName;
-        }
     }
 
     /**

@@ -22,13 +22,12 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.files.FileModes;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -73,9 +72,8 @@ import org.springframework.stereotype.Component;
  * made with an injected loader; a {@code Condition}, which runs before any bean exists, makes one with {@code new}.
  */
 @Component
+@Slf4j
 public class DriverLoader {
-
-    private static final Logger LOG = LoggerFactory.getLogger(DriverLoader.class);
 
     /** The name of the private copy; the jar suffix is what a class path entry looks like. */
     private static final String COPY_PREFIX = "veridger-driver-";

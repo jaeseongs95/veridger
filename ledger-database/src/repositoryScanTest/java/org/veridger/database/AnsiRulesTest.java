@@ -17,6 +17,7 @@ import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -28,16 +29,13 @@ import org.veridger.database.support.DdlModel;
 import org.veridger.database.support.SqlText;
 import org.veridger.database.support.SqlText.Banned;
 import org.veridger.database.support.SqlText.Group;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** ANSI-001 to ANSI-015, REPO-004 and ARC-012 (text part): static checks of every SQL file and SQL string. */
 @VeridgerKind("UNIT")
+@Slf4j
 class AnsiRulesTest {
-
-    private static final Logger LOG = LoggerFactory.getLogger(AnsiRulesTest.class);
 
     private static final Path MAIN_JAVA = Path.of("src", "main", "java");
     private static final Path REPOSITORY = MAIN_JAVA.resolve("org/veridger/database/repository");
@@ -485,7 +483,6 @@ class AnsiRulesTest {
                 "UPDATE project SET next_defect_no = next_defect_no + 1 WHERE code = :c",
                 "SELECT note FROM merge_log WHERE returning_flag = 'RETURNING'");
     }
-
 
     /** A construct that is proposed as a ban but not ratified yet (ANSI-011), how it is found, and a sample. */
     private record Candidate(String name, Predicate<String> foundIn, String sample) {

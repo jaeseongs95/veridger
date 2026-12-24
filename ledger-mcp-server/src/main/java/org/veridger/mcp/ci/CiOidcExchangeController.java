@@ -5,6 +5,7 @@ package org.veridger.mcp.ci;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -21,6 +22,7 @@ import org.veridger.application.ci.CiOidcExchangeService.ExchangeResult;
  * by {@link org.veridger.mcp.security.McpHttpExceptionAdvice}, as on every HTTP endpoint of the server.
  */
 @RestController
+@RequiredArgsConstructor
 public class CiOidcExchangeController {
 
     private static final String BEARER_PREFIX = "Bearer ";
@@ -41,10 +43,6 @@ public class CiOidcExchangeController {
     }
 
     private final CiOidcExchangeService exchangeService;
-
-    public CiOidcExchangeController(CiOidcExchangeService exchangeService) {
-        this.exchangeService = exchangeService;
-    }
 
     @PostMapping(path = CiApiSecurityConfiguration.OIDC_EXCHANGE_PATH,
             consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)

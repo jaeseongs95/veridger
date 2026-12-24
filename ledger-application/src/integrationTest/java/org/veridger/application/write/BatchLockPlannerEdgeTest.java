@@ -149,7 +149,7 @@ class BatchLockPlannerEdgeTest {
                 new BatchOpInput.Correct(999_999_999L, Scenario.REASON, null),
                 // Milestone with an invalid projectId
                 new BatchOpInput.Milestone("bad project!", "1.0", Scenario.REASON, true, null, null, null),
-                // v17 test_case_milestone link, TestCaseSave, TestScope, and TestWaiver defensive cases
+                // v17 test_case_milestone link, TestCaseSave, and TestScope defensive cases
                 new BatchOpInput.Link("test_case_milestone", " ", " ", Scenario.REASON, false),
                 new BatchOpInput.Link("test_case_milestone", s.code() + "-TC-UNIT-0001", "M1", Scenario.REASON, false),
                 new BatchOpInput.TestCaseSave(s.projectId(), null, null, "UNIT", "Title", "Purpose", null, null, null,
@@ -160,10 +160,10 @@ class BatchLockPlannerEdgeTest {
                         null, Scenario.REASON),
                 new BatchOpInput.TestScope(s.projectId(), "task", task.id(), "remove", null, null, null, null, null, 1,
                         Scenario.REASON),
-                new BatchOpInput.TestWaiver(s.projectId(), "request", "   ", null, "k", "FLAKY", null, null,
-                        Scenario.REASON),
-                new BatchOpInput.TestWaiver(s.projectId(), "request", null, "M1", "k", "FLAKY", null, null,
-                        Scenario.REASON));
+                new BatchOpInput.TestScope(s.projectId(), "task", "none", "add", "   ", null, "include", "tag", "a",
+                        null, Scenario.REASON),
+                new BatchOpInput.TestScope(s.projectId(), "task", "none", "add", null, "M1", "include", "tag", "a",
+                        null, Scenario.REASON));
 
         BatchBuffer buffer = s.ctx().tx(() -> planner.acquireLocks(author, ops));
 
@@ -187,8 +187,8 @@ class BatchLockPlannerEdgeTest {
     void plannerRefusesAMilestoneIdThatDoesNotExist(Scenario s) {
         s.grant(Scenario.AUTHOR, s.projectId(), "test_scope");
         BatchLockPlanner planner = s.bean(BatchLockPlanner.class);
-        List<BatchOpInput> ops = List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", "no-such-ms", null,
-                "k", "FLAKY", null, null, Scenario.REASON));
+        List<BatchOpInput> ops = List.of(new BatchOpInput.TestScope(s.projectId(), "task", "none", "add", "no-such-ms", null, "include", "tag", "a",
+                        null, Scenario.REASON));
 
         assertThatThrownBy(() -> s.ctx().tx(() -> planner.acquireLocks(AuthorId.of(Scenario.AUTHOR), ops)))
                 .isInstanceOfSatisfying(LookupException.class, e -> {
@@ -200,8 +200,6 @@ class BatchLockPlannerEdgeTest {
     /** One operation of each kind that names a milestone by its id. */
     private static List<BatchOpInput> opsNaming(Scenario s, String milestoneId) {
         return List.of(
-                new BatchOpInput.TestWaiver(s.projectId(), "request", milestoneId, null, "k", "FLAKY", null, null,
-                        Scenario.REASON),
                 new BatchOpInput.TestScope(s.projectId(), "task", s.taskId(1), "add", milestoneId, null, "include", "tag",
                         "a", null, Scenario.REASON),
                 new BatchOpInput.TestCaseSave(s.projectId(), null, null, "UNIT", "Title", "Purpose", null, null, null,
@@ -254,9 +252,10 @@ class BatchLockPlannerEdgeTest {
         TestMilestonePin pin = org.mockito.Mockito.mock(TestMilestonePin.class);
 
         s.ctx().tx(() -> plannerPinning(s, pin).acquireLocks(AuthorId.of(Scenario.AUTHOR), List.of(
-                new BatchOpInput.TestWaiver(other, "request", foreign, null, "k", "FLAKY", null, null, Scenario.REASON),
-                new BatchOpInput.TestWaiver(s.projectId(), "request", own, null, "k", "FLAKY", null, null,
-                        Scenario.REASON))));
+                new BatchOpInput.TestScope(other, "task", "none", "add", foreign, null, "include", "tag", "a",
+                        null, Scenario.REASON),
+                new BatchOpInput.TestScope(s.projectId(), "task", "none", "add", own, null, "include", "tag", "a",
+                        null, Scenario.REASON))));
 
         org.mockito.Mockito.verify(pin).pin(s.projectId(), own);
         org.mockito.Mockito.verifyNoMoreInteractions(pin);
@@ -277,10 +276,10 @@ class BatchLockPlannerEdgeTest {
         s.ctx().tx(() -> plannerPinning(s, pin).acquireLocks(AuthorId.of(Scenario.AUTHOR), List.of(
                 new BatchOpInput.Milestone(s.projectId(), "new-name", Scenario.REASON, false, sorted.getFirst(), null, null,
                         null, null, null, null),
-                new BatchOpInput.TestWaiver(s.projectId(), "request", sorted.getLast(), null, "k", "FLAKY", null, null,
-                        Scenario.REASON),
-                new BatchOpInput.TestWaiver(s.projectId(), "request", null, "new-name", "k", "FLAKY", null, null,
-                        Scenario.REASON))));
+                new BatchOpInput.TestScope(s.projectId(), "task", "none", "add", sorted.getLast(), null, "include", "tag", "a",
+                        null, Scenario.REASON),
+                new BatchOpInput.TestScope(s.projectId(), "task", "none", "add", null, "new-name", "include", "tag", "a",
+                        null, Scenario.REASON))));
 
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(pin);
         order.verify(pin).pin(s.projectId(), sorted.getFirst());
@@ -343,8 +342,8 @@ class BatchLockPlannerEdgeTest {
                         "Tier9 Case Edited", null, null, null, null, null, null, null, null, null, null, null, null,
                         null, Scenario.REASON),
                 new BatchOpInput.Link("test_case_milestone", createdCase.id(), m1, Scenario.REASON, false),
-                new BatchOpInput.TestWaiver(s.projectId(), "request", null, "1.0", createdCase.id(), "NOT_RUN",
-                        null, null, Scenario.REASON));
+                new BatchOpInput.TestScope(s.projectId(), "task", "none", "add", null, "1.0", "include", "tag", "a",
+                        null, Scenario.REASON));
 
         s.ctx().tx(() -> planner.acquireLocks(AuthorId.of(Scenario.AUTHOR), ops));
 

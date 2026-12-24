@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.core.Authentication;
@@ -26,20 +27,13 @@ import org.veridger.domain.rule.AdminSignInMethod;
  * owner token form). Never issues persistent cookies for enrollment-only or bearer API authentications.
  */
 @Component
+@RequiredArgsConstructor
 public class AdminSessionContextRepository extends HttpSessionSecurityContextRepository {
 
     private final ObjectProvider<AdminSessionService> sessions;
     private final OwnerActorResolver owners;
     private final AdminSessionCookies cookies;
     private final SessionSignIn signIn;
-
-    public AdminSessionContextRepository(ObjectProvider<AdminSessionService> sessions, OwnerActorResolver owners,
-            AdminSessionCookies cookies, SessionSignIn signIn) {
-        this.sessions = sessions;
-        this.owners = owners;
-        this.cookies = cookies;
-        this.signIn = signIn;
-    }
 
     @Override
     public void saveContext(SecurityContext context, HttpServletRequest request, HttpServletResponse response) {

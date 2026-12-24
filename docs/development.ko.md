@@ -12,7 +12,8 @@ JDK 25와 Gradle 래퍼만 있으면 되며, 래퍼가 Gradle을 직접 내려�
 
 빌드는 경고를 오류로 보고 컴파일하며, 모든 모듈의 시험을 실행 중인 PostgreSQL(기본값은 `dev/test-db`의 Docker 컨테이너)에서 실행하고(아래 시험 데이터베이스 참조, 내장 데이터베이스는 없으며 빌드가 데이터베이스를
 띄우지도 않습니다), JDBC 드라이버, JPA, 마이그레이션 도구, Lombok이
-런타임 클래스패스에 없는지 확인합니다. `ledger-cli`의 문서 시험은 영문·국문 README, 가이드,
+런타임 클래스패스에 없는지 확인합니다. Lombok은 컴파일할 때만 쓰며, 필드에 대입만 하는 생성자, 필드와 이름이 같은 접근자, SLF4J 로거,
+유틸리티 클래스의 비공개 생성자를 루트의 `lombok.config` 설정대로 만듭니다. 값 타입에는 레코드를 쓰므로 `@Data`와 `@Value`는 쓰지 않습니다. `ledger-cli`의 문서 시험은 영문·국문 README, 가이드,
 릴리스 노트를 코드와 대조합니다.
 
 pytest 어댑터 시험에는 `.github/scripts/pytest-requirements.txt`의 도구를 설치한 Python이 `PATH`에 있어야 합니다. 가상 환경에 `python -m pip install --require-hashes -r .github/scripts/pytest-requirements.txt`로 설치합니다.

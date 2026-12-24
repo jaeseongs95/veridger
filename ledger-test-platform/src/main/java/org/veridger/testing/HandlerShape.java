@@ -28,6 +28,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -49,6 +51,7 @@ import org.jspecify.annotations.Nullable;
  * <p>A call of a method of a type that the {@code service} test names counts as the call of a service method (a constructor
  * does not: a record of the application is a value); a call of anything else (a mapper, a ticket, the framework) is not counted.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HandlerShape {
 
     /**
@@ -68,9 +71,6 @@ public final class HandlerShape {
         public static Options strict(Predicate<String> collaborator) {
             return new Options(true, collaborator);
         }
-    }
-
-    private HandlerShape() {
     }
 
     /**

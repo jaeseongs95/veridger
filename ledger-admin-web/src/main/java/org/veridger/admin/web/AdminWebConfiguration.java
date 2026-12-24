@@ -3,6 +3,7 @@
 package org.veridger.admin.web;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.veridger.admin.reauth.StepUpReauthResolver;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.admin.session.AdminSessionFilter;
@@ -23,20 +24,13 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * for by itself, and the place of the size check in the filter chain.
  */
 @Configuration(proxyBeanMethods = false)
+@RequiredArgsConstructor
 public class AdminWebConfiguration implements WebMvcConfigurer {
 
     private final OwnerActorResolver owners;
     private final StepUpReauthResolver stepUp;
     private final NavigationErrorPages errorPages;
     private final ViewModeInterceptor viewModeInterceptor;
-
-    public AdminWebConfiguration(OwnerActorResolver owners, StepUpReauthResolver stepUp,
-            NavigationErrorPages errorPages, ViewModeInterceptor viewModeInterceptor) {
-        this.owners = owners;
-        this.stepUp = stepUp;
-        this.errorPages = errorPages;
-        this.viewModeInterceptor = viewModeInterceptor;
-    }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {

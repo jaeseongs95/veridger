@@ -3,15 +3,15 @@
 package org.veridger.adapter.junit5;
 
 import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /** The root of the repository (system property {@code veridger.repo.root} of the test task). */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class RepoRoot {
 
     /** The sources of this module's tests, relative to the repository root. */
     static final String TEST_SOURCES = "ledger-test-adapter/src/test/java";
-
-    private RepoRoot() {
-    }
 
     static Path path() {
         String root = System.getProperty("veridger.repo.root");

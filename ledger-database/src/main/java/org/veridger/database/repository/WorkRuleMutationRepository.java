@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -31,13 +32,10 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class WorkRuleMutationRepository {
 
     private final JdbcClient jdbc;
-
-    public WorkRuleMutationRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     // ---- locks (conditional UPDATEs mutating real columns, TXP-002 compliant) ----
 

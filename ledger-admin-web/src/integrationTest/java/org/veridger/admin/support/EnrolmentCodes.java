@@ -6,6 +6,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Locale;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.database.repository.PasskeyCodeRepository;
 import org.veridger.domain.value.Sha256;
@@ -17,6 +18,7 @@ import org.veridger.domain.value.Sha256;
  * directly, the way the service stores it (the SHA-256 of the code, the earlier open code ended, {@link PasskeyService#CODE_TTL}).
  * The tests of the registration itself run in a context without that passkey and ask the service for their code.
  */
+@RequiredArgsConstructor
 public final class EnrolmentCodes {
 
     private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -27,11 +29,6 @@ public final class EnrolmentCodes {
     private final PasskeyCodeRepository codes;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
-
-    public EnrolmentCodes(PasskeyCodeRepository codes, Clock clock) {
-        this.codes = codes;
-        this.clock = clock;
-    }
 
     /** A new code that signs in an enrolment session once (any earlier open code ends). */
     public synchronized String issue() {

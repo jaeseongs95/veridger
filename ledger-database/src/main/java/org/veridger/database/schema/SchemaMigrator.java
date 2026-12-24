@@ -12,6 +12,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.DatabaseEncodingRepository.EncodingProbe;
 import org.veridger.database.repository.SchemaHistoryRepository;
@@ -20,8 +22,6 @@ import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
@@ -73,9 +73,9 @@ import org.springframework.transaction.TransactionException;
  * {@link InfrastructureException} with a {@code SCHEMA_*} code.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class SchemaMigrator {
-
-    private static final Logger LOG = LoggerFactory.getLogger(SchemaMigrator.class);
 
     /** The name of a table that a schema file creates (the files name their tables without a schema). */
     private static final Pattern CREATED_TABLE = Pattern.compile(
@@ -89,19 +89,6 @@ public class SchemaMigrator {
     private final Clock clock;
     private final SqlBuilder sqlBuilder;
     private final DatabaseEncodingRepository encodings;
-
-    public SchemaMigrator(SchemaHistoryRepository repository, SchemaFileApplier applier, SchemaPlacement placement,
-            ResourcePatternResolver resolver, SchemaProperties properties, Clock clock, SqlBuilder sqlBuilder,
-            DatabaseEncodingRepository encodings) {
-        this.sqlBuilder = sqlBuilder;
-        this.encodings = encodings;
-        this.repository = repository;
-        this.applier = applier;
-        this.placement = placement;
-        this.resolver = resolver;
-        this.properties = properties;
-        this.clock = clock;
-    }
 
     /**
      * Applies every pending version and returns the versions applied by this call (empty when up to date, and for a version that

@@ -5,6 +5,7 @@ package org.veridger.application.gate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.domain.context.CallerScope;
@@ -24,13 +25,10 @@ import org.veridger.domain.value.AuthorId;
  * </ol>
  */
 @Component
+@RequiredArgsConstructor
 public class CompositeMcpCallerResolver implements McpCallerResolver {
 
     private final AttestationVerifier attestationVerifier;
-
-    public CompositeMcpCallerResolver(AttestationVerifier attestationVerifier) {
-        this.attestationVerifier = attestationVerifier;
-    }
 
     @Override
     public Proof prove(@Nullable String presented, ToolCall call, String operationKey) {

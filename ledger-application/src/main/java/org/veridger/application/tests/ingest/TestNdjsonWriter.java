@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.StringWriter;
 import java.io.Writer;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.tests.ingest.TestRecord.Header;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
@@ -21,16 +22,13 @@ import tools.jackson.core.json.JsonFactory;
  * {@code kind}, fields in a fixed deterministic order with the optional fields that are not given omitted. A part names its
  * environment only when it is not that of the header, as in a file joined from files of several environments.
  */
+@RequiredArgsConstructor
 public final class TestNdjsonWriter {
 
     private static final JsonFactory JSON = JsonFactory.builder().build();
 
     private final Writer out;
     private @Nullable String headerVariant;
-
-    public TestNdjsonWriter(Writer out) {
-        this.out = out;
-    }
 
     public void write(TestRecord record) throws IOException {
         StringWriter line = new StringWriter();

@@ -2,7 +2,11 @@
 
 package org.veridger.domain.error;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
 /** Error tokens of category ADMIN. */
+@RequiredArgsConstructor
 public enum AdminCode implements ErrorCode {
     AGENT_TOKEN_FORBIDDEN("error.AGENT_TOKEN_FORBIDDEN"),
     UNAUTHORIZED("error.UNAUTHORIZED"),
@@ -35,19 +39,11 @@ public enum AdminCode implements ErrorCode {
      */
     REAUTH_REQUIRED("error.REAUTH_REQUIRED");
 
+    @Getter
     private final String messageKey;
-
-    AdminCode(String messageKey) {
-        this.messageKey = messageKey;
-    }
 
     @Override
     public ErrorCategory category() {
         return ErrorCategory.ADMIN;
-    }
-
-    @Override
-    public String messageKey() {
-        return messageKey;
     }
 }

@@ -9,6 +9,7 @@ import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
@@ -29,6 +30,7 @@ import org.springframework.stereotype.Component;
  * the operator names, are the plain paths of a Linux file system.
  */
 @Component
+@RequiredArgsConstructor
 final class LinuxPlatform implements ServicePlatform {
 
     /** Plain path segments only ({@link DeployForms#NAME_CHARACTER}: letters of any script, digits, parentheses and {@code . _ + -}), each with its slash: the form of every path of a Linux installation. */
@@ -37,12 +39,6 @@ final class LinuxPlatform implements ServicePlatform {
     private final HostAccounts accounts;
     private final HostFiles host;
     private final DeployFiles files;
-
-    LinuxPlatform(HostAccounts accounts, HostFiles host, DeployFiles files) {
-        this.accounts = accounts;
-        this.host = host;
-        this.files = files;
-    }
 
     @Override
     public Platform platform() {

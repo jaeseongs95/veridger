@@ -7,6 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.testing.SoftwarePasskey;
 import org.springframework.http.MediaType;
@@ -20,10 +22,8 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
  * endpoints of Spring Security's WebAuthn support: the JSON posts with the CSRF token in the header, the body of the sign-in
  * and of the registration, and the two whole ceremonies with a {@link SoftwarePasskey}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PasskeyCeremonies {
-
-    private PasskeyCeremonies() {
-    }
 
     /**
      * A JSON post of a browser (its session and client address, the CSRF token in the header); the body may be absent. The

@@ -11,21 +11,21 @@ import java.security.Signature;
 import java.security.SignatureException;
 import java.util.Base64;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The one Ed25519 signature and the one base64url text of this module: the attestation token and the compact JWS both sign, verify
  * and read their parts here, and the key file of the hook checks its pair here ({@link Ed25519Jws#requirePair}), so all of them
  * accept the same encodings and fail the same way.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class Ed25519 {
 
     private static final String ALGORITHM = "Ed25519";
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
     private static final byte[] PAIR_PROBE = "veridger/ed25519/pair-probe".getBytes(StandardCharsets.US_ASCII);
-
-    private Ed25519() {
-    }
 
     /**
      * The signature of {@code data} by {@code key}.

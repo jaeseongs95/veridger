@@ -3,6 +3,8 @@
 package org.veridger.release;
 
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -10,13 +12,11 @@ import org.jspecify.annotations.Nullable;
  * download URL, so a name of dots ({@code .}, {@code ..}) or two dots in a row would name another path of the host. The
  * installer, the host updater, the admin console and the scripts in {@code deploy/} accept the same values.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class RepositorySlug {
 
     private static final String SEGMENT = "(?!\\.(?:/|$))[A-Za-z0-9_.-]{1,100}";
     private static final Pattern FORM = Pattern.compile("(?!.*\\.\\.)" + SEGMENT + "/" + SEGMENT);
-
-    private RepositorySlug() {
-    }
 
     /** Whether {@code value} is {@code owner/name} of plain characters, with no segment that is {@code .} and no {@code ..}. */
     public static boolean isValid(@Nullable String value) {

@@ -14,12 +14,15 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Rules about version 1.x (ARC-1X-01, ARC-1X-03): the product knows nothing of 1.x, which no release since 18.0 can
  * upgrade from. Each module checks the same two rules on its own classes and sources. The third rule (OPK-017) keeps the
  * retired 1.x names of the request key out of the same sources.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class NoOneXRules {
 
     /**
@@ -36,9 +39,6 @@ public final class NoOneXRules {
     private static final Pattern RETIRED_REQUEST_KEY = Pattern.compile("request_id|[Rr]equestId|REQUEST_ID");
 
     private static final Set<String> TEXT_FILE_TYPES = Set.of("java", "sql", "properties", "yaml", "yml", "html");
-
-    private NoOneXRules() {
-    }
 
     /** ARC-1X-01: no class has a name or a package that names 1.x. */
     public static ArchRule noClassNamedAfterOneX() {

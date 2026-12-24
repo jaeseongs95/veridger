@@ -15,11 +15,14 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Shared ACL permission sets and principal helpers for owner-only and service-readable directories and files on ACL
  * file systems. Pure JDK, selected by file system capability and never by operating system name.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ServicePrincipalAcl {
 
     /** Permissions that allow another principal to inspect metadata or wait on a handle without reading file content. */
@@ -38,9 +41,6 @@ public final class ServicePrincipalAcl {
         Set<AclEntryPermission> folder = EnumSet.copyOf(READ_FILE);
         folder.add(AclEntryPermission.EXECUTE);
         READ_FOLDER = Collections.unmodifiableSet(folder);
-    }
-
-    private ServicePrincipalAcl() {
     }
 
     /**

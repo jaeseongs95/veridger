@@ -6,18 +6,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.testing.files.FaultFileSystem;
 
 /** A folder in which another account swaps a new file for its own one right before the file is moved by its path. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SwappedFile {
 
     /** Writes a file into the folder, whose paths belong to the file system with the swap. */
     @FunctionalInterface
     public interface Write {
         void into(Path folder) throws Exception;
-    }
-
-    private SwappedFile() {
     }
 
     /**

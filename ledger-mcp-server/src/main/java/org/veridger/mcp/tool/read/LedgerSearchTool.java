@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.read;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -16,13 +17,10 @@ import org.veridger.mcp.tool.ToolAdapter;
 
 /** MCP read tool {@code ledger_search}. */
 @Component
+@RequiredArgsConstructor
 public class LedgerSearchTool implements ToolAdapter {
 
     private final McpQueryReadService reads;
-
-    public LedgerSearchTool(McpQueryReadService reads) {
-        this.reads = reads;
-    }
 
     @Override
     public String toolName() {

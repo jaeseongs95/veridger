@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.write;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -20,13 +21,10 @@ import org.veridger.mcp.tool.WorkRuleOutputs;
 
 /** MCP write tool {@code ledger_rule_propose}. */
 @Component
+@RequiredArgsConstructor
 public class LedgerRuleProposeTool implements ToolAdapter {
 
     private final WorkRuleWriteService writes;
-
-    public LedgerRuleProposeTool(WorkRuleWriteService writes) {
-        this.writes = writes;
-    }
 
     @Override
     public String toolName() {

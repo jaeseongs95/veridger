@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
@@ -25,6 +26,7 @@ import org.springframework.stereotype.Component;
  * database is read in short reads before it. Nothing it returns holds a storage key or a path.
  */
 @Component
+@RequiredArgsConstructor
 public class AttachmentConsole {
 
     /** Where the download goes: the console opens the answer when it knows the name and the size of the file. */
@@ -43,14 +45,6 @@ public class AttachmentConsole {
     private final ObjectProvider<AttachmentLocations> locations;
     private final ObjectProvider<AttachmentUploadPolicy> uploadPolicy;
     private final PageSessions pageSessions;
-
-    public AttachmentConsole(AttachmentPanels panels, ObjectProvider<AttachmentLocations> locations,
-            ObjectProvider<AttachmentUploadPolicy> uploadPolicy, PageSessions pageSessions) {
-        this.panels = panels;
-        this.locations = locations;
-        this.uploadPolicy = uploadPolicy;
-        this.pageSessions = pageSessions;
-    }
 
     /**
      * The settings page: the place of the new files, the places that may be chosen (the place in use first, then the prepared

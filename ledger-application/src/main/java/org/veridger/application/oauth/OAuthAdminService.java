@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,6 +55,7 @@ import org.veridger.domain.value.VisibleText;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class OAuthAdminService {
 
     private static final int CLIENT_NAME_MAX = 200;
@@ -129,18 +131,6 @@ public class OAuthAdminService {
     private final OAuthSettingRepository settings;
     private final OwnerAuditQueryRepository auditQuery;
     private final SecureRandom random = new SecureRandom();
-
-    public OAuthAdminService(OAuthClientRepository clients, OAuthTokenRepository tokens, LedgerJson json,
-            OwnerAuditWriter audit, Clock clock, OAuthSettingRepository settings,
-            OwnerAuditQueryRepository auditQuery) {
-        this.clients = clients;
-        this.tokens = tokens;
-        this.json = json;
-        this.audit = audit;
-        this.clock = clock;
-        this.settings = settings;
-        this.auditQuery = auditQuery;
-    }
 
     /**
      * Registers a client through RFC 7591 Dynamic Client Registration, if fewer than {@code registrationLimit}

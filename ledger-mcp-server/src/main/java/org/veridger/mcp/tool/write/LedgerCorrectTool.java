@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.tool.write;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -12,13 +13,10 @@ import org.veridger.mcp.tool.WriteOutputs;
 
 /** MCP write tool {@code ledger_correct}. */
 @Component
+@RequiredArgsConstructor
 public class LedgerCorrectTool implements ToolAdapter {
 
     private final CorrectService correct;
-
-    public LedgerCorrectTool(CorrectService correct) {
-        this.correct = correct;
-    }
 
     @Override
     public String toolName() {

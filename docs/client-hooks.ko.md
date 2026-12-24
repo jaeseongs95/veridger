@@ -14,7 +14,7 @@
 |---|---|
 | [Codex](../clients/codex/README.ko.md) | `/hooks`에서 설치된 훅을 검토하고 신뢰합니다. 권한 부여에 `codex:<session_id>`를 사용합니다. |
 | [Claude Code](../clients/claude/README.ko.md) | Claude Code의 `PreToolUse` 설정에 훅을 불러옵니다. 권한 부여에 `claude:<session_id>`를 사용합니다. |
-| [Antigravity](../clients/antigravity/README.ko.md) | Antigravity 훅을 불러옵니다. 설치기에는 `antigravity`, 권한 부여에는 `gemini:<conversationId>`를 사용합니다. 하위 에이전트의 읽기에는 루트 대화의 권한이 쓰이고, 쓰기·검수·업로드에는 하위 에이전트 자신의 권한이 필요합니다([하위 에이전트](../clients/antigravity/README.ko.md#하위-에이전트) 참조). 이 동작은 `rootConversationId` 필드에 의존하며, Antigravity 2.42.0에는 이 필드가 있지만 Antigravity의 훅 문서에는 설명이 없습니다. |
+| [Antigravity](../clients/antigravity/README.ko.md) | Antigravity 훅을 불러옵니다. 설치기에는 `antigravity`, 권한 부여에는 `gemini:<conversationId>`를 사용합니다. 하위 에이전트는 루트 대화의 권한을 모두 물려받습니다([하위 에이전트](../clients/antigravity/README.ko.md#하위-에이전트) 참조). 이 동작은 `rootConversationId` 필드에 의존하며, Antigravity 2.42.0에는 이 필드가 있지만 Antigravity의 훅 문서에는 설명이 없습니다. |
 
 플러그인과 수동 설치 절차는 호스트별 문서에 있습니다. 수동으로 설치할 때는 `ledger-client-hook.jar`와 `ledger-hook-resident.jar`를 같은 폴더에 둡니다.
 

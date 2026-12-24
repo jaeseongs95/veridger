@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import lombok.RequiredArgsConstructor;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.rule.CodeGroup;
@@ -11,13 +12,10 @@ import org.springframework.stereotype.Component;
 
 /** Common-code rules for issue and deliverable columns, checked in Java inside the write transaction. */
 @Component
+@RequiredArgsConstructor
 public class CodeRules {
 
     private final CommonCodeRepository codes;
-
-    public CodeRules(CommonCodeRepository codes) {
-        this.codes = codes;
-    }
 
     /**
      * Checks category and severity of an issue about to be written. {@code ISSUE_SEVERITY} is always-active, so an

@@ -19,6 +19,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -491,22 +493,15 @@ class HookInstallWorkflowTest {
         }
     }
 
+    @RequiredArgsConstructor
     private static final class FakeAutostart implements HookAutostart {
 
+        @Getter
         private final SchedulerKind kind;
         private final List<AutostartEntry> registered = new ArrayList<>();
         private final List<String> registeredNames = new ArrayList<>();
         private final List<String> removedNames = new ArrayList<>();
         private @Nullable IOException registerFailure;
-
-        FakeAutostart(SchedulerKind kind) {
-            this.kind = kind;
-        }
-
-        @Override
-        public SchedulerKind kind() {
-            return kind;
-        }
 
         @Override
         public void register(AutostartEntry entry) throws IOException {

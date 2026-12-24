@@ -4,6 +4,8 @@ package org.veridger.domain.value;
 
 import java.util.Locale;
 import java.util.Objects;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -19,6 +21,7 @@ import org.veridger.domain.error.ValidationReason;
  * Hangul fillers, combining marks only) is blank. A field of one line also refuses line breaks and tabs; a field of many lines
  * keeps LF and TAB and stores CR LF and CR as LF.
  */
+@RequiredArgsConstructor
 public enum TextRule {
     TITLE(300, false, Lines.ONE),
     SYMPTOM(4000, false, Lines.MANY),
@@ -79,26 +82,14 @@ public enum TextRule {
         ONE, MANY
     }
 
+    @Getter
     private final int max;
     private final boolean trimmed;
+    @Getter
     private final Lines lines;
-
-    TextRule(int max, boolean trimmed, Lines lines) {
-        this.max = max;
-        this.trimmed = trimmed;
-        this.lines = lines;
-    }
-
-    public Lines lines() {
-        return lines;
-    }
 
     public String path() {
         return name().toLowerCase(Locale.ROOT);
-    }
-
-    public int max() {
-        return max;
     }
 
     /** The value, or a validation failure when it is blank or too long. */

@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,20 +19,13 @@ import org.veridger.domain.rule.Channel;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class WorkRuleWriteService {
 
     private final RuleProposeOperation proposeOp;
     private final RulesAckOperation ackOp;
     private final RuleDecideOperation decideOp;
     private final RulesPublishOperation publishOp;
-
-    public WorkRuleWriteService(RuleProposeOperation proposeOp, RulesAckOperation ackOp,
-            RuleDecideOperation decideOp, RulesPublishOperation publishOp) {
-        this.proposeOp = proposeOp;
-        this.ackOp = ackOp;
-        this.decideOp = decideOp;
-        this.publishOp = publishOp;
-    }
 
     public RuleProposeResult propose(@Nullable String actor, RuleProposeCommand command) {
         return proposeOp.run(actor, Channel.AUTHOR, command);

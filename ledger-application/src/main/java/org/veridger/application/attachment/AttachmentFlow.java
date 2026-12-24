@@ -9,6 +9,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.UploadCommands.Begin;
 import org.veridger.application.attachment.UploadCommands.Begun;
@@ -42,6 +43,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class AttachmentFlow {
 
     private static final int MAX_BASE64_CHARS = (AttachmentProperties.CHUNK_BYTES + 2) / 3 * 4;
@@ -49,13 +51,6 @@ public class AttachmentFlow {
     private final UploadService service;
     private final AttachmentStore store;
     private final AttachmentLocationRepository locations;
-
-    public AttachmentFlow(UploadService service, AttachmentStore store,
-            AttachmentLocationRepository locations) {
-        this.service = service;
-        this.store = store;
-        this.locations = locations;
-    }
 
     public Begun begin(@Nullable String actor, @Nullable Begin command) {
         return switch (service.planBegin(actor, command)) {

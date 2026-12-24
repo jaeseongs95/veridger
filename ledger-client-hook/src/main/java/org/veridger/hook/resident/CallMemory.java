@@ -5,6 +5,8 @@ package org.veridger.hook.resident;
 import java.time.Duration;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import lombok.AccessLevel;
+import lombok.Getter;
 
 /**
  * The share of the heap that the calls in flight may take, so that the resident program never runs out of memory: a call takes
@@ -21,6 +23,7 @@ final class CallMemory {
     private static final long UNIT = 1024L * 1024L;
 
     private final Semaphore shares;
+    @Getter(AccessLevel.PACKAGE)
     private final int total;
 
     CallMemory(long heapBytes) {
@@ -42,9 +45,5 @@ final class CallMemory {
 
     void leave(int share) {
         shares.release(share);
-    }
-
-    int total() {
-        return total;
     }
 }

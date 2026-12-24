@@ -13,6 +13,8 @@ import java.util.TreeMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -64,6 +66,7 @@ class HistoryMilestonesMigrationTest {
     }
 
     /** A history row; its number is its place in the history and its time is as many seconds after {@code T0}. */
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private final class Row {
 
         private final String entity;
@@ -75,12 +78,6 @@ class HistoryMilestonesMigrationTest {
         private @Nullable String project = "a";
         private @Nullable String operation;
         private @Nullable Long corrects;
-
-        private Row(String entity, String entityId, String op) {
-            this.entity = entity;
-            this.entityId = entityId;
-            this.op = op;
-        }
 
         private Row changes(String value) {
             changes = value;

@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -46,6 +48,7 @@ import tools.jackson.databind.json.JsonMapper;
  * refused with its line, and nothing is written.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestsConvertCommand implements Command {
 
     static final String OUT = "out";
@@ -60,12 +63,6 @@ public class TestsConvertCommand implements Command {
     private final JsonMapper json;
     private final CliOutput output;
     private final CliMessages messages;
-
-    TestsConvertCommand(JsonMapper json, CliOutput output, CliMessages messages) {
-        this.json = json;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

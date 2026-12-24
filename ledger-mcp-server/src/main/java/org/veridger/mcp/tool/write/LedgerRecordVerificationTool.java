@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.write;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -17,13 +18,10 @@ import org.veridger.mcp.tool.WriteOutputs;
 
 /** MCP write tool {@code ledger_record_verification}. */
 @Component
+@RequiredArgsConstructor
 public class LedgerRecordVerificationTool implements ToolAdapter {
 
     private final RecordVerificationService recordVerification;
-
-    public LedgerRecordVerificationTool(RecordVerificationService recordVerification) {
-        this.recordVerification = recordVerification;
-    }
 
     @Override
     public String toolName() {

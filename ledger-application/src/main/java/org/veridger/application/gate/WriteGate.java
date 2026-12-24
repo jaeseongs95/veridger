@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
@@ -57,6 +58,7 @@ import org.springframework.stereotype.Component;
  * of a database {@code ORDER BY}.
  */
 @Component
+@RequiredArgsConstructor
 public class WriteGate {
 
     private static final Comparator<Target> TARGET_LOCK_ORDER = LockOrder.grant(Target::project, Target::scope);
@@ -66,15 +68,6 @@ public class WriteGate {
     private final CiAuthService ciAuth;
     private final WorkRuleAckGate workRuleAckGate;
     private final Clock clock;
-
-    public WriteGate(McpCallerResolver callerResolver, GrantStateRepository grants, CiAuthService ciAuth,
-            WorkRuleAckGate workRuleAckGate, Clock clock) {
-        this.callerResolver = callerResolver;
-        this.grants = grants;
-        this.ciAuth = ciAuth;
-        this.workRuleAckGate = workRuleAckGate;
-        this.clock = clock;
-    }
 
     /**
      * Runs the gate checks (read-only grant pre-check) and returns the trusted session.

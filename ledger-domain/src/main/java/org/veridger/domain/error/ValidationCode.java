@@ -2,7 +2,11 @@
 
 package org.veridger.domain.error;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
 /** Error tokens of category VALIDATION. */
+@RequiredArgsConstructor
 public enum ValidationCode implements ErrorCode {
     VALIDATION_FAILED("error.VALIDATION_FAILED"),
     REASON_INVALID("error.REASON_INVALID"),
@@ -14,19 +18,11 @@ public enum ValidationCode implements ErrorCode {
     /** An upload purpose that the ledger does not support (it supports only evidence). Argument: the purpose. */
     ARTIFACT_UNSUPPORTED_PURPOSE("error.ARTIFACT_UNSUPPORTED_PURPOSE");
 
+    @Getter
     private final String messageKey;
-
-    ValidationCode(String messageKey) {
-        this.messageKey = messageKey;
-    }
 
     @Override
     public ErrorCategory category() {
         return ErrorCategory.VALIDATION;
-    }
-
-    @Override
-    public String messageKey() {
-        return messageKey;
     }
 }

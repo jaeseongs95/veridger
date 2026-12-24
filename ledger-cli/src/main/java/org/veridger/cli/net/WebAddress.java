@@ -6,6 +6,8 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.Locale;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The one rule for an address that this tool connects to or opens: {@code https}, or plain {@code http} for a loopback host
@@ -21,10 +23,8 @@ import java.util.Locale;
  * loopback, so judging an address makes no network request and a name that a resolver could point at this machine is a
  * remote one.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class WebAddress {
-
-    private WebAddress() {
-    }
 
     /**
      * Whether the address is an absolute {@code https} address with a host, or an {@code http} address with a loopback host.

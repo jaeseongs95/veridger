@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -12,6 +13,7 @@ import org.veridger.database.time.UtcTime;
 
 /** Replay-prevention store for consumed OIDC JWT {@code jti} digests ({@code test_oidc_jti}). */
 @Repository
+@RequiredArgsConstructor
 public class OidcJtiRepository {
 
     private static final int DELETE_BATCH_SIZE = 500;
@@ -27,12 +29,6 @@ public class OidcJtiRepository {
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
     private final SqlBuilder sql;
-
-    public OidcJtiRepository(JdbcClient jdbc, JdbcTemplate batchJdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.batchJdbc = batchJdbc;
-        this.sql = sql;
-    }
 
     /**
      * Records a {@code jti} digest for {@code trustId}; returns {@code false} if already consumed (replay).

@@ -4,6 +4,7 @@ package org.veridger.database.jdbc;
 
 import java.util.Set;
 import java.util.function.Function;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.convert.TypeDescriptor;
@@ -13,15 +14,11 @@ import org.springframework.data.convert.WritingConverter;
 /** Writing half of the converter pair of a value record that is stored as one text column. */
 @NullMarked
 @WritingConverter
+@RequiredArgsConstructor
 final class StringValueWriter<T> implements GenericConverter {
 
     private final Class<T> type;
     private final Function<T, String> text;
-
-    StringValueWriter(Class<T> type, Function<T, String> text) {
-        this.type = type;
-        this.text = text;
-    }
 
     @Override
     public Set<ConvertiblePair> getConvertibleTypes() {

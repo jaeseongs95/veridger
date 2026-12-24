@@ -14,9 +14,11 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.domain.model.ProjectAttrDef;
+import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.SpecStatus;
@@ -49,12 +51,20 @@ public class MilestoneRepository {
     /** The place of one milestone in the order of its project. */
     public record Placement(String id, String name, long sortOrder) {}
 
-    public record Item(String id, String title, String state) {}
+    /** One item of a milestone; {@code severity} is the code of the severity of an issue, and null for every other kind. */
+    public record Item(String id, String title, String state, @Nullable String severity) {}
+
+    /** The items from one place in the order of a milestone, and how many items the milestone has in that view. */
+    public record ItemPage(List<Item> items, long total) {}
+
+    /** An item of the project that may be linked to a milestone, and whether it is linked to it already. */
+    public record LinkCandidate(String id, String title, String state, boolean linked) {}
 
     public record Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
             long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
-            long sortOrder, long testsUnmet, long closedUnverified) {
+            long sortOrder, long testsUnmet, long testsTotal, long unverifiedIssues, long unverifiedSpecs,
+            long unverifiedTasks) {
 
         /**
          * A milestone without test counts: of a project whose test gate is off, or with no linked test cases yet.
@@ -64,7 +74,12 @@ public class MilestoneRepository {
                 long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
                 long sortOrder) {
             this(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks, totalTasks,
-                    criteriaTotal, criteriaMet, criteriaNotMet, criteriaAwaitingVerification, sortOrder, 0L, 0L);
+                    criteriaTotal, criteriaMet, criteriaNotMet, criteriaAwaitingVerification, sortOrder, 0L, 0L, 0L, 0L, 0L);
+        }
+
+        /** The items that were rejected, merged or cancelled, which count as done although nobody verified them. */
+        public long closedUnverified() {
+            return unverifiedIssues + unverifiedSpecs + unverifiedTasks;
         }
 
         public long criteriaRemaining() {
@@ -101,9 +116,13 @@ public class MilestoneRepository {
                    COALESCE(ck.awaiting_n, 0) AS criteria_awaiting,
                    CASE WHEN COALESCE(atc.val_text, dtc.default_val) = %1$s AND COALESCE(atg.val_text, dtg.default_val) = %1$s
                         AND ts.milestone_id IS NOT NULL
-                        THEN ts.member_count - ts.pass_count - ts.waived_count ELSE 0 END AS tests_unmet,
-                   COALESCE(ik.unverified_n, 0) + COALESCE(sk.unverified_n, 0) + COALESCE(tk.unverified_n, 0)
-                       AS closed_unverified
+                        THEN ts.member_count - ts.pass_count ELSE 0 END AS tests_unmet,
+                   CASE WHEN COALESCE(atc.val_text, dtc.default_val) = %1$s AND COALESCE(atg.val_text, dtg.default_val) = %1$s
+                        AND ts.milestone_id IS NOT NULL
+                        THEN ts.member_count ELSE 0 END AS tests_total,
+                   COALESCE(ik.unverified_n, 0) AS unverified_issues,
+                   COALESCE(sk.unverified_n, 0) AS unverified_specs,
+                   COALESCE(tk.unverified_n, 0) AS unverified_tasks
             FROM milestone m
             LEFT JOIN (
                 SELECT ref.milestone_id,
@@ -209,7 +228,8 @@ public class MilestoneRepository {
                             rs.getLong("criteria_total"), rs.getLong("criteria_met"),
                             rs.getLong("criteria_not_met"), rs.getLong("criteria_awaiting"),
                             rs.getLong("sort_order"), rs.getLong("tests_unmet"),
-                            rs.getLong("closed_unverified"))))
+                            rs.getLong("tests_total"), rs.getLong("unverified_issues"),
+                            rs.getLong("unverified_specs"), rs.getLong("unverified_tasks"))))
                     .list()
                     .forEach(entry -> out.computeIfAbsent(entry.getKey(), ignored -> new ArrayList<>())
                             .add(entry.getValue()));
@@ -426,33 +446,97 @@ public class MilestoneRepository {
                 """).param("project", project).param("kind", entity.token()).param("item", item).update();
     }
 
-    public List<Item> items(String project, String milestoneId, HistoryEntity kind, @Nullable String after, int limit) {
-        if (kind == HistoryEntity.CRITERION) {
-            String query = "SELECT id, code, state FROM milestone_criterion "
-                    + "WHERE project_id = :project AND milestone_id = :milestoneId";
-            var statement = jdbc.sql(sql.applyLimit(query + (after == null ? "" : " AND id > :after")
-                    + " ORDER BY id", ":row_count")).param("project", project).param("milestoneId", milestoneId)
-                    .param("row_count", limit);
-            if (after != null) {
-                statement.param("after", after);
+    /** The states that count as done, and those of them that nobody verified (null for a criterion, which has none). */
+    private record DoneStates(String done, @Nullable String unverified) {}
+
+    private static DoneStates doneStates(HistoryEntity kind) {
+        return switch (kind) {
+            case ISSUE -> new DoneStates(
+                    StateParameters.of(IssueStatus.VERIFIED, IssueStatus.NOT_AN_ISSUE, IssueStatus.MERGED),
+                    StateParameters.of(IssueStatus.NOT_AN_ISSUE, IssueStatus.MERGED));
+            case SPEC -> new DoneStates(StateParameters.of(SpecStatus.VERIFIED, SpecStatus.CANCELLED),
+                    StateParameters.of(SpecStatus.CANCELLED));
+            case TASK -> new DoneStates(StateParameters.of(TaskState.VERIFIED, TaskState.CANCELLED),
+                    StateParameters.of(TaskState.CANCELLED));
+            case CRITERION -> new DoneStates(StateParameters.of(CriterionState.MET), null);
+            default -> throw new IllegalArgumentException("Unsupported milestone item: " + kind);
+        };
+    }
+
+    /**
+     * The items of {@code kind} of a milestone that {@code view} shows and whose id or title contains {@code contains} (null:
+     * every one), after the first {@code skipped} of them, at most {@code limit}: the open ones first, then (issues) the most
+     * severe first, then by id. The items of the milestone are numbered and counted in one read, which holds no more rows than
+     * the milestone has items of the kind.
+     */
+    public ItemPage itemPage(String project, String milestoneId, HistoryEntity kind, MilestoneItemView view,
+            @Nullable String contains, long skipped, int limit) {
+        DoneStates states = doneStates(kind);
+        boolean criterion = kind == HistoryEntity.CRITERION;
+        boolean issue = kind == HistoryEntity.ISSUE;
+        String state = "item." + (criterion || kind == HistoryEntity.TASK ? "state" : "status");
+        String title = "item." + (criterion ? "code" : "title");
+        StringBuilder query = new StringBuilder("SELECT p.id, p.title, p.item_state, p.severity, p.total_n FROM (SELECT item.id, ")
+                .append(title).append(" AS title, ").append(state).append(" AS item_state, ")
+                .append(issue ? "item.severity" : "CAST(NULL AS VARCHAR(32))").append(" AS severity, ")
+                .append("COUNT(*) OVER () AS total_n, ROW_NUMBER() OVER (ORDER BY CASE WHEN ").append(state).append(" IN (")
+                .append(states.done()).append(") THEN 1 ELSE 0 END, ").append(issue ? "sev.sort_order, " : "")
+                .append("item.id) AS place_n ");
+        if (criterion) {
+            query.append("FROM milestone_criterion item WHERE item.project_id = :project AND item.milestone_id = :milestoneId");
+        } else {
+            query.append("FROM milestone_item ref JOIN ").append(kind.token())
+                    .append(" item ON item.project_id = ref.project_id AND item.id = ref.item_id ")
+                    .append(issue ? "LEFT JOIN common_code sev ON sev.code_group = :severityGroup AND sev.code = item.severity " : "")
+                    .append("WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind = :kind");
+        }
+        String unverified = states.unverified();
+        switch (view) {
+            case OPEN -> query.append(" AND ").append(state).append(" NOT IN (").append(states.done()).append(")");
+            case UNVERIFIED -> {
+                if (unverified == null) {
+                    return new ItemPage(List.of(), 0);
+                }
+                query.append(" AND ").append(state).append(" IN (").append(unverified).append(")");
             }
-            return statement.query((rs, _) -> new Item(rs.getString(1), rs.getString(2), rs.getString(3))).list();
+            case ALL -> {
+            }
         }
+        if (contains != null) {
+            query.append(" AND (LOWER(item.id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(").append(title)
+                    .append(") LIKE LOWER(:contains) ESCAPE '\\')");
+        }
+        query.append(") p WHERE p.place_n > :skipped AND p.place_n <= :through ORDER BY p.place_n");
+        var statement = jdbc.sql(query.toString()).param("project", project).param("milestoneId", milestoneId)
+                .param("kind", kind.token()).param("severityGroup", CodeGroup.ISSUE_SEVERITY.token())
+                .param("skipped", skipped).param("through", skipped + limit);
+        if (contains != null) {
+            statement = statement.param("contains", LikePattern.contains(contains));
+        }
+        List<Map.Entry<Item, Long>> found = statement.query((rs, _) -> Map.entry(new Item(rs.getString(1), rs.getString(2),
+                rs.getString(3), rs.getString(4)), rs.getLong(5))).list();
+        return new ItemPage(found.stream().map(Map.Entry::getKey).toList(), found.isEmpty() ? 0 : found.getFirst().getValue());
+    }
+
+    /**
+     * The items of {@code kind} of the project whose id or title contains {@code contains}, at most {@code limit}: those
+     * that the milestone does not hold yet first, then the newest id first.
+     */
+    public List<LinkCandidate> linkCandidates(String project, String milestoneId, HistoryEntity kind, String contains,
+            int limit) {
         requireLinkableKind(kind);
-        String table = kind.token();
-        String stateCol = kind == HistoryEntity.TASK ? "state" : "status";
         String query = """
-                SELECT item.id, item.title, item.%s FROM %s item
-                JOIN milestone_item ref ON ref.project_id = item.project_id AND ref.item_id = item.id
-                WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind = :kind
-                """.formatted(stateCol, table);
-        var statement = jdbc.sql(sql.applyLimit(query + (after == null ? "" : " AND item.id > :after")
-                + " ORDER BY item.id", ":row_count")).param("project", project).param("milestoneId", milestoneId)
-                .param("kind", kind.token()).param("row_count", limit);
-        if (after != null) {
-            statement.param("after", after);
-        }
-        return statement.query((rs, _) -> new Item(rs.getString(1), rs.getString(2), rs.getString(3))).list();
+                SELECT item.id, item.title, item.%s, CASE WHEN EXISTS (SELECT 1 FROM milestone_item ref
+                    WHERE ref.project_id = item.project_id AND ref.milestone_id = :milestoneId AND ref.item_kind = :kind
+                      AND ref.item_id = item.id) THEN 1 ELSE 0 END AS linked_flag
+                FROM %s item
+                WHERE item.project_id = :project
+                  AND (LOWER(item.id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(item.title) LIKE LOWER(:contains) ESCAPE '\\')
+                ORDER BY linked_flag, item.id DESC""".formatted(kind == HistoryEntity.TASK ? "state" : "status", kind.token());
+        return jdbc.sql(sql.applyLimit(query, ":row_count")).param("project", project).param("milestoneId", milestoneId)
+                .param("kind", kind.token()).param("contains", LikePattern.contains(contains)).param("row_count", limit)
+                .query((rs, _) -> new LinkCandidate(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4) == 1))
+                .list();
     }
 
     /**

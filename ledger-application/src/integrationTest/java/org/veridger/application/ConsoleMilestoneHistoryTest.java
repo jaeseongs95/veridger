@@ -13,7 +13,8 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.FailurePage;
-import org.veridger.application.admin.MilestoneScreens;
+import org.veridger.application.admin.MilestoneWorkspaceScreens;
+import org.veridger.application.admin.MilestoneWorkspaceScreens.WorkspaceRequest;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.support.LedgerServiceTest;
@@ -50,13 +51,14 @@ class ConsoleMilestoneHistoryTest {
         String reference = s.newTask("reference-task").id();
         batchWorkspace(s, List.of(reference), null);
         batchWorkspace(s, null, List.of(reference));
-        MilestoneScreens screens = s.bean(MilestoneScreens.class);
+        MilestoneWorkspaceScreens screens = s.bean(MilestoneWorkspaceScreens.class);
+        WorkspaceRequest shown = new WorkspaceRequest(s.projectId(), milestoneId, "task", null, null, null, null, null);
 
         // remove=false links, remove=true unlinks; repeating either call changes nothing
-        screens.changeItemLink(s.projectId(), milestoneId, HistoryEntity.TASK, task, false, NO_PAGE);
-        screens.changeItemLink(s.projectId(), milestoneId, HistoryEntity.TASK, task, false, NO_PAGE);
-        screens.changeItemLink(s.projectId(), milestoneId, HistoryEntity.TASK, task, true, NO_PAGE);
-        screens.changeItemLink(s.projectId(), milestoneId, HistoryEntity.TASK, task, true, NO_PAGE);
+        screens.changeItemLink(shown, task, false, NO_PAGE);
+        screens.changeItemLink(shown, task, false, NO_PAGE);
+        screens.changeItemLink(shown, task, true, NO_PAGE);
+        screens.changeItemLink(shown, task, true, NO_PAGE);
 
         List<HistoryEntry> rows = linkRows(s, HistoryEntity.TASK, task);
         assertThat(rows).as("one row per link that changed; a link that was there and an unlink of none record nothing")

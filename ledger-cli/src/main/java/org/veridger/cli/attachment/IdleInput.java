@@ -12,6 +12,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import lombok.RequiredArgsConstructor;
 
 /**
  * An input stream that gives up when it delivers nothing for the idle time. The request timeout of the HTTP client only covers
@@ -19,16 +20,12 @@ import java.util.concurrent.TimeoutException;
  * its own, and when it is idle for too long the stream is closed, which ends the read, and the caller gets a
  * {@link SocketTimeoutException}.
  */
+@RequiredArgsConstructor
 final class IdleInput implements AutoCloseable {
 
     private final InputStream source;
     private final Duration idle;
     private final ExecutorService reader = Executors.newVirtualThreadPerTaskExecutor();
-
-    IdleInput(InputStream source, Duration idle) {
-        this.source = source;
-        this.idle = idle;
-    }
 
     /** As {@link InputStream#read(byte[])}; a read that does not end within the idle time closes the stream and fails. */
     int read(byte[] buffer) throws IOException {

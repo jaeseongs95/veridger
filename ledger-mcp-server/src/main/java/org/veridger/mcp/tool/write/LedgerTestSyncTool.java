@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.write;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
@@ -21,15 +22,11 @@ import org.veridger.mcp.upload.TestUploadAnswers;
  * synced once that file has arrived ({@code ingest_id}).
  */
 @Component
+@RequiredArgsConstructor
 public class LedgerTestSyncTool implements ToolAdapter {
 
     private final TestSyncFlow flow;
     private final TestUploadAnswers answers;
-
-    public LedgerTestSyncTool(TestSyncFlow flow, TestUploadAnswers answers) {
-        this.flow = flow;
-        this.answers = answers;
-    }
 
     @Override
     public String toolName() {

@@ -6,11 +6,14 @@ import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import java.util.List;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Thin CLI entrypoint for {@code install-hook}, designed to run before Spring Boot initialization in
  * {@code org.veridger.hook.Main} without adding startup cost to normal hook invocations.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HookInstallCommand {
 
     /** Subcommand name recognized by {@code org.veridger.hook.Main}. */
@@ -19,9 +22,6 @@ public final class HookInstallCommand {
     private static final int EXIT_OK = 0;
     private static final int EXIT_FAILED = 1;
     private static final int EXIT_USAGE = 2;
-
-    private HookInstallCommand() {
-    }
 
     /**
      * Parses options after {@code install-hook} and executes {@link HookInstallWorkflow}.

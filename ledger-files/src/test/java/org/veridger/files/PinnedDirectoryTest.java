@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import lombok.RequiredArgsConstructor;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -442,6 +443,7 @@ class PinnedDirectoryTest {
     }
 
     /** Keeps what it gets and the size of the largest piece; {@code failure} is thrown once {@code failAfter} bytes are there. */
+    @RequiredArgsConstructor
     private static final class Pieces extends OutputStream {
 
         private final ByteArrayOutputStream content = new ByteArrayOutputStream();
@@ -449,10 +451,6 @@ class PinnedDirectoryTest {
         private final IOException failure = new IOException("no room for the copy");
         private int largest;
         private boolean closed;
-
-        Pieces(int failAfter) {
-            this.failAfter = failAfter;
-        }
 
         @Override
         public void write(int value) throws IOException {

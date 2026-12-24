@@ -48,7 +48,6 @@ import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.TransitionCode;
@@ -101,8 +100,8 @@ class TestCaseSaveOperationBoundaryUnitTest {
     private final TestCaseSpecs specs = new TestCaseSpecs(gate, rows, specLinks, history);
 
     private final TestCaseSaveOperation op = new TestCaseSaveOperation(gate, mock(ReceiptService.class), rows,
-            ids, codes, attributes, new TestMilestones(attributes, milestoneRepo), milestoneRepo, cases, specs,
-            new TestTags(mock(TestTagRepository.class)), runs, mock(TestWaiverRepository.class), mock(TestMilestonePin.class),
+            ids, codes, new TestMilestones(attributes, milestoneRepo), milestoneRepo, cases, specs,
+            new TestTags(mock(TestTagRepository.class)), runs,  mock(TestMilestonePin.class),
             scopes, standings, history, CLOCK);
 
     @BeforeEach
@@ -261,11 +260,8 @@ class TestCaseSaveOperationBoundaryUnitTest {
         milestone("ms-act", MilestoneStatus.ACTIVE);
         when(milestoneRepo.findById("p1", "ms-gone")).thenReturn(Optional.empty());
         when(runs.ensureSummary(eq("p1"), any()))
-                .thenReturn(new TestRunRepository.Summary("p1", "ms-act", 1, 1, 0, 0, 0, 1L, 0L));
+                .thenReturn(new TestRunRepository.Summary("p1", "ms-act", 1, 1, 0, 0, 1L, 0L));
         when(standings.ofScope("p1", "ms-act", List.of(CASE), null)).thenReturn(Map.of(CASE, TestStanding.MET));
-        when(scopes.checkSingleCaseReduction(eq("p1"), eq("ms-act"), any(), any(), eq(false),
-                eq(TestStanding.MET)))
-                .thenReturn(new TestScopes.ScopeReduction(0, 1, 0, List.of()));
         when(cases.updateCase(any(), eq(1L))).thenReturn(false);
         TestCaseSaveCommand retire = edit(null, "RETIRED", null, null, null);
         assertThatThrownBy(() -> op.prepare(retire).execute().apply(author()))

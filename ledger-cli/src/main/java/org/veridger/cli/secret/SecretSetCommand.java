@@ -6,6 +6,8 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.cli.CliOptions;
 
 import org.veridger.cli.CliCommand;
@@ -24,6 +26,7 @@ import org.springframework.stereotype.Component;
  * that is no secret of the product is refused before anything is asked.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class SecretSetCommand implements Command {
 
     static final String STDIN = "stdin";
@@ -34,15 +37,6 @@ public class SecretSetCommand implements Command {
     private final StandardInput standardInput;
     private final CliOutput output;
     private final CliMessages messages;
-
-    SecretSetCommand(SecretVault store, SecretInput input, StandardInput standardInput, CliOutput output,
-            CliMessages messages) {
-        this.store = store;
-        this.input = input;
-        this.standardInput = standardInput;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

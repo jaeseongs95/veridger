@@ -2,6 +2,7 @@
 
 package org.veridger.application.read;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ReadGate;
@@ -12,6 +13,7 @@ import org.veridger.application.gate.ReadGate;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class McpQueryReadService {
 
     private final ReadGate readGate;
@@ -20,16 +22,6 @@ public class McpQueryReadService {
     private final StatsService stats;
     private final HistoryService history;
     private final VerificationReadService verifications;
-
-    public McpQueryReadService(ReadGate readGate, SearchService search, AttentionService attention,
-            StatsService stats, HistoryService history, VerificationReadService verifications) {
-        this.readGate = readGate;
-        this.search = search;
-        this.attention = attention;
-        this.stats = stats;
-        this.history = history;
-        this.verifications = verifications;
-    }
 
     public Page<SearchService.Hit> search(String actor, SearchService.SearchQuery query) {
         ReadGate.ReadSession session = readGate.openProjectsRead(actor, query.project());

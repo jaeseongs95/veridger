@@ -9,12 +9,12 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /** A file that another program replaces while the client talks to the server. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class ReplacedFile {
-
-    private ReplacedFile() {
-    }
 
     /** Puts another file with these bytes, last changed at another time, in the place of {@code file}. */
     static void replaceWithCopy(Path file, byte[] content) {

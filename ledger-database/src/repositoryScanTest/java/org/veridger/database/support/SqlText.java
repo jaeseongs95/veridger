@@ -7,6 +7,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import lombok.Getter;
 
 /**
  * SQL text for the static ANSI checks. {@link #stripped()} removes comments and string literals first, so a banned word
@@ -67,16 +68,13 @@ public record SqlText(String name, String raw) {
         CURRENT_TIME_FUNCTION(Group.TIME_FUNCTION,
                 "\\b(CURRENT_TIMESTAMP|LOCALTIMESTAMP|CURRENT_DATE|CURRENT_TIME|LOCALTIME|SYSDATE|GETDATE)\\b");
 
+        @Getter
         private final Group group;
         private final Pattern pattern;
 
         Banned(Group group, String regex) {
             this.group = group;
             this.pattern = Pattern.compile(regex, Pattern.CASE_INSENSITIVE);
-        }
-
-        public Group group() {
-            return group;
         }
 
         boolean foundIn(String stripped) {

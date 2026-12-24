@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.value.ActorId;
@@ -31,10 +33,8 @@ import org.springframework.data.convert.WritingConverter;
  * Every converter between Java values and columns, in one place. Times go through {@link UtcTime} only. Value
  * records are stored as their text; JSON documents are stored as their text in a long text column.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class LedgerConverters {
-
-    private LedgerConverters() {
-    }
 
     static List<Object> all() {
         List<Object> converters = new ArrayList<>();

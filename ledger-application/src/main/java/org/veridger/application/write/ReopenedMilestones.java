@@ -2,6 +2,8 @@
 
 package org.veridger.application.write;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.veridger.application.tests.TestStandings;
 
@@ -11,15 +13,11 @@ import org.veridger.application.tests.TestStandings;
  * once the milestone takes work.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class ReopenedMilestones {
 
     private final TestScopes scopes;
     private final TestStandings standings;
-
-    ReopenedMilestones(TestScopes scopes, TestStandings standings) {
-        this.scopes = scopes;
-        this.standings = standings;
-    }
 
     /** Counts the scopes and the summary of the milestone again; the caller holds the row of the project. */
     public void refresh(String project, String milestoneId) {

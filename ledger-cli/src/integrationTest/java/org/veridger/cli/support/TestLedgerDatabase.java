@@ -7,6 +7,7 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.Objects;
 import javax.sql.DataSource;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
@@ -31,7 +32,11 @@ public final class TestLedgerDatabase implements AutoCloseable {
 
     private final @Nullable ClonedDatabase copy;
     private final @Nullable TestSchema schema;
+    /** The owner account's connections, every connection using the schema of this database. */
+    @Getter
     private final DataSource dataSource;
+    /** The owner-account {@link JdbcClient} scoped to this database or schema. */
+    @Getter
     private final JdbcClient jdbc;
 
     private TestLedgerDatabase(@Nullable ClonedDatabase copy, @Nullable TestSchema schema) {
@@ -50,11 +55,6 @@ public final class TestLedgerDatabase implements AutoCloseable {
     /** A new, empty schema (no table; the schema files are not migrated). */
     public static TestLedgerDatabase empty() {
         return new TestLedgerDatabase(null, TestDatabase.shared().newSchema());
-    }
-
-    /** The owner account's connections, every connection using the schema of this database. */
-    public DataSource dataSource() {
-        return dataSource;
     }
 
     /** The name of the schema of the tables. */
@@ -138,11 +138,6 @@ public final class TestLedgerDatabase implements AutoCloseable {
             statement.setString(2, value);
             statement.execute();
         }
-    }
-
-    /** The owner-account {@link JdbcClient} scoped to this database or schema. */
-    public JdbcClient jdbc() {
-        return jdbc;
     }
 
     /** Drops the database or the schema with everything in it. */

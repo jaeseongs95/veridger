@@ -3,6 +3,8 @@
 package org.veridger.domain.context;
 
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -17,14 +19,12 @@ import org.jspecify.annotations.Nullable;
  *     signed for other arguments, or for a batch with other operations, is refused.
  * </ul>
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ToolScope {
 
     public static final ScopedValue<String> TOOL_NAME = ScopedValue.newInstance();
 
     public static final ScopedValue<@Nullable String> ARGUMENTS_DIGEST = ScopedValue.newInstance();
-
-    private ToolScope() {
-    }
 
     /** The name of the tool being called; empty outside a tool call. */
     public static Optional<String> current() {

@@ -6,6 +6,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import javax.sql.DataSource;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.veridger.database.repository.HistoryMilestoneFillRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository.Conflict;
@@ -16,8 +18,6 @@ import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestTagFillRepository;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.jdbc.datasource.init.DatabasePopulatorUtils;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
@@ -49,24 +49,15 @@ import org.springframework.transaction.annotation.Transactional;
  * call from outside goes through the transaction and a call from inside this class would not (there is none).
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class SchemaFileApplier {
-
-    private static final Logger LOG = LoggerFactory.getLogger(SchemaFileApplier.class);
 
     private final DataSource dataSource;
     private final SchemaHistoryRepository history;
     private final MigrationDataCheckRepository dataChecks;
     private final HistoryMilestoneFillRepository historyMilestones;
     private final TestTagFillRepository testTags;
-
-    public SchemaFileApplier(DataSource dataSource, SchemaHistoryRepository history, MigrationDataCheckRepository dataChecks,
-            HistoryMilestoneFillRepository historyMilestones, TestTagFillRepository testTags) {
-        this.dataSource = dataSource;
-        this.history = history;
-        this.dataChecks = dataChecks;
-        this.historyMilestones = historyMilestones;
-        this.testTags = testTags;
-    }
 
     /**
      * Claims the attempt, locks the tables of its data checks, runs the checks, the file and the steps that belong to it

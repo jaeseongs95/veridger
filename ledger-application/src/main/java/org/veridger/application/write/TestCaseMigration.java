@@ -16,6 +16,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,7 +34,6 @@ import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CodeCatalog;
@@ -42,7 +43,6 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.TestCaseState;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.Evidence;
@@ -61,6 +61,7 @@ import org.veridger.domain.value.TestCaseText;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestCaseMigration {
 
     static final String REASON = "Test case renumbered to the kind that its source states";
@@ -90,36 +91,11 @@ public class TestCaseMigration {
     private final TestTagRepository tags;
     private final TestScopeRepository scopeRows;
     private final TestScopes scopes;
-    private final TestWaiverRepository waivers;
     private final TestRunRepository runs;
     private final TestMilestonePin milestonePin;
     private final TestStandings standings;
     private final HistoryWriter history;
     private final Clock clock;
-
-    TestCaseMigration(Rows rows, IdAllocator ids, CommonCodeRepository codes, TestMilestones testMilestones,
-            MilestoneRepository milestones, TestCaseRepository cases, TestCaseSpecRepository specLinks,
-            TestCaseSpecs specs, TestTagRepository tags, TestScopeRepository scopeRows, TestScopes scopes,
-            TestWaiverRepository waivers, TestRunRepository runs, TestMilestonePin milestonePin, TestStandings standings,
-            HistoryWriter history, Clock clock) {
-        this.rows = rows;
-        this.ids = ids;
-        this.codes = codes;
-        this.testMilestones = testMilestones;
-        this.milestones = milestones;
-        this.cases = cases;
-        this.specLinks = specLinks;
-        this.specs = specs;
-        this.tags = tags;
-        this.scopeRows = scopeRows;
-        this.scopes = scopes;
-        this.waivers = waivers;
-        this.runs = runs;
-        this.milestonePin = milestonePin;
-        this.standings = standings;
-        this.history = history;
-        this.clock = clock;
-    }
 
     /** The active cases of a project that still have the test name of an earlier release, in the order they were made. */
     @Transactional(readOnly = true)
@@ -322,7 +298,7 @@ public class TestCaseMigration {
                 .with("purpose", null, r.after().purpose()), evidence));
     }
 
-    /** Puts the new cases in the place of the old ones in the open milestones, with their standing waivers. */
+    /** Puts the new cases in the place of the old ones in the open milestones. */
     private void moveMilestones(String project, List<Renumbered> renumbered,
             Map<String, List<TestCaseRepository.CaseMilestone>> linksOf, Set<String> open, Instant now) {
         List<TestCaseRepository.MilestoneLink> links = new ArrayList<>();
@@ -338,13 +314,6 @@ public class TestCaseMigration {
         }
         cases.linkCases(links);
         newIdsOf.forEach((milestone, newIds) -> {
-            for (TestWaiverRepository.Waiver waiver : waivers.ofMilestone(project, milestone,
-                    List.of(TestWaiverState.REQUESTED, TestWaiverState.APPROVED))) {
-                String newId = newIds.get(waiver.caseId());
-                if (newId != null) {
-                    waivers.moveStanding(project, milestone, waiver.caseId(), newId);
-                }
-            }
             runs.deleteCaseStates(project, milestone, newIds.keySet());
             cases.unlinkCases(project, milestone, newIds.keySet());
         });

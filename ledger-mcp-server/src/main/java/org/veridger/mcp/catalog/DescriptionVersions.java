@@ -3,6 +3,7 @@
 package org.veridger.mcp.catalog;
 
 import java.util.Objects;
+import lombok.Getter;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.support.MessageSourceAccessor;
@@ -37,6 +38,8 @@ public class DescriptionVersions {
     /** The bundle key of the notice in front of a deprecated tool or argument: {0} since, {1} removed in, {2} replacement. */
     static final String NOTICE_KEY = "deprecated.notice";
 
+    /** The version of the server (the version of the build). */
+    @Getter
     private final String serverVersion;
     private final Deprecations deprecations;
     private final MessageSourceAccessor messages;
@@ -51,11 +54,6 @@ public class DescriptionVersions {
         this.serverVersion = Objects.requireNonNull(serverVersion, "serverVersion");
         this.deprecations = deprecations;
         this.messages = messages;
-    }
-
-    /** The version of the server (the version of the build). */
-    public String serverVersion() {
-        return serverVersion;
     }
 
     /** The marker that stands in front of the description of the tool: the product and the version of the server. */

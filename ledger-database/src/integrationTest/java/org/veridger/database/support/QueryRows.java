@@ -19,6 +19,9 @@ import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -27,6 +30,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.database.schema.GrantApplier;
 
 /** Rows and table rights read as text, for the tests that compare a database before and after an upgrade. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class QueryRows {
 
     private static final Pattern GRANT_LINE = Pattern.compile(
@@ -34,6 +38,7 @@ public final class QueryRows {
                     + "ON ([a-z][a-z0-9_]{0,29}) TO \\$\\{dml_account};");
     private static final Pattern ACCOUNT_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,29}");
 
+    @RequiredArgsConstructor
     private enum Privilege {
         SELECT("DO $$ BEGIN EXECUTE format('GRANT SELECT ON %I.%I TO %I', "
                 + "current_schema(), current_setting('ledger.grant_table'), current_setting('ledger.grant_account')); END $$"),
@@ -47,13 +52,6 @@ public final class QueryRows {
                 + "current_schema(), current_setting('ledger.grant_table'), current_setting('ledger.grant_account')); END $$");
 
         private final String sql;
-
-        Privilege(String sql) {
-            this.sql = sql;
-        }
-    }
-
-    private QueryRows() {
     }
 
     /** Each row of {@code query} as its column values in order, joined with {@code separator}. */

@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.tool.attachment;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -13,13 +14,10 @@ import org.veridger.mcp.tool.ToolAdapter;
 /** MCP attachment tool {@code artifact_chunk}. */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class ArtifactChunkTool implements ToolAdapter {
 
     private final AttachmentChunkTransfer chunks;
-
-    public ArtifactChunkTool(AttachmentChunkTransfer chunks) {
-        this.chunks = chunks;
-    }
 
     @Override
     public String toolName() {

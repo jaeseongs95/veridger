@@ -18,6 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,6 +61,7 @@ class AttachmentsUploadCommandsTest {
     private final JsonMapper mapper = JsonMapper.builder().build();
 
     /** One staged upload of the fake server. */
+    @RequiredArgsConstructor
     private static final class Upload {
 
         final String id = UUID.randomUUID().toString();
@@ -69,12 +71,6 @@ class AttachmentsUploadCommandsTest {
         final ByteArrayOutputStream received = new ByteArrayOutputStream();
         final AtomicInteger sequence = new AtomicInteger();
         volatile String state = "STAGING";
-
-        Upload(String ticket, String fileName, byte[] declared) {
-            this.ticket = ticket;
-            this.fileName = fileName;
-            this.declared = declared;
-        }
 
         void preload(int bytes) {
             received.write(declared, 0, bytes);

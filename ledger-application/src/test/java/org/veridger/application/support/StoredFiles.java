@@ -11,15 +11,15 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The raw bytes of a stored file, as an attacker (or a failing disk) would change them: the file is read whole, taken apart into its
  * segments by their 4-byte length prefixes, changed, and written back. A finished file is read only, so it is made writable first.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class StoredFiles {
-
-    private StoredFiles() {
-    }
 
     public static byte[] readAll(Path file) {
         try {

@@ -4,6 +4,7 @@ package org.veridger.application.tests.ingest;
 
 import java.io.Serial;
 import java.util.Optional;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -16,7 +17,9 @@ public final class IngestFormatException extends RuntimeException {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    @Getter
     private final IngestProblem problem;
+    @Getter
     private final long line;
     private final @Nullable String field;
 
@@ -30,14 +33,6 @@ public final class IngestFormatException extends RuntimeException {
         this.problem = problem;
         this.line = line;
         this.field = field;
-    }
-
-    public IngestProblem problem() {
-        return problem;
-    }
-
-    public long line() {
-        return line;
     }
 
     public Optional<String> field() {

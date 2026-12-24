@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Component;
  * (every caller is a {@code @Transactional} service), so an operation and its audit row commit or roll back together.
  */
 @Component
+@RequiredArgsConstructor
 public class OwnerAuditWriter {
 
     private static final int DETAIL_MAX = 1000;
@@ -29,12 +31,6 @@ public class OwnerAuditWriter {
     private final OwnerAuditRepository audit;
     private final IdAllocator ids;
     private final Clock clock;
-
-    public OwnerAuditWriter(OwnerAuditRepository audit, IdAllocator ids, Clock clock) {
-        this.audit = audit;
-        this.ids = ids;
-        this.clock = clock;
-    }
 
     /** Appends one row; {@code detail} is cut to the length of its column. */
     public void record(OwnerIdentity actor, OwnerAction operation, String subject, @Nullable String detail) {

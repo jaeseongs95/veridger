@@ -8,6 +8,8 @@ import com.zaxxer.hikari.pool.HikariPool.PoolInitializationException;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -16,14 +18,12 @@ import org.jspecify.annotations.Nullable;
  * test that waits for a connection fails within {@link #CONNECTION_TIMEOUT} with the name of the pool, it does not hang. Sessions run
  * in UTC with {@code synchronous_commit = off} (a test database loses nothing it needs when the server stops).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class Pools {
 
     static final Duration CONNECTION_TIMEOUT = Duration.ofSeconds(10);
     static final Duration IDLE_TIMEOUT = Duration.ofSeconds(10);
     private static final AtomicInteger NUMBER = new AtomicInteger();
-
-    private Pools() {
-    }
 
     static HikariDataSource open(DatabaseSettings settings, String database, String account, @Nullable String password, int size,
             String property) {

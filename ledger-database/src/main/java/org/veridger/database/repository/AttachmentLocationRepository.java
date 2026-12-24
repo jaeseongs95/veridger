@@ -3,19 +3,17 @@
 package org.veridger.database.repository;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /** The current write directory and the directories that can still hold earlier uploads. */
 @Repository
+@RequiredArgsConstructor
 public class AttachmentLocationRepository {
 
     private final JdbcClient jdbc;
-
-    public AttachmentLocationRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     public @Nullable String active() {
         List<String> selected = jdbc.sql(

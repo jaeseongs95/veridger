@@ -12,6 +12,8 @@ import java.util.Comparator;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.veridger.testing.Waits;
 
@@ -26,6 +28,7 @@ final class TestWorkspace implements AutoCloseable {
 
     private static final long DELETE_SETTLE_MILLIS = 2_000;
 
+    @Getter(AccessLevel.PACKAGE)
     private final Path root;
 
     TestWorkspace() {
@@ -35,10 +38,6 @@ final class TestWorkspace implements AutoCloseable {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-    }
-
-    Path root() {
-        return root;
     }
 
     Path work() {

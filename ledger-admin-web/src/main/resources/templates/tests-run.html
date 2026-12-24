@@ -14,7 +14,7 @@
 <!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
 <head th:replace="~{fragments :: head(${run.id()})}"><title>Ledger admin</title></head>
 <body>
-<th:block th:replace="~{fragments :: header('verifications')}"></th:block>
+<th:block th:replace="~{fragments :: header('milestones')}"></th:block>
 <main id="main">
   <nav class="breadcrumb" th:attr="aria-label=#{tests.runs.title}">
     <a th:href="${backHref}" th:text="#{tests.runs.back}">Back to test runs</a>
@@ -48,7 +48,7 @@
         <h2 th:text="#{item.metadata}">Details</h2>
         <dl class="facts">
           <dt th:text="#{common.project}">Project</dt>
-          <dd><a th:href="@{/tests/runs(project=${projectId})}" th:text="${projectName}">p1</a></dd>
+          <dd><a th:href="@{/milestones(project=${projectId})}" th:text="${projectName}">p1</a></dd>
           <dt th:text="#{milestones.column}">Milestone</dt>
           <dd><a th:href="@{/milestones/workspace(milestoneId=${run.milestoneId()}, project=${projectId})}"
                  th:text="${run.milestoneName()}">1.0.0</a></dd>

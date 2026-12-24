@@ -3,6 +3,7 @@
 package org.veridger.cli.driver;
 
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.admin.DriverAuditService;
 import org.veridger.cli.database.CliActor;
 import org.veridger.database.driver.DriverRegistrationFile;
@@ -22,17 +23,12 @@ import org.veridger.database.driver.DriverRegistrationFile;
  *
  * <p>It exists only when the CLI has its database, like {@code CliLedger} (see {@code CliLedgerConfiguration}).
  */
+@RequiredArgsConstructor
 public final class PendingDriverAudit {
 
     private final DriverRegistrationFile file;
     private final DriverAuditService audit;
     private final CliActor actor;
-
-    public PendingDriverAudit(DriverRegistrationFile file, DriverAuditService audit, CliActor actor) {
-        this.file = file;
-        this.audit = audit;
-        this.actor = actor;
-    }
 
     /**
      * Writes the row of the registered driver when the audit trail has none for it.

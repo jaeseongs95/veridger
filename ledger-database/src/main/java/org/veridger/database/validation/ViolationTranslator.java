@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.StreamSupport;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
@@ -38,6 +39,7 @@ import tools.jackson.databind.PropertyNamingStrategies;
  * {@code BeanPostProcessor}, which Spring instantiates before any ordinary bean exists, so the processor makes this
  * class with {@code new} and no container can inject it there.
  */
+@RequiredArgsConstructor
 public final class ViolationTranslator {
 
     /** The constraint attributes that the arguments of a reason are made of, in the order of its placeholders. */
@@ -69,6 +71,10 @@ public final class ViolationTranslator {
 
     private static final WireNames WIRE = new WireNames();
 
+    /**
+     * What every path begins with, for a value that is one element of a request (the operation {@code ops[2]} of a batch has the
+     * paths {@code ops[2].reason}).
+     */
     private final String pathPrefix;
 
     /**
@@ -82,14 +88,6 @@ public final class ViolationTranslator {
     /** Translates to paths as the properties are named. */
     public ViolationTranslator() {
         this("");
-    }
-
-    /**
-     * Translates to paths below {@code pathPrefix}, for a value that is one element of a request (the operation
-     * {@code ops[2]} of a batch has the paths {@code ops[2].reason}).
-     */
-    public ViolationTranslator(String pathPrefix) {
-        this.pathPrefix = pathPrefix;
     }
 
     /** As {@link #translate(Set, Throwable)} for violations that no exception carried (a value that was validated by hand). */

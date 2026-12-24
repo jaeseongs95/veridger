@@ -14,8 +14,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
@@ -38,6 +38,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
+import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
@@ -54,6 +55,7 @@ import org.veridger.domain.value.TextRule;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class MilestoneService {
 
     /**
@@ -79,21 +81,27 @@ public class MilestoneService {
             long sortOrder) {}
 
     /** One issue, specification, task or criterion of a milestone workspace page. */
-    public record Item(String id, String title, String state) {}
+    public record Item(String id, String title, String state, @Nullable String severity) {}
 
-    public record MilestoneItems(Milestone milestone, List<Item> items, @Nullable String next) {}
+    /** The items of one page of a milestone, and how many the milestone has in that view. */
+    public record MilestoneItems(List<Item> items, long total) {}
+
+    /** An item that may be linked to a milestone, and whether it is linked to it already. */
+    public record LinkCandidate(String id, String title, String state, boolean linked) {}
 
     /**
      * The readiness of one milestone as the console shows it: the counts of its open and linked items and of its release
-     * criteria, the criteria that are neither met, not met nor awaiting verification, and the readiness state they make;
-     * {@code closedUnverified} counts the items that were rejected, merged or cancelled, which the state takes as done. The
-     * screens and the overview read this, not the row of the repository.
+     * criteria, the criteria that are neither met, not met nor awaiting verification, and the readiness state they make. The
+     * {@code unverified} counts are the items that were rejected, merged or cancelled, which the state takes as done.
+     * {@code testsTotal} and {@code testsUnmet} count the linked test cases of a project whose test gate is on, and are zero for
+     * any other project, whose tests keep no milestone from being closed. The screens and the overview read this, not the row of
+     * the repository.
      */
     public record Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
             long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
             long criteriaRemaining, MilestoneReadinessState readinessState, long sortOrder, long testsUnmet,
-            long closedUnverified) {
+            long testsTotal, long unverifiedIssues, long unverifiedSpecs, long unverifiedTasks) {
 
         public Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
                 long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
@@ -101,7 +109,37 @@ public class MilestoneService {
                 long criteriaRemaining, MilestoneReadinessState readinessState, long sortOrder) {
             this(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks, totalTasks,
                     criteriaTotal, criteriaMet, criteriaNotMet, criteriaAwaitingVerification, criteriaRemaining,
-                    readinessState, sortOrder, 0L, 0L);
+                    readinessState, sortOrder, 0L, 0L, 0L, 0L, 0L);
+        }
+
+        /** The items that count as done although nobody verified them. */
+        public long closedUnverified() {
+            return unverifiedIssues + unverifiedSpecs + unverifiedTasks;
+        }
+
+        /** The release criteria that are not met yet, whatever their state. */
+        public long openCriteria() {
+            return criteriaTotal - criteriaMet;
+        }
+
+        /** Everything the readiness counts: items, release criteria and, with the test gate, linked test cases. */
+        public long total() {
+            return totalIssues + totalSpecs + totalTasks + criteriaTotal + testsTotal;
+        }
+
+        /** What still has to be done, of {@link #total}. */
+        public long remaining() {
+            return openIssues + openSpecs + openTasks + openCriteria() + testsUnmet;
+        }
+
+        /** What is done, of {@link #total}. */
+        public long done() {
+            return total() - remaining();
+        }
+
+        /** Whether archiving takes release criteria out of the attention list: those that are not met or await verification. */
+        public boolean hidesCriteria() {
+            return criteriaNotMet > 0 || criteriaAwaitingVerification > 0;
         }
 
         static Readiness of(MilestoneRepository.Readiness row) {
@@ -109,7 +147,7 @@ public class MilestoneService {
                     row.totalIssues(), row.openSpecs(), row.totalSpecs(), row.openTasks(), row.totalTasks(),
                     row.criteriaTotal(), row.criteriaMet(), row.criteriaNotMet(), row.criteriaAwaitingVerification(),
                     row.criteriaRemaining(), row.readinessState(), row.sortOrder(), row.testsUnmet(),
-                    row.closedUnverified());
+                    row.testsTotal(), row.unverifiedIssues(), row.unverifiedSpecs(), row.unverifiedTasks());
         }
     }
 
@@ -202,20 +240,6 @@ public class MilestoneService {
     private final TestRunRepository testRuns;
     private final ReopenedMilestones reopened;
 
-    @Autowired
-    public MilestoneService(ProjectPinner projectPinner, MilestoneRepository milestones,
-            EntityLookupRepository lookup, SaveService saves, OwnerAuditWriter audit, ConsoleMilestoneHistory linkHistory,
-            TestRunRepository testRuns, ReopenedMilestones reopened) {
-        this.projectPinner = projectPinner;
-        this.milestones = milestones;
-        this.lookup = lookup;
-        this.saves = saves;
-        this.audit = audit;
-        this.linkHistory = linkHistory;
-        this.testRuns = testRuns;
-        this.reopened = reopened;
-    }
-
     @Transactional(readOnly = true)
     public List<Milestone> list(String project) {
         return list(project, false);
@@ -255,18 +279,29 @@ public class MilestoneService {
         return milestones.readiness(ProjectId.of(project).value(), includeInactive).stream().map(Readiness::of).toList();
     }
 
+    /**
+     * The items of {@code kind} of a milestone that {@code view} shows and whose id or title contains {@code contains} (null:
+     * every one), after the first {@code skipped}, at most {@code limit}: open ones first, the most severe issues first.
+     */
     @Transactional(readOnly = true)
-    public MilestoneItems items(String rawProject, String milestoneId, HistoryEntity kind, @Nullable String after,
-            int limit) {
+    public MilestoneItems items(String rawProject, String milestoneId, HistoryEntity kind, MilestoneItemView view,
+            @Nullable String contains, long skipped, int limit) {
         ProjectId project = ProjectId.of(rawProject);
         var milestone = requireMilestoneId(project, milestoneId);
-        List<Item> found = milestones.items(project.value(), milestone.id(), kind, after, limit + 1).stream()
-                .map(row -> new Item(row.id(), row.title(), row.state())).toList();
-        var page = found.size() > limit ? found.subList(0, limit) : found;
-        return new MilestoneItems(
-                new Milestone(milestone.id(), milestone.name(), milestone.description(), milestone.status(),
-                        milestone.sortOrder()),
-                page, found.size() > limit ? page.getLast().id() : null);
+        var page = milestones.itemPage(project.value(), milestone.id(), kind, view, contains, skipped, limit);
+        return new MilestoneItems(page.items().stream()
+                .map(row -> new Item(row.id(), row.title(), row.state(), row.severity())).toList(), page.total());
+    }
+
+    /** The items of {@code kind} of the project whose id or title contains {@code contains}, to link one to the milestone. */
+    @Transactional(readOnly = true)
+    public List<LinkCandidate> linkCandidates(String rawProject, String milestoneId, HistoryEntity kind, String contains,
+            int limit) {
+        requireLinkableKind(kind);
+        ProjectId project = ProjectId.of(rawProject);
+        var milestone = requireMilestoneId(project, milestoneId);
+        return milestones.linkCandidates(project.value(), milestone.id(), kind, contains, limit).stream()
+                .map(row -> new LinkCandidate(row.id(), row.title(), row.state(), row.linked())).toList();
     }
 
     public void changeItemLink(String rawProject, String milestoneId, HistoryEntity kind, @Nullable String id,

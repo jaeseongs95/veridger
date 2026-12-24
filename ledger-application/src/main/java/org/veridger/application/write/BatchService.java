@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
@@ -36,6 +38,7 @@ import org.veridger.database.validation.ViolationTranslator;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class BatchService {
 
     private final SaveOperation save;
@@ -47,7 +50,6 @@ public class BatchService {
     private final MilestoneBatchOperation milestone;
     private final RecordVerificationOperation recordVerification;
     private final TestScopeOperation testScope;
-    private final TestWaiverOperation testWaiver;
     private final TestTagOperation testTag;
     private final TestCaseSaveOperation testCaseSave;
     private final WriteGate gate;
@@ -57,33 +59,6 @@ public class BatchService {
     private final IdAllocator ids;
     private final IssueCaseRepository cases;
     private final HistoryWriter history;
-
-    BatchService(SaveOperation save, TransitionOperation transition,
-            RecordDeliverableOperation recordDeliverable, RecordCaseOperation recordCase, LinkOperation link,
-            CorrectOperation correct, MilestoneBatchOperation milestone, RecordVerificationOperation recordVerification,
-            TestScopeOperation testScope, TestWaiverOperation testWaiver, TestTagOperation testTag,
-            TestCaseSaveOperation testCaseSave, WriteGate gate, ReceiptService receipts, Validator validator,
-            BatchLockPlanner lockPlanner, IdAllocator ids, IssueCaseRepository cases, HistoryWriter history) {
-        this.save = save;
-        this.transition = transition;
-        this.recordDeliverable = recordDeliverable;
-        this.recordCase = recordCase;
-        this.link = link;
-        this.correct = correct;
-        this.milestone = milestone;
-        this.recordVerification = recordVerification;
-        this.testScope = testScope;
-        this.testWaiver = testWaiver;
-        this.testTag = testTag;
-        this.testCaseSave = testCaseSave;
-        this.gate = gate;
-        this.receipts = receipts;
-        this.validator = validator;
-        this.lockPlanner = lockPlanner;
-        this.ids = ids;
-        this.cases = cases;
-        this.history = history;
-    }
 
     public record Recorded(int count) {
     }
@@ -167,7 +142,6 @@ public class BatchService {
             case BatchOpInput.Milestone _ -> BatchOpKind.MILESTONE;
             case BatchOpInput.RecordVerification _ -> BatchOpKind.RECORD_VERIFICATION;
             case BatchOpInput.TestScope _ -> BatchOpKind.TEST_SCOPE;
-            case BatchOpInput.TestWaiver _ -> BatchOpKind.TEST_WAIVER;
             case BatchOpInput.TestTag _ -> BatchOpKind.TEST_TAG;
             case BatchOpInput.TestCaseSave _ -> BatchOpKind.TEST_CASE_SAVE;
         };
@@ -202,9 +176,6 @@ public class BatchService {
             case BatchOpInput.TestScope t -> testScope.run(actor, boundKey, Channel.AUTHOR,
                     new TestScopeCommand(id, t.projectId(), t.entity(), t.id(), t.action(), t.milestoneId(),
                             t.milestone(), t.mode(), t.kind(), t.pattern(), t.selectorNo(), t.reason()), batch);
-            case BatchOpInput.TestWaiver w -> testWaiver.run(actor, boundKey, Channel.AUTHOR,
-                    new TestWaiverCommand(id, w.projectId(), w.action(), w.milestoneId(), w.milestone(), w.caseId(),
-                            w.kind(), w.waiverId(), w.expectedVersion(), w.reason()), batch);
             case BatchOpInput.TestTag t -> testTag.run(actor, boundKey, Channel.AUTHOR,
                     new TestTagCommand(id, t.projectId(), t.action(), t.code(), t.name(), t.expectedVersion(), t.reason()),
                     batch);

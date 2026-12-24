@@ -15,6 +15,9 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -138,6 +141,8 @@ public sealed interface PinnedDirectory extends AutoCloseable
     }
 
     /** Who may read a new file where the file system has POSIX permissions; elsewhere the file inherits those of the directory. */
+    @RequiredArgsConstructor
+    @Getter(AccessLevel.PACKAGE)
     enum NewFileMode {
         /** Its owner alone. */
         PRIVATE(FileModes.PRIVATE, false),
@@ -154,21 +159,8 @@ public sealed interface PinnedDirectory extends AutoCloseable
         WORLD_READABLE_AS_MASKED(FileModes.WORLD_READABLE, false);
 
         private final String permissions;
-        private final boolean exact;
-
-        NewFileMode(String permissions, boolean exact) {
-            this.permissions = permissions;
-            this.exact = exact;
-        }
-
-        String permissions() {
-            return permissions;
-        }
-
         /** Whether the file is given the permissions once more, because the umask may have taken some of them. */
-        boolean exact() {
-            return exact;
-        }
+        private final boolean exact;
     }
 
     /**

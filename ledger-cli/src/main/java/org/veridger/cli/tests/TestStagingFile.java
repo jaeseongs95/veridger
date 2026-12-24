@@ -5,6 +5,8 @@ package org.veridger.cli.tests;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.CliPaths;
 import org.veridger.cli.ErrorCode;
@@ -20,6 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
  * taken from an argument of the command line, where it would stay in the process list, the shell history and the log of a tool
  * call. No message holds a byte of the ticket.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class TestStagingFile {
 
     private static final Pattern ID = Pattern.compile("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}");
@@ -27,9 +30,6 @@ final class TestStagingFile {
     private static final Pattern TICKET = Pattern.compile("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+");
     private static final int MAX_TICKET_LENGTH = 2048;
     private static final int MAX_BYTES = 65_536;
-
-    private TestStagingFile() {
-    }
 
     static TestUploadClient.Staging read(String raw, JsonMapper json) {
         Path path = CliPaths.input(raw, ErrorCode.TESTS_STAGING_INVALID);

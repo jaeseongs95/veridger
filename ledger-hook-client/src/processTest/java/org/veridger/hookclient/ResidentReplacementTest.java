@@ -16,6 +16,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -264,9 +266,8 @@ class ResidentReplacementTest {
     }
 
     /** Holds the file named by its argument open, says so with one byte on its output, and waits to be ended. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class FileHolder {
-
-        private FileHolder() {}
 
         static void main(String[] args) throws IOException, InterruptedException {
             try (RandomAccessFile file = new RandomAccessFile(args[0], "r")) {

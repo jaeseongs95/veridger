@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.admin.console.SessionAccessView.SessionCard;
@@ -30,6 +31,7 @@ import org.veridger.domain.rule.Scope;
  * class calls no service.
  */
 @Component
+@RequiredArgsConstructor
 public class GrantPages {
 
     /** The id of the heading of the list, where the keyboard focus goes after a session is deleted. */
@@ -87,10 +89,6 @@ public class GrantPages {
     }
 
     private final GrantsUiProperties uiProperties;
-
-    public GrantPages(GrantsUiProperties uiProperties) {
-        this.uiProperties = uiProperties;
-    }
 
     /** The page of the sessions that {@code filter} narrows. */
     PageModel page(GrantsFilter filter, Access access) {

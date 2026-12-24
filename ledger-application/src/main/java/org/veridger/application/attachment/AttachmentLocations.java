@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.database.repository.AttachmentLocationRepository;
@@ -36,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @ConditionalOnAttachments
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class AttachmentLocations {
 
     public enum Change {
@@ -60,14 +62,6 @@ public class AttachmentLocations {
     private final AttachmentLocationRepository locations;
     private final UploadStagingRepository uploads;
     private final OwnerAuditWriter audit;
-
-    public AttachmentLocations(AttachmentProperties properties, AttachmentLocationRepository locations,
-            UploadStagingRepository uploads, OwnerAuditWriter audit) {
-        this.properties = properties;
-        this.locations = locations;
-        this.uploads = uploads;
-        this.audit = audit;
-    }
 
     public String activePath() {
         return Objects.requireNonNullElse(locations.active(), properties.directory().toString());

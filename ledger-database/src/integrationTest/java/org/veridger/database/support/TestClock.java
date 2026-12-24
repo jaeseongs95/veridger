@@ -6,15 +6,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import lombok.AllArgsConstructor;
 
 /** A UTC clock the test sets. */
+@AllArgsConstructor
 public final class TestClock extends Clock {
 
     private volatile Instant now;
-
-    public TestClock(Instant start) {
-        this.now = start;
-    }
 
     public void set(Instant instant) {
         this.now = instant;

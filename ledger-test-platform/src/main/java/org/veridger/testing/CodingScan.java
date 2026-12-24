@@ -12,6 +12,8 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -19,6 +21,7 @@ import org.jspecify.annotations.Nullable;
  * the content of every string literal is blanked ({@code ""}) before the patterns run, so a pattern never matches
  * the text of a literal (this file included). One copy for every module; a module names its own boundary files.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class CodingScan {
 
     /** Text block, string, char, block comment or line comment, in the order a Java lexer meets them. */
@@ -32,9 +35,6 @@ public final class CodingScan {
     private static final Pattern NEW_STRING = Pattern.compile("new\\s+String\\s*\\(");
     private static final Pattern INTERN = Pattern.compile("\\.\\s*intern\\s*\\(\\s*\\)");
     private static final Pattern STRING_CASE = Pattern.compile("\\bcase\\s+\"\"");
-
-    private CodingScan() {
-    }
 
     /**
      * ARC-036: no empty catch, no catch of SQLException (outside a directory named {@code sqlAllowedDirectory}, the

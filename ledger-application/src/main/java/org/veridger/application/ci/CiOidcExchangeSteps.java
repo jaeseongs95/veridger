@@ -5,6 +5,7 @@ package org.veridger.application.ci;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.ci.OidcJwtVerifier.VerifiedToken;
@@ -22,6 +23,7 @@ import org.veridger.domain.rule.Scope;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 class CiOidcExchangeSteps {
 
     /** What became of an exchange when it was stored. */
@@ -44,14 +46,6 @@ class CiOidcExchangeSteps {
     private final OidcTrustRepository trusts;
     private final OidcJtiRepository jtis;
     private final CiExchangeTokenRepository exchanges;
-
-    CiOidcExchangeSteps(OidcTrustService trustService, OidcTrustRepository trusts,
-            OidcJtiRepository jtis, CiExchangeTokenRepository exchanges) {
-        this.trustService = trustService;
-        this.trusts = trusts;
-        this.jtis = jtis;
-        this.exchanges = exchanges;
-    }
 
     @Transactional(readOnly = true)
     List<OidcTrustPolicy> activePolicies(String projectId, String issuer) {

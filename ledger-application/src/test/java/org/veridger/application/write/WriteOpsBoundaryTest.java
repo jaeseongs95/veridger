@@ -25,7 +25,6 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
-import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Resolution;
@@ -53,7 +52,6 @@ import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.error.ValidationException;
@@ -257,10 +255,9 @@ class WriteOpsBoundaryTest {
         LinkOperation linkOp = new LinkOperation(gate, mock(ReceiptService.class), rows, codes,
                 mock(LinkRepository.class), mock(MilestoneRepository.class), workRules, ackGate, historyRows,
                 mock(HistoryWriter.class), mock(TestCaseRepository.class), mock(TestCaseSpecs.class),
-                mock(TestRunRepository.class),
-                mock(TestWaiverRepository.class), mock(TestMilestonePin.class), mock(TestMilestones.class),
+                mock(TestRunRepository.class),  mock(TestMilestonePin.class), mock(TestMilestones.class),
                 mock(TestScopes.class), mock(TestTags.class), mock(TestStandings.class),
-                mock(ProjectAttributeService.class), FIXED_CLOCK);
+                FIXED_CLOCK);
         WriteContext ctx = new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR),
                 new Reason("linking issue to work rule"), new OperationKey("op-l"),
                 new BatchBuffer(Set.of(), Set.of(issueId), Set.of(), Set.of(), Set.of(),
@@ -370,7 +367,7 @@ class WriteOpsBoundaryTest {
         when(verificationGate.requireForCompletion(any(), eq(HistoryEntity.ISSUE), eq(issueId.value()), eq(P1),
                 eq(IssueStatus.RESOLVED), any())).thenReturn(Optional.empty());
         TestGate.Status testWaiverStatus = new TestGate.Status(true, "m-1",
-                new TestTally(2, 1, 0, 0, 1, 0, 0, 0));
+                new TestTally(2, 1, 0, 1, 0, 0, 0));
         when(testGate.waiverOf(HistoryEntity.ISSUE, issueId.value(), P1, IssueStatus.RESOLVED, "test-waive"))
                 .thenReturn(testWaiverStatus);
         WorkRuleCheckGate.WaiverPlan ruleWaiverPlan = new WorkRuleCheckGate.WaiverPlan(1L, "R-1@v1", "rule-waive");

@@ -11,6 +11,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.history.ChangeSet;
@@ -34,6 +36,7 @@ import org.veridger.domain.value.ProjectId;
  * wrote about it.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class HistoryRedaction {
 
     /** What stands in the place of an id that the reader may not see. */
@@ -69,11 +72,6 @@ public class HistoryRedaction {
 
     private final EntityLookupRepository lookup;
     private final LedgerJson json;
-
-    HistoryRedaction(EntityLookupRepository lookup, LedgerJson json) {
-        this.lookup = lookup;
-        this.json = json;
-    }
 
     /**
      * What a reader of {@code projects} sees of {@code rows}, by history id. The records that all the rows name are looked up

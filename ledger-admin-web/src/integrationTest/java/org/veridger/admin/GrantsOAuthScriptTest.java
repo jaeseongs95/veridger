@@ -602,7 +602,7 @@ class GrantsOAuthScriptTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9747")
     @Test
-    @DisplayName("The author preset of the grants page clears pre-checked test_review, verify, rule_publish, and rule_propose while keeping read and regular scopes checked")
+    @DisplayName("The author preset of the grants page clears pre-checked verify, rule_publish, and rule_propose while keeping read and regular scopes checked")
     void authorPresetUnchecksTheScopesItDoesNotHave() throws Exception {
         Browser owner = Browser.signedIn(mvc);
         String html = render(owner, "/grants");
@@ -610,7 +610,7 @@ class GrantsOAuthScriptTest {
                 const awm = window.awm;
                 const form = awm.q("#add-project-form");
                 const byValue = (v) => form.querySelector('input[name="scopes"][value="' + v + '"]');
-                const excluded = ["verify", "test_review", "rule_publish", "rule_propose"];
+                const excluded = ["verify", "rule_publish", "rule_propose"];
                 form.querySelector('[data-scope-preset="all"]').click();
                 const preChecked = excluded.every((v) => byValue(v).checked);
                 form.querySelector('[data-scope-preset="author"]').click();
@@ -622,7 +622,6 @@ class GrantsOAuthScriptTest {
                 """);
         assertThat(result.get("preChecked").asBoolean()).isTrue();
         assertThat(result.get("excludedAfter").get("verify").asBoolean()).isFalse();
-        assertThat(result.get("excludedAfter").get("test_review").asBoolean()).isFalse();
         assertThat(result.get("excludedAfter").get("rule_publish").asBoolean()).isFalse();
         assertThat(result.get("excludedAfter").get("rule_propose").asBoolean()).isFalse();
         assertThat(result.get("readChecked").asBoolean()).isTrue();
@@ -798,7 +797,6 @@ class GrantsOAuthScriptTest {
         HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, page.toUri().toString(), "1400,1000", 5000);
         return dump.results(RESULTS, "the scenario");
     }
-
 
     private static List<String> texts(JsonNode array) {
         List<String> values = new ArrayList<>();

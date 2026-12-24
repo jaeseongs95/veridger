@@ -13,6 +13,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +46,7 @@ import org.veridger.domain.value.ProjectId;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class OidcTrustService {
 
     public static final int MAX_LABEL_LENGTH = 120;
@@ -76,16 +78,6 @@ public class OidcTrustService {
     private final OwnerAuditWriter audit;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
-
-    public OidcTrustService(OidcTrustRepository trusts, CiExchangeTokenRepository exchanges,
-            ProjectRepository projects, LedgerJson json, OwnerAuditWriter audit, Clock clock) {
-        this.trusts = trusts;
-        this.exchanges = exchanges;
-        this.projects = projects;
-        this.json = json;
-        this.audit = audit;
-        this.clock = clock;
-    }
 
     public OidcTrustPolicy create(@Nullable SavePolicyCommand command, OwnerIdentity actor) {
         ValidatedPolicy validated = validate(command, true);

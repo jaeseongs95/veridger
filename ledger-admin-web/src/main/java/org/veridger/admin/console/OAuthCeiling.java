@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
@@ -12,15 +13,11 @@ import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
  * {@link OAuthUiProperties} and the co-located settings of the MCP server ({@link McpOAuthProperties}).
  */
 @Component
+@RequiredArgsConstructor
 public class OAuthCeiling {
 
     private final OAuthUiProperties ui;
     private final McpOAuthProperties mcp;
-
-    public OAuthCeiling(OAuthUiProperties ui, McpOAuthProperties mcp) {
-        this.ui = ui;
-        this.mcp = mcp;
-    }
 
     /** Returns the effective YAML ceiling that DB-backed {@code oauth_setting} values may narrow but never exceed. */
     public YamlCeiling current() {

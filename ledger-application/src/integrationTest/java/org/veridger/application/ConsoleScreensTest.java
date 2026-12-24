@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,6 +44,8 @@ import org.veridger.application.admin.ListScreens;
 import org.veridger.application.admin.ListScreens.CriterionRequest;
 import org.veridger.application.admin.ListScreens.HistoryRequest;
 import org.veridger.application.admin.ListScreens.IssueRequest;
+import org.veridger.application.admin.MilestoneWorkspaceScreens.WorkspaceRequest;
+import org.veridger.application.admin.MilestoneWorkspaceScreens;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ListScreens.ListScreen;
 import org.veridger.application.admin.ListScreens.SpecRequest;
@@ -92,16 +96,13 @@ class ConsoleScreensTest {
     private static final class Registered<T> implements FailurePage<T> {
 
         private @Nullable Supplier<T> page;
+        @Getter(AccessLevel.PACKAGE)
         private int shown;
 
         @Override
         public void show(Supplier<T> page) {
             this.page = page;
             shown++;
-        }
-
-        int shown() {
-            return shown;
         }
 
         T read() {
@@ -299,30 +300,31 @@ class ConsoleScreensTest {
         assertThat(refusedAdd.read().attributes()).containsEntry("addForm", form);
         String renamedId = s.bean(MilestoneService.class).list(s.projectId()).stream()
                 .filter(m -> "2.0.0".equals(m.name())).findFirst().orElseThrow().id();
-        screens.update(s.projectId(), renamedId, "2.0.1", "renamed", form, added);
+        screens.update(s.projectId(), renamedId, "2.0.1", "renamed", form, "ACTIVE", added);
         assertThat(added.read().attributes()).containsEntry("editForm", form);
         assertThat(Objects.requireNonNull(screens.page(s.projectId()).attributes().get("milestones")).toString())
                 .contains("2.0.1");
-        PageModel specs = screens.workspace(s.projectId(), milestoneId, HistoryEntity.SPEC, null);
-        assertThat(specs.attributes()).containsEntry("kind", "spec").containsEntry("kinds", MilestoneScreens.KINDS)
-                .containsEntry("project", s.projectId()).containsKeys("projectName", "workspace", "operationKey")
+        MilestoneWorkspaceScreens workspace = s.bean(MilestoneWorkspaceScreens.class);
+        WorkspaceRequest specTab = new WorkspaceRequest(s.projectId(), milestoneId, "spec", null, null, null, null, null);
+        PageModel specs = workspace.page(specTab);
+        assertThat(specs.attributes()).containsEntry("kind", "spec").containsEntry("project", s.projectId())
+                .containsKeys("projectName", "milestone", "tabs", "items", "operationKey")
                 .doesNotContainKeys("categories", "severities");
-        assertThat(screens.workspace(s.projectId(), milestoneId, HistoryEntity.ISSUE, null).attributes())
-                .containsKeys("categories", "severities");
-        assertThat(screens.workspace(s.projectId(), milestoneId, HistoryEntity.SPEC, null).attributes().get("operationKey"))
-                .isNotEqualTo(specs.attributes().get("operationKey"));
-        assertThatThrownBy(() -> screens.changeItemLink(s.projectId(), milestoneId, HistoryEntity.SPEC, "NO-SUCH-1", false,
-                refusedLink)).satisfies(failedWith(LookupCode.NOT_FOUND, "spec", "NO-SUCH-1"));
-        assertThat(refusedLink.read().attributes()).containsEntry("itemId", "NO-SUCH-1").containsKey("workspace");
-        screens.changeItemLink(s.projectId(), milestoneId, HistoryEntity.SPEC, spec.id(), false, added);
-        assertThat(added.read().attributes()).containsEntry("itemId", spec.id());
-        assertThat(Objects.requireNonNull(
-                screens.workspace(s.projectId(), milestoneId, HistoryEntity.SPEC, null).attributes().get("workspace"))
-                .toString()).contains(spec.id());
-        screens.changeItemLink(s.projectId(), milestoneId, HistoryEntity.SPEC, spec.id(), true, added);
-        assertThat(Objects.requireNonNull(
-                screens.workspace(s.projectId(), milestoneId, HistoryEntity.SPEC, null).attributes().get("workspace"))
-                .toString()).doesNotContain(spec.id());
+        assertThat(workspace.page(new WorkspaceRequest(s.projectId(), milestoneId, null, null, null, null, null, null)).attributes())
+                .containsEntry("kind", "issue").containsKeys("categories", "severities");
+        assertThat(workspace.page(specTab).attributes().get("operationKey")).isNotEqualTo(specs.attributes().get("operationKey"));
+        assertThatThrownBy(() -> workspace.changeItemLink(specTab, "NO-SUCH-1", false, refusedLink))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "spec", "NO-SUCH-1"));
+        assertThat(refusedLink.read().attributes()).containsEntry("itemId", "NO-SUCH-1").containsKey("items");
+        workspace.changeItemLink(specTab, spec.id(), false, added);
+        assertThat(workspace.linkCandidates(s.projectId(), milestoneId, "spec", "spec of the")).singleElement()
+                .satisfies(found -> assertThat(found.linked()).isTrue());
+        assertThat(Objects.requireNonNull(workspace.page(specTab).attributes().get("items")).toString()).contains(spec.id());
+        workspace.changeItemLink(specTab, spec.id(), true, added);
+        assertThat(Objects.requireNonNull(workspace.page(specTab).attributes().get("items")).toString()).doesNotContain(spec.id());
+        assertThat(workspace.linkCandidates(s.projectId(), milestoneId, "spec", spec.id())).singleElement()
+                .satisfies(found -> assertThat(found.linked()).isFalse());
+        assertThat(workspace.linkCandidates(s.projectId(), milestoneId, "spec", " ")).as("nothing is searched for").isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8166")

@@ -6,18 +6,18 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.domain.value.AuthorId;
 
 /**
  * Carries an authenticated MCP session caller ({@link AuthorId}) proven at the transport layer (such as OAuth 2.1
  * access-token verification) across a single tool execution via {@link ScopedValue}, without using {@code ThreadLocal}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class CallerScope {
 
     public static final ScopedValue<AuthorId> AUTHENTICATED_AUTHOR = ScopedValue.newInstance();
-
-    private CallerScope() {
-    }
 
     /** Returns the transport-authenticated {@link AuthorId} bound to the current execution scope, if any. */
     public static Optional<AuthorId> currentAuthor() {

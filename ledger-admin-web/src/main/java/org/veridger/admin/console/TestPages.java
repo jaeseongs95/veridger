@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -12,16 +13,13 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.admin.console.TestsController.CasesFilter;
 import org.veridger.admin.console.TestsController.RunResultsFilter;
-import org.veridger.admin.console.TestsController.RunsFilter;
 import org.veridger.admin.console.TestsController.TagsFilter;
-import org.veridger.admin.console.TestsController.WaiversFilter;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.TestScreens.CaseDetailResult;
 import org.veridger.application.admin.TestScreens.CaseItemView;
 import org.veridger.application.admin.TestScreens.ListView;
 import org.veridger.application.admin.TestScreens.RunItemView;
 import org.veridger.application.admin.TestScreens.TagView;
-import org.veridger.application.admin.TestScreens.WaiverItemView;
 import org.veridger.application.read.Page;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
@@ -29,19 +27,17 @@ import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTagState;
-import org.veridger.domain.rule.TestWaiverState;
 
 /**
- * Presentation model builders and badge-class mappings for the "Tests & Verifications" test screens. Calls no
+ * Presentation model builders and badge-class mappings for the "Tests" screens. Calls no
  * application service.
  */
 @Component("testPages")
+@RequiredArgsConstructor
 public class TestPages {
 
     private static final String CASES = "/tests";
     static final String TAGS_PATH = "/tests/tags";
-    private static final String WAIVERS = "/tests/waivers";
-    private static final String RUNS = "/tests/runs";
     private static final int PURPOSE_PREVIEW_MAX = 80;
 
     /**
@@ -63,7 +59,6 @@ public class TestPages {
         for (TestStanding v : TestStanding.values()) {
             put(out, v, switch (v) {
                 case MET -> "badge-PASS";
-                case WAIVED -> "badge-APPROVED";
                 case NOT_RUN, SKIP, UNSTABLE -> "badge-PENDING";
                 case FAIL, ERROR -> "badge-FAIL";
             });
@@ -93,13 +88,6 @@ public class TestPages {
                 case RETIRED -> "badge-CANCELLED";
             });
         }
-        for (TestWaiverState v : TestWaiverState.values()) {
-            put(out, v, switch (v) {
-                case APPROVED -> "badge-APPROVED";
-                case REQUESTED -> "badge-PENDING";
-                case REJECTED, EXPIRED, WITHDRAWN -> "badge-CANCELLED";
-            });
-        }
         return Map.copyOf(out);
     }
 
@@ -112,10 +100,6 @@ public class TestPages {
     }
 
     private final Links links;
-
-    public TestPages(Links links) {
-        this.links = links;
-    }
 
     /** Maps a test state/outcome/standing/priority token onto an existing badge modifier class. */
     public String badgeClass(@Nullable String value) {
@@ -216,43 +200,11 @@ public class TestPages {
         };
     }
 
-    PageModel waivers(WaiversFilter filter, ListView<WaiverItemView> view) {
-        Map<String, @Nullable Object> model = listModel(filter, view);
-        model.put("waiversPage", view.page());
-        String selected = view.choice().selected();
-        model.put("hasFilters", ListPages.hasAny(filter.milestoneId(), filter.waiverState()));
-        model.put("resetHref", links.projectHref(WAIVERS, selected));
-
-        Map<String, @Nullable String> filters = new LinkedHashMap<>();
-        filters.put("project", selected);
-        filters.put("milestoneId", filter.milestoneId());
-        filters.put("waiverState", filter.waiverState());
-        model.put("waiverPaging", Paging.of(WAIVERS, filters, "waiverCursor", "waiverBack", filter.limit(),
-                filter.waiverCursor(), filter.waiverBack(), view.page().nextCursor()));
-        model.put("listHref", Paging.firstHref(WAIVERS, filters, filter.limit()));
-        return new PageModel(model, view.sessions());
-    }
-
-    PageModel runs(RunsFilter filter, ListView<RunItemView> view) {
-        Map<String, @Nullable Object> model = listModel(filter, view);
-        model.put("page", view.page());
-        String selected = view.choice().selected();
-        model.put("hasFilters", ListPages.hasAny(filter.milestoneId(), filter.state(), filter.source()));
-        model.put("resetHref", links.projectHref(RUNS, selected));
-        Map<String, @Nullable String> filters = new LinkedHashMap<>();
-        filters.put("project", selected);
-        filters.put("milestoneId", filter.milestoneId());
-        filters.put("state", filter.state());
-        filters.put("source", filter.source());
-        Paging.putLinks(model, RUNS, filters, filter.limit(), filter.cursor(), filter.back(), view.page().nextCursor());
-        return new PageModel(model, view.sessions());
-    }
-
     PageModel runDetail(String id, RunResultsFilter filter, PageModel page) {
         Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         String project = page.attributes().get("projectId") instanceof String p ? p : null;
         String from = filter.from();
-        model.put("backHref", ListPages.isListOf(RUNS, from) ? from : links.projectHref(RUNS, project));
+        model.put("backHref", backToRuns(page, project, from));
         model.put("sizes", Paging.SIZES);
         boolean unmetOnly = Boolean.TRUE.equals(filter.unmetOnly());
         model.put("hasFilters", unmetOnly || ListPages.hasAny(filter.outcome(), filter.q()));
@@ -262,10 +214,19 @@ public class TestPages {
         filters.put("unmetOnly", unmetOnly ? "true" : null);
         filters.put("outcome", filter.outcome());
         filters.put("q", filter.q());
-        filters.put("from", ListPages.isListOf(RUNS, from) ? from : null);
+        filters.put("from", ListPages.isListOf(MilestonePages.WORKSPACE, from) ? from : null);
         String nextCursor = nextCursorOf(page.attributes().get("resultsPage"));
         model.put("paging", Paging.of(path, filters, filter.limit(), filter.cursor(), filter.back(), nextCursor));
         return new PageModel(model, page.sessions());
+    }
+
+    /** The page of the milestone the run was opened from, or the runs of its milestone. */
+    private static @Nullable String backToRuns(PageModel page, @Nullable String project, @Nullable String from) {
+        if (ListPages.isListOf(MilestonePages.WORKSPACE, from)) {
+            return from;
+        }
+        return project != null && page.attributes().get("run") instanceof RunItemView run
+                ? MilestonePages.runsHref(project, run.milestoneId()) : null;
     }
 
     ModelAndView caseDetailView(String id, CaseDetailResult resolved, @Nullable Integer limit, @Nullable String cursor,
@@ -285,32 +246,10 @@ public class TestPages {
         return remove ? "tests.cases.specUnlinked" : "tests.cases.specLinked";
     }
 
-    String waiverDecisionFlashKey(String decision) {
-        return Objects.equals("APPROVED", decision) ? "tests.waivers.approved" : "tests.waivers.rejected";
-    }
-
-    String waiversRedirect(@Nullable String projectId, @Nullable String milestoneId, boolean anchorWaivers) {
-        UriComponentsBuilder uri = UriComponentsBuilder.fromPath(WAIVERS);
-        Map<String, String> vars = new LinkedHashMap<>();
-        if (StringUtils.hasText(projectId)) {
-            uri.queryParam("project", "{project}");
-            vars.put("project", projectId);
-        }
-        if (StringUtils.hasText(milestoneId)) {
-            uri.queryParam("milestoneId", "{milestoneId}");
-            vars.put("milestoneId", milestoneId);
-        }
-        if (anchorWaivers) {
-            uri.fragment("waivers-section");
-        }
-        return "redirect:" + uri.encode().buildAndExpand(vars).toUriString();
-    }
-
     private static @Nullable String nextCursorOf(@Nullable Object pageObj) {
         if (pageObj instanceof Page<?> p) {
             return p.nextCursor();
         }
         return null;
     }
-
 }

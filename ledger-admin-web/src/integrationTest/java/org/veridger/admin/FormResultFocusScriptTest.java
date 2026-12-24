@@ -19,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -74,16 +75,12 @@ class FormResultFocusScriptTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /** The sizes of the screen the results are measured at. */
+    @RequiredArgsConstructor
     enum Screen {
         DESKTOP(1280, 800), PHONE(390, 844);
 
         final int width;
         final int height;
-
-        Screen(int width, int height) {
-            this.width = width;
-            this.height = height;
-        }
     }
 
     /**
@@ -385,8 +382,8 @@ class FormResultFocusScriptTest {
 
         JsonNode result = run(Screen.DESKTOP, start, List.of(new Answer(saved, true)), """
                 const afr = window.afr;
-                afr.q("details.milestone-add-details").open = true;
-                await afr.send("details.milestone-add-details form", (form) => { form.name.value = "afr-added"; });
+                afr.q("[data-modal-open='modal-milestone-add']").click();
+                await afr.send("#modal-milestone-add form", (form) => { form.name.value = "afr-added"; });
                 const r = afr.measure("none", "none");
                 r.heading = document.activeElement === afr.q("#main h1");
                 afr.done({ saved: r });
@@ -524,5 +521,4 @@ class FormResultFocusScriptTest {
         HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(folder, uri, "1400,1000", 10000);
         return dump.results(RESULTS, "the scenario");
     }
-
 }

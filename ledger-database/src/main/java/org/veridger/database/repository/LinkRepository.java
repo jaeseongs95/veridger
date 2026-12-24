@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.IssueRelation;
 import org.veridger.domain.model.IssueRuleLink;
@@ -36,13 +37,10 @@ import org.springframework.validation.annotation.Validated;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class LinkRepository {
 
     private final JdbcClient jdbc;
-
-    public LinkRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     public boolean add(IssueTaskLink link) {
         return jdbc.sql("INSERT INTO issue_task (issue_id, task_id, created_by) "

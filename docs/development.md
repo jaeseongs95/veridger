@@ -12,7 +12,9 @@ JDK 25 and the Gradle wrapper are all that is needed; the wrapper downloads Grad
 
 The build compiles with warnings as errors, runs every module test against a running PostgreSQL, by default the Docker container of
 `dev/test-db` (see the test database below; there is no embedded database and the build does not start one) and checks that no JDBC driver, JPA,
-migration tool or Lombok is on a runtime classpath. The documentation tests of
+migration tool or Lombok is on a runtime classpath. Lombok works at compile time only: it writes the constructors that just assign
+fields, the accessors named like their field, the SLF4J loggers and the private constructors of utility classes, with the settings of
+`lombok.config` in the root directory. Records are used for value types, so `@Data` and `@Value` are not. The documentation tests of
 `ledger-cli` check the README files, guides and release notes against the code.
 
 The tests of the pytest adapter need a Python on the `PATH` with the tools of `.github/scripts/pytest-requirements.txt`; install them into a virtual environment with `python -m pip install --require-hashes -r .github/scripts/pytest-requirements.txt`.

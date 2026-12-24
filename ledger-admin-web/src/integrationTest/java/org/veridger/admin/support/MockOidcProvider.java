@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import lombok.Getter;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -51,6 +52,7 @@ public final class MockOidcProvider implements AutoCloseable {
     private final RSAKey key;
     private final RSAPrivateKey privateKey;
     private final AtomicReference<String> idToken = new AtomicReference<>("");
+    @Getter
     private final String issuer;
 
     private MockOidcProvider(HttpServer server, KeyPair pair) {
@@ -74,10 +76,6 @@ public final class MockOidcProvider implements AutoCloseable {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("every JDK has RSA", e);
         }
-    }
-
-    public String issuer() {
-        return issuer;
     }
 
     /** The ID token that the token endpoint hands out next: the claims of a good token, changed by {@code tweak}. */

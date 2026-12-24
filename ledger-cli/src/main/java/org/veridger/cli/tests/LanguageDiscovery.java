@@ -24,9 +24,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
@@ -57,9 +57,8 @@ import org.veridger.files.PrivateTemp;
  * <p>{@code tests-migrate} runs the scripts beside the discoverers in the same way, which read what Veridger 17 wrote in the
  * sources.
  */
+@Slf4j
 final class LanguageDiscovery {
-
-    private static final Logger LOG = LoggerFactory.getLogger(LanguageDiscovery.class);
     private static final String RESOURCES = "/org/veridger/cli/tests/discover/";
     private static final Duration PROBE_TIME = Duration.ofSeconds(20);
     private static final int MAX_ERROR_CHARS = 500;
@@ -76,6 +75,7 @@ final class LanguageDiscovery {
     private static final Duration END_TIME = Duration.ofSeconds(5);
 
     /** The discoverer of one language: its files in the jar, the script to run, and the commands that may run it. */
+    @RequiredArgsConstructor
     enum Tool {
         JS(SourceScanLanguage.JS, List.of("js/veridger-manifest.js", "js/veridger-sdk.js"),
                 "js/veridger-js-discover.js", "js/veridger-js-migrate.js", List.of(List.of("node")), List.of(),
@@ -94,18 +94,6 @@ final class LanguageDiscovery {
         private final List<String> runtimeOptions;
         private final List<String> probe;
         private final int minimumVersion;
-
-        Tool(SourceScanLanguage language, List<String> libraries, String discoverer, String migrationReader,
-                List<List<String>> commands, List<String> runtimeOptions, List<String> probe, int minimumVersion) {
-            this.language = language;
-            this.libraries = libraries;
-            this.discoverer = discoverer;
-            this.migrationReader = migrationReader;
-            this.commands = commands;
-            this.runtimeOptions = runtimeOptions;
-            this.probe = probe;
-            this.minimumVersion = minimumVersion;
-        }
 
         static Tool of(SourceScanLanguage language) {
             for (Tool tool : values()) {

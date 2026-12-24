@@ -21,7 +21,7 @@ class BatchOpKindTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2102")
     void dom025_batchOperationKindsCarryTheOldKeySets() {
         assertThat(Tokens.allowed(BatchOpKind.values())).containsExactly("save", "transition", "record_deliverable",
-                "record_case", "link", "correct", "milestone", "record_verification", "test_scope", "test_waiver",
+                "record_case", "link", "correct", "milestone", "record_verification", "test_scope",
                 "test_tag", "test_case_save");
         assertThat(BatchOpKind.TEST_CASE_SAVE.requiredKeys()).containsExactlyInAnyOrder("project_id", "reason");
         assertThat(BatchOpKind.TEST_CASE_SAVE.allowedKeys()).containsExactlyInAnyOrder("project_id", "reason", "id",
@@ -30,9 +30,6 @@ class BatchOpKindTest {
                 "op");
         assertThat(BatchOpKind.TEST_SCOPE.requiredKeys()).containsExactlyInAnyOrder("project_id", "entity", "id", "action",
                 "reason");
-        assertThat(BatchOpKind.TEST_WAIVER.requiredKeys()).containsExactlyInAnyOrder("project_id", "action", "reason");
-        assertThat(BatchOpKind.TEST_WAIVER.allowedKeys()).containsExactlyInAnyOrder("project_id", "action",
-                "milestone_id", "milestone", "case_id", "kind", "waiver_id", "expected_version", "reason", "op");
         assertThat(BatchOpKind.TEST_TAG.requiredKeys()).containsExactlyInAnyOrder("project_id", "action", "code", "reason");
         assertThat(BatchOpKind.TEST_TAG.allowedKeys()).containsExactlyInAnyOrder("project_id", "action", "code", "name",
                 "expected_version", "reason", "op");

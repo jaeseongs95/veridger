@@ -14,6 +14,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
@@ -30,28 +33,23 @@ import org.springframework.util.unit.DataSize;
  * them. The folders are {@code <root>/data} and {@code <root>/keys}; the first key is created at construction and is the key of
  * the files this fixture writes.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AttachmentFixture {
 
     /** A finished file as the server would have stored it: its storage key, the size and the SHA-256 of the plain bytes. */
     public record Stored(StorageKey key, long size, Sha256 sha256) {
     }
 
+    @Getter
     private final Path directory;
+    @Getter
     private final Path keyDirectory;
+    /** The id of the first key, the one the files of this fixture are written with. */
+    @Getter
     private final String keyId;
     private final AttachmentStore store;
     private final StorageKeys storageKeys;
     private final PrivateFiles files;
-
-    private AttachmentFixture(Path directory, Path keyDirectory, String keyId, AttachmentStore store, StorageKeys storageKeys,
-            PrivateFiles files) {
-        this.directory = directory;
-        this.keyDirectory = keyDirectory;
-        this.keyId = keyId;
-        this.store = store;
-        this.storageKeys = storageKeys;
-        this.files = files;
-    }
 
     /** The folders below {@code root} (which exists) with the first key. */
     public static AttachmentFixture in(Path root) {
@@ -71,19 +69,6 @@ public final class AttachmentFixture {
         return new AttachmentProperties(directory, keyDirectory, activeKeyId, DataSize.ofMegabytes(64),
                 DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), 4, DataSize.ofMegabytes(64), Duration.ofMinutes(10), Duration.ofHours(24),
                 Duration.ofMinutes(1));
-    }
-
-    public Path directory() {
-        return directory;
-    }
-
-    public Path keyDirectory() {
-        return keyDirectory;
-    }
-
-    /** The id of the first key, the one the files of this fixture are written with. */
-    public String keyId() {
-        return keyId;
     }
 
     /** A storage key that no file has. */

@@ -4,12 +4,15 @@ package org.veridger.domain.model;
 
 import java.util.HashSet;
 import java.util.Set;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.value.Token;
 
 /**
  * The author operations a batch can hold. The key sets are the external contract that
  * the JSON boundary checks: required keys must be present, unknown keys are rejected.
  */
+@RequiredArgsConstructor
 public enum BatchOpKind implements Token {
     SAVE("save", Set.of("entity", "fields", "reason"), Set.of("id", "expected_version", "milestone", "milestone_id")),
     TRANSITION("transition", Set.of("entity", "id", "expected_version", "to", "reason"),
@@ -31,8 +34,6 @@ public enum BatchOpKind implements Token {
             Set.of("performed_at", "environment", "attachment_ids")),
     TEST_SCOPE("test_scope", Set.of("project_id", "entity", "id", "action", "reason"),
             Set.of("milestone_id", "milestone", "mode", "kind", "pattern", "selector_no")),
-    TEST_WAIVER("test_waiver", Set.of("project_id", "action", "reason"),
-            Set.of("milestone_id", "milestone", "case_id", "kind", "waiver_id", "expected_version")),
     TEST_TAG("test_tag", Set.of("project_id", "action", "code", "reason"), Set.of("name", "expected_version")),
     TEST_CASE_SAVE("test_case_save", Set.of("project_id", "reason"),
             Set.of("id", "expected_version", "kind", "title", "purpose", "preconditions", "inputs", "steps",
@@ -42,20 +43,10 @@ public enum BatchOpKind implements Token {
     /** The most operations one batch holds (a batch has 1 to this many). */
     public static final int MAX_OPS_PER_BATCH = 200;
 
+    @Getter
     private final String token;
     private final Set<String> required;
     private final Set<String> optional;
-
-    BatchOpKind(String token, Set<String> required, Set<String> optional) {
-        this.token = token;
-        this.required = required;
-        this.optional = optional;
-    }
-
-    @Override
-    public String token() {
-        return token;
-    }
 
     public Set<String> requiredKeys() {
         return required;

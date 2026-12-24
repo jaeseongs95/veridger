@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
@@ -28,6 +30,7 @@ import org.veridger.cli.database.DatabaseBeans;
  * and global {@code all_projects} status (requiring {@code --confirm=<code>} for {@code all-projects}).
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class RuleSetCommand implements Command {
 
     static final String NAME = "name";
@@ -39,15 +42,12 @@ public class RuleSetCommand implements Command {
     static final String REASON = "reason";
 
     /** The actions of the command, each with its word on the command line. */
+    @RequiredArgsConstructor
     enum Action {
         LIST("list"), ADD("add"), RENAME("rename"), RETIRE("retire"), LINK("link"), UNLINK("unlink"),
         ALL_PROJECTS("all-projects");
 
         private final String word;
-
-        Action(String word) {
-            this.word = word;
-        }
 
         /** The action a word names; a word that names none is INVALID_OPTION_VALUE. */
         static Action of(String word) {
@@ -59,12 +59,6 @@ public class RuleSetCommand implements Command {
     private final ObjectProvider<CliLedger> ledger;
     private final CliOutput output;
     private final CliMessages messages;
-
-    RuleSetCommand(ObjectProvider<CliLedger> ledger, CliOutput output, CliMessages messages) {
-        this.ledger = ledger;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

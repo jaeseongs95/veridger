@@ -13,10 +13,9 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -40,9 +39,8 @@ import org.veridger.domain.value.Sha256;
  */
 @VeridgerKind("INT")
 @DatabaseTest
+@Slf4j
 class FlakyWindowQueryPlanTest {
-
-    private static final Logger LOG = LoggerFactory.getLogger(FlakyWindowQueryPlanTest.class);
     private static final Instant T0 = Instant.parse("2026-12-21T00:00:00Z");
     private static final String SHA = "c".repeat(64);
     /** An executed index scan of the results in a plan: one loop is one probe. */
@@ -302,7 +300,7 @@ class FlakyWindowQueryPlanTest {
                 .param("project", pid).param("runs", RUNS).param("dense", LAST_DENSE).param("old", LAST_OLD)
                 .param("oldRun", LAST_OLD_RUN).param("sparse", SPARSE).update();
         // the milestone published them all
-        ctx.bean(TestRunRepository.class).putSummary(new TestRunRepository.Summary(pid, "ms-" + pid, 0, 0, 0, 0, 0, RUNS, 0));
+        ctx.bean(TestRunRepository.class).putSummary(new TestRunRepository.Summary(pid, "ms-" + pid, 0, 0, 0, 0, RUNS, 0));
         return ids;
     }
 

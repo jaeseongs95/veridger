@@ -3,10 +3,9 @@
 package org.veridger.database.schema;
 
 import java.util.Objects;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 
 /**
@@ -18,9 +17,8 @@ import org.springframework.dao.DataAccessException;
  * {@code setup} or {@code migrate} is told the account (see {@code db-templates/dml-grants.sql}), so a "no" is the operator's to
  * fix and the answer is a plain boolean; the reason is in the log, never the password.
  */
+@Slf4j
 public final class ApplicationAccountAccess {
-
-    private static final Logger LOG = LoggerFactory.getLogger(ApplicationAccountAccess.class);
     /** What is shown for an account that is not configured. */
     private static final String NOT_CONFIGURED = "(not configured)";
 

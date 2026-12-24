@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
@@ -31,6 +32,7 @@ import org.springframework.validation.annotation.Validated;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class TestScopeRepository {
 
     /** One selector of a scope. */
@@ -56,12 +58,6 @@ public class TestScopeRepository {
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
     private final SqlBuilder sqlBuilder;
-
-    public TestScopeRepository(JdbcClient jdbc, JdbcTemplate batchJdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
-        this.batchJdbc = batchJdbc;
-        this.sqlBuilder = sqlBuilder;
-    }
 
     // ---- selectors
 

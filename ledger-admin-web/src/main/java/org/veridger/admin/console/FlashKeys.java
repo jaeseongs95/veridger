@@ -3,9 +3,12 @@
 package org.veridger.admin.console;
 
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.GrantService.SyncResult;
+import org.veridger.application.admin.MilestoneWorkspaceScreens.CasesLinked;
 import org.veridger.application.admin.MilestoneTab;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
 import org.veridger.application.attachment.AttachmentLocations.Change;
@@ -19,15 +22,13 @@ import org.veridger.application.workrule.WorkRuleModels.RevertResult;
  * presentation (which sentence tells the owner what happened); whether the operation did anything, and what, is the answer of the
  * service. The handler of the operation calls these after its one call of the service.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class FlashKeys {
 
     record FlashMessage(String key, List<Object> args) {
         static FlashMessage of(String key) {
             return new FlashMessage(key, List.of());
         }
-    }
-
-    private FlashKeys() {
     }
 
     static void apply(RedirectAttributes flash, FlashMessage message) {
@@ -73,6 +74,10 @@ final class FlashKeys {
             case ARCHIVED -> "milestones.bulkStatusSaved.ARCHIVED";
         };
         return new FlashMessage(key, List.of(changed));
+    }
+
+    static FlashMessage linkedCases(String key, CasesLinked result) {
+        return new FlashMessage(key, List.of(result.linkedCount(), result.skippedCount()));
     }
 
     static String milestoneSingleStatus(boolean changed) {

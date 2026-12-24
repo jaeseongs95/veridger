@@ -3,6 +3,8 @@
 package org.veridger.mcp.support;
 
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.apache.catalina.Container;
 import org.apache.catalina.Context;
 import org.springframework.boot.tomcat.TomcatWebServer;
@@ -14,10 +16,8 @@ import org.springframework.context.ApplicationContext;
  * since it started. A request that makes a session raises the count even when the session is dropped at once, so a count
  * that stays the same proves that no session was made in between.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ServletSessions {
-
-    private ServletSessions() {
-    }
 
     /** The number of HTTP sessions that the server of this context has made since it started. */
     public static long created(ApplicationContext context) {

@@ -5,20 +5,18 @@ package org.veridger.database.validation;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.relational.core.mapping.event.BeforeConvertCallback;
 import org.springframework.stereotype.Component;
 
 /** Validates every aggregate that Spring Data JDBC is about to insert or update, whichever repository method writes it. */
 @Component
+@RequiredArgsConstructor
 public class AggregateValidation implements BeforeConvertCallback<Object> {
 
     private final ObjectProvider<Validator> validator;
     private final ViolationTranslator translator = new ViolationTranslator();
-
-    public AggregateValidation(ObjectProvider<Validator> validator) {
-        this.validator = validator;
-    }
 
     @Override
     public Object onBeforeConvert(Object aggregate) {

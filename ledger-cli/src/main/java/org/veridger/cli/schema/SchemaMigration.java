@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.admin.MilestoneNameRepairService;
 import org.veridger.application.admin.MilestoneOrderBackfill;
 import org.veridger.cli.CliMessages;
@@ -43,6 +45,7 @@ import org.springframework.transaction.TransactionException;
  * that gave milestones an order leaves them a temporary one, and each numbered project is printed.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class SchemaMigration {
 
     /** Read by {@code OwnerAccountEnvironmentPostProcessor}: the run connects as this account, its password is typed. */
@@ -64,21 +67,6 @@ public class SchemaMigration {
     private final LedgerRefusals refusals;
     private final CliOutput output;
     private final CliMessages messages;
-
-    SchemaMigration(ObjectProvider<SchemaMigrator> migrator, ObjectProvider<GrantApplier> grants,
-            ObjectProvider<PendingDriverAudit> pendingDriver, ObjectProvider<MilestoneNameRepairService> milestoneNames,
-            ObjectProvider<MilestoneOrderBackfill> milestoneOrder, CliActor actor, LedgerRefusals refusals,
-            CliOutput output, CliMessages messages) {
-        this.migrator = migrator;
-        this.grants = grants;
-        this.pendingDriver = pendingDriver;
-        this.milestoneNames = milestoneNames;
-        this.milestoneOrder = milestoneOrder;
-        this.actor = actor;
-        this.refusals = refusals;
-        this.output = output;
-        this.messages = messages;
-    }
 
     /**
      * Checks the options of the command and returns the application account that gets the grants, if one is given. Nothing is

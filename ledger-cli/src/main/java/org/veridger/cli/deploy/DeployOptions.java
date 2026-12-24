@@ -6,8 +6,11 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /** The names of the options of {@code render-deploy} ({@code --name=value}). */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class DeployOptions {
 
     /** {@code linux} (the default) or {@code windows}: the one option that tells the targets apart. */
@@ -48,7 +51,4 @@ public final class DeployOptions {
     /** Every option of the command, as the set the runner checks the command line against. */
     public static final Set<String> NAMES = Stream.concat(ALL.stream(), Stream.of(CHECK))
             .collect(Collectors.toUnmodifiableSet());
-
-    private DeployOptions() {
-    }
 }

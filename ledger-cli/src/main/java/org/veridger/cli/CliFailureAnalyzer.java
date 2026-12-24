@@ -2,6 +2,7 @@
 
 package org.veridger.cli;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.boot.diagnostics.AbstractFailureAnalyzer;
 import org.springframework.boot.diagnostics.FailureAnalysis;
@@ -15,13 +16,10 @@ import org.springframework.boot.diagnostics.FailureAnalysis;
  * {@code spring.factories} when the startup has already failed, and offers a {@link BeanFactory} as the only thing a
  * constructor can take, so the translator can only be looked up.
  */
+@RequiredArgsConstructor
 public class CliFailureAnalyzer extends AbstractFailureAnalyzer<CliException> {
 
     private final BeanFactory beanFactory;
-
-    public CliFailureAnalyzer(BeanFactory beanFactory) {
-        this.beanFactory = beanFactory;
-    }
 
     @Override
     protected FailureAnalysis analyze(Throwable rootFailure, CliException cause) {

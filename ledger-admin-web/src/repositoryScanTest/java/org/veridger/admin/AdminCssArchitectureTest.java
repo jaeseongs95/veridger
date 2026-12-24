@@ -38,7 +38,6 @@ import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestCasePriority;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.rule.VerificationVerdict;
 
 /**
@@ -54,14 +53,13 @@ class AdminCssArchitectureTest {
     private static final Path TEMPLATES_DIR = RESOURCES.resolve("templates");
 
     /**
-     * The values {@code data-state} takes from a record or a server: the states that the pages show in a badge (those of a
-     * test waiver in the history) and the states of the MCP server.
+     * The values {@code data-state} takes from a record or a server: the states that the pages show in a badge and the states of the MCP server.
      */
     private static final Set<String> STATES = Stream.concat(
             Stream.of(IssueStatus.values(), SpecStatus.values(), TaskState.values(), CriterionState.values(),
                             CodeState.values(), AdrStatus.values(), MilestoneStatus.values(),
                             MilestoneReadinessState.values(), TestCasePriority.values(), VerificationVerdict.values(),
-                            CheckOutcome.values(), TestWaiverState.values(), McpStatus.State.values())
+                            CheckOutcome.values(), McpStatus.State.values())
                     .flatMap(Stream::of).map(Enum::name),
             Stream.of(CheckResult.values()).map(CheckResult::token)).collect(Collectors.toUnmodifiableSet());
 

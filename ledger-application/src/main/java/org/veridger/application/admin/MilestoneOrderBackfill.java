@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Component;
  * projects.
  */
 @Component
+@RequiredArgsConstructor
 public class MilestoneOrderBackfill {
 
     /** One numbered project: how many milestones it has, how many were placed by a record and how many by their name. */
@@ -23,10 +25,6 @@ public class MilestoneOrderBackfill {
     }
 
     private final MilestoneOrderNumbering numbering;
-
-    public MilestoneOrderBackfill(MilestoneOrderNumbering numbering) {
-        this.numbering = numbering;
-    }
 
     /** Numbers every project that has a milestone without a sort order, one transaction each; returns them in order. */
     public List<Numbered> backfill() {

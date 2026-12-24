@@ -20,9 +20,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.veridger.files.PrivateTemp;
 import org.veridger.files.ProcessAccount;
 import org.veridger.files.ProgramOutput;
@@ -32,9 +31,8 @@ import org.veridger.files.ProgramOutput;
  * {@code systemctl}, or {@code launchctl}) by capability probing and invokes it through {@link ProcessBuilder} with
  * list-only arguments, bounded output draining, and process-tree termination on timeout or interruption.
  */
+@Slf4j
 public final class SystemHookAutostart implements HookAutostart {
-
-    private static final Logger LOG = LoggerFactory.getLogger(SystemHookAutostart.class);
     private static final String SCHTASKS_EXECUTABLE = "schtasks.exe";
     private static final String SYSTEMCTL_EXECUTABLE = "systemctl";
     private static final String LAUNCHCTL_EXECUTABLE = "launchctl";

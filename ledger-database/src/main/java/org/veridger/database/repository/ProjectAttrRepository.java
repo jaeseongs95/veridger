@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.ProjectAttrDef;
@@ -35,6 +36,7 @@ import org.springframework.validation.annotation.Validated;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class ProjectAttrRepository {
 
     private static final String DEF_COLUMNS = "attr_name, name_ko, name_en, val_type, code_group, multi_use, main_use, "
@@ -42,10 +44,6 @@ public class ProjectAttrRepository {
     private static final String VALUE_COLUMNS = "project_id, attr_name, val_key, val_group, val_code, val_text, main_flag";
 
     private final JdbcClient jdbc;
-
-    public ProjectAttrRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Every definition, in the order of display (sort order, then name). */
     public List<ProjectAttrDef> definitions() {

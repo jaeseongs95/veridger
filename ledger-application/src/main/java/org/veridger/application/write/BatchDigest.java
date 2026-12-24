@@ -5,6 +5,8 @@ package org.veridger.application.write;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.Patch;
@@ -13,10 +15,8 @@ import org.veridger.domain.value.Sha256;
 /**
  * Canonical digest of all operations in a {@code ledger_batch} request for receipt idempotency.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class BatchDigest {
-
-    private BatchDigest() {
-    }
 
     static Sha256 of(List<BatchOpInput> ops) {
         List<CanonicalPayload> items = new ArrayList<>();
@@ -70,11 +70,6 @@ final class BatchDigest {
                     .text("action", t.action()).text("milestone_id", t.milestoneId()).text("milestone", t.milestone())
                     .text("mode", t.mode()).text("kind", t.kind()).text("pattern", t.pattern())
                     .text("selector_no", text(t.selectorNo())).text("reason", t.reason());
-            case BatchOpInput.TestWaiver w -> CanonicalPayload.Fields.empty().text("op", "test_waiver")
-                    .text("project_id", w.projectId()).text("action", w.action()).text("milestone_id", w.milestoneId())
-                    .text("milestone", w.milestone()).text("case_id", w.caseId())
-                    .text("kind", w.kind()).text("waiver_id", w.waiverId())
-                    .text("expected_version", text(w.expectedVersion())).text("reason", w.reason());
             case BatchOpInput.TestTag t -> CanonicalPayload.Fields.empty().text("op", "test_tag")
                     .text("project_id", t.projectId()).text("action", t.action()).text("code", t.code())
                     .text("name", t.name()).text("expected_version", text(t.expectedVersion())).text("reason", t.reason());

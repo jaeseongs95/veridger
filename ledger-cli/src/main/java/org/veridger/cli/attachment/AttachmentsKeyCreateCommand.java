@@ -3,6 +3,8 @@
 package org.veridger.cli.attachment;
 
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
@@ -24,20 +26,13 @@ import org.springframework.stereotype.Component;
  * rows still use it.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class AttachmentsKeyCreateCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
     private final ObjectProvider<AttachmentKeys> keys;
     private final CliOutput output;
     private final CliMessages messages;
-
-    AttachmentsKeyCreateCommand(ObjectProvider<CliLedger> ledger, ObjectProvider<AttachmentKeys> keys, CliOutput output,
-            CliMessages messages) {
-        this.ledger = ledger;
-        this.keys = keys;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

@@ -7,9 +7,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.tests.ingest.IngestFormatException;
@@ -42,9 +43,9 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code --operation-key} of the run (see {@link CiUploadClient#operationKey(String)}).
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestsUploadCommand implements Command {
-
-    private static final Logger LOG = LoggerFactory.getLogger(TestsUploadCommand.class);
 
     static final String OUT = "out";
     static final String STAGING = "staging";
@@ -65,15 +66,6 @@ public class TestsUploadCommand implements Command {
     private final JsonMapper json;
     private final CliOutput output;
     private final CliMessages messages;
-
-    TestsUploadCommand(TestUploadClient client, CiUploadClient ciClient, JsonMapper json, CliOutput output,
-            CliMessages messages) {
-        this.client = client;
-        this.ciClient = ciClient;
-        this.json = json;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

@@ -13,6 +13,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -238,6 +239,7 @@ class HostKeyTest {
         String apply(List<String> own, List<String> foreign);
     }
 
+    @RequiredArgsConstructor
     enum Corruption {
         GARBAGE((_, _) -> "this is not a key file\n"),
         EMPTY_FILE((_, _) -> ""),
@@ -248,10 +250,6 @@ class HostKeyTest {
         PRIVATE_KEY_OF_ANOTHER_PAIR((own, foreign) -> String.join("\n", own.getFirst(), foreign.get(1), own.get(2)) + "\n");
 
         private final Rewrite rewrite;
-
-        Corruption(Rewrite rewrite) {
-            this.rewrite = rewrite;
-        }
 
         String apply(List<String> own, List<String> foreign) {
             return rewrite.apply(own, foreign);

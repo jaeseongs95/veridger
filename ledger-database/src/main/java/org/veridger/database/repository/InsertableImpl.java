@@ -3,16 +3,14 @@
 package org.veridger.database.repository;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.jdbc.core.JdbcAggregateOperations;
 
 /** Spring Data fragment implementation of {@link Insertable}. */
+@RequiredArgsConstructor
 public class InsertableImpl<T> implements Insertable<T> {
 
     private final JdbcAggregateOperations operations;
-
-    public InsertableImpl(JdbcAggregateOperations operations) {
-        this.operations = operations;
-    }
 
     @Override
     public T insert(T aggregate) {

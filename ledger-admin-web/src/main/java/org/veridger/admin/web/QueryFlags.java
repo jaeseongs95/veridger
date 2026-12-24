@@ -4,12 +4,12 @@ package org.veridger.admin.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /** Flags of the query of a request: a parameter that counts by being there, with or without a value. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class QueryFlags {
-
-    private QueryFlags() {
-    }
 
     /** Whether the request carries the parameter {@code name}, as a parameter or as a bare word of its query. */
     public static boolean has(HttpServletRequest request, String name) {

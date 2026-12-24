@@ -8,8 +8,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.CatalogService.ProjectView;
@@ -27,6 +27,7 @@ import org.springframework.stereotype.Component;
  * targets; and the retraction of a record by the owner.
  */
 @Component
+@RequiredArgsConstructor
 public class VerificationScreens {
 
     /**
@@ -63,16 +64,6 @@ public class VerificationScreens {
     private final ConsoleRetractionService retractions;
     private final Clock clock;
 
-    public VerificationScreens(ChoiceLists choices, VerificationReadService verifications, PageSessions pageSessions,
-            AttachmentPanels attachmentPanels, ConsoleRetractionService retractions, Clock clock) {
-        this.clock = clock;
-        this.choices = choices;
-        this.verifications = verifications;
-        this.pageSessions = pageSessions;
-        this.attachmentPanels = attachmentPanels;
-        this.retractions = retractions;
-    }
-
     /**
      * The list with the projects to choose from, the values of its filters, the counts of each kind and, for the default period,
      * its start ({@code since}).
@@ -93,20 +84,8 @@ public class VerificationScreens {
         List<ProjectView> projects = ChoiceLists.orderDefaultFirst(choices.projects());
         Map<String, String> projectNames = ChoiceLists.projectNamesById(projects);
         ChoiceLists.ProjectChoice projectChoice = ChoiceLists.activeOf(projects, request.project());
-        boolean projectExplicit = request.project() != null && !request.project().isBlank();
-        boolean anyTestsEnabled = projects.stream().anyMatch(ProjectView::testsEnabled);
-        boolean selectedTestsEnabled = projectExplicit
-                ? projectChoice.selectedProject() != null && projectChoice.selectedProject().testsEnabled()
-                : anyTestsEnabled;
-        Optional<String> firstEnabled = projects.stream().filter(ProjectView::testsEnabled).map(ProjectView::id)
-                .findFirst();
-        String testsNavProject = projectExplicit ? projectChoice.selected()
-                : (firstEnabled.isPresent() ? firstEnabled.orElseThrow() : projectChoice.selected());
         data.put("projectNames", projectNames);
         data.put("since", since);
-        data.put("showTestTabs", selectedTestsEnabled);
-        data.put("testsNavProject", testsNavProject);
-        data.put("testsDisabledNotice", !selectedTestsEnabled && (projectExplicit || !projects.isEmpty()));
         Page<VerificationReadService.Row> page = new Page<>(listed.rows(), listed.truncated(), listed.nextCursor());
         return new ListScreens.ListScreen<>(projectChoice, data, page,
                 pageSessions.of(listed.rows().stream().map(VerificationReadService.Row::actor)));

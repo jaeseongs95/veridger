@@ -5,8 +5,8 @@ package org.veridger.database.schema;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.repository.SchemaPlacementRepository;
@@ -24,15 +24,11 @@ import org.veridger.domain.error.InfrastructureException;
  * {@code ledger} now. An installation that named its schema keeps its tables there.
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class SchemaPlacement {
 
-    private static final Logger LOG = LoggerFactory.getLogger(SchemaPlacement.class);
-
     private final SchemaPlacementRepository repository;
-
-    public SchemaPlacement(SchemaPlacementRepository repository) {
-        this.repository = repository;
-    }
 
     /**
      * Refuses an account that does not own the database before anything is changed: making the schema the default schema of the

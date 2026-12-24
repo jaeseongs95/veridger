@@ -5,15 +5,15 @@ package org.veridger.mcp.support;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Reads of the ledger through the read tools, for the cases that check what was (not) written. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Ledger {
-
-    private Ledger() {
-    }
 
     public static String uploadEvidence(McpSession session, String author) {
         byte[] bytes = "Integration test evidence".getBytes(StandardCharsets.UTF_8);

@@ -61,7 +61,6 @@ import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationReason;
@@ -104,7 +103,6 @@ class TestSyncOperationBoundaryUnitTest {
     private final TestCaseRepository caseRepo = mock(TestCaseRepository.class);
     private final LinkedTestRepository linkedTests = mock(LinkedTestRepository.class);
     private final TestRunRepository runs = mock(TestRunRepository.class);
-    private final TestWaiverRepository waivers = mock(TestWaiverRepository.class);
     private final TestStandings standings = mock(TestStandings.class);
     private final TestScopes scopes = mock(TestScopes.class);
     private final HistoryWriter history = mock(HistoryWriter.class);
@@ -114,7 +112,7 @@ class TestSyncOperationBoundaryUnitTest {
     private final ObjectProvider<TestIngestStore> store = mock();
 
     private final TestSyncOperation op = new TestSyncOperation(mock(WriteGate.class), mock(ReceiptService.class), rows, codes,
-            attributes, milestones, caseRepo, linkedTests, runs, waivers, mock(TestMilestonePin.class), standings, scopes,
+            attributes, milestones, caseRepo, linkedTests, runs, mock(TestMilestonePin.class), standings, scopes,
             history, CLOCK, ingests, store, TestIngestProperties.defaults(), room);
 
     @BeforeEach
@@ -130,7 +128,7 @@ class TestSyncOperationBoundaryUnitTest {
                 TestCases.active(C2, "p1"), TestCases.active(C3, "p1")));
         when(milestones.activeMilestones(eq("p1"), eq("ms1"), any(), any(), any())).thenReturn(List.of(MS1));
         when(runs.ensureSummary(eq("p1"), anyString())).thenAnswer(call ->
-                new TestRunRepository.Summary("p1", call.getArgument(1), 0, 0, 0, 0, 0, 7L, 0L));
+                new TestRunRepository.Summary("p1", call.getArgument(1), 0, 0, 0, 0, 7L, 0L));
         when(scopes.checkMilestoneReduction(eq("p1"), anyString(), any(), any()))
                 .thenReturn(new TestScopes.ScopeReduction(0, 0, 0, List.of()));
         when(ci.authorId()).thenReturn(AuthorId.of("ci:tok"));
@@ -196,7 +194,7 @@ class TestSyncOperationBoundaryUnitTest {
         verify(caseRepo, never()).updateMilestoneLink(anyString(), anyString(), anyString(), anyBoolean(), anyLong(),
                 anyString(), any());
         verify(ingests, never()).markParsed(anyString(), anyString(), any());
-        verifyNoInteractions(history, waivers);
+        verifyNoInteractions(history);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7791")
@@ -363,7 +361,6 @@ class TestSyncOperationBoundaryUnitTest {
         verify(caseRepo).linkCases(List.of(new TestCaseRepository.MilestoneLink("p1", C1, "ms1", false, 7L, AUTHOR, T0)));
         verify(caseRepo).updateMilestoneLink("p1", C2, "ms1", true, 0L, AUTHOR, T0);
         verify(caseRepo).updateMilestoneLink("p1", C3, "ms1", false, 7L, AUTHOR, T0);
-        verify(waivers).expireStandingOfCase("p1", "ms1", C2, AUTHOR, T0, "disabled in manifest");
         verify(standings).refreshSummary("p1", "ms1");
     }
 

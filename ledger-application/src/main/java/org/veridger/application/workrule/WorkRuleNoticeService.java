@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,18 +25,12 @@ import org.veridger.domain.value.AuthorId;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class WorkRuleNoticeService {
 
     private final WorkRuleReadService readService;
     private final HistoryRepository history;
     private final EntityLookupRepository lookup;
-
-    public WorkRuleNoticeService(WorkRuleReadService readService, HistoryRepository history,
-            EntityLookupRepository lookup) {
-        this.readService = readService;
-        this.history = history;
-        this.lookup = lookup;
-    }
 
     /** Computes notices for a single write result, optionally enriched with extra target project IDs (e.g. dual-project link/move). */
     public List<RuleNotice> forWrite(@Nullable WriteResult result, @Nullable Collection<@Nullable String> extraProjects) {
@@ -141,7 +136,6 @@ public class WorkRuleNoticeService {
             case WriteResult.TestSyncResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.TestResultsResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.TestScopeResult r -> addIfPresent(r.projectId(), out);
-            case WriteResult.TestWaiverResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.TestTagResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.MilestoneResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.RuleProposeResult r -> addIfPresent(r.projectId(), out);
@@ -179,7 +173,6 @@ public class WorkRuleNoticeService {
             case WriteResult.TestSyncResult r -> r.author();
             case WriteResult.TestResultsResult r -> r.author();
             case WriteResult.TestScopeResult r -> r.author();
-            case WriteResult.TestWaiverResult r -> r.author();
             case WriteResult.TestTagResult r -> r.author();
             case WriteResult.MilestoneResult r -> r.author();
             case WriteResult.RuleProposeResult r -> r.author();

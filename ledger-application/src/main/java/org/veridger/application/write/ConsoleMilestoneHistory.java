@@ -3,6 +3,8 @@
 package org.veridger.application.write;
 
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.history.ChangeSet;
@@ -23,6 +25,7 @@ import org.veridger.domain.value.Reason;
  * caller.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class ConsoleMilestoneHistory {
 
     /** The reason of every row: the console form asks for none. */
@@ -32,10 +35,6 @@ public class ConsoleMilestoneHistory {
     public static final String MILESTONE_REASON = "Milestone changed by the owner at the admin console";
 
     private final HistoryWriter history;
-
-    ConsoleMilestoneHistory(HistoryWriter history) {
-        this.history = history;
-    }
 
     /** Records that the item was linked to ({@code linked}) or unlinked from the milestone. */
     public void record(String project, HistoryEntity kind, String itemId, String milestoneId, String milestoneName,

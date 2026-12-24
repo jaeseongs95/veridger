@@ -13,6 +13,8 @@ import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.schema.GrantApplier;
 
@@ -22,6 +24,7 @@ import org.veridger.database.schema.GrantApplier;
  * grant template after the migration files, also when no file is pending, so an update whose grant template changed needs it
  * even when the schema version stays the same.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class UpdateMigrationCatalog {
     private static final Pattern DATABASE_JAR = Pattern.compile("BOOT-INF/lib/ledger-database(?:-[^/]+)?\\.jar");
     private static final Pattern SQL_FILE = Pattern.compile("db/V([1-9][0-9]*)__[a-z0-9_]+\\.sql");
@@ -32,9 +35,6 @@ final class UpdateMigrationCatalog {
 
     /** The migration files in version order and the digest of the grant template, {@code null} when there is none. */
     private record Catalog(List<Migration> migrations, @Nullable String grants) {
-    }
-
-    private UpdateMigrationCatalog() {
     }
 
     /**
