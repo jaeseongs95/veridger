@@ -32,8 +32,9 @@ import org.veridger.system.InstalledProduct;
 @VeridgerKind("E2E")
 class PurposePackageTest {
 
-    /** A class of the product, or one that leads to its database, as compiled code names it. */
-    private static final Pattern INSIDE = Pattern.compile("org/veridger/[\\w/$]+|javax?/sql/\\w+|org/postgresql/\\w+");
+    /** A class of the product, or one that leads to its database, as compiled code names it; the waits of the tests are neither. */
+    private static final Pattern INSIDE = Pattern.compile("org/veridger/(?!testing/Waits\\b)[\\w/$]+|javax?/sql/\\w+"
+            + "|org/postgresql/\\w+");
 
     /** The marks that any test with a test case carries: its kind and its number. They are for the tests of the users too. */
     private static final Set<String> MARKS = Set.of("org/veridger/adapter/junit5/VeridgerKind",

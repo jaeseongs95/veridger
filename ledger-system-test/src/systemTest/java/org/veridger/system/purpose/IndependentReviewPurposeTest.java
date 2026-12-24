@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.veridger.system.purpose.Session.operation;
 import static org.veridger.system.purpose.Session.with;
 
-import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,12 +15,13 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.system.InstalledProduct;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -31,16 +31,17 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("E2E")
 @ShowsPurpose(Purpose.INDEPENDENT_REVIEW)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@ExtendWith(SharedInstallation.class)
 class IndependentReviewPurposeTest {
 
     private static final String APPROVED = "VERIFIED";
-    private static final String SHOP = "shop";
+    private static final String SHOP = "review_shop";
     private static final String MILESTONE = "Spring";
     @AutoClose
     private final Ledger ledger;
 
-    IndependentReviewPurposeTest(@TempDir Path work) throws Exception {
-        ledger = Ledger.install(work);
+    IndependentReviewPurposeTest(InstalledProduct product) {
+        ledger = Ledger.of(product);
     }
 
     @BeforeAll
@@ -116,12 +117,13 @@ class IndependentReviewPurposeTest {
             parts.remove("creator");
         }
 
+        Map<String, Object> approval = editor.transition(unit, record, APPROVED);
         parts.forEach((part, session) -> {
-            String evidence = session.evidence("I looked at the cart myself");
-            assertThat(session.reviews(unit, record, APPROVED, evidence).refusal()).as("the approval of the %s", part)
+            Map<String, Object> judgement = with(approval, Map.of("attachment_id", session.evidence("I looked at the cart myself")));
+            assertThat(session.ask("ledger_review", judgement).refusal()).as("the approval of the %s", part)
                     .isEqualTo("SAME_SESSION");
-            assertThat(session.reviews(unit, record, unit.working(), evidence).refusal()).as("the return of the %s", part)
-                    .isEqualTo("SAME_SESSION");
+            assertThat(session.ask("ledger_review", with(judgement, Map.of("to", unit.working()))).refusal())
+                    .as("the return of the %s", part).isEqualTo("SAME_SESSION");
         });
         assertThat(editor.state(record)).isEqualTo(unit.reported());
     }
@@ -223,10 +225,11 @@ class IndependentReviewPurposeTest {
         String record = worker.creates(unit);
         worker.finishes(unit, record);
 
+        Map<String, Object> approval = worker.transition(unit, record, APPROVED);
         for (Session session : List.of(worker, session())) {
-            Map<String, String> evidence = Map.of("attachment_id", session.evidence("It is right"));
-            session.moves(unit, record, APPROVED, evidence).refusal();
-            session.batch(List.of(operation("transition", with(session.transition(unit, record, APPROVED), evidence)))).refusal();
+            Map<String, Object> attempt = with(approval, Map.of("attachment_id", session.evidence("It is right")));
+            session.ask("ledger_transition", attempt).refusal();
+            session.batch(List.of(operation("transition", attempt))).refusal();
         }
 
         assertThat(worker.state(record)).isEqualTo(unit.reported());
@@ -284,9 +287,12 @@ class IndependentReviewPurposeTest {
         links(session(), unit, criterion, other, false);
         links(parts.get("one who unlinked"), unit, criterion, other, true);
 
+        long version = worker.version(criterion);
         parts.forEach((part, session) -> {
+            String evidence = session.evidence("Opened the cart");
             for (String verdict : List.of("MET", "NOT_MET")) {
-                assertThat(decides(session, criterion, verdict).refusal()).as("%s of the %s", verdict, part).isEqualTo("SAME_SESSION");
+                assertThat(decides(session, criterion, version, verdict, evidence).refusal()).as("%s of the %s", verdict, part)
+                        .isEqualTo("SAME_SESSION");
             }
         });
         assertThat(worker.state(criterion)).isEqualTo("UNKNOWN");
@@ -305,7 +311,7 @@ class IndependentReviewPurposeTest {
         links(worker, Unit.TASK, criterion, task, false);
         reviewer.reviews(Unit.TASK, task, APPROVED, reviewer.evidence("Opened the cart: the total is 90")).data();
 
-        decides(reviewer, criterion, verdict).data();
+        decides(reviewer, criterion, reviewer.version(criterion), verdict, reviewer.evidence("Opened the cart")).data();
 
         assertThat(worker.state(criterion)).isEqualTo(verdict);
     }
@@ -322,10 +328,9 @@ class IndependentReviewPurposeTest {
                 "reason", Session.REASON));
     }
 
-    private static Session.Answer decides(Session session, String criterion, String verdict) {
-        return session.ask("ledger_review", Map.of("entity", "criterion", "id", criterion, "expected_version",
-                session.version(criterion), "to", verdict, "attachment_id", session.evidence("Opened the cart"),
-                "reason", Session.REASON));
+    private static Session.Answer decides(Session session, String criterion, long version, String verdict, String evidence) {
+        return session.ask("ledger_review", Map.of("entity", "criterion", "id", criterion, "expected_version", version,
+                "to", verdict, "attachment_id", evidence, "reason", Session.REASON));
     }
 
     /** A session that may do everything that these tests ask for, so that only what it did stands in its way. */

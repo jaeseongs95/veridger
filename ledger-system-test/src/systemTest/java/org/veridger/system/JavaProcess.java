@@ -33,14 +33,24 @@ import org.jspecify.annotations.Nullable;
 final class JavaProcess {
 
     /**
-     * The limits of every child JVM of the system test (the resources of the test PC are shared): two classes run at a time,
-     * each with a server and short command line runs, so each JVM sees two processors. With one, the start of a Spring Boot
-     * program compiles, collects and loads on one thread, and each run of the command line took several times as long.
+     * The limits of every child JVM of the system test (the resources of the test PC are shared): several classes run at a time,
+     * with their servers and short command line runs, so each JVM sees two processors. With one, the start of a Spring Boot
+     * program compiles, collects and loads on one thread, and each run of the command line took several times as long. No program
+     * runs long enough for the second compiler to pay for itself: without it a run of the command line takes two fifths less
+     * processor time.
      */
-    private static final List<String> LIMITS = List.of("-Xmx512m", "-XX:ActiveProcessorCount=2", "-Duser.timezone=UTC",
+    private static final List<String> LIMITS = List.of("-Xmx512m", "-XX:ActiveProcessorCount=2", "-XX:TieredStopAtLevel=1",
+            "-XX:+UseSerialGC", "-Duser.timezone=UTC",
             // the messages the tests read are the English ones, whatever the language of the machine is
             "-Duser.language=en", "-Duser.country=US", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8",
             "-Dstderr.encoding=UTF-8");
+
+    /**
+     * The options that the installed configurations of the hosts and the login services start the hook with (the hooks.json of each
+     * client, the installer): a call of a test costs what the call of a host costs.
+     */
+    private static final List<String> HOOK_OPTIONS = List.of("-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:-UsePerfData",
+            "-Xlog:disable");
 
     /** What a finished process wrote and how it ended. */
     record Result(int exit, String out, String err) {
@@ -100,6 +110,17 @@ final class JavaProcess {
             throw new AssertionError("interrupted while waiting for " + jar.getFileName(), interrupted);
         }
         return new Result(process.exitValue(), text(out), text(err));
+    }
+
+    /**
+     * Runs the hook as a host does. {@code home} is the home folder that the process sees, so that the real one is never touched, and
+     * {@code keys} the folder of its keys.
+     */
+    static Result runHook(Path work, Path home, Path keys, String stdin, int seconds, Path jar, String... arguments)
+            throws IOException {
+        List<String> options = new ArrayList<>(HOOK_OPTIONS);
+        options.add("-Duser.home=" + home);
+        return run(work, options, Map.of("LEDGER_HOOK_KEY_DIR", keys.toString()), stdin, seconds, jar, arguments);
     }
 
     /**

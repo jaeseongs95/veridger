@@ -12,10 +12,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -31,7 +31,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -39,6 +39,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
 import org.veridger.system.purpose.Session.Answer;
+import org.veridger.testing.Waits;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -46,6 +47,7 @@ import tools.jackson.databind.node.ObjectNode;
 @VeridgerKind("E2E")
 @ShowsPurpose(Purpose.PERMISSION)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@ExtendWith(SharedInstallation.class)
 class PermissionPurposeTest {
 
     private static final String REFUSED = "SESSION_NOT_GRANTED";
@@ -57,16 +59,18 @@ class PermissionPurposeTest {
     private static final Set<Permission> BY_RECORD = EnumSet.of(Permission.ISSUE_UPDATE, Permission.SPEC_UPDATE,
             Permission.TASK_UPDATE, Permission.CRITERION_UPDATE, Permission.DELIVERABLE_CREATE, Permission.DELIVERABLE_UPDATE,
             Permission.ADR_UPDATE, Permission.VERIFY);
+    /** The permissions whose work takes a file of the session as evidence ({@link #workOf} hands it on for these alone). */
+    private static final Set<Permission> WITH_EVIDENCE = EnumSet.of(Permission.DELIVERABLE_CREATE, Permission.VERIFY);
     /** The project that sessions are kept out of; nothing else in these tests has its name in it. */
     private static final String VAULT = "vault";
-    private static final String SHOP = "shop";
+    private static final String SHOP = "permission_shop";
     private static final String MILESTONE = "Spring";
     private static final Pattern OFFERED = Pattern.compile("name=\"scopes\" value=\"(\\w+)\"");
     @AutoClose
     private final Ledger ledger;
 
-    PermissionPurposeTest(@TempDir Path work) throws Exception {
-        ledger = Ledger.install(work);
+    PermissionPurposeTest(InstalledProduct product) {
+        ledger = Ledger.of(product);
     }
 
     @BeforeAll
@@ -86,7 +90,7 @@ class PermissionPurposeTest {
     void eachPermissionAllowsItsOwnWork(Permission permission) {
         BiFunction<Session, String, Answer> work = workOf(permission);
         Session session = ledger.session(SHOP, Permission.ALL);
-        String evidence = session.evidence("The total of the cart is 90");
+        String evidence = WITH_EVIDENCE.contains(permission) ? session.evidence("The total of the cart is 90") : "";
         Session inVault = new Session(session.product(), session.vendor(), session.id(), VAULT);
 
         String toStrangers = BY_RECORD.contains(permission) ? ABSENT : REFUSED;
@@ -149,15 +153,16 @@ class PermissionPurposeTest {
     @Test
     @DisplayName("a look into another project by the ID of something answers the same whether it is there or not")
     void whatIsHiddenLooksLikeNothing() {
-        Map<Look, Ids> secrets = secrets();
+        List<Look> secrets = secrets();
         Session outsider = ledger.session(SHOP, Permission.ALL);
+        Session colleague = colleague();
 
-        secrets.forEach((look, ids) -> {
-            Answer hidden = outsider.ask(look.tool(), look.input(ids.existing()));
-            Answer absent = outsider.ask(look.tool(), look.input(ids.absent()));
-            assertThat(hidden.envelope().toString().replace(ids.existing(), "ID")).as("%s of something hidden", look)
-                    .isEqualTo(absent.envelope().toString().replace(ids.absent(), "ID"));
-            assertThat(colleague().ask(look.tool(), look.input(ids.existing())).envelope().toString())
+        assertThat(secrets).allSatisfy(look -> {
+            Answer hidden = outsider.ask(look.tool(), look.input(look.ids().existing()));
+            Answer absent = outsider.ask(look.tool(), look.input(look.ids().absent()));
+            assertThat(hidden.envelope().toString().replace(look.ids().existing(), "ID")).as("%s of something hidden", look)
+                    .isEqualTo(absent.envelope().toString().replace(look.ids().absent(), "ID"));
+            assertThat(colleague.ask(look.tool(), look.input(look.ids().existing())).envelope().toString())
                     .as("%s for somebody who may read it", look).isNotEqualTo(hidden.envelope().toString());
         });
     }
@@ -207,7 +212,7 @@ class PermissionPurposeTest {
     @Test
     @DisplayName("the history of a project does not name what it was linked to in a project that a session may not read")
     void theHistoryDoesNotLeadIntoOtherProjects() {
-        Session both = linker("told");
+        Session both = linker("retold");
         String hidden = colleague().creates(Unit.TASK);
         both.does("ledger_link", link(both.creates(Unit.ISSUE), hidden));
         Map<String, Object> history = Map.of("project", both.project(), "include_before", true);
@@ -395,7 +400,7 @@ class PermissionPurposeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0089")
     @Test
     @DisplayName("a permission ends at its time, as the owner last set it")
-    void aPermissionEndsAtItsTime() {
+    void aPermissionEndsAtItsTime() throws InterruptedException {
         Instant end = Instant.now().plusSeconds(15).truncatedTo(ChronoUnit.SECONDS);
         List<String> read = List.of("read");
         Session untouched = ledger.session(SHOP, read);
@@ -406,8 +411,7 @@ class PermissionPurposeTest {
         ledger.edit(extended, VAULT, read, end.toString());
         ledger.edit(extended, VAULT, read, end.plus(Duration.ofHours(1)).toString());
 
-        workUntil(end, untouched);
-        workUntil(end, shortened);
+        workUntil(end, untouched, shortened);
 
         assertThat(untouched.ask("ledger_issues", Map.of("project", VAULT)).refusal()).isEqualTo(REFUSED);
         assertThat(shortened.ask("ledger_issues", Map.of("project", VAULT)).refusal()).isEqualTo(REFUSED);
@@ -483,14 +487,22 @@ class PermissionPurposeTest {
         assertThat(product.send("ledger_task_save", signed).path("ok").asBoolean()).as("the call of the colleague").isTrue();
     }
 
-    /** Reads as the session until {@code end}: each answer that comes before it has to be given. */
-    private static void workUntil(Instant end, Session session) {
-        while (Instant.now().isBefore(end)) {
-            Answer answer = session.ask("ledger_issues", Map.of("project", VAULT));
-            if (Instant.now().isBefore(end)) {
-                answer.data();
+    /** Reads as each session now and shortly before {@code end}, where an answer that comes before it has to be given, and waits for it. */
+    private static void workUntil(Instant end, Session... sessions) throws InterruptedException {
+        for (Instant look : List.of(Instant.now(), end.minusSeconds(5))) {
+            passes(look);
+            for (Session session : sessions) {
+                Answer answer = session.ask("ledger_issues", Map.of("project", VAULT));
+                if (Instant.now().isBefore(end)) {
+                    answer.data();
+                }
             }
         }
+        passes(end);
+    }
+
+    private static void passes(Instant time) throws InterruptedException {
+        Waits.untilOrFail("the time " + time, Duration.ofMinutes(1), () -> !Instant.now().isBefore(time));
     }
 
     /** Prepares work in the vault that the permission is for; it is done by a session with evidence of its own. */
@@ -593,7 +605,7 @@ class PermissionPurposeTest {
     }
 
     /** One way to ask for a single thing: a tool and the argument that takes its ID, beside the arguments that do not change. */
-    private record Look(String tool, String argument, Map<String, ?> more) {
+    private record Look(String tool, String argument, Map<String, ?> more, Ids ids) {
 
         Map<String, Object> input(String id) {
             return with(more, Map.of(argument, argument.equals("ids") ? List.of(id) : id));
@@ -605,10 +617,10 @@ class PermissionPurposeTest {
     }
 
     /** One record of each kind in the vault, and all the ways to ask for one of them. */
-    private Map<Look, Ids> secrets() {
+    private List<Look> secrets() {
         Session colleague = colleague();
         Map<String, Object> created = Map.of("project_id", VAULT, "reason", REASON);
-        Map<Look, Ids> looks = new LinkedHashMap<>();
+        List<Look> looks = new ArrayList<>();
         for (Unit unit : Unit.values()) {
             String record = colleague.creates(unit);
             colleague.checks(unit, record, "PASS");
@@ -632,14 +644,14 @@ class PermissionPurposeTest {
                 colleague.does("ledger_adr_save", with(created, decision())).path("id").asString());
         for (String tool : List.of("ledger_issues", "ledger_specs", "ledger_tasks", "ledger_criteria", "ledger_adrs",
                 "ledger_verifications", "ledger_history", "ledger_stats", "ledger_attention", "ledger_rules", "ledger_tests")) {
-            looks.put(new Look(tool, "project", Map.of()), new Ids(VAULT, "nowhere"));
+            looks.add(new Look(tool, "project", Map.of(), new Ids(VAULT, "nowhere")));
         }
-        looks.put(new Look("ledger_search", "project", Map.of("keywords", List.of("discount"))), new Ids(VAULT, "nowhere"));
+        looks.add(new Look("ledger_search", "project", Map.of("keywords", List.of("discount")), new Ids(VAULT, "nowhere")));
         return looks;
     }
 
-    private static void look(Map<Look, Ids> looks, String tool, String argument, Map<String, ?> more, String existing) {
-        looks.put(new Look(tool, argument, more), new Ids(existing, absent(existing)));
+    private static void look(List<Look> looks, String tool, String argument, Map<String, ?> more, String existing) {
+        looks.add(new Look(tool, argument, more, new Ids(existing, absent(existing))));
     }
 
     /** An ID of the same form that nothing has. */
