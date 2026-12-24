@@ -54,21 +54,21 @@ class LegacyRemovalTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6150")
     @Test
-    @DisplayName("FUP-1X-02 the tree holds no Node file (.mjs, .cjs, package.json) and no script below clients/")
+    @DisplayName("FUP-1X-02 the tree holds no Node file (.mjs, .cjs, package.json) but the package.json of the JavaScript adapter, and no script below clients/")
     void noNodeFilesAndNoClientScripts() throws IOException {
         Path root = Repository.resolve(".").normalize();
         List<String> nodeFiles;
         List<String> clientScripts;
         try (Stream<Path> walk = Files.walk(root)) {
             List<Path> files = walk.filter(Files::isRegularFile).filter(file -> !inSkippedDirectory(root, file)).toList();
-            nodeFiles = files.stream().map(file -> file.getFileName().toString())
-                    .filter(name -> name.matches("(?i).*\\.(mjs|cjs)$") || "package.json".equals(name)).toList();
+            nodeFiles = files.stream().map(file -> root.relativize(file).toString().replace('\\', '/'))
+                    .filter(name -> name.matches("(?i).*\\.(mjs|cjs)$|(.*/)?package\\.json")).toList();
             clientScripts = files.stream().filter(file -> root.relativize(file).startsWith("clients"))
                     .map(file -> root.relativize(file).toString().replace('\\', '/'))
                     .filter(name -> SCRIPT_FILE.matcher(name).matches()).toList();
         }
 
-        assertThat(nodeFiles).isEmpty();
+        assertThat(nodeFiles).containsExactly("adapters/js/package.json");
         assertThat(clientScripts).isEmpty();
     }
 

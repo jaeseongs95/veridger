@@ -32,7 +32,7 @@ import org.w3c.dom.Document;
 /**
  * Enforces the Veridger test client adapter invariants across Java, Maven, Gradle, Jest, Vitest, and pytest adapters:
  * zero network API usage, AGPL-3.0-or-later SPDX license headers on every adapter source file, and repository file-tree
- * constraints (no .mjs, .cjs, or package.json).
+ * constraints (no .mjs or .cjs, and no package.json but the one that keeps node reading adapters/js as CommonJS).
  */
 @VeridgerKind("UNIT")
 class AdapterRepositoryContractTest {
@@ -112,7 +112,8 @@ class AdapterRepositoryContractTest {
         for (Path file : files) {
             String rel = root.relativize(file).toString().replace('\\', '/');
             String name = file.getFileName().toString();
-            if (name.endsWith(".mjs") || name.endsWith(".cjs") || "package.json".equals(name)) {
+            if (name.endsWith(".mjs") || name.endsWith(".cjs")
+                    || "package.json".equals(name) && !"adapters/js/package.json".equals(rel)) {
                 forbiddenFiles.add(rel);
             }
             if (name.endsWith(".pyc") || name.endsWith(".pyo")) {
@@ -136,7 +137,7 @@ class AdapterRepositoryContractTest {
             }
         }
 
-        assertThat(forbiddenFiles).as("no .mjs, .cjs, or package.json under adapters/").isEmpty();
+        assertThat(forbiddenFiles).as("no .mjs or .cjs under adapters/, and no package.json but that of adapters/js").isEmpty();
         assertThat(missingSpdx).as("every adapter source file must carry SPDX-License-Identifier: AGPL-3.0-or-later").isEmpty();
         assertThat(networkViolations).as("adapters must make zero network calls").isEmpty();
     }

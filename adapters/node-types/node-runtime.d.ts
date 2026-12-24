@@ -113,6 +113,7 @@ declare module 'node:fs' {
   const constants: { O_NOFOLLOW?: number; O_RDONLY: number };
 
   function closeSync(fd: number): void;
+  function cpSync(from: string, to: string, options?: { recursive?: boolean }): void;
   function existsSync(path: string): boolean;
   function fstatSync(fd: number, options: { bigint: true }): BigIntStats;
   function lstatSync(path: string, options: { bigint: true }): BigIntStats;

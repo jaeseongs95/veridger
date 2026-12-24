@@ -2036,6 +2036,23 @@ try {
     assert.deepStrictEqual(readNdjson(manifestOut).slice(1).map((row) => row.disabled === true), given.map((o) => disabled(o, 'node-test')));
   }));
 
+  test('a project of ES modules runs its tests with the copied folder', veridgerCase('PG_LEDGER_MCP-TC-UNIT-7847', () => {
+    const root = newProject('es-modules');
+    writeFile(root, 'package.json', '{"type":"module"}\n');
+    fs.cpSync(__dirname, path.join(root, 'adapters', 'js'), { recursive: true });
+    writeFile(root, 'cart.test.js', ["import test from 'node:test';",
+      "import { veridgerCase, veridgerKind } from './adapters/js/veridger-sdk.js';", "veridgerKind('UNIT');",
+      `test('adds', veridgerCase('${caseNo(1)}', () => {}));`]);
+    const resultsOut = path.join(root, 'out', 'r.ndjson');
+    const run = childProcess.spawnSync(process.execPath,
+      ['--test', '--test-reporter=./adapters/js/veridger-node-reporter.js', 'cart.test.js'], {
+        cwd: root, encoding: 'utf8',
+        env: { ...process.env, NODE_TEST_CONTEXT: undefined, VERIDGER_PROJECT_ROOT: root, VERIDGER_RESULTS_OUT: resultsOut }
+      });
+    assert.strictEqual(run.status, 0, run.stderr);
+    assert.deepStrictEqual(readNdjson(resultsOut).slice(1).map((row) => [row.case_id, row.outcome]), [[caseNo(1), 'PASS']]);
+  }));
+
   process.stdout.write(`ALL ${passed} JS ADAPTER TESTS PASSED\n`);
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
