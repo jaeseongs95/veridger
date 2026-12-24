@@ -73,6 +73,13 @@ public final class FaultFileSystem extends FileSystem {
         CREATE_DIRECTORY, LIST, READ, WRITE, MOVE, DELETE, ACCESS, READ_ATTRIBUTES
     }
 
+    /** What another program does on the real path in between. */
+    @FunctionalInterface
+    public interface Meanwhile {
+
+        void on(Path realPath) throws IOException;
+    }
+
     /** An account no installation has: the principal of the grant that {@link #exposed} paths show. */
     public record Stranger(String getName) implements UserPrincipal {
     }
@@ -80,6 +87,7 @@ public final class FaultFileSystem extends FileSystem {
     private final FileSystem delegate;
     private final Provider provider;
     private final Map<Operation, Predicate<Path>> failures = new HashMap<>();
+    private final Map<Operation, Meanwhile> interruptions = new HashMap<>();
     private @Nullable String swappedContent;
     private Predicate<Path> links = _ -> false;
     private Predicate<Path> exposed = _ -> false;
@@ -115,6 +123,12 @@ public final class FaultFileSystem extends FileSystem {
     /** The operation fails with an {@code IOException} on every path the test accepts. */
     public FaultFileSystem failing(Operation operation, Predicate<Path> on) {
         failures.put(operation, on);
+        return this;
+    }
+
+    /** Another program does {@code first} right before the operation is done, once: on the first path it is asked for. */
+    public FaultFileSystem before(Operation operation, Meanwhile first) {
+        interruptions.put(operation, first);
         return this;
     }
 
@@ -211,6 +225,10 @@ public final class FaultFileSystem extends FileSystem {
         if (failures.getOrDefault(operation, _ -> false).test(real)) {
             calls.add(operation + " " + real.getFileName());
             throw new IOException("simulated " + operation + " failure");
+        }
+        Meanwhile first = interruptions.remove(operation);
+        if (first != null) {
+            first.on(real);
         }
     }
 
