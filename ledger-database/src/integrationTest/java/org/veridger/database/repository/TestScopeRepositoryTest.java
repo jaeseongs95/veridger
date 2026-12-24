@@ -153,8 +153,8 @@ class TestScopeRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7479")
     @Test
-    @DisplayName("the owners of a case are found in the project, at most as many as asked for, and in a milestone; the members of a "
-            + "milestone are grouped by owner")
+    @DisplayName("the owners of a case are found in the project, at most as many as asked for; the members of a milestone are grouped "
+            + "by owner")
     void ownersOfACase() {
         List<String> ids = rows.cases(2);
         String later = rows.milestone("2.0", 2);

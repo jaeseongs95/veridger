@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -25,6 +27,7 @@ import org.veridger.database.repository.PasskeyRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.Parallel;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.OwnerPasskey;
@@ -54,7 +57,7 @@ class SecurityRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9483")
     @Test
-    @DisplayName("SEC-AW-01: PasskeyRepository advances signatureCount monotonically and (APP-02) enforces exact-case credential lookup")
+    @DisplayName("SEC-AW-01: PasskeyRepository advances signatureCount monotonically, refuses a replay that waited for the login it copies, and (APP-02) enforces exact-case credential lookup")
     void aw01_andApp02_passkeyCounterAndExactCase() throws Exception {
         PasskeyRepository repo = ctx.bean(PasskeyRepository.class);
         String id = "CredMixedCase-" + UUID.randomUUID().toString().replace("-", "");
@@ -83,27 +86,14 @@ class SecurityRepositoryTest {
                 .param("id", id).query(Long.class).single();
         assertThat(baseCount).isEqualTo(2L);
 
-        // Concurrent replay race on counter 8: exactly one caller succeeds, zero SQL/25P02 errors
-        // the close waits for the four callers, which have all ended once their results are read
-        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
-            var latch = new java.util.concurrent.CountDownLatch(1);
-            List<java.util.concurrent.Future<Boolean>> futures = new ArrayList<>();
-            for (int i = 0; i < 4; i++) {
-                futures.add(pool.submit(() -> {
-                    latch.await();
-                    return ctx.tx(() -> repo.advanceSignatureCount(id, 8L, t0.plusSeconds(30)));
-                }));
-            }
-            latch.countDown();
-            long wins = 0;
-            for (var f : futures) {
-                if (Boolean.TRUE.equals(f.get())) {
-                    wins++;
-                }
-            }
-            assertThat(wins).isEqualTo(1L);
-            assertThat(repo.findLive(id)).get().extracting(OwnerPasskey::signatureCount).isEqualTo(8L);
-        }
+        // The counter 8 is replayed while the login that brings it is not committed yet: the replay still read 7
+        Future<Boolean> replay = ctx.tx(() -> {
+            assertThat(repo.advanceSignatureCount(id, 8L, t0.plusSeconds(30))).isTrue();
+            return Parallel.startBehind(ctx.bean(JdbcClient.class),
+                    () -> ctx.tx(() -> repo.advanceSignatureCount(id, 8L, t0.plusSeconds(30))));
+        });
+        assertThat(replay.get(60, TimeUnit.SECONDS)).isFalse();
+        assertThat(repo.findLive(id)).get().extracting(OwnerPasskey::signatureCount).isEqualTo(8L);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9484")

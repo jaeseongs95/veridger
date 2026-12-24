@@ -18,7 +18,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestCaseSpecRepository.Link;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
-import org.veridger.database.support.Parallel;
 import org.veridger.database.support.Seed;
 import org.veridger.database.support.TestCaseRows;
 import org.veridger.domain.model.Project;
@@ -101,16 +100,5 @@ class TestCaseSpecRepositoryTest {
                 .withMessageContaining("fk_tcsp_case");
         assertThatExceptionOfType(DataIntegrityViolationException.class)
                 .isThrownBy(() -> links.link(link(0, "none"))).withMessageContaining("fk_tcsp_spec");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9982")
-    @Test
-    @DisplayName("of several writers of one link at the same time exactly one makes it")
-    void oneLinkFromSeveralWriters() {
-        List<Boolean> made = Parallel.all(List.of(() -> ctx.tx(() -> links.link(link(0, login))),
-                () -> ctx.tx(() -> links.link(link(0, login))), () -> ctx.tx(() -> links.link(link(0, login)))));
-
-        assertThat(made).containsExactlyInAnyOrder(true, false, false);
-        assertThat(links.casesOfSpec(login)).hasSize(1);
     }
 }

@@ -16,10 +16,10 @@ import org.veridger.domain.value.Tokens;
 @VeridgerKind("UNIT")
 class BatchOpKindTest {
 
-    @DisplayName("DOM-025: batch operation kinds carry the old key sets")
+    @DisplayName("DOM-025: each batch operation kind carries the keys it requires and the keys it allows")
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2102")
-    void dom025_batchOperationKindsCarryTheOldKeySets() {
+    void dom025_eachBatchOperationKindCarriesItsRequiredAndAllowedKeys() {
         assertThat(Tokens.allowed(BatchOpKind.values())).containsExactly("save", "transition", "record_deliverable",
                 "record_case", "link", "correct", "milestone", "record_verification", "test_scope",
                 "test_tag", "test_case_save");

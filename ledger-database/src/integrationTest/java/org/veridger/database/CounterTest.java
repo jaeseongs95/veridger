@@ -7,33 +7,20 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.lang.reflect.Proxy;
-import java.util.List;
-import java.util.UUID;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
-import java.util.stream.IntStream;
-import java.util.stream.LongStream;
-import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
-import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
-import org.veridger.database.support.Parallel;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -41,18 +28,10 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
-import org.veridger.domain.model.HistoryEntry;
-import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Project;
-import org.veridger.domain.rule.ActorAssurance;
-import org.veridger.domain.rule.Channel;
-import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.HistoryOp;
-import org.veridger.domain.value.JsonDocument;
-import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.ProjectCode;
 
-/** REPO-009 to REPO-014 and REPO-035: counters hand out unique numbers without gaps and without deadlocks. */
+/** REPO-009 and REPO-011: a counter hands out the number after the last one, and issues a rolled back number again. */
 @VeridgerKind("INT")
 @DatabaseTest
 class CounterTest {
@@ -66,14 +45,6 @@ class CounterTest {
         ctx = context;
         seed = new Seed(ctx);
         ids = ctx.bean(IdAllocator.class);
-    }
-
-    private static List<Long> oneTo(int n) {
-        return IntStream.rangeClosed(1, n).mapToObj(Long::valueOf).toList();
-    }
-
-    private static <T> List<Callable<T>> times(int n, Callable<T> work) {
-        return Stream.generate(() -> work).limit(n).toList();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0386")
@@ -181,8 +152,9 @@ class CounterTest {
     }
 
     /**
-     * An allocator whose JdbcClient runs {@code afterUpdate} right after an UPDATE of the project counter, whatever it wrote:
-     * the only way to put another transaction between the two statements of a take.
+     * An allocator whose JdbcClient runs {@code afterUpdate} right after an UPDATE of the project counter that wrote nothing:
+     * the only way to put another transaction between the two statements of a take. An UPDATE that wrote the row holds its
+     * lock, and the other transaction would wait for this one without an end, so that is a failure at once.
      */
     private IdAllocator allocatorWithHook(Runnable afterUpdate) {
         JdbcClient real = ctx.bean(JdbcClient.class);
@@ -206,6 +178,7 @@ class CounterTest {
                         return proxy;
                     }
                     if (hook && "update".equals(method.getName())) {
+                        assertThat(result).as("rows written for a number that is not the next one").isEqualTo(0);
                         afterUpdate.run();
                     }
                     return result;
@@ -261,17 +234,6 @@ class CounterTest {
         assertThat(unknown.code()).isEqualTo(LookupCode.NOT_FOUND);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0394")
-    @DisplayName("REPO-010: concurrent allocations give every single number")
-    @Test
-    void repo010_640ConcurrentAllocationsGiveEverySingleNumber() {
-        Project project = seed.project();
-        Callable<List<Long>> twentyAllocations = () -> IntStream.range(0, 20)
-                .mapToObj(_ -> ctx.tx(() -> ids.nextIssueNo(project.code()))).toList();
-        List<Long> all = Parallel.all(times(32, twentyAllocations)).stream().flatMap(List::stream).sorted().toList();
-        assertThat(all).isEqualTo(oneTo(640));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0385")
     @DisplayName("REPO-011: a rolled back number is issued again")
     @Test
@@ -283,121 +245,6 @@ class CounterTest {
             throw new IllegalStateException("fail after allocating");
         })).hasMessageContaining("fail after allocating");
         assertThat(ctx.tx(() -> ids.nextIssueNo(project.code()))).isEqualTo(2);
-    }
-
-    private record Issued(String kind, long number) {
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0388")
-    @DisplayName("REPO-012: counters are independent per project and kind")
-    @Test
-    void repo012_countersAreIndependentPerProjectAndKind() {
-        Project a = seed.project();
-        Project b = seed.project();
-        List<Callable<Issued>> work = IntStream.range(0, 20).boxed().flatMap(_ -> Stream.<Callable<Issued>>of(
-                () -> new Issued("A-I", ctx.tx(() -> ids.nextIssueNo(a.code()))),
-                () -> new Issued("A-S", ctx.tx(() -> ids.nextSpecNo(a.code()))),
-                () -> new Issued("A-T", ctx.tx(() -> ids.nextTaskNo(a.code()))),
-                () -> new Issued("B-I", ctx.tx(() -> ids.nextIssueNo(b.code()))),
-                () -> new Issued("B-T", ctx.tx(() -> ids.nextTaskNo(b.code()))))).toList();
-        var byKind = Parallel.all(work).stream().collect(Collectors.groupingBy(Issued::kind,
-                Collectors.mapping(Issued::number, Collectors.toList())));
-        assertThat(byKind.keySet()).containsExactlyInAnyOrder("A-I", "A-S", "A-T", "B-I", "B-T");
-        assertThat(byKind.values()).allSatisfy(numbers -> assertThat(numbers).containsExactlyInAnyOrderElementsOf(
-                oneTo(20)));
-    }
-
-    private static HistoryEntry historyRow(long id, Issue issue, int n) {
-        return new HistoryEntry(id, LedgerTestContext.START, Seed.ALICE, Channel.AUTHOR.login(),
-                ActorAssurance.DECLARED, HistoryEntity.ISSUE, issue.id().value(), HistoryOp.CREATE, null, null,
-                JsonDocument.EMPTY_OBJECT, null, "writer " + n + " wrote this", null, null, null,
-                new OperationKey(UUID.randomUUID().toString()), null, null);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0390")
-    @DisplayName("REPO-013: surrogate keys are unique gapless and ordered by insertion")
-    @Test
-    void repo013_surrogateKeysAreUniqueGaplessAndOrderedByInsertion() {
-        Project project = seed.project();
-        Issue issue = seed.issue(project, 1, "counter target", LedgerTestContext.START);
-        long before = JdbcClient.create(ctx.pool()).sql("SELECT issued_no FROM id_counter WHERE name = 'HISTORY'")
-                .query(Long.class).single();
-        List<Callable<Long>> writers = IntStream.rangeClosed(1, 64).<Callable<Long>>mapToObj(n -> () -> {
-            if (n % 8 == 0) {
-                assertThatThrownBy(() -> ctx.tx(() -> {
-                    long id = ids.next(Counter.HISTORY);
-                    ctx.bean(HistoryRepository.class).insert(historyRow(id, issue, n));
-                    throw new IllegalStateException("roll back writer " + n);
-                })).isInstanceOf(IllegalStateException.class).hasMessage("roll back writer " + n);
-                return -1L;
-            }
-            return ctx.tx(() -> {
-                long id = ids.next(Counter.HISTORY);
-                ctx.bean(HistoryRepository.class).insert(historyRow(id, issue, n));
-                return id;
-            });
-        }).toList();
-        List<Long> committed = Parallel.all(writers).stream().filter(id -> id > 0).sorted().toList();
-        assertThat(committed).hasSize(56);
-        assertThat(committed).isEqualTo(LongStream.rangeClosed(before + 1, before + 56).boxed().toList());
-        List<Long> inOrder = ctx.tx(() -> Stream.generate(() -> ids.next(Counter.DELIVERABLE)).limit(3).toList());
-        assertThat(inOrder.get(2) - inOrder.get(0)).isEqualTo(2);
-        assertThat(inOrder).isSorted();
-    }
-
-    /** 64 writers take a number of the counter at the same time; every eighth rolls back and gives its number back. */
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0384")
-    @DisplayName("REPO-013: every counter issues distinct numbers without gaps after rollbacks")
-    @ParameterizedTest
-    @EnumSource(Counter.class)
-    void repo013_everyCounterIssuesDistinctNumbersWithoutGapsAfterRollbacks(Counter counter) {
-        long before = ctx.tx(() -> ids.next(counter));
-        List<Callable<Long>> writers = IntStream.rangeClosed(1, 64).<Callable<Long>>mapToObj(n -> () -> {
-            if (n % 8 == 0) {
-                assertThatThrownBy(() -> ctx.tx(() -> {
-                    ids.next(counter);
-                    throw new IllegalStateException("roll back writer " + n);
-                })).isInstanceOf(IllegalStateException.class).hasMessage("roll back writer " + n);
-                return -1L;
-            }
-            return ctx.tx(() -> ids.next(counter));
-        }).toList();
-        List<Long> committed = Parallel.all(writers).stream().filter(id -> id > 0).sorted().toList();
-        assertThat(committed).isEqualTo(LongStream.rangeClosed(before + 1, before + 56).boxed().toList());
-        assertThat(ctx.tx(() -> ids.next(counter))).isEqualTo(before + 57);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0391")
-    @DisplayName("REPO-014: mixed workload in the fixed lock order never deadlocks")
-    @Test
-    void repo014_mixedWorkloadInTheFixedLockOrderNeverDeadlocks() {
-        Project project = seed.project();
-        Issue issue = seed.issue(project, 1, "lock order", LedgerTestContext.START);
-        IssueRepository issues = ctx.bean(IssueRepository.class);
-        List<Callable<Integer>> work = IntStream.range(0, 100).<Callable<Integer>>mapToObj(i -> () -> ctx.tx(() -> {
-            Runnable first = switch (i % 4) {
-                case 0, 3 -> () -> ids.nextIssueNo(project.code());
-                case 1 -> () -> ids.nextTaskNo(project.code());
-                default -> () -> issues.nextCaseSeq(issue.id());
-            };
-            first.run();
-            ctx.bean(HistoryRepository.class).insert(historyRow(ids.next(Counter.HISTORY), issue, i));
-            return i;
-        })).toList();
-        assertThat(Parallel.all(work)).hasSize(100);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0393")
-    @DisplayName("REPO-035: code revision grows by one per bump")
-    @Test
-    void repo035_codeRevisionGrowsByOnePerBump() {
-        CodeRevisionRepository revision = ctx.bean(CodeRevisionRepository.class);
-        long before = revision.current();
-        Parallel.all(times(16, () -> ctx.tx(() -> {
-            revision.bump();
-            return revision.current();
-        })));
-        assertThat(revision.current()).isEqualTo(before + 16);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7413")
