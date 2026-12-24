@@ -249,7 +249,7 @@ class CiWorkflowTest {
                     .contains("$LASTEXITCODE");
         }
         assertThat(called).as("the executables called in the step, in order").containsExactly("curl", "initdb",
-                "pg_isready", "psql", "psql", "psql", "psql", "psql", "psql");
+                "pg_isready", "psql", "psql", "psql", "psql", "psql", "psql", "psql");
         assertThat(script).as("pg_ctl fails the step by its exit code").contains(
                 "if ($pgCtlProc.ExitCode -ne 0) {", "throw \"pg_ctl start failed with exit code $($pgCtlProc.ExitCode)\"");
     }
