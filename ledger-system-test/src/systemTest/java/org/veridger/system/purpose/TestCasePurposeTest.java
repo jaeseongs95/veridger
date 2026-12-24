@@ -211,7 +211,8 @@ class TestCasePurposeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0102")
     @ParameterizedTest
     @EnumSource(names = {"ISSUE", "TASK"})
-    @DisplayName("an unmet case cannot be taken out of the way of open work")
+    @DisplayName("an unmet case cannot be taken out of the way of open work without a word: its scope and its test stay, and retiring "
+            + "the case tells who did it and why")
     void theScopeCannotBeMadeSmaller(Unit unit) {
         Session agent = tester();
         String met = testCase(agent);
@@ -229,6 +230,12 @@ class TestCasePurposeTest {
         assertCannotShrink(agent, unit, record, unmet, selector);
         agent.moves(unit, record, unit.working(), Map.of("attachment_id", agent.evidence("Somebody does"))).data();
         assertUnmet(agent, unit, record);
+
+        String reason = "Discounts are no longer subtracted from the total";
+        agent.does("ledger_test_case_save", Map.of("project_id", SHOP, "id", unmet, "expected_version", version(agent, unmet), "state",
+                "RETIRED", "reason", reason));
+        assertThat(agent.history(unmet).valueStream().map(entry -> entry.path("reason").asString(""))).contains(reason);
+        report(agent, unit, record, Map.of()).data();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0103")
@@ -285,26 +292,19 @@ class TestCasePurposeTest {
         assertThat(reported.path("changes").path("tests_waived").get(1).asString()).isEqualTo(reason);
     }
 
-    /** Each way to take the case out of the scope of the work is refused. */
+    /** Each way that would take the case out of the scope of the work without saying so is refused. */
     private static void assertCannotShrink(Session agent, Unit unit, String record, String unmet, int selector) {
-        long version = agent.does("ledger_tests", Map.of("project", SHOP, "view", "case", "id", unmet)).path("test_case")
-                .path("version").asLong();
         agent.batch(List.of(operation("test_scope", Map.of("project_id", SHOP, "entity", unit.token(), "id", record, "action", "remove",
                 "selector_no", selector)))).refusal();
         agent.batch(List.of(with(include(unit, record, unmet), Map.of("mode", "EXCLUDE")))).refusal();
-        agent.ask("ledger_test_case_save", Map.of("project_id", SHOP, "id", unmet, "expected_version", version, "state", "RETIRED",
-                "reason", Session.REASON)).refusal();
-        agent.ask("ledger_link", Map.of("kind", "test_case_milestone", "a", unmet, "b", milestoneId(agent), "remove", true,
-                "reason", Session.REASON)).refusal();
         agent.ask("ledger_test_sync", Map.of("project_id", SHOP, "milestone", MILESTONE, "suite", "suite-" + UUID.randomUUID(), "tests",
                 List.of(Map.of("name", "CartTest.off", "case_kind", "UNIT", "case_ids", List.of(unmet), "disabled", true)),
                 "reason", Session.REASON)).refusal();
     }
 
-    private static String milestoneId(Session agent) {
-        return agent.does("ledger_projects", Map.of("include_milestones", true)).path("items").get(0).path("milestones").valueStream()
-                .filter(milestone -> milestone.path("name").asString().equals(MILESTONE)).findFirst().orElseThrow()
-                .path("milestone_id").asString();
+    private static long version(Session agent, String testCase) {
+        return agent.does("ledger_tests", Map.of("project", SHOP, "view", "case", "id", testCase)).path("test_case").path("version")
+                .asLong();
     }
 
     /** Neither way of reporting is open while a case of the work is not met. */
