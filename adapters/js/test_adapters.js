@@ -13,9 +13,9 @@ const manifest = require('./veridger-manifest.js');
 const VeridgerJestReporter = require('./veridger-jest-reporter.js');
 const VeridgerVitestReporter = require('./veridger-vitest-reporter.js');
 const discover = require('./veridger-js-discover.js');
-const sdk = require('./veridger-sdk.js');
+const { callSdk } = require('./sdk-calls.js');
 const nodeReporter = require('./veridger-node-reporter.js');
-const { veridgerKind } = require('./veridger-sdk.js');
+const { SDK_VERSION, veridgerKind } = require('./veridger-sdk.js');
 
 veridgerKind('UNIT');
 
@@ -72,11 +72,6 @@ function expandVector(value) {
 /** A test case number of the kind UNIT. */
 function caseNo(number) {
   return `SHOP-TC-UNIT-${String(number).padStart(4, '0')}`;
-}
-
-/** Calls a function of the SDK by its name: a call written out here would be a declaration of this file. */
-function callSdk(name, ...args) {
-  return sdk[name](...args);
 }
 
 /**
@@ -359,7 +354,7 @@ function writeVectorFiles(root, entry) {
 
 try {
   test('the SDK takes the numbers and the kinds of the contract, gives the callback back as it is and refuses everything else', () => {
-    assert.strictEqual(sdk.SDK_VERSION, BUILD_VERSION);
+    assert.strictEqual(SDK_VERSION, BUILD_VERSION);
     assert.strictEqual(manifest.DEFAULT_TOOL_VERSION, BUILD_VERSION);
     const fn = (x) => x * 2;
     for (const { name, ids } of VECTORS.caseIds.valid) {
@@ -1856,7 +1851,7 @@ try {
   test('the type declarations name every export of the SDK', () => {
     const declarations = fs.readFileSync(path.join(__dirname, 'veridger-sdk.d.ts'), 'utf8');
     const declared = Array.from(declarations.matchAll(/^export declare (?:const|function) (\w+)/gm), (m) => m[1]).sort();
-    assert.deepStrictEqual(declared, Object.keys(sdk).sort());
+    assert.deepStrictEqual(declared, Object.keys(require('./veridger-sdk.js')).sort());
   });
 
   test('static discovery reads regular expressions, template escapes, type arguments and expression suites as JavaScript does', () => {
