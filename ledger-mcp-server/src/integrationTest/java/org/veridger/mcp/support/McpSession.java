@@ -197,10 +197,11 @@ public final class McpSession implements AutoCloseable {
         return refusal;
     }
 
-    public List<Tool> awaitListChange(Duration within) {
+    /** The tools of the next list_changed notification, waited for as long as any other answer of the server. */
+    public List<Tool> awaitListChange() {
         try {
-            List<Tool> tools = listChanges.poll(within.toNanos(), TimeUnit.NANOSECONDS);
-            assertThat(tools).as("a list_changed notification within %s", within).isNotNull();
+            List<Tool> tools = listChanges.poll(TIMEOUT.toNanos(), TimeUnit.NANOSECONDS);
+            assertThat(tools).as("a list_changed notification within %s", TIMEOUT).isNotNull();
             return tools;
         } catch (InterruptedException failure) {
             Thread.currentThread().interrupt();

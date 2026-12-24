@@ -5,7 +5,6 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.Tool;
-import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,7 +31,6 @@ class ToolDescriptionVersionServerTest {
 
     private static final String BUILD = System.getProperty("ledger.test.project-version");
     private static final String MARKER = "[Veridger " + BUILD + "] ";
-    private static final Duration NOTIFICATION = Duration.ofSeconds(5);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0742")
     @Test
@@ -65,7 +63,7 @@ class ToolDescriptionVersionServerTest {
         context.getBean(CommonCodeService.class).set(CodeChanges.active(CodeChanges.CATEGORY, "MARKED_AGAIN"),
                 TestOwners.OWNER);
 
-        List<Tool> announced = session.awaitListChange(NOTIFICATION);
+        List<Tool> announced = session.awaitListChange();
 
         assertThat(announced).extracting(Tool::name).containsExactlyInAnyOrderElementsOf(ToolNames.all());
         assertThat(announced).allSatisfy(tool -> assertThat(tool.description()).startsWith(MARKER));
