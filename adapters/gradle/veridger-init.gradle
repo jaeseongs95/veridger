@@ -175,6 +175,7 @@ gradle.allprojects { proj ->
         veridgerSteps.add {
             def sourceRoots = sourceRootsOf()
             List<TaskProvider<JavaExec>> partTasks = []
+            List<TaskProvider<JavaExec>> joinTasks = []
             List<File> partFiles = []
             List<FileCollection> partClasspaths = []
             // The test tasks are realized here: their classes, class path and JUnit Platform tags are read once every build
@@ -242,6 +243,7 @@ gradle.allprojects { proj ->
                     }
                     // also after tests that failed: their results count most
                     testTask.finalizedBy(joinTask)
+                    joinTasks.add(joinTask)
                 }
                 def includeTags = new LinkedHashSet<String>()
                 def excludeTags = new LinkedHashSet<String>()
@@ -285,6 +287,8 @@ gradle.allprojects { proj ->
             }
             discoverTaskProvider.configure { JavaExec mergeTask ->
                 mergeTask.dependsOn(partTasks)
+                // the join of the task test writes the same file for its own tests alone: the complete list comes last
+                mergeTask.mustRunAfter(joinTasks)
                 mergeTask.inputs.files(partFiles).withPropertyName('parts')
                 mergeTask.classpath = proj.files(partClasspaths)
                 List<String> mergeArgs = [

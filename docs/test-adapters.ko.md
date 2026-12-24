@@ -178,7 +178,7 @@ class CartTest {
 | `-Pveridger.exclude.tags` | `excludeTags` | 태스크의 태그에 더해 목록 수집에서 뺄 JUnit 태그(쉼표로 구분) |
 
 - 프로젝트 루트는 루트 프로젝트의 폴더입니다.
-- `veridgerDiscoverTests`는 모든 시험 태스크를 다룹니다. 태스크마다 자기 클래스, 클래스패스, 태그로 찾고(`veridgerDiscover<Task>Cases`) 매니페스트 하나로 합칩니다.
+- `veridgerDiscoverTests`는 모든 시험 태스크를 다룹니다. 태스크마다 자기 클래스, 클래스패스, 태그로 찾고(`veridgerDiscover<Task>Cases`) 매니페스트 하나로 합칩니다. 시험도 함께 실행하는 빌드에서는 마지막에 쓰므로 전체 목록이 남습니다. 그 뒤에 `test`만 실행하면 같은 파일에 `test`의 목록만 쓰므로, 동기화하기 전에 목록을 다시 만드십시오.
 - 시험 태스크는 각자의 파일에 씁니다. 태스크 `test`는 지정한 파일에 쓰고, 다른 태스크는 그 옆에 씁니다. 이름은 init 스크립트면 `<project>-<task>-<name>`, `veridger-tests.gradle`이면 `<task>-<name>`입니다.
 - 한 태스크의 시험 JVM이 여럿이어도(`maxParallelForks`, `forkEvery`) 파일은 하나입니다. JVM마다 `build/veridger/parts/<task>`에 자기 조각을 쓰고, 시험이 끝나면 `veridgerJoin<Task>Files`가 합칩니다. 실패한 시험이 있어도 합칩니다. 끝까지 쓰지 못한 JVM이 있으면 파일을 만들지 않고 경고합니다.
 - 프로젝트가 여럿인 빌드에서는 init 스크립트가 `test`의 파일도 같은 방식으로 이름 짓고, `veridgerDiscoverTests`는 `<project>-<name>`에 씁니다. `<project>`는 루트 프로젝트이면 `root`이고, `:app:core`는 `_app_core`가 됩니다.

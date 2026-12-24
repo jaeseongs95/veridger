@@ -173,6 +173,19 @@ class GradleScriptsDiscoveryTest {
                 "SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0011", "SHOP-TC-UNIT-0013");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1624")
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("a build that runs the tests and veridgerDiscoverTests leaves the list of every test task, whichever is named first")
+    void theListStaysCompleteWhenTheTestsRunToo(Script script, @TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+
+        run(project, script, scriptFile, "veridgerDiscoverTests", "test");
+
+        assertThat(caseIds(project.resolve(script.output("test", "manifest.ndjson")))).containsExactlyInAnyOrder(
+                "SHOP-TC-UNIT-0001", "SHOP-TC-INT-0001");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1595")
     @Test
     @DisplayName("the init script also takes a project that a lazily configured task of another project makes Gradle evaluate")

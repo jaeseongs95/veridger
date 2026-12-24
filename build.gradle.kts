@@ -121,8 +121,10 @@ fun JavaExec.joinVeridgerFiles(mode: String, parts: FileCollection) {
 }
 tasks.register<JavaExec>("veridgerTestList") {
     description = "Writes the list of the Java tests of all modules and their test cases to build/veridger/java-manifest.ndjson."
-    dependsOn(subprojects.map { "${it.path}:veridgerDiscoverTests" })
-    joinVeridgerFiles("manifest", files(subprojects.map { it.layout.buildDirectory.file("veridger/manifest.ndjson") }))
+    // what the discovery of each test task wrote: a run of the tests does not touch these files
+    joinVeridgerFiles("manifest", files(subprojects.map {
+        it.tasks.matching { task -> task.name.startsWith("veridgerDiscover") && task.name.endsWith("Cases") }
+    }))
 }
 tasks.register<JavaExec>("veridgerTestResults") {
     description = "Joins the results of the Java tests that ran into build/veridger/java-results.ndjson."

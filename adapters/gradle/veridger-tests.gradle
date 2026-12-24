@@ -162,6 +162,7 @@ gradle.projectsEvaluated {
     def excProp = veridgerExt.excludeTags ?: proj.findProperty('veridger.exclude.tags')?.toString()?.trim()
     def outDir = proj.layout.buildDirectory.dir('veridger').get().asFile
     List<TaskProvider<JavaExec>> partTasks = []
+    List<TaskProvider<JavaExec>> joinTasks = []
     List<File> partFiles = []
     List<FileCollection> partClasspaths = []
     testTasks.each { Test testTask ->
@@ -204,6 +205,7 @@ gradle.projectsEvaluated {
         }
         // also after tests that failed: their results count most
         testTask.finalizedBy(joinTask)
+        joinTasks.add(joinTask)
         def includeTags = new LinkedHashSet<String>()
         def excludeTags = new LinkedHashSet<String>()
         def options = testTask.options
@@ -250,6 +252,8 @@ gradle.projectsEvaluated {
         mergeTask.description = 'Discovers the JUnit 5 tests of every test task without running them and writes one Veridger manifest v3 NDJSON file.'
         mergeTask.mainClass.set('org.veridger.adapter.junit5.VeridgerNdjsonMerger')
         mergeTask.dependsOn(partTasks)
+        // the join of the task test writes the same file for its own tests alone: the complete list comes last
+        mergeTask.mustRunAfter(joinTasks)
         mergeTask.inputs.files(partFiles).withPropertyName('parts')
         mergeTask.classpath = proj.files(partClasspaths)
         mergeTask.outputs.file(manifestTarget)
