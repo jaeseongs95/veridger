@@ -17,6 +17,8 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +35,7 @@ import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.Seed;
+import org.veridger.mcp.support.SharedSeed;
 import org.veridger.mcp.support.WriteCase;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
@@ -41,10 +44,12 @@ import org.veridger.testing.TestOwners;
  * MCW-030 to MCW-039: the server verifies {@code _hostAttestation} as the token that the client hook signs with the host
  * key of the PC (registered by the owner): the form of the text, the host key, the binding to the tool, the operation key and
  * the arguments of the call, the time window, and, after all of these, the {@code session_grant} of the author. A plain
- * {@code <vendor>:<session_id>} is refused on every tool, and nothing is written for a refused call.
+ * {@code <vendor>:<session_id>} is refused on every tool, and nothing is written for a refused call (the calls of a test that are
+ * all refused go to the {@link SharedSeed}, which must be unchanged after it).
  */
 @VeridgerKind("INT")
 @McpServerTest
+@Execution(ExecutionMode.CONCURRENT)
 class AttestationWireTest {
 
     /** The write tools whose case names what it writes to by the id of a record, and not by the project. */
@@ -86,31 +91,26 @@ class AttestationWireTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
     @DisplayName("MCW-030: missing or blank _hostAttestation is HOST_ATTESTATION_REQUIRED for all 15 write tools and writes nothing")
-    void missingOrBlankAttestationIsRefused(WriteCase write, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
-        int before = Ledger.history(session, seed.project()).size();
+    void missingOrBlankAttestationIsRefused(WriteCase write, McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
 
         refused(session, write, callOf(session, write, seed, operationKeyFor(write), null),
                 "HOST_ATTESTATION_REQUIRED");
         refused(session, write, callOf(session, write, seed, operationKeyFor(write), "   "),
                 "HOST_ATTESTATION_REQUIRED");
-
-        assertThat(Ledger.history(session, seed.project())).hasSize(before);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0761")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
     @DisplayName("MCW-031: a plain <vendor>:<session_id> is ATTESTATION_UNSIGNED for all 15 write tools, whoami included, and writes nothing")
-    void plainAuthorIsRefused(WriteCase write, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
-        int before = Ledger.history(session, seed.project()).size();
-        Args call = callOf(session, write, seed, operationKeyFor(write), write.actor());
+    void plainAuthorIsRefused(WriteCase write, McpSession session, SharedSeed shared) {
+        String author = write.actor(shared.data());
+        Args call = callOf(session, write, shared.data(), operationKeyFor(write), author);
 
-        ToolError error = refused(session, write, call, "ATTESTATION_UNSIGNED", write.actor());
+        ToolError error = refused(session, write, call, "ATTESTATION_UNSIGNED", author);
 
         assertThat(error.details()).isEmpty();
-        assertThat(Ledger.history(session, seed.project())).hasSize(before);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0765")
@@ -118,8 +118,8 @@ class AttestationWireTest {
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
     @DisplayName("MCW-031a: a granted author signed by the registered host key succeeds for all 15 write tools")
     void grantedSignedAuthorSucceeds(WriteCase write, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
-        Args call = callOf(session, write, seed, operationKeyFor(write), write.actor());
+        Seed seed = Seed.onDemand(session, scenario);
+        Args call = callOf(session, write, seed, operationKeyFor(write), write.actor(seed));
 
         CallToolResult result = session.call(write.tool(), call);
 
@@ -130,17 +130,14 @@ class AttestationWireTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
     @DisplayName("MCW-032: a signed but ungranted author is refused by every keyed write tool and writes nothing: SESSION_NOT_GRANTED where the call names the project, NOT_FOUND where it names a record by its id")
-    void ungrantedAuthorIsRefused(WriteCase write, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
-        int before = Ledger.history(session, seed.project()).size();
-        Args call = callOf(session, write, seed, operationKeyFor(write), Scenario.NOGRANT);
+    void ungrantedAuthorIsRefused(WriteCase write, McpSession session, SharedSeed shared) {
+        Args call = callOf(session, write, shared.data(), operationKeyFor(write), Scenario.NOGRANT);
 
         CallToolResult result = session.call(write.tool(), call);
 
         assertThat(result.isError()).isTrue();
         assertThat(session.error(result).code())
                 .isEqualTo(NAMES_A_RECORD.contains(write.tool()) ? "NOT_FOUND" : "SESSION_NOT_GRANTED");
-        assertThat(Ledger.history(session, seed.project())).hasSize(before);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0763")
@@ -319,8 +316,8 @@ class AttestationWireTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0758")
     @Test
     @DisplayName("MCW-039: the retired pgla1.* token format and any other malformed token are ATTESTATION_MALFORMED, the older ala3.* and ala4.* formats are CLIENT_VERSION_UNSUPPORTED (a hook before 15.0.0, CMP-08), other malformed values are AUTHOR_ID_FORMAT, and none is echoed")
-    void malformedValuesAreRefused(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+    void malformedValuesAreRefused(McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
         WriteCase save = WriteCase.all().getFirst();
         for (String text : List.of("pgla1.", "pgla1.a.b.c.1.AAAA", "ala5.a.b.c.d.e.f.g.h", "ALA5.x")) {
             refused(session, save, callOf(session, save, seed, UUID.randomUUID().toString(), text),

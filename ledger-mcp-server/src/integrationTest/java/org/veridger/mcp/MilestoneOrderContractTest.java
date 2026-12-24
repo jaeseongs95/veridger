@@ -49,7 +49,10 @@ class MilestoneOrderContractTest {
     @Test
     @DisplayName("MSO-19: ledger_batch creates milestones last (sort_order in the answer) and moves one by milestone_id; ledger_projects lists them by sort_order with milestone_id; ledger_history lists the milestone rows with entity=milestone, oldest first; a list filter by an unknown name or id is NOT_FOUND and one by the id finds the item; move_to with create and two move arguments are VALIDATION_FAILED")
     void anAgentOrdersTheMilestonesOfAProject(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
+        // the project has a milestone already, after which the batch creates its own, and an issue that is linked to none
+        seed.milestone();
+        seed.resolved();
         String project = seed.project();
         JsonNode first = result(session, Args.of().with("op", "milestone").with("project_id", project)
                 .with("name", "order-a").with("create", true)

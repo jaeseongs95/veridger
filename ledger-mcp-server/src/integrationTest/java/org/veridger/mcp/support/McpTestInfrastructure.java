@@ -22,7 +22,7 @@ import org.veridger.testing.TestOwners;
 
 /**
  * What the MCP tests add to the server under test: the database ({@link McpTestDatabase}), the defect categories of
- * an installation that has been set up (one active, one retired) and the seed that the read-only tests share.
+ * an installation that has been set up (one active, one retired) and the seed that the tests which write nothing share.
  */
 @TestConfiguration(proxyBeanMethods = false)
 @Import(McpTestDatabase.class)

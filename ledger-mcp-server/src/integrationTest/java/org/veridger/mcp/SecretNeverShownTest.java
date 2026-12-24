@@ -11,6 +11,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.TestPropertySource;
@@ -33,6 +34,7 @@ import org.veridger.mcp.support.RawHttp.Reply;
 @ExtendWith(OutputCaptureExtension.class)
 @TestPropertySource(properties = {"logging.level.org.springframework.security=DEBUG",
     "logging.level.org.veridger.mcp=DEBUG"})
+@Isolated("captures the output of the JVM")
 class SecretNeverShownTest {
 
     private static final String SECRET = McpTestSettings.TOKEN;

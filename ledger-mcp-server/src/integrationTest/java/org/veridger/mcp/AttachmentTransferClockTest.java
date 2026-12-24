@@ -8,12 +8,14 @@ import java.time.Duration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.mcp.support.AttachmentCalls.Finish;
 import org.veridger.mcp.support.AttachmentCalls.Read;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.MovableClock;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.support.StagedUpload;
 import org.veridger.mcp.support.TransferHttp;
 import org.veridger.mcp.support.TransferHttp.Chunk;
@@ -31,6 +33,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("INT")
 @McpServerTest
 @Import(MovableClock.InTheContext.class)
+@ResourceLock(SharedResources.SERVER_START)
 class AttachmentTransferClockTest {
 
     @AfterEach

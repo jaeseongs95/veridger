@@ -19,6 +19,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.mcp.support.Calls;
@@ -50,6 +51,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @ExtendWith(OutputCaptureExtension.class)
 @TestPropertySource(properties = {"logging.level.org.springframework.security=DEBUG",
     "logging.level.org.veridger.mcp=DEBUG"})
+@Isolated("captures the output of the JVM")
 class TransportTest {
 
     private static final Header BEARER = Header.bearer(McpTestSettings.TOKEN);

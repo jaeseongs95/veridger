@@ -18,6 +18,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.attachment.AttachmentProperties;
@@ -31,6 +32,7 @@ import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.MovableClock;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.veridger.testing.TestOwners;
@@ -50,6 +52,7 @@ import tools.jackson.databind.node.ObjectNode;
 @VeridgerKind("INT")
 @McpServerTest
 @Import(MovableClock.InTheContext.class)
+@ResourceLock(SharedResources.SERVER_START)
 class AttachmentDownloadChunkTest {
 
     private static final String TOOL = "artifact_download_chunk";

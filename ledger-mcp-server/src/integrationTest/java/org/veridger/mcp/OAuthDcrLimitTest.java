@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
@@ -16,6 +17,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Reply;
+import org.veridger.mcp.support.SharedResources;
 
 /**
  * The limit of live dynamically registered clients on the endpoint: the context has a schema of its own and no other test
@@ -31,6 +33,7 @@ import org.veridger.mcp.support.RawHttp.Reply;
     "ledger.mcp.oauth.public-url=http://127.0.0.1:8765/mcp",
     "ledger.mcp.oauth.authorization-url=http://127.0.0.1:8766/oauth/authorize"
 })
+@ResourceLock(SharedResources.SERVER_START)
 class OAuthDcrLimitTest {
 
     private static final String REGISTRATION = "{\"client_name\":\"Limit\","

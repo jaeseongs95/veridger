@@ -9,6 +9,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.mcp.security.McpHttpExceptionAdvice;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
@@ -20,6 +21,7 @@ import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.tool.WriteOutputs.Whoami;
 import org.slf4j.LoggerFactory;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -31,6 +33,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @McpServerTest
+@ResourceLock(SharedResources.SERVER_START)
 class HttpErrorsTest {
 
     /** The problem detail with the trace id of a server failure. */

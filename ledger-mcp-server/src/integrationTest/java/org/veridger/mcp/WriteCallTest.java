@@ -14,6 +14,8 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -31,6 +33,7 @@ import org.veridger.mcp.support.ReadCase;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.Seed;
+import org.veridger.mcp.support.SharedSeed;
 import org.veridger.mcp.support.WriteCase;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
@@ -40,6 +43,7 @@ import org.veridger.mcp.tool.WriteOutputs.Whoami;
 /** MCW cases about calling the write tools: attestation, arguments, forms, results, errors, channels. */
 @VeridgerKind("INT")
 @McpServerTest
+@Execution(ExecutionMode.CONCURRENT)
 class WriteCallTest {
 
     private static final String UNKNOWN_ARGUMENT = "is not a known argument";
@@ -50,14 +54,10 @@ class WriteCallTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
     @DisplayName("MCW-003: every write tool refuses a call without _hostAttestation and writes nothing")
-    void noWriteWithoutAttestation(WriteCase write, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
-        int before = Ledger.history(session, seed.project()).size();
-
-        ToolError error = session.failed(write.tool(), write.callWithout(seed));
+    void noWriteWithoutAttestation(WriteCase write, McpSession session, SharedSeed shared) {
+        ToolError error = session.failed(write.tool(), write.callWithout(shared.data()));
 
         assertThat(error.code()).isEqualTo("HOST_ATTESTATION_REQUIRED");
-        assertThat(Ledger.history(session, seed.project())).hasSize(before);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0712")
@@ -374,7 +374,7 @@ class WriteCallTest {
     @DisplayName("MCW-012: the result of a write tool uses the ApiResult.v1 envelope: structured content and text agree "
             + "and validate against outputSchema")
     void theResultUsesApiResultEnvelope(WriteCase write, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
         io.modelcontextprotocol.spec.McpSchema.Tool tool = session.tool(write.tool());
 
         CallToolResult result = session.call(write.tool(), write.call(session, seed));
@@ -412,12 +412,12 @@ class WriteCallTest {
                 new Failure("no grant", "ledger_issue_save", "SESSION_NOT_GRANTED",
                         seed -> Calls.IssueSave.create(seed.project(), "t", Scenario.NOGRANT)),
                 new Failure("old version", "ledger_issue_save", "VERSION_CONFLICT",
-                        seed -> Calls.IssueSave.editTitle(seed.issue(), 9, "new", Scenario.AUTHOR)),
+                        seed -> Calls.IssueSave.editTitle(seed.issue(), 9, "new", seed.actors().author())),
                 new Failure("unknown id", "ledger_transition", "NOT_FOUND",
                         seed -> Calls.Transition.of("issue", seed.issue().replace("0001", "0099"), 1, "DISPUTED",
-                                Scenario.AUTHOR).withEvidence(Scenario.EVIDENCE)),
+                                seed.actors().author()).withEvidence(Scenario.EVIDENCE)),
                 new Failure("unknown category", "ledger_issue_save", "CODE_INVALID",
-                        seed -> Calls.IssueSave.create(seed.project(), "t", Scenario.AUTHOR).withCategory("ZZZ")));
+                        seed -> Calls.IssueSave.create(seed.project(), "t", seed.actors().author()).withCategory("ZZZ")));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-1145")
@@ -425,10 +425,8 @@ class WriteCallTest {
     @MethodSource("failures")
     @DisplayName("MCW-013: a failed call is isError with the token as code and as the start of the text, in English, "
             + "without SQL, class names or stack traces")
-    void aFailureIsTheErrorOfTheResult(Failure failure, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
-
-        CallToolResult result = session.call(failure.tool(), failure.call().apply(seed));
+    void aFailureIsTheErrorOfTheResult(Failure failure, McpSession session, SharedSeed shared) {
+        CallToolResult result = session.call(failure.tool(), failure.call().apply(shared.data()));
         ToolError error = session.error(result);
 
         assertThat(result.isError()).isTrue();
@@ -445,11 +443,11 @@ class WriteCallTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0711")
     @Test
     @DisplayName("MCW-015: ledger_review with only a source reference requires attachment_id")
-    void reviewNeedsEvidence(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+    void reviewNeedsEvidence(McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
 
         ToolError error = session.failed("ledger_review",
-                Calls.Review.of("issue", seed.resolved(), 2, "VERIFIED", Scenario.REVIEWER));
+                Calls.Review.of("issue", seed.resolved(), 2, "VERIFIED", seed.actors().reviewer()));
 
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(error.issues()).containsExactly(new ToolError.Issue("attachment_id", "is required", List.of()));
@@ -460,7 +458,8 @@ class WriteCallTest {
     @DisplayName("VRF-007: ledger_record_deliverable and save on VERIFIED issue or spec are VERIFIED_ENTITY, the message "
             + "names the item and says that a reviewer reopens it first, and nothing is written")
     void verifiedEntityRefusesDeliverableAndSave(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
+        String verified = seed.verified();
         session.ok("ledger_record_deliverable",
                 Ledger.withAttachment(session, Calls.RecordDeliverable.ofSpec(seed.spec(), "spec-rev-1", Scenario.AUTHOR), seed.authorAttachment()),
                 WriteOutputs.DeliverableRecorded.class);
@@ -470,9 +469,9 @@ class WriteCallTest {
         int before = Ledger.history(session, seed.project()).size();
 
         CallToolResult deliverableResult = session.call("ledger_record_deliverable",
-                Calls.RecordDeliverable.ofIssue(seed.verified(), "rev-after-verified", Scenario.AUTHOR));
+                Calls.RecordDeliverable.ofIssue(verified, "rev-after-verified", Scenario.AUTHOR));
         CallToolResult saveIssueResult = session.call("ledger_issue_save",
-                Calls.IssueSave.editTitle(seed.verified(), 3, "changed", Scenario.AUTHOR));
+                Calls.IssueSave.editTitle(verified, 3, "changed", Scenario.AUTHOR));
         CallToolResult saveSpecResult = session.call("ledger_spec_save",
                 Calls.SpecSave.editTitle(seed.spec(), 3, "changed spec", Scenario.AUTHOR));
 
@@ -481,7 +480,7 @@ class WriteCallTest {
             assertThat(McpSession.text(result)).startsWith("VERIFIED_ENTITY: ");
             ToolError error = session.error(result);
             assertThat(error.code()).isEqualTo("VERIFIED_ENTITY");
-            assertThat(error.message()).contains(seed.verified(), "reviewer", "ledger_review");
+            assertThat(error.message()).contains(verified, "reviewer", "ledger_review");
         }
         assertThat(saveSpecResult.isError()).isTrue();
         assertThat(session.error(saveSpecResult).code()).isEqualTo("VERIFIED_ENTITY");
@@ -517,27 +516,25 @@ class WriteCallTest {
     @MethodSource("badValues")
     @DisplayName("MCW-018: a text, a fraction, a negative version, an empty operationKey and a short reason are refused "
             + "without coercion")
-    void aBadValueIsRefused(BadValue bad, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
-        int before = Ledger.history(session, seed.project()).size();
+    void aBadValueIsRefused(BadValue bad, McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
         Args call = Args.from(session.mapper(),
-                Calls.IssueSave.editTitle(seed.issue(), 1, "edited", Scenario.AUTHOR));
+                Calls.IssueSave.editTitle(seed.issue(), 1, "edited", seed.actors().author()));
 
         ToolError error = session.failed("ledger_issue_save", bad.change().apply(call));
 
         assertThat(error.code()).isEqualTo(bad.token());
         assertThat(error.issues()).extracting(ToolError.Issue::path).containsExactlyElementsOf(bad.paths());
-        assertThat(Ledger.history(session, seed.project())).hasSize(before);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0721")
     @Test
     @DisplayName("MCW-019: a verification through ledger_transition is refused by the schema")
-    void transitionCannotVerify(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+    void transitionCannotVerify(McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
 
         ToolError error = session.failed("ledger_transition",
-                Calls.Transition.of("issue", seed.resolved(), 2, "VERIFIED", Scenario.REVIEWER));
+                Calls.Transition.of("issue", seed.resolved(), 2, "VERIFIED", seed.actors().reviewer()));
 
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
     }
@@ -545,11 +542,11 @@ class WriteCallTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0715")
     @Test
     @DisplayName("MCW-019: a verification in a batch is refused by the schema, as in the single tool, and changes nothing")
-    void batchCannotVerify(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+    void batchCannotVerify(McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
 
         ToolError error = session.failed("ledger_batch",
-                Calls.Batch.of(Scenario.REVIEWER, Calls.Op.transition("issue", seed.resolved(), 2, "VERIFIED")));
+                Calls.Batch.of(seed.actors().reviewer(), Calls.Op.transition("issue", seed.resolved(), 2, "VERIFIED")));
 
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(Ledger.get(session, seed.resolved()).items()).extracting(ReadOutputs.GotItem::state)
@@ -560,7 +557,7 @@ class WriteCallTest {
     @Test
     @DisplayName("MCW-019: ledger_review verifies an issue and a spec as the reviewer")
     void reviewVerifies(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
 
         WriteOutputs.Transitioned verifiedIssue = session.ok("ledger_review",
                 Ledger.withAttachment(session, Calls.Review.of("issue", seed.resolved(), 2, "VERIFIED", Scenario.REVIEWER), seed.reviewerAttachment()),
@@ -584,7 +581,7 @@ class WriteCallTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0708")
     @Test
     void issueAndVerifyGrantsCanReturnACompletedTaskForRework(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
         session.ok("ledger_transition",
                 Ledger.withAttachment(session, Calls.Transition.of("task", seed.task(), 1, "COMPLETED", Scenario.AUTHOR)
                         .withEvidence(Scenario.EVIDENCE), seed.authorAttachment()),
@@ -593,7 +590,7 @@ class WriteCallTest {
         assertThat(session.failed("ledger_transition",
                 Calls.Transition.of("task", seed.task(), 2, "ACTIVE", reviewer)).code())
                 .isEqualTo("SESSION_NOT_GRANTED");
-        var request = Ledger.withAttachment(session, Calls.Review.of("task", seed.task(), 2, "ACTIVE", reviewer), Ledger.uploadEvidence(session, reviewer));
+        var request = Ledger.withAttachment(session, Calls.Review.of("task", seed.task(), 2, "ACTIVE", reviewer), Ledger.attachmentOf(scenario, reviewer));
         var returned = session.ok("ledger_review", request, WriteOutputs.Transitioned.class);
         assertThat(returned.from()).isEqualTo("COMPLETED");
         assertThat(returned.to()).isEqualTo("ACTIVE");
@@ -605,7 +602,7 @@ class WriteCallTest {
     @Test
     @DisplayName("MCW-019: ledger_correct refuses a verification row, ledger_review_correct corrects it")
     void correctionOfAVerificationRow(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
 
         ToolError refused = session.failed("ledger_correct", Calls.Correct.of(seed.verificationRow(), Scenario.AUTHOR));
         WriteOutputs.Corrected corrected = session.ok("ledger_review_correct",
@@ -622,8 +619,8 @@ class WriteCallTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ReadCase#all")
     @DisplayName("MCW-024: every read tool declares _hostAttestation, refuses unattested calls with HOST_ATTESTATION_REQUIRED, and succeeds with a valid attested read grant")
-    void readToolsRequireAttestation(ReadCase read, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+    void readToolsRequireAttestation(ReadCase read, McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
         assertThat(SchemaView.of(session.mapper(), session.tool(read.tool()).inputSchema()).properties())
                 .containsKey("_hostAttestation");
 

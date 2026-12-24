@@ -15,6 +15,7 @@ import org.awaitility.Awaitility;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.application.admin.CommonCodeService;
@@ -49,6 +50,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @Import(RuntimeToolTest.TestProbes.class)
 @ExtendWith(OutputCaptureExtension.class)
 @TestPropertySource(properties = "ledger.test.context=runtime-tools")
+@Isolated("captures the output of the JVM")
 class RuntimeToolTest {
 
     @TestConfiguration(proxyBeanMethods = false)

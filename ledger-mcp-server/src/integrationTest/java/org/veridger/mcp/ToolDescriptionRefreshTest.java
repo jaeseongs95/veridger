@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -25,6 +26,7 @@ import org.veridger.mcp.catalog.DescriptionVersions;
 import org.veridger.mcp.support.CodeChanges;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
+import org.veridger.mcp.support.SharedResources;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -37,6 +39,7 @@ import org.veridger.testing.TestOwners;
 @McpServerTest
 @TestPropertySource(properties = "ledger.test.context=tool-description-refresh")
 @Import(ToolDescriptionRefreshTest.Switchable.class)
+@ResourceLock(SharedResources.SERVER_START)
 class ToolDescriptionRefreshTest {
 
     private static final String CHANGED = "ledger_get";
