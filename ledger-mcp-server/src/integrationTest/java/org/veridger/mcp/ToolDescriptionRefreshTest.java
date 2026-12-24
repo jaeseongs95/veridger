@@ -5,7 +5,6 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.Tool;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -40,7 +39,6 @@ import org.veridger.testing.TestOwners;
 @Import(ToolDescriptionRefreshTest.Switchable.class)
 class ToolDescriptionRefreshTest {
 
-    private static final Duration NOTIFICATION = Duration.ofSeconds(5);
     private static final String CHANGED = "ledger_get";
     private static final String MOVED_MARKER = "[Veridger 0.0.1-moved] ";
 
@@ -86,7 +84,7 @@ class ToolDescriptionRefreshTest {
 
         context.getBean(CommonCodeService.class).set(CodeChanges.active(CodeChanges.CATEGORY, "DESCRIPTION_MOVED"),
                 TestOwners.OWNER);
-        List<Tool> announced = session.awaitListChange(NOTIFICATION);
+        List<Tool> announced = session.awaitListChange();
 
         Map<String, String> after = descriptions(announced);
         assertThat(before.get(CHANGED)).startsWith("[Veridger ").doesNotStartWith(MOVED_MARKER);

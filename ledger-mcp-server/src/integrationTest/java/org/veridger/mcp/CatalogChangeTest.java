@@ -43,7 +43,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @TestPropertySource(properties = "ledger.test.context=catalog-changes")
 class CatalogChangeTest {
 
-    private static final Duration NOTIFICATION = Duration.ofSeconds(5);
     private static final Duration THREE_POLLS = Duration.ofMillis(1500);
 
     private static SchemaView issueSaveField(McpSession session, String path) {
@@ -60,7 +59,7 @@ class CatalogChangeTest {
     void aNewCategoryIsAnnounced(McpSession session, ApplicationContext context) {
         codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, "UI_UX"), TestOwners.OWNER);
 
-        List<Tool> announced = session.awaitListChange(NOTIFICATION);
+        List<Tool> announced = session.awaitListChange();
 
         assertThat(announced).extracting(Tool::name).containsExactlyInAnyOrderElementsOf(ToolNames.all());
         assertThat(issueSaveField(session, "category").allowed()).contains("UI_UX");
@@ -72,15 +71,15 @@ class CatalogChangeTest {
     @DisplayName("MCC-004: a code set INACTIVE is announced and removed from enumeration and description, and shown again when reactivated")
     void aRetiredCodeLeavesAndComesBack(McpSession session, ApplicationContext context) {
         codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, "COMES_AND_GOES"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         SchemaView shown = issueSaveField(session, "category");
 
         codes(context).set(CodeChanges.inactive(CodeChanges.CATEGORY, "COMES_AND_GOES"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         SchemaView retired = issueSaveField(session, "category");
 
         codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, "COMES_AND_GOES"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         SchemaView reactivated = issueSaveField(session, "category");
 
         assertThat(shown.allowed()).contains("COMES_AND_GOES");
@@ -95,22 +94,22 @@ class CatalogChangeTest {
     @DisplayName("MCC-005: a relation kind, a severity, and a deliverable kind added by another process show in the live tool schemas")
     void aRelationKindAndASeverityAreShown(McpSession session, ApplicationContext context) {
         codes(context).set(CodeChanges.active(CodeChanges.RELATION, "BLOCKS_NEW"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         List<String> kinds = SchemaView.of(session.mapper(), session.tool("ledger_link").inputSchema())
                 .at("kind").orElseThrow().allowed();
 
         codes(context).set(CodeChanges.active(CodeChanges.SEVERITY, "P7"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         SchemaView severity = issueSaveField(session, "severity");
 
         codes(context).set(CodeChanges.active(CodeChanges.DELIVERABLE, "AUDIO_CUT"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         SchemaView deliverableKind = SchemaView.of(session.mapper(),
                 session.tool("ledger_record_deliverable").inputSchema()).at("kind").orElseThrow();
 
         codes(context).set(CodeChanges.active(org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name(), "PERF"),
                 TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         SchemaView testCaseKind = SchemaView.of(session.mapper(),
                 session.tool("ledger_test_case_save").inputSchema()).at("kind").orElseThrow();
         SchemaView testFilterKind = SchemaView.of(session.mapper(),
@@ -120,7 +119,7 @@ class CatalogChangeTest {
 
         codes(context).set(CodeChanges.inactive(org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name(), "PERF"),
                 TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         assertThat(SchemaView.of(session.mapper(), session.tool("ledger_test_case_save").inputSchema())
                 .at("kind").orElseThrow().allowed()).doesNotContain("PERF");
 
@@ -139,12 +138,12 @@ class CatalogChangeTest {
     void aTestCaseKindReachesEveryPlaceOfAKind(McpSession session, ApplicationContext context) {
         String group = org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name();
         codes(context).set(CodeChanges.active(group, "LOAD"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         List<SchemaView> added = testCaseKinds(session);
         SchemaView linkKind = WriteSchemaTest.opProperty(batch(session), "link", "kind");
 
         codes(context).set(CodeChanges.inactive(group, "LOAD"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         List<SchemaView> retired = testCaseKinds(session);
 
         assertThat(added).hasSize(4).allSatisfy(kind -> {
@@ -199,7 +198,7 @@ class CatalogChangeTest {
         codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, "FOR_THREE"), TestOwners.OWNER);
 
         List<List<Tool>> announced = Stream.of(first, second, third)
-                .map(session -> session.awaitListChange(NOTIFICATION)).toList();
+                .map(session -> session.awaitListChange()).toList();
 
         try (McpSession fourth = McpSession.open(context)) {
             assertThat(issueSaveField(fourth, "category").allowed()).contains("FOR_THREE");
@@ -249,7 +248,7 @@ class CatalogChangeTest {
                 CodeChanges.inactive(CodeChanges.CATEGORY, "FLIP"));
         Callable<List<Integer>> changing = () -> IntStream.range(0, 12).mapToObj(round -> {
             codes(context).set(flips.get(round % flips.size()), TestOwners.OWNER);
-            return watcher.awaitListChange(NOTIFICATION).size();
+            return watcher.awaitListChange().size();
         }).toList();
 
         List<Outcome<List<Integer>>> outcomes = Parallel.all(List.of(listing, changing));
@@ -268,7 +267,7 @@ class CatalogChangeTest {
                 "say \"hi\" line\\two", "line one\nline two", "back\\slash"), TestOwners.OWNER);
         codes(context).set(CodeChanges.withTexts(CodeChanges.CATEGORY, "TEMPLATE", "@CODES:ISSUE_CATEGORY@",
                 "@CODES:ISSUE_SEVERITY@", "@CODES:ISSUE_CATEGORY@", "@CODES:ISSUE_CATEGORY@"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         SchemaView category = issueSaveField(session, "category");
         SchemaView severity = issueSaveField(session, "severity");
         List<ReadOutputs.CodeRow> active = CodeListing.active(session, reader, CodeChanges.CATEGORY);
