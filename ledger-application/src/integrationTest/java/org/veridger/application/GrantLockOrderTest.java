@@ -13,6 +13,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -124,7 +125,7 @@ class GrantLockOrderTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8271")
     @Test
-    @DisplayName("SVC-LOCK-01: a revocation without a project locks the live grants in the order of the write gate: project by its characters, then scope, whatever the collation of the database")
+    @DisplayName("SVC-LOCK-01: a revocation without a project locks the live grants in the order of the write gate: project by its characters, then scope, whatever the collation of the database, and a batch locks them so too")
     void lock01_revocationLocksInTheOrderOfTheWriteGate(Scenario s) throws Exception {
         List<String> projects = projects(s);
         GrantService grants = s.bean(GrantService.class);
@@ -142,13 +143,19 @@ class GrantLockOrderTest {
                 .as("the revocation waits for the row %d of the lock order, so it holds exactly the rows before it", held)
                 .containsExactlyElementsOf(revoked.rowsInLockOrder().subList(0, held + 1));
 
+        assertGateLocksInOrder(s, projects, held, gate::authorizeAll);
+        assertGateLocksInOrder(s, projects, held, gate::authorizeAvailable);
+    }
+
+    private static void assertGateLocksInOrder(Scenario s, List<String> projects, int held,
+            BiConsumer<AuthorId, List<Target>> authorize) throws Exception {
         Grants gated = granted(s, projects);
         List<Target> targets = new ArrayList<>();
         for (String project : gated.projects().reversed()) {
             SCOPES.reversed().forEach(scope -> targets.add(new Target(ProjectId.of(project), scope)));
         }
         assertThat(lockedWhileWaitingFor(s, gated.rowsInLockOrder(), held, () -> s.ctx().tx(() -> {
-            gate.authorizeAll(AuthorId.of(gated.author()), targets);
+            authorize.accept(AuthorId.of(gated.author()), targets);
             return Boolean.TRUE;
         }))).as("the write gate waits for the row %d of the lock order, so it holds exactly the rows before it", held)
                 .containsExactlyElementsOf(gated.rowsInLockOrder().subList(0, held + 1));

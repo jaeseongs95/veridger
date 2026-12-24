@@ -25,6 +25,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
@@ -46,6 +48,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.AuthorId;
@@ -169,6 +172,21 @@ class TestIngestCoreTest {
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(other).reason()).isEqualTo(ValidationReason.TEST_RUN_KEY_REUSED);
         assertThat(s.testRunCountInProject()).isEqualTo(1);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10074")
+    @Test
+    @DisplayName("a file of results takes no chunk after the owner revoked the grant of its author")
+    void aFileTakesNoChunkAfterTheRevocation(Scenario s) {
+        enable(s, "acme::one");
+        String actor = s.actorWith("test_upload");
+        byte[] bytes = file(result(s, "acme::one", "PASS"));
+        String ingestId = Objects.requireNonNull(stage(s, actor, "ci-1", bytes).upload()).ingestId();
+        s.bean(GrantService.class).revoke(new RevokeCommand(actor, null, null), TestOwners.OWNER);
+
+        Expect.fails(() -> send(s, actor, ingestId, 0, bytes), TrustCode.SESSION_NOT_GRANTED);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ingest_file WHERE ingest_id = ?").param(ingestId)
+                .query(Long.class).single()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8735")

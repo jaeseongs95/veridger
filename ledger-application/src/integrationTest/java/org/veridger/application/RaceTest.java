@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.veridger.apptest.Refusals.refusal;
 import java.util.stream.Stream;
+import org.veridger.application.write.SaveCommand;
 import org.veridger.testing.TestOwners;
 
 import java.util.ArrayList;
@@ -296,24 +297,23 @@ class RaceTest {
         assertThat(revoked).isEqualTo(1);
         Expect.fails(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("late"))),
                 TrustCode.SESSION_NOT_GRANTED);
+        assertThat(s.issueCountInProject()).as("the write that came first stays, the late one left nothing").isEqualTo(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8528")
-    @RepeatedTest(200)
-    @DisplayName("SVC-RACE-07: a write against a revocation: a refused write left nothing, none after the revoke")
-    void race07_writeAgainstRevoke(Scenario s) {
-        String actor = s.actorWith("issue");
-        List<Callable<Object>> calls = List.of(
-                () -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("round"))),
-                () -> s.bean(GrantService.class).revoke(new RevokeCommand(actor, null, null), TestOwners.OWNER));
-        List<Outcome<Object>> outcomes = Parallel.all(calls);
-        assertThat(outcomes.get(1).failure()).isNull();
-        Optional<ErrorCode> write = code(outcomes.get(0));
-        long written = s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE author_id = ? AND op = 'CREATE'").param(actor).query(Long.class).single();
-        assertThat(write.map(ErrorCode::token).orElse("written") + ":" + written)
-                .isIn("written:1", "SESSION_NOT_GRANTED:0");
-        assertThat(Expect.outcome(() -> s.bean(SaveService.class).save(actor, s.create("issue", null,
-                s.issueFields("after"))))).contains(TrustCode.SESSION_NOT_GRANTED);
+    @Test
+    @DisplayName("SVC-RACE-07: a write that waits for a revocation is refused when the revocation is done, and leaves nothing")
+    void race07_theWriteWaitsForTheRevocation(Scenario s) throws Exception {
+        String actor = s.actorWith("issue_create");
+        SaveCommand command = s.create("issue", null, s.issueFields("late"));
+        long history = s.historyCount();
+        HeldTransaction<Integer> revoking = HeldTransaction.start(s.ctx(), () -> s.bean(GrantService.class)
+                .revoke(new RevokeCommand(actor, null, null), TestOwners.OWNER));
+        assertThat(revoking.commitAgainst(() -> s.bean(SaveService.class).save(actor, command)))
+                .contains(TrustCode.SESSION_NOT_GRANTED);
+        assertThat(s.issueCountInProject()).isZero();
+        assertThat(s.historyCount()).isEqualTo(history);
+        assertThat(s.requestReceiptCountForKey(command.operationKey())).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8529")
