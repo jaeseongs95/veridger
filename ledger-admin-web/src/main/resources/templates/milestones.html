@@ -50,7 +50,7 @@
          th:text="#{milestones.tab.all(${activeCount + closedCount + archivedCount})}">All</a>
     </nav>
 
-    <div class="milestone-list" data-milestone-list
+    <div data-milestone-list
          th:attr="data-max-bulk=${maxBulkStatus},data-selected-pattern=#{milestones.select.count('{0}')},
                   data-limit-pattern=#{milestones.select.limit('{0}')}">
       <div class="card milestone-selection" data-milestone-selection hidden>
@@ -69,7 +69,7 @@
       <section class="card">
         <p th:if="${#lists.isEmpty(milestones)}" class="hint" th:text="#{milestones.empty}">No milestones match this view.</p>
         <th:block th:unless="${#lists.isEmpty(milestones)}">
-          <button type="button" class="secondary btn-sm menu-button" popovertarget="milestone-select-menu"
+          <button type="button" class="secondary btn-sm" popovertarget="milestone-select-menu"
                   aria-controls="milestone-select-menu" aria-haspopup="menu" aria-expanded="false">
             <span th:text="#{milestones.select.menu}">Select</span>
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
@@ -79,64 +79,66 @@
             <button type="button" role="menuitem" data-milestone-select="EMPTY" th:text="#{milestones.select.empty}">All empty ones</button>
             <button type="button" role="menuitem" data-milestone-select="ALL" th:text="#{milestones.select.all}">All in this list</button>
           </div>
-          <table class="milestone-table milestone-table-choice" role="table">
-            <caption class="sr-only" th:text="#{milestones.title}">Milestones</caption>
-            <thead role="rowgroup">
-              <tr role="row">
-                <th scope="col" role="columnheader"><span class="sr-only" th:text="#{milestones.select.menu}">Select</span></th>
-                <th scope="col" role="columnheader" th:text="#{milestones.column}">Milestone</th>
-                <th scope="col" role="columnheader" th:text="#{milestones.col.readiness}">Readiness</th>
-                <th scope="col" role="columnheader" th:text="#{milestones.col.done}">Done</th>
-                <th scope="col" role="columnheader" th:text="#{milestones.col.left}">Left</th>
-                <th scope="col" role="columnheader"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup">
-              <tr th:each="m, row : ${milestones}" role="row" th:data-milestone="${data}"
-                  th:with="own=${@milestonePages.listParameters(choice.selected(), statusTab)},data=${@milestonePages.data(m)}">
-                <td role="cell" class="cell-choice">
-                  <input type="checkbox" class="milestone-select-box" th:value="${m.id()}" aria-label="Select this milestone"
-                         th:aria-label="#{milestones.selectRow(${m.name()})}">
-                </td>
-                <td role="cell" class="cell-main">
-                  <a class="milestone-name" th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${choice.selected()})}"
-                     th:text="${m.name()}">1.0.0</a>
-                  <span th:if="${statusTab == 'ALL'}" class="badge" th:data-state="${m.status().name()}"
-                        th:text="${@labels.milestoneStatus(m.status().name())}">Active</span>
-                  <span th:if="${!#strings.isEmpty(m.description())}" class="milestone-line"
-                        th:text="${@milestonePages.descriptionLine(m.description())}">Description</span>
-                </td>
-                <td role="cell">
-                  <span class="badge" th:data-state="${m.readinessState().name()}"
-                        th:text="${m.readinessState().name() == 'BLOCKED'} ? #{milestones.remaining(${m.remaining()})} : ${@labels.milestoneReadiness(m.readinessState().name())}">Ready</span>
-                </td>
-                <td role="cell" class="cell-done">
-                  <span class="milestone-cell-label" th:text="#{milestones.col.done}">Done</span>
-                  <span th:if="${m.total() == 0}" class="muted" th:text="#{common.noneValue}">—</span>
-                  <div th:if="${m.total() > 0}" class="milestone-done">
-                    <progress class="gate-progress" th:value="${m.done()}" th:max="${m.total()}"
-                              th:attr="aria-label=#{milestones.doneLabel(${m.done()}, ${m.total()})}"></progress>
-                    <span class="muted" th:text="#{milestones.doneOf(${m.done()}, ${m.total()})}">0 / 0</span>
-                  </div>
-                  <span th:if="${m.closedUnverified() > 0}" class="milestone-line"
-                        th:text="#{milestones.doneUnverified(${m.closedUnverified()})}">1 of them closed without verification</span>
-                </td>
-                <td role="cell" class="cell-left">
-                  <span class="milestone-cell-label" th:text="#{milestones.col.left}">Left</span>
-                  <span th:text="${m.total() == 0} ? #{milestones.left.empty} : (${m.remaining() == 0} ? #{milestones.left.none} : ${@milestonePages.left(m)})">Issues 1</span>
-                </td>
-                <td role="cell" class="cell-menu" th:with="menuId=${'milestone-menu-' + row.index}">
-                  <button th:replace="~{milestone-parts :: menuButton(${menuId}, #{milestones.menu(${m.name()})})}"></button>
-                  <div th:id="${menuId}" class="menu" role="menu" popover th:attr="aria-label=#{milestones.menu(${m.name()})}">
-                    <button type="button" role="menuitem" data-modal-open="modal-milestone-edit" th:text="#{common.edit}">Edit</button>
-                    <th:block th:if="${m.status().name() == 'ACTIVE'}"><th:block th:replace="~{milestone-parts :: statusForm(@{/milestones/status}, ${own}, ${m.id()}, 'CLOSED', #{milestones.action.close}, 'menu-item', 'menuitem')}"></th:block></th:block>
-                    <th:block th:if="${m.status().name() != 'ACTIVE'}"><th:block th:replace="~{milestone-parts :: statusForm(@{/milestones/status}, ${own}, ${m.id()}, 'ACTIVE', #{milestones.action.restore}, 'menu-item', 'menuitem')}"></th:block></th:block>
-                    <th:block th:if="${m.status().name() != 'ARCHIVED'}"><th:block th:replace="~{milestone-parts :: statusForm(@{/milestones/status}, ${own}, ${m.id()}, 'ARCHIVED', #{milestones.action.archive}, 'menu-item', 'menuitem')}"></th:block></th:block>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <div role="region" tabindex="0" th:attr="aria-label=#{milestones.title}">
+            <table class="milestone-table milestone-table-choice" role="table">
+              <caption class="sr-only" th:text="#{milestones.title}">Milestones</caption>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader"><span class="sr-only" th:text="#{milestones.select.menu}">Select</span></th>
+                  <th scope="col" role="columnheader" th:text="#{milestones.column}">Milestone</th>
+                  <th scope="col" role="columnheader" th:text="#{milestones.col.readiness}">Readiness</th>
+                  <th scope="col" role="columnheader" th:text="#{milestones.col.done}">Done</th>
+                  <th scope="col" role="columnheader" th:text="#{milestones.col.left}">Left</th>
+                  <th scope="col" role="columnheader"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup">
+                <tr th:each="m, row : ${milestones}" role="row" th:data-milestone="${data}"
+                    th:with="own=${@milestonePages.listParameters(choice.selected(), statusTab)},data=${@milestonePages.data(m)}">
+                  <td role="cell" class="cell-choice">
+                    <input type="checkbox" class="milestone-select-box" th:value="${m.id()}" aria-label="Select this milestone"
+                           th:aria-label="#{milestones.selectRow(${m.name()})}">
+                  </td>
+                  <td role="cell" class="cell-main">
+                    <a class="milestone-name" th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${choice.selected()})}"
+                       th:text="${m.name()}">1.0.0</a>
+                    <span th:if="${statusTab == 'ALL'}" class="badge" th:data-state="${m.status().name()}"
+                          th:text="${@labels.milestoneStatus(m.status().name())}">Active</span>
+                    <span th:if="${!#strings.isEmpty(m.description())}" class="milestone-line"
+                          th:text="${@milestonePages.descriptionLine(m.description())}">Description</span>
+                  </td>
+                  <td role="cell">
+                    <span class="badge" th:data-state="${m.readinessState().name()}"
+                          th:text="${m.readinessState().name() == 'BLOCKED'} ? #{milestones.remaining(${m.remaining()})} : ${@labels.milestoneReadiness(m.readinessState().name())}">Ready</span>
+                  </td>
+                  <td role="cell" class="cell-done">
+                    <span class="milestone-cell-label" th:text="#{milestones.col.done}">Done</span>
+                    <span th:if="${m.total() == 0}" class="muted" th:text="#{common.noneValue}">—</span>
+                    <div th:if="${m.total() > 0}" class="milestone-done">
+                      <progress class="gate-progress" th:value="${m.done()}" th:max="${m.total()}"
+                                th:attr="aria-label=#{milestones.doneLabel(${m.done()}, ${m.total()})}"></progress>
+                      <span class="muted" th:text="#{milestones.doneOf(${m.done()}, ${m.total()})}">0 / 0</span>
+                    </div>
+                    <span th:if="${m.closedUnverified() > 0}" class="milestone-line"
+                          th:text="#{milestones.doneUnverified(${m.closedUnverified()})}">1 of them closed without verification</span>
+                  </td>
+                  <td role="cell" class="cell-left">
+                    <span class="milestone-cell-label" th:text="#{milestones.col.left}">Left</span>
+                    <span th:text="${m.total() == 0} ? #{milestones.left.empty} : (${m.remaining() == 0} ? #{milestones.left.none} : ${@milestonePages.left(m)})">Issues 1</span>
+                  </td>
+                  <td role="cell" class="cell-menu" th:with="menuId=${'milestone-menu-' + row.index}">
+                    <button th:replace="~{milestone-parts :: menuButton(${menuId}, #{milestones.menu(${m.name()})})}"></button>
+                    <div th:id="${menuId}" class="menu" role="menu" popover th:attr="aria-label=#{milestones.menu(${m.name()})}">
+                      <button type="button" role="menuitem" data-modal-open="modal-milestone-edit" th:text="#{common.edit}">Edit</button>
+                      <th:block th:if="${m.status().name() == 'ACTIVE'}"><th:block th:replace="~{milestone-parts :: statusForm(@{/milestones/status}, ${own}, ${m.id()}, 'CLOSED', #{milestones.action.close}, null, 'menuitem')}"></th:block></th:block>
+                      <th:block th:if="${m.status().name() != 'ACTIVE'}"><th:block th:replace="~{milestone-parts :: statusForm(@{/milestones/status}, ${own}, ${m.id()}, 'ACTIVE', #{milestones.action.restore}, null, 'menuitem')}"></th:block></th:block>
+                      <th:block th:if="${m.status().name() != 'ARCHIVED'}"><th:block th:replace="~{milestone-parts :: statusForm(@{/milestones/status}, ${own}, ${m.id()}, 'ARCHIVED', #{milestones.action.archive}, null, 'menuitem')}"></th:block></th:block>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </th:block>
       </section>
     </div>

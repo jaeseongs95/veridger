@@ -840,7 +840,7 @@
     position: fixed;
     inset: auto;
     min-width: 12rem;
-    max-width: calc(100vw - 2 * var(--space-4));
+    max-width: calc(100% - 2 * var(--space-4));
     margin: 0;
     padding: var(--space-1);
     border: 1px solid var(--border-default);

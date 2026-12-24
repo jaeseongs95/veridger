@@ -36,7 +36,7 @@
 | `issue_spec` | `ix_issue_spec_spec` | 한 명세의 이슈 | `LinkRepository.issuesOfSpec` | `spec_id` | `issue_id` (순서) |
 | `issue_task` | `ix_issue_task_task` | 한 작업의 이슈 | `LinkRepository.issuesOfTask`, `IssueQueryRepository.page` | `task_id` | `issue_id` (순서) |
 | `ledger_session` | `ux_ledger_session_author_no` | 한 작성자의 세션, 최신 번호부터 | `LedgerSessionRepository.lockLatest`, `LedgerSessionRepository.findByAuthors` | `author_id` | `session_no` (순서) |
-| `milestone_criterion` | `ix_crit_proj_msid_id` | 한 마일스톤의 기준 | `MilestoneRepository.items`, `CriterionQueryRepository.page` | `project_id`, `milestone_id` | `id` (범위, 순서) |
+| `milestone_criterion` | `ix_crit_proj_msid_id` | 한 마일스톤의 기준 | `MilestoneRepository.itemPage`, `CriterionQueryRepository.page` | `project_id`, `milestone_id` | `id` (범위, 순서) |
 | `milestone_criterion` | `ix_crit_proj_stat_id` | 주의가 필요한 상태의 프로젝트 기준 | `AttentionQueryRepository`, `StatsQueryRepository.criteriaByState` | `project_id`, `state` | `id` (범위, 순서) |
 | `milestone_criterion` | `ix_criterion_page` | ID 순서의 프로젝트 기준 | `CriterionQueryRepository.page` | `project_id` | `id` (범위, 순서) |
 | `milestone_item` | `ix_ms_item_by_item` | 한 항목의 마일스톤 | `MilestoneRepository.namesForItems`, `HistoryMilestoneRepository.linkedNow` | `project_id`, `item_kind`, `item_id` | - |
@@ -68,7 +68,7 @@
 | `test_case` | `ix_test_case_prior` | 17.0 이전 ID를 가졌던 케이스 | `TestCaseRepository.findByPriorId`, `HistoryQueryRepository.equivalentTestCaseIds` | `prior_id` | - |
 | `test_case` | `ix_test_case_proj_state` | 프로젝트의 활성 케이스 | `TestCaseRepository.activeCasesOfProject`, `TestCaseRepository.scopeCandidatesOfMilestone` | `project_id`, `state` | `case_no` (순서) |
 | `test_case_alias` | `ix_tca_new` | 한 케이스의 예전 번호 | `TestCaseRepository.aliasesByCase` | `project_id`, `new_case_id` | - |
-| `test_case_milestone` | `ix_tcm_milestone` | 한 마일스톤의 케이스 | `TestCaseRepository.milestoneLinks`, `TestCaseRepository.unmetCandidatesPage`, `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `case_id` (범위, 순서) |
+| `test_case_milestone` | `ix_tcm_milestone` | 한 마일스톤의 케이스 | `TestCaseRepository.milestoneLinks`, `TestCaseRepository.milestoneCasePage`, `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `case_id` (범위, 순서) |
 | `test_case_spec` | `ix_tcsp_spec` | 한 명세를 확인하는 케이스 | `TestCaseSpecRepository.casesOfSpec`, `TestCaseSpecRepository.casesOfSpecs` | `spec_id` | `case_id` (순서) |
 | `test_case_tag` | `ix_tctg_tag` | 한 태그가 붙은 케이스 | `TestTagRepository.casesOfTags`, `TestCaseRepository.scopeCandidatesOfRule` | `project_id`, `tag_code` | `case_id` (순서) |
 | `test_case_test` | `ix_tct_suite` | 한 스위트의 시험 | `LinkedTestRepository.ofSuite`, `LinkedTestRepository.replaceSuite` | `project_id`, `suite` | `case_id` (순서) |

@@ -58,7 +58,7 @@
       <th:block th:if="${status != 'ARCHIVED'}">
         <button th:replace="~{milestone-parts :: menuButton('milestone-menu', #{milestones.menu(${milestone.name()})})}"></button>
         <div id="milestone-menu" class="menu" role="menu" popover th:attr="aria-label=#{milestones.menu(${milestone.name()})}">
-          <form th:replace="~{milestone-parts :: statusForm(${statusAction}, ${shownParameters}, ${milestone.id()}, 'ARCHIVED', #{milestones.action.archive}, 'menu-item', 'menuitem')}"></form>
+          <form th:replace="~{milestone-parts :: statusForm(${statusAction}, ${shownParameters}, ${milestone.id()}, 'ARCHIVED', #{milestones.action.archive}, null, 'menuitem')}"></form>
         </div>
       </th:block>
     </div>
@@ -75,7 +75,7 @@
     </details>
   </th:block>
 
-  <section class="card milestone-progress" aria-labelledby="milestone-progress-title"
+  <section class="card" aria-labelledby="milestone-progress-title"
            th:with="nothing=${milestone.total() == 0},testsOnly=${state == 'EMPTY' and tests.members() > 0}">
     <div class="card-header">
       <h2 id="milestone-progress-title"
@@ -130,7 +130,7 @@
        th:attr="aria-current=${t.kind() == kind} ? 'page'" th:text="|#{${'milestones.tabs.' + t.kind()}} ${t.count()}|">Issues 0</a>
   </nav>
 
-  <section class="card milestone-rows" th:attr="aria-label=#{${'milestones.tabs.' + kind}}"
+  <section class="card" th:attr="aria-label=#{${'milestones.tabs.' + kind}}"
            th:with="all=${kind == 'test_run' ? null : views[views.size() - 1].count()},
                     filtered=${q != null or shown.runState() != null and !shown.runState().isEmpty() or shown.runSource() != null and !shown.runSource().isEmpty()},
                     rowless=${lastRow < firstRow}">
@@ -189,108 +189,114 @@
          th:text="#{milestones.none.showAll(${all})}">Show all</a>
     </p>
 
-    <table th:if="${ownKind and !rowless}" class="milestone-table" role="table">
-      <caption class="sr-only" th:text="#{${'milestones.tabs.' + kind}}">Items</caption>
-      <thead role="rowgroup">
-        <tr role="row">
-          <th scope="col" role="columnheader" th:text="#{milestones.number}">Number</th>
-          <th scope="col" role="columnheader" th:text="#{col.title}">Title</th>
-          <th scope="col" role="columnheader" th:text="#{common.state}">State</th>
-          <th th:if="${kind == 'issue'}" scope="col" role="columnheader" th:text="#{common.severity}">Severity</th>
-          <th th:if="${kind != 'criterion'}" scope="col" role="columnheader"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
-        </tr>
-      </thead>
-      <tbody role="rowgroup">
-        <tr th:each="item, row : ${items}" role="row">
-          <td role="cell" class="cell-main">
-            <a class="code" th:with="page=${@links.itemPage(kind)}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">Item ID</a>
-          </td>
-          <td role="cell" class="cell-title" th:text="${item.title()}">Title</td>
-          <td role="cell"><span class="badge" th:data-state="${item.state()}" th:text="${@labels.historyState(kind, item.state())}">STATE</span></td>
-          <td th:if="${kind == 'issue'}" role="cell">
-            <span class="milestone-cell-label" th:text="#{common.severity}">Severity</span>
-            <span th:text="${@labels.codeName('ISSUE_SEVERITY', item.severity())}">P1</span>
-          </td>
-          <td th:if="${kind != 'criterion'}" role="cell" class="cell-menu" th:with="menuId=${'item-menu-' + row.index}">
-            <button th:replace="~{milestone-parts :: menuButton(${menuId}, #{milestones.menu(${item.id()})})}"></button>
-            <div th:id="${menuId}" class="menu" role="menu" popover th:attr="aria-label=#{milestones.menu(${item.id()})}">
-              <form method="post" th:action="@{/milestones/workspace/relationships}" data-spa-preserve-scroll
-                    th:attr="data-confirm-title=#{milestones.unlinkConfirm(${item.id()})},data-confirm-body=#{milestones.unlinkConfirm.body},
-                             data-confirm-submit=#{milestones.unlinkConfirm.submit}">
-                <th:block th:replace="~{milestone-parts :: sentAlong(${shownParameters})}"></th:block>
-                <input type="hidden" name="itemId" th:value="${item.id()}">
-                <input type="hidden" name="remove" value="true">
-                <button type="submit" class="menu-item" role="menuitem" th:text="#{milestones.unlinkMenu}">Unlink</button>
-              </form>
-            </div>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    <div th:if="${ownKind and !rowless}" role="region" tabindex="0" th:attr="aria-label=#{${'milestones.tabs.' + kind}}">
+      <table class="milestone-table" role="table">
+        <caption class="sr-only" th:text="#{${'milestones.tabs.' + kind}}">Items</caption>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" th:text="#{milestones.number}">Number</th>
+            <th scope="col" role="columnheader" th:text="#{col.title}">Title</th>
+            <th scope="col" role="columnheader" th:text="#{common.state}">State</th>
+            <th th:if="${kind == 'issue'}" scope="col" role="columnheader" th:text="#{common.severity}">Severity</th>
+            <th th:if="${kind != 'criterion'}" scope="col" role="columnheader"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          <tr th:each="item, row : ${items}" role="row">
+            <td role="cell" class="cell-main">
+              <a class="code" th:with="page=${@links.itemPage(kind)}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">Item ID</a>
+            </td>
+            <td role="cell" class="cell-title" th:text="${item.title()}">Title</td>
+            <td role="cell"><span class="badge" th:data-state="${item.state()}" th:text="${@labels.historyState(kind, item.state())}">STATE</span></td>
+            <td th:if="${kind == 'issue'}" role="cell">
+              <span class="milestone-cell-label" th:text="#{common.severity}">Severity</span>
+              <span th:text="${@labels.codeName('ISSUE_SEVERITY', item.severity())}">P1</span>
+            </td>
+            <td th:if="${kind != 'criterion'}" role="cell" class="cell-menu" th:with="menuId=${'item-menu-' + row.index}">
+              <button th:replace="~{milestone-parts :: menuButton(${menuId}, #{milestones.menu(${item.id()})})}"></button>
+              <div th:id="${menuId}" class="menu" role="menu" popover th:attr="aria-label=#{milestones.menu(${item.id()})}">
+                <form method="post" th:action="@{/milestones/workspace/relationships}" data-spa-preserve-scroll
+                      th:attr="data-confirm-title=#{milestones.unlinkConfirm(${item.id()})},data-confirm-body=#{milestones.unlinkConfirm.body},
+                               data-confirm-submit=#{milestones.unlinkConfirm.submit}">
+                  <th:block th:replace="~{milestone-parts :: sentAlong(${shownParameters})}"></th:block>
+                  <input type="hidden" name="itemId" th:value="${item.id()}">
+                  <input type="hidden" name="remove" value="true">
+                  <button type="submit" role="menuitem" th:text="#{milestones.unlinkMenu}">Unlink</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
 
-    <table th:if="${kind == 'test_case' and !rowless}" class="milestone-table" role="table">
-      <caption class="sr-only" th:text="#{milestones.tabs.test_case}">Tests</caption>
-      <thead role="rowgroup">
-        <tr role="row">
-          <th scope="col" role="columnheader" th:text="#{milestones.number}">Number</th>
-          <th scope="col" role="columnheader" th:text="#{col.title}">Title</th>
-          <th scope="col" role="columnheader" th:text="#{col.kind}">Kind</th>
-          <th scope="col" role="columnheader" th:text="#{common.state}">State</th>
-          <th scope="col" role="columnheader" th:text="#{milestones.lastRun}">Last run</th>
-        </tr>
-      </thead>
-      <tbody role="rowgroup">
-        <tr th:each="c : ${cases}" role="row">
-          <td role="cell" class="cell-main"><a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">TC</a></td>
-          <td role="cell" class="cell-title" th:text="${c.title()}">Title</td>
-          <td role="cell"><span class="milestone-cell-label" th:text="#{col.kind}">Kind</span>
-            <span th:text="${@labels.codeName('TEST_CASE_KIND', c.kindCode())}">Unit</span></td>
-          <td role="cell"><span th:class="${@testPages.badgeClass(c.standing().name())}" th:text="${@labels.testStanding(c.standing().name())}">Not run</span></td>
-          <td role="cell"><span class="milestone-cell-label" th:text="#{milestones.lastRun}">Last run</span>
-            <a th:if="${c.lastRunId() != null}" class="code" th:href="@{/tests/runs/{id}(id=${c.lastRunId()},from=${shownHref})}" th:text="${c.lastRunId()}">TR</a>
-            <span th:if="${c.lastRunId() == null}" class="muted" th:text="#{common.noneValue}">—</span></td>
-        </tr>
-      </tbody>
-    </table>
+    <div th:if="${kind == 'test_case' and !rowless}" role="region" tabindex="0" th:attr="aria-label=#{milestones.tabs.test_case}">
+      <table class="milestone-table" role="table">
+        <caption class="sr-only" th:text="#{milestones.tabs.test_case}">Tests</caption>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" th:text="#{milestones.number}">Number</th>
+            <th scope="col" role="columnheader" th:text="#{col.title}">Title</th>
+            <th scope="col" role="columnheader" th:text="#{col.kind}">Kind</th>
+            <th scope="col" role="columnheader" th:text="#{common.state}">State</th>
+            <th scope="col" role="columnheader" th:text="#{milestones.lastRun}">Last run</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          <tr th:each="c : ${cases}" role="row">
+            <td role="cell" class="cell-main"><a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">TC</a></td>
+            <td role="cell" class="cell-title" th:text="${c.title()}">Title</td>
+            <td role="cell"><span class="milestone-cell-label" th:text="#{col.kind}">Kind</span>
+              <span th:text="${@labels.codeName('TEST_CASE_KIND', c.kindCode())}">Unit</span></td>
+            <td role="cell"><span th:class="${@testPages.badgeClass(c.standing().name())}" th:text="${@labels.testStanding(c.standing().name())}">Not run</span></td>
+            <td role="cell"><span class="milestone-cell-label" th:text="#{milestones.lastRun}">Last run</span>
+              <a th:if="${c.lastRunId() != null}" class="code" th:href="@{/tests/runs/{id}(id=${c.lastRunId()},from=${shownHref})}" th:text="${c.lastRunId()}">TR</a>
+              <span th:if="${c.lastRunId() == null}" class="muted" th:text="#{common.noneValue}">—</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
 
-    <table th:if="${kind == 'test_run' and !rowless}" class="milestone-table" role="table">
-      <caption class="sr-only" th:text="#{milestones.tabs.test_run}">Runs</caption>
-      <thead role="rowgroup">
-        <tr role="row">
-          <th scope="col" role="columnheader" th:text="#{tests.runs.run}">Run</th>
-          <th scope="col" role="columnheader" th:text="#{tests.runs.counts}">Results</th>
-          <th scope="col" role="columnheader" th:text="#{tests.runs.source}">Source</th>
-          <th scope="col" role="columnheader" th:text="#{common.state}">State</th>
-        </tr>
-      </thead>
-      <tbody role="rowgroup">
-        <tr th:each="r : ${runs}" role="row">
-          <td role="cell" class="cell-main">
-            <a class="code" th:href="@{/tests/runs/{id}(id=${r.id()},from=${shownHref})}" th:text="${r.id()}">TR</a>
-            <span class="milestone-line"><th:block th:replace="~{fragments :: time(${r.createdAt()})}"></th:block></span>
-          </td>
-          <td role="cell">
-            <span th:if="${r.pass() + r.fail() + r.error() + r.skip() == 0}" class="muted" th:text="#{milestones.runs.noResults}">No results</span>
-            <span th:if="${r.pass() + r.fail() + r.error() + r.skip() > 0}"
-                  th:text="#{tests.runs.tallySummary(${r.pass()}, ${r.fail()}, ${r.error()}, ${r.skip()})}">10 pass / 0 fail</span>
-            <span th:if="${r.flaky() > 0}" class="badge badge-PENDING" th:text="#{tests.runs.flakyCount(${r.flaky()})}">1 flaky</span>
-          </td>
-          <td role="cell">
-            <span th:class="${@testPages.badgeClass(r.source())}" th:text="${@labels.testRunSource(r.source())}">LOCAL</span>
-            <span th:if="${r.ciGateExcluded()}" class="badge badge-PENDING" th:text="#{tests.runs.ciGateOff}">Not counted in gate</span>
-            <span th:if="${r.ciRef() != null or r.ciCommit() != null}" class="milestone-line">
-              <code th:if="${r.ciRef() != null}" th:text="${r.ciRef()}">ref</code>
-              <code th:if="${r.ciCommit() != null}" th:text="${r.ciCommit()}">sha</code>
-            </span>
-          </td>
-          <td role="cell">
-            <span th:class="${@testPages.badgeClass(r.state())}" th:text="${@labels.testRunState(r.state())}">PUBLISHED</span>
-            <span th:if="${r.ingestError() != null and r.ingestError().errorText() != null}" class="milestone-line"
-                  th:text="${r.ingestError().errorLine() != null} ? #{tests.runs.ingestErrorLine(${r.ingestError().errorLine()}, ${r.ingestError().errorText()})} : ${r.ingestError().errorText()}">Import error</span>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    <div th:if="${kind == 'test_run' and !rowless}" role="region" tabindex="0" th:attr="aria-label=#{milestones.tabs.test_run}">
+      <table class="milestone-table" role="table">
+        <caption class="sr-only" th:text="#{milestones.tabs.test_run}">Runs</caption>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" th:text="#{tests.runs.run}">Run</th>
+            <th scope="col" role="columnheader" th:text="#{tests.runs.counts}">Results</th>
+            <th scope="col" role="columnheader" th:text="#{tests.runs.source}">Source</th>
+            <th scope="col" role="columnheader" th:text="#{common.state}">State</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          <tr th:each="r : ${runs}" role="row">
+            <td role="cell" class="cell-main">
+              <a class="code" th:href="@{/tests/runs/{id}(id=${r.id()},from=${shownHref})}" th:text="${r.id()}">TR</a>
+              <span class="milestone-line"><th:block th:replace="~{fragments :: time(${r.createdAt()})}"></th:block></span>
+            </td>
+            <td role="cell">
+              <span th:if="${r.pass() + r.fail() + r.error() + r.skip() == 0}" class="muted" th:text="#{milestones.runs.noResults}">No results</span>
+              <span th:if="${r.pass() + r.fail() + r.error() + r.skip() > 0}"
+                    th:text="#{tests.runs.tallySummary(${r.pass()}, ${r.fail()}, ${r.error()}, ${r.skip()})}">10 pass / 0 fail</span>
+              <span th:if="${r.flaky() > 0}" class="badge badge-PENDING" th:text="#{tests.runs.flakyCount(${r.flaky()})}">1 flaky</span>
+            </td>
+            <td role="cell">
+              <span th:class="${@testPages.badgeClass(r.source())}" th:text="${@labels.testRunSource(r.source())}">LOCAL</span>
+              <span th:if="${r.ciGateExcluded()}" class="badge badge-PENDING" th:text="#{tests.runs.ciGateOff}">Not counted in gate</span>
+              <span th:if="${r.ciRef() != null or r.ciCommit() != null}" class="milestone-line">
+                <code th:if="${r.ciRef() != null}" th:text="${r.ciRef()}">ref</code>
+                <code th:if="${r.ciCommit() != null}" th:text="${r.ciCommit()}">sha</code>
+              </span>
+            </td>
+            <td role="cell">
+              <span th:class="${@testPages.badgeClass(r.state())}" th:text="${@labels.testRunState(r.state())}">PUBLISHED</span>
+              <span th:if="${r.ingestError() != null and r.ingestError().errorText() != null}" class="milestone-line"
+                    th:text="${r.ingestError().errorLine() != null} ? #{tests.runs.ingestErrorLine(${r.ingestError().errorLine()}, ${r.ingestError().errorText()})} : ${r.ingestError().errorText()}">Import error</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
 
     <nav th:unless="${rowless}" class="pager" th:attr="aria-label=#{paging.label}">
       <p class="page-info" th:text="${total != null} ? #{milestones.rows(${total}, ${firstRow}, ${lastRow})} : #{milestones.rowsOnly(${firstRow}, ${lastRow})}">1 of 1</p>

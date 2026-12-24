@@ -36,7 +36,7 @@ repository that reads several states at once is named without a method. A schema
 | `issue_spec` | `ix_issue_spec_spec` | Issues of a specification | `LinkRepository.issuesOfSpec` | `spec_id` | `issue_id` (order) |
 | `issue_task` | `ix_issue_task_task` | Issues of a task | `LinkRepository.issuesOfTask`, `IssueQueryRepository.page` | `task_id` | `issue_id` (order) |
 | `ledger_session` | `ux_ledger_session_author_no` | Sessions of an author, the newest number first | `LedgerSessionRepository.lockLatest`, `LedgerSessionRepository.findByAuthors` | `author_id` | `session_no` (order) |
-| `milestone_criterion` | `ix_crit_proj_msid_id` | Criteria of a milestone | `MilestoneRepository.items`, `CriterionQueryRepository.page` | `project_id`, `milestone_id` | `id` (range, order) |
+| `milestone_criterion` | `ix_crit_proj_msid_id` | Criteria of a milestone | `MilestoneRepository.itemPage`, `CriterionQueryRepository.page` | `project_id`, `milestone_id` | `id` (range, order) |
 | `milestone_criterion` | `ix_crit_proj_stat_id` | Criteria of a project in a state that need attention | `AttentionQueryRepository`, `StatsQueryRepository.criteriaByState` | `project_id`, `state` | `id` (range, order) |
 | `milestone_criterion` | `ix_criterion_page` | Criteria of a project by id | `CriterionQueryRepository.page` | `project_id` | `id` (range, order) |
 | `milestone_item` | `ix_ms_item_by_item` | Milestones of a record | `MilestoneRepository.namesForItems`, `HistoryMilestoneRepository.linkedNow` | `project_id`, `item_kind`, `item_id` | - |
@@ -68,7 +68,7 @@ repository that reads several states at once is named without a method. A schema
 | `test_case` | `ix_test_case_prior` | The case that had an id before 17.0 | `TestCaseRepository.findByPriorId`, `HistoryQueryRepository.equivalentTestCaseIds` | `prior_id` | - |
 | `test_case` | `ix_test_case_proj_state` | Active cases of a project | `TestCaseRepository.activeCasesOfProject`, `TestCaseRepository.scopeCandidatesOfMilestone` | `project_id`, `state` | `case_no` (order) |
 | `test_case_alias` | `ix_tca_new` | Earlier numbers of a case | `TestCaseRepository.aliasesByCase` | `project_id`, `new_case_id` | - |
-| `test_case_milestone` | `ix_tcm_milestone` | Cases of a milestone | `TestCaseRepository.milestoneLinks`, `TestCaseRepository.unmetCandidatesPage`, `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `case_id` (range, order) |
+| `test_case_milestone` | `ix_tcm_milestone` | Cases of a milestone | `TestCaseRepository.milestoneLinks`, `TestCaseRepository.milestoneCasePage`, `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `case_id` (range, order) |
 | `test_case_spec` | `ix_tcsp_spec` | Cases that check a specification | `TestCaseSpecRepository.casesOfSpec`, `TestCaseSpecRepository.casesOfSpecs` | `spec_id` | `case_id` (order) |
 | `test_case_tag` | `ix_tctg_tag` | Cases that carry a tag | `TestTagRepository.casesOfTags`, `TestCaseRepository.scopeCandidatesOfRule` | `project_id`, `tag_code` | `case_id` (order) |
 | `test_case_test` | `ix_tct_suite` | Tests of a suite | `LinkedTestRepository.ofSuite`, `LinkedTestRepository.replaceSuite` | `project_id`, `suite` | `case_id` (order) |
