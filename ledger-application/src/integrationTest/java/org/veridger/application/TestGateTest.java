@@ -26,7 +26,6 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
-import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.RecordDeliverableCommand;
@@ -43,8 +42,6 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TransitionCode;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
@@ -266,34 +263,30 @@ class TestGateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10001")
     @Test
-    @DisplayName("after a return the test of a case that passed before it cannot be turned off, with the gate on or off, until the case is run again")
-    void aReturnedCaseCannotBeTurnedOffUntilItIsRunAgain(Scenario s) {
+    @DisplayName("after a return a case that passed before it is owed again: the work shows it as dropped when its test is turned off, with the gate on or off, and not when it was run again")
+    void aReturnedCaseIsShownWhenItsTestIsTurnedOff(Scenario s) {
         enable(s);
-        String msId = readiness(s).id();
         sync(s, "agret::one", "agret::two");
         String task = taskIn(s);
         scope(s, task, "agret");
-
         publish(s, "PASS", "agret::one", "agret::two");
         completeAndReturn(s, task);
-
         later(s);
         List<TestInput> oneOff = List.of(TestRuns.test(s, "agret::one", true), TestRuns.test(s, "agret::two", false));
-        var offWhileGated = Expect.failure(() -> TestRuns.sync(s, MILESTONE, oneOff), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(offWhileGated).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
 
-        // without the gate the scope of the open task still protects the case
-        TestRuns.attribute(s, "test_gate", "N");
-        var offWhileUngated = Expect.failure(() -> TestRuns.sync(s, MILESTONE, oneOff), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(offWhileUngated).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
+        for (String gate : List.of("Y", "N")) {
+            TestRuns.attribute(s, "test_gate", gate);
+            TestRuns.sync(s, MILESTONE, oneOff);
+            assertThat(TestRuns.dropped(s, "TASK", task)).as("test_gate %s", gate)
+                    .containsExactly(TestRuns.caseId(s, "agret::one"));
+            sync(s, "agret::one", "agret::two");
+            assertThat(TestRuns.dropped(s, "TASK", task)).as("test_gate %s, on again", gate).isEmpty();
+        }
 
-        // a run after the return meets the case, so its test may be turned off
-        TestRuns.attribute(s, "test_gate", "Y");
         later(s);
         publish(s, "PASS", "agret::one", "agret::two");
         TestRuns.sync(s, MILESTONE, oneOff);
-        assertThat(s.bean(TestStandings.class).of(s.projectId(), msId))
-                .containsOnlyKeys(TestRuns.caseId(s, "agret::two"));
+        assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
     }
 
     /** Moves the clock of the test a minute on, so the next write is later than the last. */

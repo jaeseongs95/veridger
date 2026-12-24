@@ -43,7 +43,6 @@ import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.TestScopeResult;
-import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.LookupCode;
@@ -55,8 +54,8 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.testing.TestOwners;
 
 /**
- * The test scope of an issue or a task (its selectors and the cases they pick from the milestone), Anti-Gaming hard
- * refusals on dropping or disabling unmet cases or and emptying open scopes.
+ * The test scope of an issue or a task (its selectors and the cases they pick from the milestone), and what
+ * happens to a case that leaves it before it is met.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -120,7 +119,7 @@ class TestScopeReviewTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8746")
     @Test
-    @DisplayName("TCM-APP-06: a selector picks cases of the head for a task of the milestone; a task of no milestone is refused, and a change that takes an unmet case or empties the scope of open work is refused until the case is met")
+    @DisplayName("TCM-APP-06: a selector picks cases of the head for a task of the milestone; a task of no milestone is refused; a rule takes an unmet case out of the scope of open work, and the last rule leaves the scope empty")
     void selectorsAndTheirLimits(Scenario s) {
         enable(s);
         sync(s, "a::one", "a::two", "b::three");
@@ -136,20 +135,11 @@ class TestScopeReviewTest {
         assertThat(first.members()).isEqualTo(2);
         assertThat(first.left()).isZero();
 
-        // a::two is not met yet: excluding it would let the task close without it
-        var reduced = Expect.failure(() -> scope(s, exclude(s, task, "a::two")),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(reduced).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
-
-        pass(s, "a::two");
         TestScopeResult narrowed = scope(s, exclude(s, task, "a::two"));
         assertThat(narrowed.selectorNo()).isEqualTo(2);
         assertThat(narrowed.members()).isEqualTo(1);
         assertThat(narrowed.left()).isEqualTo(1);
 
-        // removing the only include would empty the scope
-        var emptied = Expect.failure(() -> scope(s, remove(s, task, 1)), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(emptied).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
         var stray = Expect.failure(() -> scope(s, new BatchOpInput.TestScope(s.projectId(), "task", task, "remove",
                 null, null, null, "CASE", null, 2, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(stray).reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
@@ -164,6 +154,10 @@ class TestScopeReviewTest {
                 .containsExactly(1);
         assertThat(read.gaps()).extracting(TestReadService.GapRow::title).containsExactlyInAnyOrder("a::one",
                 "a::two");
+
+        TestScopeResult emptied = scope(s, remove(s, task, 1));
+        assertThat(emptied.members()).isZero();
+        assertThat(emptied.left()).isEqualTo(2);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7402")
@@ -202,20 +196,19 @@ class TestScopeReviewTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7404")
     @Test
-    @DisplayName("TCM-APP-10: the test of an unmet case cannot be turned off on a gated active milestone even outside any open scope, while the author and the owner take a failed case off the milestone")
-    void anUnmetCaseIsTakenOffButNotTurnedOff(Scenario s) {
+    @DisplayName("TCM-APP-10: outside any scope too the author turns off the test of an unmet case, and the author and the owner take a failed case off the milestone")
+    void anUnmetCaseIsTurnedOffAndTakenOff(Scenario s) {
         enable(s);
         sync(s, titles(10));
         passAndFail(s, IntStream.rangeClosed(1, 8).mapToObj(i -> "suite::case" + i).toList(),
                 List.of("suite::case9", "suite::case10"));
         assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).met()).isEqualTo(8);
 
-        // Disabling unmet suite::case10 is refused even with no open scope
-        turningOffCase10IsRefused(s);
-        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).members()).isEqualTo(10);
+        // the author turns the test of the failed suite::case10 off, and the owner takes the case off the milestone
+        assertThat(TestRuns.sync(s, MILESTONE, withCase10Off(s)).milestoneDisabled()).isEqualTo(1);
+        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).members()).isEqualTo(9);
 
         String milestoneId = Objects.requireNonNull(view(s, "catalog", null).milestoneId());
-        // Owner console can unlink unmet suite::case10 cleanly
         s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, TestRuns.caseId(s, "suite::case10"),
                 milestoneId, true, Scenario.uuid());
         assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).members()).isEqualTo(9);
@@ -228,8 +221,8 @@ class TestScopeReviewTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10009")
     @Test
-    @DisplayName("Turning off the test of a failing case in an open scope is refused (TEST_CASE_UNMET_PROTECTED), also under another name of the test, until the case passes")
-    void disablingActiveFailingCaseIsBlocked(Scenario s) {
+    @DisplayName("Turning off the test of a failing case takes it out of the scope of open work, also under another name of the test, and the work shows it as dropped until the test is on again")
+    void aFailingCaseThatIsTurnedOffStaysInSight(Scenario s) {
         enable(s);
         sync(s, titles(10));
         String task = taskIn(s);
@@ -238,24 +231,19 @@ class TestScopeReviewTest {
                 List.of("suite::case10"));
         assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).unmet()).isEqualTo(1);
 
-        // Attempt to silence the failing case in an open scope with a turned off test of another name that carries its number
+        // another name of the turned off test hides nothing: the case is told by its number
         List<TestInput> renamedDisabled = new ArrayList<>(TestRuns.tests(s, titles(9)));
         renamedDisabled.add(new TestInput("suite::silencedCase", "UNIT", List.of(TestRuns.caseId(s, "suite::case10")),
                 null, null, true));
-        var blockedRename = Expect.failure(() -> TestRuns.sync(s, MILESTONE, renamedDisabled),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(blockedRename).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
-        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).unmet()).isEqualTo(1);
+        for (List<TestInput> off : List.of(renamedDisabled, withCase10Off(s))) {
+            assertThat(TestRuns.sync(s, MILESTONE, off).milestoneDisabled()).isEqualTo(1);
+            assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).members()).isEqualTo(9);
+            assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(TestRuns.caseId(s, "suite::case10"));
 
-        // Direct disable of failing case is refused with TEST_CASE_UNMET_PROTECTED
-        List<TestInput> directOff = turningOffCase10IsRefused(s);
-
-        // Once suite::case10 passes, disabling it succeeds cleanly (scope retains the 9 remaining cases)
-        pass(s, "suite::case10");
-        TestSyncResult disabledResult = TestRuns.sync(s, MILESTONE, directOff);
-        assertThat(disabledResult.milestoneDisabled()).isEqualTo(1);
-        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).members()).isEqualTo(9);
-        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).unmet()).isZero();
+            sync(s, titles(10));
+            assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).unmet()).isEqualTo(1);
+            assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
+        }
     }
 
     private static void gate(Scenario s) {
@@ -281,19 +269,17 @@ class TestScopeReviewTest {
         assertThat(Objects.requireNonNull(view(s, "scope", task).scope()).selectors()).hasSize(60);
     }
 
-    /** Syncs suite::case1..9 with the test of the unmet suite::case10 turned off, expects the refusal, and returns the tests. */
-    private static List<TestInput> turningOffCase10IsRefused(Scenario s) {
+    /** The tests of suite::case1..9, and the one of suite::case10 turned off. */
+    private static List<TestInput> withCase10Off(Scenario s) {
         List<TestInput> case10Off = new ArrayList<>(TestRuns.tests(s, titles(9)));
         case10Off.add(TestRuns.test(s, "suite::case10", true));
-        var refused = Expect.failure(() -> TestRuns.sync(s, MILESTONE, case10Off), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
         return case10Off;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7406")
     @Test
-    @DisplayName("After reviewer return, pre-return PASS results do not let an EXCLUDE rule, new tags or a turned off test narrow the scope")
-    void afterReturnPreReturnPassDoesNotSatisfyAntiGaming(Scenario s) {
+    @DisplayName("After a reviewer returned the work a pass from before the return does not meet a case: an EXCLUDE rule, new tags or a turned off test that takes it out is shown as a drop, and one after a new pass is not")
+    void aCaseIsOwedAgainAfterAReturn(Scenario s) {
         enable(s);
         gate(s);
         sync(s, "a::one", "a::two");
@@ -304,31 +290,34 @@ class TestScopeReviewTest {
         // Reviewer returns the task to ACTIVE at a later instant: pre-return PASS results no longer satisfy the scope
         completedThenReturned(s, task);
 
-        // 1) test_scope EXCLUDE of a::two must be refused (TEST_SCOPE_REDUCED)
-        var excludeBlocked = Expect.failure(() -> scope(s, exclude(s, task, "a::two")),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(excludeBlocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
+        String two = TestRuns.caseId(s, "a::two");
+        int excluded = scope(s, exclude(s, task, "a::two")).selectorNo();
+        assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(two);
+        scope(s, remove(s, task, excluded));
+        assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
 
-        // 2) ledger_test_case_save mutating tags of a::two out of scope must be refused (TEST_SCOPE_REDUCED)
-        String caseTwoId = TestRuns.caseId(s, "a::two");
-        var tagBlocked = Expect.failure(() -> s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR,
-                new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), caseTwoId, 0L, null, null, null, null, null,
-                        null, null, null, null, null, List.of(TestRuns.tag(s, "other")), null, null, null, null, Scenario.REASON)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(tagBlocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
+        retag(s, two, 0L, "other");
+        assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(two);
+        retag(s, two, 1L, "a");
+        assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
 
-        // 3) a sync that turns the test of a::two off must be refused too
-        var turnedOff = Expect.failure(() -> TestRuns.sync(s, MILESTONE, List.of(TestRuns.test(s, "a::one", false),
-                TestRuns.test(s, "a::two", true))), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(turnedOff).path()).isEqualTo("tests");
-        assertThat(Expect.firstIssue(turnedOff).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
-        assertThat(Expect.firstIssue(turnedOff).reasonArgs()).containsExactly(caseTwoId, MILESTONE);
+        TestRuns.sync(s, MILESTONE, List.of(TestRuns.test(s, "a::one", false), TestRuns.test(s, "a::two", true)));
+        assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(two);
+        sync(s, "a::one", "a::two");
+        assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
 
-        // Once a::two passes AFTER the return, excluding it is allowed again
+        // a pass after the return meets the case, so nobody has to look at it when it goes
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
         pass(s, "a::two");
         TestScopeResult allowed = scope(s, exclude(s, task, "a::two"));
         assertThat(allowed.members()).isEqualTo(1);
+        assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
+    }
+
+    private static void retag(Scenario s, String caseId, long version, String tag) {
+        s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), caseId,
+                version, null, null, null, null, null, null, null, null, null, null, List.of(TestRuns.tag(s, tag)), null, null,
+                null, null, Scenario.REASON));
     }
 
     /** Completes the task with its author; a minute later the reviewer returns it to work. */
@@ -347,8 +336,8 @@ class TestScopeReviewTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7407")
     @Test
-    @DisplayName("COMPLETED task test scope remains protected against narrowing before reviewer decision")
-    void completedOwnerScopeRemainsProtectedAgainstNarrowing(Scenario s) {
+    @DisplayName("an unmet case that leaves the scope of a completed task is shown to its reviewer; once the task is verified a case that leaves is not")
+    void aCaseThatLeavesCompletedWorkIsShownUntilItIsVerified(Scenario s) {
         enable(s);
         gate(s);
         sync(s, "c::one", "c::two");
@@ -360,18 +349,17 @@ class TestScopeReviewTest {
         s.bean(ItemStatusService.class).change(TestOwners.OWNER, Scenario.uuid(), "task", task, s.task(task).version(),
                 "COMPLETED", Scenario.REASON, null, "Temporary waiver pending fixture repair");
 
-        // While COMPLETED (unverified), excluding failing c::two must STILL be refused
-        var blocked = Expect.failure(() -> scope(s, exclude(s, task, "c::two")),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(blocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
+        int excluded = scope(s, exclude(s, task, "c::two")).selectorNo();
+        assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(TestRuns.caseId(s, "c::two"));
+        scope(s, remove(s, task, excluded));
 
-        // After reviewer verifies the task, terminal VERIFIED state is no longer protected
         TransitionResult verified = s.bean(ReviewService.class).review(Scenario.REVIEWER,
                 new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "VERIFIED", Scenario.REASON,
                         Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null));
         assertThat(verified.to()).isEqualTo("VERIFIED");
         TestScopeResult afterVerify = scope(s, exclude(s, task, "c::two"));
         assertThat(afterVerify.members()).isEqualTo(1);
+        assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10012")
@@ -455,8 +443,8 @@ class TestScopeReviewTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10014")
     @Test
-    @DisplayName("A returned task moved to CANCELLED keeps its scope protected, so cancelling, narrowing and reopening cannot drop a case that was not run again after the return")
-    void aCancelledTaskCannotNarrowItsScopeOnTheWayBackToWork(Scenario s) {
+    @DisplayName("a case that leaves a returned task while it is cancelled is shown as dropped, as the task can go back to work")
+    void aCaseThatLeavesACancelledTaskIsShown(Scenario s) {
         enable(s);
         gate(s);
         sync(s, "r::one", "r::two");
@@ -471,17 +459,14 @@ class TestScopeReviewTest {
                         Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null, null));
         assertThat(cancelled.to()).isEqualTo("CANCELLED");
 
-        var excluded = Expect.failure(() -> scope(s, exclude(s, task, "r::two")),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(excluded).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
-        assertThat(view(s, "scope", task).gaps()).extracting(TestReadService.GapRow::title)
-                .containsExactlyInAnyOrder("r::one", "r::two");
+        scope(s, exclude(s, task, "r::two"));
+        assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(TestRuns.caseId(s, "r::two"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10015")
     @Test
-    @DisplayName("An issue set to NOT_AN_ISSUE or MERGED keeps its scope protected, because the author can reopen it")
-    void anIssueClosedByItsAuthorKeepsItsScopeProtected(Scenario s) {
+    @DisplayName("a case that leaves an issue its author closed as no issue is shown as dropped, as the author can reopen it")
+    void aCaseThatLeavesAnIssueClosedByItsAuthorIsShown(Scenario s) {
         enable(s);
         gate(s);
         sync(s, "n::one", "n::two");
@@ -496,8 +481,8 @@ class TestScopeReviewTest {
                         null));
         assertThat(closed.to()).isEqualTo("NOT_AN_ISSUE");
 
-        var excluded = Expect.failure(() -> scope(s, TestRuns.rule(s, "issue", issue, "EXCLUDE", "CASE",
-                TestRuns.caseId(s, "n::two"))), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(excluded).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
+        String two = TestRuns.caseId(s, "n::two");
+        scope(s, TestRuns.rule(s, "issue", issue, "EXCLUDE", "CASE", two));
+        assertThat(TestRuns.dropped(s, "ISSUE", issue)).containsExactly(two);
     }
 }

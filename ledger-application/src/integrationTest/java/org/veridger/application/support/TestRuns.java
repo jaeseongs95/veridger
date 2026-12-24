@@ -22,6 +22,8 @@ import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
+import org.veridger.database.repository.TestScopeDropRepository;
+import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.TestTagState;
@@ -126,6 +128,12 @@ public final class TestRuns {
     public static void unlink(Scenario s, String title, String milestoneId) {
         s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "test_case_milestone",
                 caseId(s, title), milestoneId, Scenario.REASON, true));
+    }
+
+    /** The ids of the cases that the issue or the task ({@code TASK}) lost before they were met and does not have again. */
+    public static List<String> dropped(Scenario s, String entity, String id) {
+        return s.bean(TestScopeDropRepository.class).ofOwner(new TestScopeRepository.Owner(entity, id), s.projectId()).stream()
+                .map(TestScopeDropRepository.Drop::caseId).toList();
     }
 
     /** One result of the case with this title. */

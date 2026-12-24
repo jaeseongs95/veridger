@@ -154,7 +154,7 @@ public class MilestonePages {
     }
 
     private static int rows(Map<String, @Nullable Object> model) {
-        for (String name : List.of("items", "cases", "runs")) {
+        for (String name : List.of("items", "cases", "droppedCases", "runs")) {
             if (model.get(name) instanceof List<?> rows) {
                 return rows.size();
             }

@@ -56,7 +56,7 @@ class SchemaCatalogTest {
             "oauth_setting", "oauth_key_request", "oauth_pending_consent",
             "verification", "verification_target", "verification_item", "verification_evidence", "verification_retraction",
             "verification_waiver", "criterion_version_link", "project_attr_def", "project_attr",
-            "test_case_seq", "test_case", "test_case_milestone", "test_case_alias", "test_case_test", "test_case_spec", "test_tag", "test_case_tag", "test_selector", "test_scope_member", "test_run", "test_run_shard", "test_result", "test_result_part", "test_case_state", "test_ms_summary", "test_ingest", "test_ingest_file", "test_completion_waiver",
+            "test_case_seq", "test_case", "test_case_milestone", "test_case_alias", "test_case_test", "test_case_spec", "test_tag", "test_case_tag", "test_selector", "test_scope_member", "test_scope_drop", "test_run", "test_run_shard", "test_result", "test_result_part", "test_case_state", "test_ms_summary", "test_ingest", "test_ingest_file", "test_completion_waiver",
             "test_ci_token", "test_oidc_trust", "test_oidc_jti", "test_ci_exchange",
             "work_rule_lock", "code_namespace", "work_rule_set", "work_rule_set_project", "work_rule",
             "work_rule_ver", "work_rule_ver_phase", "work_rule_rev", "work_rule_rev_item",

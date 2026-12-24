@@ -85,7 +85,8 @@ repository that reads several states at once is named without a method. A schema
 | `test_run` | `ix_trun_milestone` | Runs of a milestone by number | `TestRunRepository.runs`, `TestRunRepository.runPage` | `milestone_id` | `run_no` (range, order) |
 | `test_run` | `ix_trun_proj_ms_pub` | Newest published runs of a milestone | `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `publish_seq` (range, order) |
 | `test_run` | `ix_trun_proj_ms_pub_nonci` | Newest published runs of a milestone that CI did not report | `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `publish_seq` (range, order) |
-| `test_scope_member` | `ix_tsm_milestone` | Members of the test scopes of a milestone | `TestScopeRepository.membersOfMilestone`, `TestScopeRepository.ownersOfCaseInMilestone` | `milestone_id`, `case_id` | - |
+| `test_scope_drop` | `ix_tsd_milestone` | Cases that a milestone, or work in it, lost before they were met | `TestScopeDropRepository.casePage`, `TestScopeDropRepository.countOfMilestone`, `TestScopeDropRepository.ofMilestone`, `TestScopeDropRepository.deleteReturned` | `milestone_id`, `case_id` | - |
+| `test_scope_member` | `ix_tsm_milestone` | Members of the test scopes of a milestone | `TestScopeRepository.membersOfMilestone` | `milestone_id`, `case_id` | - |
 | `test_scope_member` | `ix_tsm_proj_case` | Test scopes that hold a case | `TestScopeRepository.ownersOfCase`, `TestScopeRepository.removeCaseFromProject` | `project_id`, `case_id` | - |
 | `test_selector` | `ix_tsel_milestone` | Rules of the test scopes of a milestone | `TestScopeRepository.selectorsOfMilestone` | `milestone_id` | `owner_entity`, `owner_id` (order) |
 | `upload_staging` | `ix_upload_staging_state_expiry` | Uploads whose time is over, and the open ones | `UploadStagingRepository.expired`, `UploadStagingRepository.declaredOpenBytes` | `state` | `expires_at` (range, order) |

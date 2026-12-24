@@ -105,7 +105,6 @@ class SuiteSyncTest {
     void aRefusedSyncChangesNothing(Scenario s) {
         TestRuns.enable(s, MILESTONE);
         TestRuns.sync(s, MILESTONE, "a::one", "a::two");
-        String one = TestRuns.caseId(s, "a::one");
         String held = TestRuns.newCase(s, "w::held").id();
         String free = TestRuns.newCase(s, "a::free").id();
         sync(s, WEB, test("web.held", held));
@@ -136,12 +135,6 @@ class SuiteSyncTest {
         ValidationIssue ofRetired = refusal(s, test("Cart.a", free), test("Cart.retired", retired));
         assertThat(ofRetired.reason()).isEqualTo(ValidationReason.TEST_CASES_RETIRED);
         assertThat(ofRetired.reasonArgs()).containsExactly(retired + " (Cart.retired)", "0");
-
-        LedgerException turnedOff = Expect.failure(() -> TestRuns.sync(s, MILESTONE,
-                List.of(TestRuns.test(s, "a::one", true), TestRuns.test(s, "a::two", false))),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(turnedOff).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
-        assertThat(Expect.firstIssue(turnedOff).reasonArgs()).containsExactly(one, MILESTONE);
 
         assertThat(State.of(s)).isEqualTo(before);
     }

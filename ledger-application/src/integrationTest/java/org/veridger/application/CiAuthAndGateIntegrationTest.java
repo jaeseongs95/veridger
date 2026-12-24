@@ -58,9 +58,9 @@ import org.veridger.application.write.TransitionService;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
-import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CiToken;
 import org.veridger.domain.model.OidcClaimRule;
@@ -299,14 +299,14 @@ class CiAuthAndGateIntegrationTest {
         assertThat(run.ciRef()).isEqualTo("main");
         assertThat(run.ciCommit()).isEqualTo("cafebabe5678");
 
-        // a CI caller cannot turn off the test of an unmet case, as an author cannot
+        // a CI caller turns off the test of an unmet case as an author does, and the milestone shows who did it
         attrs.set(s.projectId(), List.of(new ProjectAttrInput("test_ci_gate", List.of("Y"), null)), null, TestOwners.OWNER);
         testSync.syncAsCi(oidcCaller, suite(s, ms1, TestRuns.tests(s, "oidc::case1", "oidc::case2")));
         List<TestInput> secondOff = List.of(TestRuns.test(s, "oidc::case1", false), TestRuns.test(s, "oidc::case2", true));
-        var ciTurnedOff = Expect.failure(() -> testSync.syncAsCi(oidcCaller, suite(s, ms1, secondOff)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(ciTurnedOff).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
-        assertThat(Expect.firstIssue(ciTurnedOff).reasonArgs()).first().isEqualTo(TestRuns.caseId(s, "oidc::case2"));
+        testSync.syncAsCi(oidcCaller, suite(s, ms1, secondOff));
+        String second = TestRuns.caseId(s, "oidc::case2");
+        assertThat(s.bean(TestScopeDropRepository.class).ofMilestone(ms1, List.of(second)))
+                .singleElement().extracting(TestScopeDropRepository.Drop::droppedBy).isEqualTo("ci-oidc:" + policy.id());
 
         // Pausing the policy immediately invalidates issued vdc_ tokens
         trustService.setState(policy.id(), OidcTrustState.PAUSED, policy.version(), TestOwners.OWNER);

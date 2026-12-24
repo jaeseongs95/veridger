@@ -212,9 +212,9 @@ class TestCasePurposeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0102")
     @ParameterizedTest
     @EnumSource(names = {"ISSUE", "TASK"})
-    @DisplayName("an unmet case cannot be taken out of the way of open work without a word: its scope and its test stay, and retiring "
-            + "the case tells who did it and why")
-    void theScopeCannotBeMadeSmaller(Unit unit) {
+    @DisplayName("an unmet case leaves open work at once when its author takes it out, and the reviewer sees in the work who did it and "
+            + "why until the case is back")
+    void aCaseThatIsTakenOutStaysInSight(Unit unit) {
         Session agent = tester();
         String met = testCase(agent);
         String unmet = testCase(agent);
@@ -224,18 +224,20 @@ class TestCasePurposeTest {
         include(agent, unit, record, met);
         int selector = include(agent, unit, record, unmet);
 
-        assertCannotShrink(agent, unit, record, unmet, selector);
-        // a closed state and back again is no way around either
-        String aside = unit == Unit.ISSUE ? "NOT_AN_ISSUE" : "CANCELLED";
-        agent.moves(unit, record, aside, Map.of("attachment_id", agent.evidence("Nobody needs this"))).data();
-        assertCannotShrink(agent, unit, record, unmet, selector);
-        agent.moves(unit, record, unit.working(), Map.of("attachment_id", agent.evidence("Somebody does"))).data();
         assertUnmet(agent, unit, record);
 
-        String reason = "Discounts are no longer subtracted from the total";
+        String reason = "Discounts are checked by hand";
+        agent.batch(List.of(operation("test_scope", Map.of("project_id", SHOP, "entity", unit.token(), "id", record, "action", "remove",
+                "selector_no", selector, "reason", reason)))).data();
+        assertDropped(agent, unit, record, unmet, reason);
+        include(agent, unit, record, unmet);
+        assertThat(agent.reads(unit, record).has("dropped_cases")).isFalse();
+        assertUnmet(agent, unit, record);
+
+        reason = "Discounts are no longer subtracted from the total";
         agent.does("ledger_test_case_save", Map.of("project_id", SHOP, "id", unmet, "expected_version", version(agent, unmet), "state",
                 "RETIRED", "reason", reason));
-        assertThat(agent.history(unmet).valueStream().map(entry -> entry.path("reason").asString(""))).contains(reason);
+        assertDropped(agent, unit, record, unmet, reason);
         report(agent, unit, record, Map.of()).data();
     }
 
@@ -310,14 +312,13 @@ class TestCasePurposeTest {
                 .isEqualTo(reason);
     }
 
-    /** Each way that would take the case out of the scope of the work without saying so is refused. */
-    private static void assertCannotShrink(Session agent, Unit unit, String record, String unmet, int selector) {
-        agent.batch(List.of(operation("test_scope", Map.of("project_id", SHOP, "entity", unit.token(), "id", record, "action", "remove",
-                "selector_no", selector)))).refusal();
-        agent.batch(List.of(with(include(unit, record, unmet), Map.of("mode", "EXCLUDE")))).refusal();
-        agent.ask("ledger_test_sync", Map.of("project_id", SHOP, "milestone", MILESTONE, "suite", "suite-" + UUID.randomUUID(), "tests",
-                List.of(Map.of("name", "CartTest.off", "case_kind", "UNIT", "case_ids", List.of(unmet), "disabled", true)),
-                "reason", Session.REASON)).refusal();
+    /** The work names the case as the only one that it lost, with the session that took it out and the reason. */
+    private static void assertDropped(Session agent, Unit unit, String record, String testCase, String reason) {
+        JsonNode dropped = agent.reads(unit, record).path("dropped_cases");
+        assertThat(dropped.size()).isEqualTo(1);
+        assertThat(dropped.get(0).path("case_id").asString()).isEqualTo(testCase);
+        assertThat(dropped.get(0).path("by").asString()).isEqualTo(agent.author());
+        assertThat(dropped.get(0).path("reason").asString()).isEqualTo(reason);
     }
 
     private static long version(Session agent, String testCase) {

@@ -55,6 +55,7 @@ import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.database.repository.VerificationRepository;
@@ -83,7 +84,6 @@ import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestSelector;
 import org.veridger.domain.rule.TestSelectorMode;
-import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OperationKey;
@@ -310,7 +310,7 @@ class TestOperationsBoundaryTest {
         TestGate testGate = mock(TestGate.class);
         HistoryWriter history = mock(HistoryWriter.class);
         TestScopeOperation op = new TestScopeOperation(gate, receipts, rows, milestones, milestoneRows, catalog,
-                new TestTags(mock(TestTagRepository.class)), scopes, scoping, runs, milestonePin, standings, testGate, history, CLOCK);
+                new TestTags(mock(TestTagRepository.class)), scopes, scoping, runs, milestonePin, history, CLOCK);
 
         // prepare() & owner() validation errors.
         record BadScope(TestScopeCommand cmd, String path, ValidationReason reason) {
@@ -416,11 +416,11 @@ class TestOperationsBoundaryTest {
         assertThatThrownBy(() -> noMs.execute().apply(ctx()))
                 .satisfies(refusal("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, "-"));
 
-        // TestScopes unit coverage: select empty, matchesSingle, checkMilestoneReduction, checkSingleCaseReduction, updateCaseInMilestone.
+        // TestScopes unit coverage: select empty, matchesSingle, updateCaseInMilestone.
         TestCaseRepository realCases = mock(TestCaseRepository.class);
         TestScopeRepository realScopes = mock(TestScopeRepository.class);
-        EntityLookupRepository realLookup = mock(EntityLookupRepository.class);
-        TestScopes ts = new TestScopes(realCases, mock(TestTagRepository.class), realScopes, realLookup, testGate, standings);
+        TestScopes ts = new TestScopes(realCases, mock(TestTagRepository.class), realScopes,
+                mock(TestScopeDropRepository.class), mock(EntityLookupRepository.class), testGate, standings);
 
         TestCaseRepository.Case activeC1 = TestCases.active("ACME-TC-UNIT-0001", "P1");
         TestCaseRepository.Case retiredC2 = TestCases.of("ACME-TC-UNIT-0002", "P1", TestCaseState.RETIRED);
@@ -430,42 +430,7 @@ class TestOperationsBoundaryTest {
         assertThat(TestScopes.matchesSingle(List.of(unitRule), retiredC2, Set.of())).isFalse();
         assertThat(TestScopes.matchesSingle(List.of(unitRule), activeC1, Set.of())).isTrue();
 
-        TestScopeRepository.Owner closedOwner = new TestScopeRepository.Owner("ISSUE", "ACME-I-0002");
         TestScopeRepository.Owner emptyBeforeOwner = new TestScopeRepository.Owner("TASK", "ACME-T-0001");
-        when(realScopes.selectorsOfMilestone("P1", "M1")).thenReturn(Map.of(
-                closedOwner, List.of(existingSel),
-                emptyBeforeOwner, List.of(existingSel)));
-        when(realScopes.membersOfMilestone("M1")).thenReturn(Map.of(closedOwner, Set.of("ACME-TC-UNIT-0001")));
-        when(realLookup.findAny(any())).thenReturn(List.of(
-                new EntityLookupRepository.TypedFound(HistoryEntity.ISSUE,
-                        new EntityLookupRepository.Found("ACME-I-0002", "P1", "VERIFIED", 0L, null)),
-                new EntityLookupRepository.TypedFound(HistoryEntity.TASK,
-                        new EntityLookupRepository.Found("ACME-T-0001", "P1", "ACTIVE", 0L, null)),
-                new EntityLookupRepository.TypedFound(HistoryEntity.SPEC,
-                        new EntityLookupRepository.Found("ACME-S-0001", "P1", "ACTIVE", 0L, null))));
-        assertThat(ts.checkMilestoneReduction("P1", "M1", List.of(), Map.of()).blocks()).isFalse();
-
-        // Open task losing an unmet case blocks checkSingleCaseReduction even when beforeCount >= 2;
-        // losing a satisfied (MET) case does not block when beforeCount >= 2, but blocks when beforeCount == 1.
-        when(realScopes.ownersOfCaseInMilestone("P1", "M1", "ACME-TC-UNIT-0001")).thenReturn(List.of(emptyBeforeOwner));
-        when(realScopes.memberCount(emptyBeforeOwner)).thenReturn(2);
-        when(realScopes.selectorsOfMilestone("P1", "M1")).thenReturn(Map.of(emptyBeforeOwner,
-                List.of(new TestScopeRepository.Selector("P1", "TASK", "ACME-T-0001", 1, "M1", TestSelectorMode.INCLUDE,
-                        TestPatternKind.TAG, "FAST", "user:a", Instant.EPOCH))));
-        TestScopes.ScopeReduction failFromTwo = ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), TestStanding.FAIL);
-        assertThat(failFromTwo.blocks()).isTrue();
-        assertThat(failFromTwo.unmetLost()).isEqualTo(1);
-        assertThat(failFromTwo.beforeSize()).isEqualTo(2);
-        assertThat(failFromTwo.afterSize()).isEqualTo(1);
-        TestScopes.ScopeReduction notRunFromTwo = ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), TestStanding.NOT_RUN);
-        assertThat(notRunFromTwo.blocks()).isTrue();
-        assertThat(notRunFromTwo.unmetLost()).isEqualTo(1);
-        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), TestStanding.MET).blocks()).isFalse();
-
-        when(realScopes.memberCount(emptyBeforeOwner)).thenReturn(1);
-        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), TestStanding.MET).blocks()).isTrue();
-        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), TestStanding.FAIL).blocks()).isTrue();
-
         // updateCaseInMilestone adds when active & enabled & matching, removes when disabled.
         when(realScopes.selectorsOfMilestone("P1", "M1")).thenReturn(Map.of(emptyBeforeOwner, List.of(existingSel)));
         ts.updateCaseInMilestone("P1", "M1", activeC1, Set.of(), true);
@@ -570,8 +535,7 @@ class TestOperationsBoundaryTest {
         TestScopeOperation scope = new TestScopeOperation(mock(WriteGate.class), mock(ReceiptService.class),
                 mock(Rows.class), milestones, mock(MilestoneRepository.class), cases,
                 new TestTags(mock(TestTagRepository.class)), mock(TestScopeRepository.class), mock(TestScopes.class), runs,
-                mock(TestMilestonePin.class), mock(TestStandings.class), mock(TestGate.class), mock(HistoryWriter.class),
-                CLOCK);
+                mock(TestMilestonePin.class), mock(HistoryWriter.class), CLOCK);
 
         refusedForTab(() -> scope.prepare(new TestScopeCommand("op", "P1", "\t", "ACME-I-0001", "add", null, null, null,
                 "KIND", "UNIT", null, null)), "entity");

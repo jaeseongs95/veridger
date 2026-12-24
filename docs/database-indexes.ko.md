@@ -85,7 +85,8 @@
 | `test_run` | `ix_trun_milestone` | 번호 순서의 마일스톤 실행 | `TestRunRepository.runs`, `TestRunRepository.runPage` | `milestone_id` | `run_no` (범위, 순서) |
 | `test_run` | `ix_trun_proj_ms_pub` | 한 마일스톤의 최신 공개 실행 | `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `publish_seq` (범위, 순서) |
 | `test_run` | `ix_trun_proj_ms_pub_nonci` | CI가 보고하지 않은 최신 공개 실행 | `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `publish_seq` (범위, 순서) |
-| `test_scope_member` | `ix_tsm_milestone` | 한 마일스톤의 시험 범위 구성원 | `TestScopeRepository.membersOfMilestone`, `TestScopeRepository.ownersOfCaseInMilestone` | `milestone_id`, `case_id` | - |
+| `test_scope_drop` | `ix_tsd_milestone` | 한 마일스톤이나 그 안의 일에서 충족되지 않은 채 빠진 케이스 | `TestScopeDropRepository.casePage`, `TestScopeDropRepository.countOfMilestone`, `TestScopeDropRepository.ofMilestone`, `TestScopeDropRepository.deleteReturned` | `milestone_id`, `case_id` | - |
+| `test_scope_member` | `ix_tsm_milestone` | 한 마일스톤의 시험 범위 구성원 | `TestScopeRepository.membersOfMilestone` | `milestone_id`, `case_id` | - |
 | `test_scope_member` | `ix_tsm_proj_case` | 한 케이스가 든 시험 범위 | `TestScopeRepository.ownersOfCase`, `TestScopeRepository.removeCaseFromProject` | `project_id`, `case_id` | - |
 | `test_selector` | `ix_tsel_milestone` | 한 마일스톤의 시험 범위 규칙 | `TestScopeRepository.selectorsOfMilestone` | `milestone_id` | `owner_entity`, `owner_id` (순서) |
 | `upload_staging` | `ix_upload_staging_state_expiry` | 시간이 지난 업로드와 열린 업로드 | `UploadStagingRepository.expired`, `UploadStagingRepository.declaredOpenBytes` | `state` | `expires_at` (범위, 순서) |

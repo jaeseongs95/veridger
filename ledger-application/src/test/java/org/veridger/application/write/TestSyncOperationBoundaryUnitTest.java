@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
@@ -75,7 +74,6 @@ import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
-import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OperationKey;
@@ -129,8 +127,6 @@ class TestSyncOperationBoundaryUnitTest {
         when(milestones.activeMilestones(eq("p1"), eq("ms1"), any(), any(), any())).thenReturn(List.of(MS1));
         when(runs.ensureSummary(eq("p1"), anyString())).thenAnswer(call ->
                 new TestRunRepository.Summary("p1", call.getArgument(1), 0, 0, 0, 0, 7L, 0L));
-        when(scopes.checkMilestoneReduction(eq("p1"), anyString(), any(), any()))
-                .thenReturn(new TestScopes.ScopeReduction(0, 0, 0, List.of()));
         when(ci.authorId()).thenReturn(AuthorId.of("ci:tok"));
         when(store.getIfAvailable()).thenReturn(mock(TestIngestStore.class));
     }
@@ -362,48 +358,6 @@ class TestSyncOperationBoundaryUnitTest {
         verify(caseRepo).updateMilestoneLink("p1", C2, "ms1", true, 0L, AUTHOR, T0);
         verify(caseRepo).updateMilestoneLink("p1", C3, "ms1", false, 7L, AUTHOR, T0);
         verify(standings).refreshSummary("p1", "ms1");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7800")
-    @Test
-    @DisplayName("turning off a test that a gated milestone has not met, or that open work still needs, is refused for authors and for CI; the console may do it")
-    void aNeededTestStaysOn() {
-        when(settings.testGate()).thenReturn(true);
-        when(caseRepo.milestoneLinks("p1", "ms1")).thenReturn(TestCases.links("p1", "ms1", List.of(C1)));
-        when(standings.of("p1", "ms1")).thenReturn(Map.of(C1, TestStanding.FAIL));
-        TestSyncCommand off = inline("ms1", disabled("one", C1));
-        refused(off, "tests", ValidationReason.TEST_CASE_UNMET_PROTECTED, C1, "1.0");
-        assertThatThrownBy(() -> op.prepare(off).execute().apply(context(GateSession.ci(ci))))
-                .satisfies(refusal("tests", ValidationReason.TEST_CASE_UNMET_PROTECTED, C1, "1.0"));
-
-        when(standings.of("p1", "ms1")).thenReturn(Map.of(C1, TestStanding.MET));
-        when(scopes.unmetSinceReturn("p1", "ms1", List.of(C1))).thenReturn(Set.of(C1));
-        refused(off, "tests", ValidationReason.TEST_CASE_UNMET_PROTECTED, C1, "1.0");
-
-        when(scopes.unmetSinceReturn("p1", "ms1", List.of(C1))).thenReturn(Set.of());
-        when(scopes.checkMilestoneReduction(eq("p1"), eq("ms1"), any(), any()))
-                .thenReturn(new TestScopes.ScopeReduction(1, 2, 1, List.of("DEMO-T-0001")));
-        refused(off, "tests", ValidationReason.TEST_SCOPE_REDUCED, "1", "2", "1");
-
-        TestSyncResult console = op.prepare(off).execute().apply(context(GateSession.ownerConsole()));
-        assertThat(console.milestoneDisabled()).isEqualTo(1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7801")
-    @Test
-    @DisplayName("the scope of open work is judged on the cases as they are after the sync: without the one turned off, with those linked or turned on")
-    void theScopeIsJudgedOnTheCasesAfterTheSync() {
-        when(caseRepo.milestoneLinks("p1", "ms1")).thenReturn(TestCases.links("p1", "ms1", List.of(C1)));
-        TestCaseRepository.Case unseen = TestCases.active("DEMO-TC-UNIT-0009", "p1");
-        when(caseRepo.scopeCandidatesOfMilestone("p1", "ms1"))
-                .thenReturn(TestCases.candidates(TestCases.active(C1, "p1"), unseen));
-
-        sync(inline("ms1", disabled("one", C1), test("two", C2)));
-
-        ArgumentCaptor<Collection<TestCaseRepository.ScopeCandidate>> after = ArgumentCaptor.captor();
-        verify(scopes).checkMilestoneReduction(eq("p1"), eq("ms1"), after.capture(), any());
-        assertThat(after.getValue())
-                .containsExactlyElementsOf(TestCases.candidates(unseen, TestCases.active(C2, "p1")));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7802")

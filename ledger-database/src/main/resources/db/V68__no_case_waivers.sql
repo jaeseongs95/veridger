@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
 -- V68: a test case that did not pass is not met. The waivers of single cases, which counted such a case as met, are gone.
--- The history keeps who asked for a waiver, who decided it and why.
+-- The history keeps who asked for a waiver, who decided it and why. A case that is taken out before it is met stays in sight.
 
 -- 1. The cases that a waiver let pass count by their latest result again: passed, failed or broken as failed, the others as not
 --    run. The version 0 makes the next change of the milestone count the whole row again, which also finds the unstable cases.
@@ -47,3 +47,19 @@ WHERE revoked_at IS NULL AND grant_scope = 'TEST_REVIEW';
 DELETE FROM grant_preset_scope WHERE grant_scope = 'TEST_REVIEW';
 
 DROP TABLE test_case_waiver;
+
+-- 3. The cases that left the scope of open work, or the milestone itself, before they were met. The history row of the change
+--    tells who took a case out, when and why. A row goes when its case comes back.
+CREATE TABLE test_scope_drop (
+  owner_entity VARCHAR(10) NOT NULL,
+  owner_id VARCHAR(200) NOT NULL,
+  milestone_id VARCHAR(200) NOT NULL,
+  case_id VARCHAR(120) NOT NULL,
+  project_id VARCHAR(64) NOT NULL,
+  history_id BIGINT NOT NULL,
+  CONSTRAINT pk_test_scope_drop PRIMARY KEY (owner_entity, owner_id, milestone_id, case_id),
+  CONSTRAINT fk_tsd_case FOREIGN KEY (project_id, case_id) REFERENCES test_case (project_id, id),
+  CONSTRAINT fk_tsd_milestone FOREIGN KEY (project_id, milestone_id) REFERENCES milestone (project_id, id),
+  CONSTRAINT fk_tsd_history FOREIGN KEY (history_id) REFERENCES history (id)
+);
+CREATE INDEX ix_tsd_milestone ON test_scope_drop (milestone_id, case_id);
