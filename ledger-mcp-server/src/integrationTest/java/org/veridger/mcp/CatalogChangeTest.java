@@ -23,7 +23,6 @@ import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
-import org.veridger.testing.Waits;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -33,7 +32,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * MCC cases about dynamic common-code updates reflected on {@code ledger_issue_save}, {@code ledger_record_deliverable},
- * and {@code ledger_link} via {@code notifications/tools/list_changed}.
+ * and {@code ledger_link} via {@code notifications/tools/list_changed}. A test that changes codes takes the notice of each
+ * change before it ends: a notice that comes later would reach the session of the next test.
  */
 @VeridgerKind("INT")
 @McpServerTest
@@ -218,6 +218,7 @@ class CatalogChangeTest {
         assertThat(before).doesNotContain("NOT_LISTED_YET");
         assertThat(session.ok("ledger_issue", new Calls.IdOnly(saved.id()), ReadOutputs.Issue.class).category())
                 .isEqualTo("NOT_LISTED_YET");
+        session.awaitListChange();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0776")
@@ -238,10 +239,10 @@ class CatalogChangeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0773")
     @Test
     @DisplayName("MCC-011: a code change keeps every tool at its place of tools/list: a tool whose schema changes is switched in place and never taken out and added again, so no list misses it")
-    void aCodeChangeKeepsEveryToolAtItsPlace(McpSession session, ApplicationContext context) throws Exception {
+    void aCodeChangeKeepsEveryToolAtItsPlace(McpSession session, ApplicationContext context) {
         codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, "IN_PLACE"), TestOwners.OWNER);
-        Waits.untilOrFail("the new category is in the schema of ledger_issue_save", Duration.ofSeconds(30),
-                () -> issueSaveField(session, "category").allowed().contains("IN_PLACE"));
+        session.awaitListChange();
+        assertThat(issueSaveField(session, "category").allowed()).contains("IN_PLACE");
 
         // the catalog adds the tools in the order of their names; the SDK replaces a tool by removing it and adding the new one
         // at the end, so a tool that was replaced is no longer at its place
@@ -256,6 +257,7 @@ class CatalogChangeTest {
         String reader = scenario.actorWith("reader", "read");
         codes(context).set(CodeChanges.withTexts(CodeChanges.CATEGORY, "QUOTED", "따옴표 \"quoted\"",
                 "say \"hi\" line\\two", "line one\nline two", "back\\slash"), TestOwners.OWNER);
+        session.awaitListChange();
         codes(context).set(CodeChanges.withTexts(CodeChanges.CATEGORY, "TEMPLATE", "@CODES:ISSUE_CATEGORY@",
                 "@CODES:ISSUE_SEVERITY@", "@CODES:ISSUE_CATEGORY@", "@CODES:ISSUE_CATEGORY@"), TestOwners.OWNER);
         session.awaitListChange();
