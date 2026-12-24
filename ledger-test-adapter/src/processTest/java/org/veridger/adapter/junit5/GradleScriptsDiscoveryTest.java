@@ -10,15 +10,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -31,6 +30,7 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.testing.Waits;
 
 /**
  * The Gradle scripts of the adapter (adapters/gradle) run by a real Gradle build on a project with two test tasks: {@code test}
@@ -415,15 +415,12 @@ class GradleScriptsDiscoveryTest {
                         + Files.readString(log, StandardCharsets.UTF_8));
             }
         }
+        // Not by onExit(): it waits for the number of the process, which Windows may have given to another one by now.
         for (ProcessHandle process : started) {
-            try {
-                process.onExit().get(BUILD_MINUTES, TimeUnit.MINUTES);
-            } catch (ExecutionException | TimeoutException e) {
-                String found = process.info() + ", parent " + process.parent().map(ProcessHandle::pid) + ", launcher "
-                        + build.pid();
+            if (!Waits.until(Duration.ofMinutes(BUILD_MINUTES), () -> !process.isAlive())) {
                 process.destroyForcibly();
-                throw new AssertionError("a process of the fixture build (pid " + process.pid()
-                        + ") did not end after the build: " + found, e);
+                throw new AssertionError("a process of the fixture build did not end after the build: pid " + process.pid()
+                        + " " + process.info());
             }
         }
         return new Result(build.exitValue(), Files.readString(log, StandardCharsets.UTF_8));
