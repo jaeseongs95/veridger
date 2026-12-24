@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -61,6 +62,7 @@ class ClientCommandEmptyInputTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1405")
+    @Tag("timed")
     @Test
     @DisplayName("HEI-06 the light client answers an empty or blank call of each host with exit 0 and not one byte on stdout or stderr, and starts no resident program for it (no state, no log, no copy of the program); the same client with an input that is not blank does start the program")
     void aBlankCallStartsNoProgram(@TempDir Path dir) throws Exception {
@@ -97,6 +99,7 @@ class ClientCommandEmptyInputTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1625")
+    @Tag("timed")
     @Test
     @DisplayName("host-key typed in a terminal goes to the resident program without waiting for input")
     void hostKeyWaitsForNoInput(@TempDir Path dir) throws Exception {

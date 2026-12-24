@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.Waits;
@@ -236,6 +237,7 @@ class ResidentReplacementTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1444")
+    @Tag("timed")
     @Test
     @DisplayName("RHS-21 ResidentRuntime.pruneOtherBuilds removes an ended holder's copy via pure NIO backoff retry without native process polling")
     void endedHolderCopyIsPrunedByPureNioBackoff(@TempDir Path dir) throws Exception {

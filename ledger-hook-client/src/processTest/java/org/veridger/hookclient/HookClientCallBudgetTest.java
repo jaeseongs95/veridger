@@ -29,10 +29,12 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.Waits;
 
 /**
  * The budget of a whole host call: the wait for a start, the wait for the answer and the waits of the retry end together within
@@ -106,6 +108,7 @@ class HookClientCallBudgetTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1408")
+    @Tag("timed")
     @Test
     @DisplayName("RHS-10 when the budget is spent while the program that took no call is still alive, the call fails with the message of a call out of time at its budget of 1.5 s on the clock of the test, and the program is neither ended for want of time nor replaced")
     void aProgramIsNotEndedForWantOfTime(@TempDir Path dir) throws Exception {
@@ -214,7 +217,9 @@ class HookClientCallBudgetTest {
             assertThatThrownBy(() -> rig.launcher.ensureRunning(400)).isInstanceOf(ResidentException.class).hasMessage(expected);
             assertThat(rig.ticker.elapsedMillis()).as("the deadline of the start, not the 2 x 5 s of a replacement without one")
                     .isEqualTo(400);
-            assertThat(refusing.requests()).as("it was asked to stop").isEqualTo(1);
+            // the client gives up after 400 ms, which may be before the program of the test has a processor to take the request
+            Waits.untilOrFail("the request to stop", Duration.ofSeconds(30), () -> refusing.requests() > 0);
+            assertThat(refusing.requests()).as("it was asked to stop once").isEqualTo(1);
             assertThat(rig.processes.destroyed()).as("then ended by force, twice").containsExactly(oldPid, oldPid);
             assertThatThrownBy(() -> rig.launcher.ensureRunning(0)).isInstanceOf(ResidentException.class).hasMessage(expected);
             assertThat(rig.ticker.elapsedMillis()).isEqualTo(400);
@@ -223,6 +228,7 @@ class HookClientCallBudgetTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1413")
+    @Tag("timed")
     @Test
     @DisplayName("RHS-14 a host call that finds no program starts one and is answered within its budget: the exit code and the streams of the answer are the program's (exit 3 here), whatever the words of the call")
     void aCallThatStartsTheProgramIsAnswered(@TempDir Path dir) throws Exception {

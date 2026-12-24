@@ -182,9 +182,9 @@ class ResidentLauncherLifecycleTest {
     }
 
     /** The launcher ends this program of an older build by force; the start that follows fails, because its file is no program. */
-    private static void assertForcedEndThenFailedStart(ClientSetup setup, SleepingProcess old, int port) throws Exception {
+    private static void assertForcedEndThenFailedStart(ClientSetup setup, ResidentLauncher launcher, SleepingProcess old, int port)
+            throws Exception {
         setup.publish(old.address(port, "older-build"));
-        ResidentLauncher launcher = setup.launcher();
 
         assertThatThrownBy(() -> launcher.ensureRunning(HookClient.START_COMMAND_DEADLINE_MILLIS))
                 .isInstanceOf(ResidentException.class)
@@ -201,7 +201,9 @@ class ResidentLauncherLifecycleTest {
 
         try (SleepingProcess stubborn = new SleepingProcess(SleepingProcess.UNTIL_ENDED);
                 StopServer stopServer = new StopServer(200, () -> { })) {
-            assertForcedEndThenFailedStart(setup, stubborn, stopServer.port());
+            // the wait for the program that does not end is as long as in the product, on a clock that jumps over it
+            assertForcedEndThenFailedStart(setup, setup.launcher(new SkippingTicker(ResidentLauncher.GONE_WAIT_MILLIS)), stubborn,
+                    stopServer.port());
             assertThat(stopServer.requests()).isEqualTo(1);
         }
     }
@@ -213,7 +215,7 @@ class ResidentLauncherLifecycleTest {
         ClientSetup setup = ClientSetup.in(dir, ClientSetup.placeholderJars(dir));
 
         try (SleepingProcess unreachable = new SleepingProcess(SleepingProcess.UNTIL_ENDED)) {
-            assertForcedEndThenFailedStart(setup, unreachable, StopServer.closedPort());
+            assertForcedEndThenFailedStart(setup, setup.launcher(), unreachable, StopServer.closedPort());
         }
     }
 

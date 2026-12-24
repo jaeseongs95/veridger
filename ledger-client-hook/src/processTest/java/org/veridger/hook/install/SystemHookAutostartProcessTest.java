@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -87,6 +88,7 @@ class SystemHookAutostartProcessTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1477")
+    @Tag("timed")
     @Test
     @DisplayName("a command that neither reads a large input nor ends is ended at its time limit")
     void unreadInputDoesNotDelayTheTimeLimit() throws Exception {
@@ -97,6 +99,7 @@ class SystemHookAutostartProcessTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1478")
+    @Tag("timed")
     @Test
     @DisplayName("a command over its time limit is gone with its descendants when the call returns")
     void timeLimitEndsTheWholeTree() throws Exception {

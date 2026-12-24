@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -22,6 +24,7 @@ import tools.jackson.databind.JsonNode;
 /** HK-022, HK-023, HK-030, OPK-009: which tool, which operation key and which time the signed attestation carries, across all three hosts. */
 @VeridgerKind("INT")
 @ExtendWith(HookExtension.class)
+@Execution(ExecutionMode.CONCURRENT)
 class SigningTest {
 
     /** One naming of a tool in a host: {@code %s} is the operation, the server is the audience the hook signs for. */

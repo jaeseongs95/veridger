@@ -41,6 +41,7 @@ final class FakeTicker implements Ticker {
     private final List<Scheduled> scheduled = new ArrayList<>();
     private long now = origin;
     private volatile BeforePause beforePause = () -> { };
+    private volatile Duration holderLook = HOLDER_LOOK;
 
     @Override
     public synchronized long nanoTime() {
@@ -60,6 +61,7 @@ final class FakeTicker implements Ticker {
      * a test decides by the times it gives when the holder lets go. The system ticker blocks instead ({@link FileLocks}); a
      * blocked wait leaves the holder its real time, so after each step a holder that runs on a thread of the test gets a short
      * look in real time ({@link #HOLDER_LOOK}) to let go, instead of this wait running through its whole limit on this clock first.
+     * A holder that never lets go gets none ({@link #holderNeverLetsGo}).
      */
     @Override
     public Closeable awaitLock(Path file, long millis) throws IOException {
@@ -78,7 +80,7 @@ final class FakeTicker implements Ticker {
                 sleep(step);
                 waited += step;
                 // the real wait leaves a holder on another thread of the test its time: a short look in real time
-                if (Waits.until(HOLDER_LOOK, () -> tryLock(channel))) {
+                if (Waits.until(holderLook, () -> tryLock(channel))) {
                     return channel;
                 }
             }
@@ -117,6 +119,14 @@ final class FakeTicker implements Ticker {
 
     void beforePause(BeforePause hook) {
         beforePause = hook;
+    }
+
+    /**
+     * The holder of the lock that is waited for holds it for the whole wait (the test itself holds it), so no step of
+     * {@link #awaitLock} gives it real time to let go: each step looks at the lock and goes on.
+     */
+    void holderNeverLetsGo() {
+        holderLook = Duration.ZERO;
     }
 
     /** The milliseconds since the clock was made. */

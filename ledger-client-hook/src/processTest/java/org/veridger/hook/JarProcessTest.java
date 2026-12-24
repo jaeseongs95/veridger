@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -39,6 +41,7 @@ import tools.jackson.databind.JsonNode;
  */
 @VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
+@Execution(ExecutionMode.CONCURRENT)
 class JarProcessTest {
 
     private static final JsonNode KOREAN_INPUT =
@@ -53,10 +56,10 @@ class JarProcessTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1465")
     @ParameterizedTest
+    @OneResident
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-016 real jar: a denied call gives one line of JSON on stdout (the denial of the host), an empty stderr and exit 0")
     void deniedChannelsAreClean(HostScenario host, HookJar jar) throws IOException {
-        jar.prepareResident();
         byte[] stdin = host.event(host.toolName("issue_save"), Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null"))));
         Run run = jar.run(stdin, host.client().argument());
         assertThat(run.err()).as("stderr").isEmpty();
@@ -67,10 +70,10 @@ class JarProcessTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1373")
     @ParameterizedTest
+    @OneResident
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-016 real jar: a stamped answer is one line of JSON, stderr is empty, exit 0, and its token verifies with the key in the key folder")
     void stampedChannelsAreClean(HostScenario host, HookJar jar) throws IOException {
-        jar.prepareResident();
         Run run = jar.run(host.event(host.toolName("issue_save"), KOREAN_INPUT), host.client().argument());
         assertThat(run.err()).as("stderr").isEmpty();
         assertThat(run.exit()).as("exit code").isZero();
@@ -81,10 +84,10 @@ class JarProcessTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1374")
     @ParameterizedTest
+    @OneResident
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-016 real jar: Claude malformed JSON exits 2 with a stderr message and empty stdout; Codex and Antigravity deny on stdout, exit 0")
     void malformedThroughTheJar(HostScenario host, HookJar jar) throws IOException {
-        jar.prepareResident();
         MalformedAnswers.assertMalformedAnswer(host, jar.run(bytes("{"), host.client().argument()));
     }
 
@@ -171,10 +174,10 @@ class JarProcessTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1377")
     @ParameterizedTest
+    @OneResident
     @MethodSource("invalidArguments")
     @DisplayName("HK-020 the argument must be exactly claude, codex or antigravity (or host-key with a server): anything else exits 2 with the usage on stderr and nothing on stdout")
     void argumentIsAnEnum(List<String> arguments, HookJar jar, HookFixture fixture) throws IOException {
-        jar.prepareResident();
         CodexHost codex = new CodexHost();
         byte[] stdin = codex.event(codex.toolName("issue_save"), Json.of("{}"));
         String[] args = arguments.toArray(String[]::new);
