@@ -111,11 +111,6 @@ class TestScopeReviewTest {
                 Scenario.REASON);
     }
 
-    private static TransitionResult review(Scenario s, String actor, String entity, String id, long version, String to) {
-        return s.bean(ReviewService.class).review(actor,
-                new TransitionCommand(Scenario.uuid(), entity, id, version, to, Scenario.REASON, null, null, null));
-    }
-
     private static TestReadService.View view(Scenario s, String view, @Nullable String id) {
         return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE, view, id, null,
                 null, null, null));
@@ -208,8 +203,9 @@ class TestScopeReviewTest {
         assertThat(Expect.firstIssue(emptyBlocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
 
         // Removed test_plan entity is rejected on ledger_review
-        var badEntity = Expect.failure(() -> review(s, Scenario.REVIEWER, "test_plan", UUID.randomUUID().toString(),
-                0L, "PUBLISHED"), ValidationCode.VALIDATION_FAILED);
+        var badEntity = Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.REVIEWER,
+                new TransitionCommand(Scenario.uuid(), "test_plan", UUID.randomUUID().toString(), 0L, "PUBLISHED",
+                        Scenario.REASON, null, null, null)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(badEntity).reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE);
     }
 
