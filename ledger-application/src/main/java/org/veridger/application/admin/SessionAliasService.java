@@ -4,6 +4,7 @@ package org.veridger.application.admin;
 
 import java.util.Comparator;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.database.repository.LedgerSessionRepository;
@@ -20,17 +21,12 @@ import org.springframework.transaction.annotation.Transactional;
 /** Owner-managed session aliases for display, independent of grants and ledger records. */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class SessionAliasService {
 
     private final LedgerSessionRepository sessions;
     private final GrantService grants;
     private final OwnerAuditWriter audit;
-
-    public SessionAliasService(LedgerSessionRepository sessions, GrantService grants, OwnerAuditWriter audit) {
-        this.sessions = sessions;
-        this.grants = grants;
-        this.audit = audit;
-    }
 
     @Transactional(readOnly = true)
     public List<LedgerSession> sessionsFor(List<String> authors) {

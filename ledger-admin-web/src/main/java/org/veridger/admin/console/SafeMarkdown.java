@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.stream.IntStream;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.commonmark.Extension;
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension;
 import org.commonmark.ext.gfm.tables.TableBlock;
@@ -28,8 +30,6 @@ import org.commonmark.renderer.html.HtmlNodeRendererContext;
 import org.commonmark.renderer.html.HtmlRenderer;
 import org.commonmark.renderer.html.HtmlWriter;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
 import org.veridger.domain.value.VisibleText;
@@ -55,9 +55,8 @@ import org.veridger.domain.value.VisibleText;
  * </ol>
  */
 @Component("markdown")
+@Slf4j
 public class SafeMarkdown {
-
-    private static final Logger LOG = LoggerFactory.getLogger(SafeMarkdown.class);
 
     /** Maximum raw input length accepted by the full Markdown parser before falling back to escaped plain text. */
     static final int MAX_INPUT_CHARS = 65_536;
@@ -387,14 +386,11 @@ public class SafeMarkdown {
         private static final long serialVersionUID = 1L;
     }
 
+    @RequiredArgsConstructor
     private static final class BoundedAppendable implements Appendable {
 
         private final int maxChars;
         private final StringBuilder buffer = new StringBuilder();
-
-        BoundedAppendable(int maxChars) {
-            this.maxChars = maxChars;
-        }
 
         @Override
         public Appendable append(@Nullable CharSequence csq) {

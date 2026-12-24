@@ -4,6 +4,8 @@ package org.veridger.cli.deploy;
 
 import java.util.ArrayList;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.cli.secret.SecretFolder;
 import org.springframework.stereotype.Component;
 
@@ -15,13 +17,10 @@ import org.springframework.stereotype.Component;
  * definition is one more {@link ServicePlatform}; this class does not know the platforms.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class DeployRenderer {
 
     private final ServicePlatforms platforms;
-
-    DeployRenderer(ServicePlatforms platforms) {
-        this.platforms = platforms;
-    }
 
     /** The files in a fixed order: the service definitions, then the settings files. */
     public List<RenderedFile> render(DeployParameters p) {

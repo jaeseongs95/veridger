@@ -12,6 +12,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.testing.Waits;
 import java.time.Duration;
 
@@ -20,6 +22,7 @@ import java.time.Duration;
  * 503, "down" with 200, a page that is not a health report, no answer at all) and notes what it was asked. The admin
  * under test talks to it over real HTTP; the real MCP server is a deployment concern (ADM-025).
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class StandInMcpServer implements AutoCloseable {
 
     /** How the health endpoint answers. */
@@ -34,10 +37,6 @@ public final class StandInMcpServer implements AutoCloseable {
     private final HttpServer server;
     private final AtomicReference<Mode> mode = new AtomicReference<>(Mode.UP);
     private final List<Seen> seen = new CopyOnWriteArrayList<>();
-
-    private StandInMcpServer(HttpServer server) {
-        this.server = server;
-    }
 
     public static StandInMcpServer start() {
         try {

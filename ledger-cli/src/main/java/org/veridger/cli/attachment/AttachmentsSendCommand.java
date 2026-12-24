@@ -5,6 +5,8 @@ package org.veridger.cli.attachment;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
@@ -23,6 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
  * no MCP connection and no sign-in.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class AttachmentsSendCommand implements Command {
 
     static final String UPLOAD_ID = "upload-id";
@@ -33,13 +36,6 @@ public class AttachmentsSendCommand implements Command {
     private final TicketSource tickets;
     private final JsonMapper json;
     private final CliOutput output;
-
-    AttachmentsSendCommand(UploadClient client, TicketSource tickets, JsonMapper json, CliOutput output) {
-        this.client = client;
-        this.tickets = tickets;
-        this.json = json;
-        this.output = output;
-    }
 
     @Override
     public CliCommand name() {

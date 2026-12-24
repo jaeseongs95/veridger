@@ -7,10 +7,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.VisibleText;
 
 /** Closed set of lifetime units accepted by the admin session policy screen and service. */
+@RequiredArgsConstructor
+@Getter
 public enum AdminSessionTtlUnit {
     MINUTES("minutes", 1),
     HOURS("hours", 60),
@@ -18,23 +22,10 @@ public enum AdminSessionTtlUnit {
 
     private static final List<String> WIRE_VALUES = Arrays.stream(values()).map(AdminSessionTtlUnit::wireValue).toList();
 
-    private final String wireValue;
-    private final int minutes;
-
-    AdminSessionTtlUnit(String wireValue, int minutes) {
-        this.wireValue = wireValue;
-        this.minutes = minutes;
-    }
-
     /** Form and API wire token. */
-    public String wireValue() {
-        return wireValue;
-    }
-
+    private final String wireValue;
     /** Number of minutes per one unit. */
-    public int minutes() {
-        return minutes;
-    }
+    private final int minutes;
 
     /** Immutable wire values of all supported units in declaration order. */
     public static List<String> wireValues() {

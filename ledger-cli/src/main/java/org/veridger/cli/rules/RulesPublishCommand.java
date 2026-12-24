@@ -5,6 +5,8 @@ package org.veridger.cli.rules;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -29,6 +31,7 @@ import org.veridger.cli.database.DatabaseBeans;
  * Publishing a global ({@code all_projects}) set requires {@code --confirm=<code>} matching the set code exactly.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class RulesPublishCommand implements Command {
 
     static final String SET = "set";
@@ -39,12 +42,6 @@ public class RulesPublishCommand implements Command {
     private final ObjectProvider<CliLedger> ledger;
     private final CliOutput output;
     private final CliMessages messages;
-
-    RulesPublishCommand(ObjectProvider<CliLedger> ledger, CliOutput output, CliMessages messages) {
-        this.ledger = ledger;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

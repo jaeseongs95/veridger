@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.LedgerSession;
@@ -21,6 +22,7 @@ import org.springframework.stereotype.Repository;
 
 /** LedgerSession lifecycles, keyed by the exact author and its generation. */
 @Repository
+@RequiredArgsConstructor
 public class LedgerSessionRepository {
 
     private static final String COLUMNS = "author_id, session_no, alias, use_yn, del_yn, history_after_id, opened_at";
@@ -67,11 +69,6 @@ public class LedgerSessionRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
-
-    public LedgerSessionRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
-        this.sqlBuilder = sqlBuilder;
-    }
 
     /** How many listed sessions an author host holds, in one row per host. */
     private record HostCount(String host, int total) {

@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.database.repository.MilestoneRepository;
@@ -28,6 +29,7 @@ import org.veridger.domain.rule.TestTally;
  * out of standings. Runs inside the caller's transaction.
  */
 @Component
+@RequiredArgsConstructor
 public class TestStandings {
 
     /** The most candidate rows one query of {@link #milestoneCases} reads after its first page. */
@@ -37,14 +39,6 @@ public class TestStandings {
     private final TestRunRepository runs;
     private final ProjectAttrRepository projectAttrs;
     private final MilestoneRepository milestones;
-
-    public TestStandings(TestCaseRepository cases, TestRunRepository runs,
-            ProjectAttrRepository projectAttrs, MilestoneRepository milestones) {
-        this.cases = cases;
-        this.runs = runs;
-        this.projectAttrs = projectAttrs;
-        this.milestones = milestones;
-    }
 
     /** The standing of each active enabled case linked to a milestone, by case id. */
     public Map<String, TestStanding> of(String project, String milestoneId) {

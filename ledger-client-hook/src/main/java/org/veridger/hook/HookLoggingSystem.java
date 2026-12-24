@@ -15,6 +15,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.env.EnumerablePropertySource;
@@ -33,6 +36,7 @@ import org.springframework.core.env.PropertySource;
  * level of Logback ({@code TRACE}, {@code DEBUG}, {@code INFO}, {@code WARN}, {@code ERROR}, {@code OFF}, {@code ALL}, in any
  * case) stops the start with an {@link IllegalStateException} that names the setting, before any level is changed.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HookLoggingSystem {
 
     /** The layout of every log line of the resident program; nothing else defines it. */
@@ -43,8 +47,6 @@ public final class HookLoggingSystem {
     private static final String ROOT_SUFFIX = "root";
     private static final String LEVEL_VARIABLE_PREFIX = "LOGGING_LEVEL_";
     private static final String ACCEPTED_LEVELS = "TRACE, DEBUG, INFO, WARN, ERROR, OFF, ALL";
-
-    private HookLoggingSystem() {}
 
     /**
      * Attaches the console appender when the context has none and applies the levels of {@code sources}.
@@ -84,9 +86,8 @@ public final class HookLoggingSystem {
      * Logback {@link Configurator} registered inside the packaged AOT jar so first-touch logging setup installs the
      * lazy stderr appender directly instead of scanning every nested jar for XML files and running BasicConfigurator.
      */
+    @NoArgsConstructor
     public static final class LogbackConfigurator extends ContextAwareBase implements Configurator {
-
-        public LogbackConfigurator() {}
 
         @Override
         public ExecutionStatus configure(LoggerContext context) {
@@ -151,14 +152,11 @@ public final class HookLoggingSystem {
         return null;
     }
 
+    @RequiredArgsConstructor
     private static final class LazyPatternEncoder extends EncoderBase<ILoggingEvent> {
 
         private final LoggerContext loggerContext;
         private @Nullable PatternLayoutEncoder delegate;
-
-        LazyPatternEncoder(LoggerContext loggerContext) {
-            this.loggerContext = loggerContext;
-        }
 
         @Override
         public byte @Nullable [] headerBytes() {

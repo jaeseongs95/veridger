@@ -5,6 +5,7 @@ package org.veridger.application.read;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class GetWithDetailsService {
 
     /** The most ids a call may carry when details are asked for (the details of one entity are large). */
@@ -36,12 +38,6 @@ public class GetWithDetailsService {
     private final GetService get;
     private final DetailService detail;
     private final AdrReadService adrs;
-
-    public GetWithDetailsService(GetService get, DetailService detail, AdrReadService adrs) {
-        this.get = get;
-        this.detail = detail;
-        this.adrs = adrs;
-    }
 
     /**
      * @param includeDetails whether the details of the items found are read too; {@code null} is false

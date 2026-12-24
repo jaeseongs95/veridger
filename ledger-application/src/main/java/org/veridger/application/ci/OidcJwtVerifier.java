@@ -18,6 +18,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.json.LedgerJson;
@@ -34,6 +37,7 @@ import org.veridger.domain.value.Sha256;
  * matching, glob subject matching, and generic claim rules.
  */
 @Component
+@RequiredArgsConstructor
 public class OidcJwtVerifier {
 
     public static final int MAX_TOKEN_BYTES = 16 * 1024;
@@ -49,25 +53,14 @@ public class OidcJwtVerifier {
     private static final int MAX_COMMIT_LENGTH = 64;
 
     /** Closed set of asymmetric JWS algorithms permitted for OIDC CI exchange tokens. */
+    @RequiredArgsConstructor
+    @Getter(AccessLevel.PACKAGE)
     enum OidcJwsAlgorithm {
         RS256("RS256", "SHA256withRSA"),
         ES256("ES256", "SHA256withECDSAinP1363Format");
 
         private final String wireName;
         private final String jcaName;
-
-        OidcJwsAlgorithm(String wireName, String jcaName) {
-            this.wireName = wireName;
-            this.jcaName = jcaName;
-        }
-
-        String wireName() {
-            return wireName;
-        }
-
-        String jcaName() {
-            return jcaName;
-        }
 
         static Optional<OidcJwsAlgorithm> parse(@Nullable String raw) {
             for (OidcJwsAlgorithm candidate : values()) {
@@ -102,12 +95,6 @@ public class OidcJwtVerifier {
     private final OidcKeySource keySource;
     private final LedgerJson json;
     private final Clock clock;
-
-    public OidcJwtVerifier(OidcKeySource keySource, LedgerJson json, Clock clock) {
-        this.keySource = keySource;
-        this.json = json;
-        this.clock = clock;
-    }
 
     /**
      * Parses structure, algorithm allowlist ({@code RS256}/{@code ES256} only), and JSON payloads without trusting

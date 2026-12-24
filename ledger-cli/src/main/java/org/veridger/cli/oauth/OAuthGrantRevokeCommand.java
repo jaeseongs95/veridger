@@ -4,6 +4,8 @@ package org.veridger.cli.oauth;
 
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -23,6 +25,7 @@ import org.veridger.cli.database.LedgerRefusals;
  * active token families immediately (local emergency recovery when the admin web is unreachable).
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class OAuthGrantRevokeCommand implements Command {
 
     static final String ALL = "all";
@@ -31,12 +34,6 @@ public class OAuthGrantRevokeCommand implements Command {
     private final ObjectProvider<CliLedger> ledger;
     private final CliOutput output;
     private final CliMessages messages;
-
-    OAuthGrantRevokeCommand(ObjectProvider<CliLedger> ledger, CliOutput output, CliMessages messages) {
-        this.ledger = ledger;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

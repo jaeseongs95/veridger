@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.value.IssueId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -19,13 +20,10 @@ import org.springframework.stereotype.Repository;
  * Follows the merges of issues level by level with plain IN-list selects; a seen set guarantees termination.
  */
 @Repository
+@RequiredArgsConstructor
 public class MergeChainRepository {
 
     private final JdbcClient jdbc;
-
-    public MergeChainRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Every issue merged into {@code root}, directly or transitively (in the chunks of {@link InLists}). */
     public Set<IssueId> mergedInto(IssueId root) {

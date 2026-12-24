@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.cli.support.RequiresPosixPermissions;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
@@ -131,10 +133,8 @@ class DeployFilesUmaskTest {
     }
 
     /** Child-process entry point executed under {@code umask 077}. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class UmaskProbe {
-
-        private UmaskProbe() {
-        }
 
         static void main(String[] args) throws IOException {
             Path work = Path.of(args[0]);

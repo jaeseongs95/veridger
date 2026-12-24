@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.CatalogService.CodeView;
@@ -28,6 +29,7 @@ import org.springframework.stereotype.Component;
  * named {@code choices}).
  */
 @Component("choices")
+@RequiredArgsConstructor
 public class ChoiceLists {
 
     /** The most rows one page of a list asks for. */
@@ -35,11 +37,6 @@ public class ChoiceLists {
 
     private final CatalogService catalog;
     private final MilestoneService milestones;
-
-    public ChoiceLists(CatalogService catalog, MilestoneService milestones) {
-        this.catalog = catalog;
-        this.milestones = milestones;
-    }
 
     /** The projects, and the one the page works on: the one asked for, else the first (absent when there is none). */
     public record ProjectChoice(List<ProjectView> projects, @Nullable String selected,

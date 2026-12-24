@@ -2,6 +2,8 @@
 
 package org.veridger.cli.deploy;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -11,10 +13,8 @@ import org.jspecify.annotations.Nullable;
  * registration is). The paths of the admin web's driver registration follow {@link DeployLayout}. No file holds a secret:
  * the passwords and tokens arrive from the secret store ({@code optional:configtree:} in {@code spring.config.import}).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class ServiceSettings {
-
-    private ServiceSettings() {
-    }
 
     /** What the services and the owner commands share. */
     static String shared(DeployParameters p) {

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -21,6 +22,7 @@ import org.veridger.domain.rule.HistoryEntity;
  * that is removed later changes nothing here.
  */
 @Repository
+@RequiredArgsConstructor
 public class HistoryMilestoneRepository {
 
     private static final int BATCH = 1000;
@@ -31,11 +33,6 @@ public class HistoryMilestoneRepository {
 
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
-
-    public HistoryMilestoneRepository(JdbcClient jdbc, JdbcTemplate batchJdbc) {
-        this.jdbc = jdbc;
-        this.batchJdbc = batchJdbc;
-    }
 
     public void insert(List<Row> rows) {
         batchJdbc.batchUpdate("INSERT INTO history_milestone (history_id, milestone_id, project_id, milestone_name, occurred_at) "

@@ -2,11 +2,15 @@
 
 package org.veridger.mcp.support;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+
 /**
  * The configuration properties of the MCP test contexts: a quiet log, the test token of the agents and a fast poll of
  * the common-code revision. The database is not set here: each context gets a database of its own on the PostgreSQL of
  * the test PC, copied from the migrated template of the test platform ({@code ClonedDatabaseConfiguration}).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class McpTestSettings {
 
     /** The bearer token of the test server (a test value, not a secret). */
@@ -43,7 +47,4 @@ public final class McpTestSettings {
 
     /** The host names the test server allows in the Host header (the defaults of the server). */
     public static final String ALLOWED_HOST = "localhost";
-
-    private McpTestSettings() {
-    }
 }

@@ -10,14 +10,14 @@ import java.time.Clock;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.transaction.annotation.Transactional;
 
 /** ARC-PRN-07: the clean counterparts of {@link Planted}; no rule finds anything here. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Clean {
-
-    private Clean() {
-    }
 
     /** A {@code @Bean} method of a type that is not ours (not a {@code @Configuration}: see {@link Planted.Wiring}). */
     public static class Wiring {

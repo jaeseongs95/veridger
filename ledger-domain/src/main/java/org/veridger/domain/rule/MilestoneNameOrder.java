@@ -3,6 +3,8 @@
 package org.veridger.domain.rule;
 
 import java.util.Comparator;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The order of milestone names as a person reads release names: a run of ASCII digits is compared by its number, so
@@ -11,12 +13,10 @@ import java.util.Comparator;
  * the same names always come out in the same order. The numbering of upgraded milestones ({@code ledger-cli migrate}) orders
  * by it the milestones that the ledger holds no record of the creation of; the screens order milestones by their sort order.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class MilestoneNameOrder implements Comparator<String> {
 
     public static final Comparator<String> ASCENDING = new MilestoneNameOrder();
-
-    private MilestoneNameOrder() {
-    }
 
     @Override
     public int compare(String left, String right) {

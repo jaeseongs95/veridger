@@ -13,6 +13,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -20,6 +22,7 @@ import org.jspecify.annotations.Nullable;
  * the cleaning of names, paths and messages, and the lines themselves. It uses the JDK alone and no network. The file
  * {@code adapters/contract/manifest-vectors.json} holds every rule by example, and every producer and reader is tested with it.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ManifestFormat {
 
     /** The format version on every line. */
@@ -82,9 +85,6 @@ public final class ManifestFormat {
     private static final Pattern SUITE_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
 
     private static final Pattern ANSI_ESCAPE = Pattern.compile("\u001B\\[[0-?]{0,32}[ -/]{0,8}[@-~]");
-
-    private ManifestFormat() {
-    }
 
     /**
      * The numbers of the test cases that a test declares, checked: at least one, each exactly as the server issued it, and none

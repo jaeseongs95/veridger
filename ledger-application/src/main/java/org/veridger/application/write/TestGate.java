@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.LongConsumer;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -43,6 +44,7 @@ import org.veridger.domain.value.ProjectId;
  * past the gate.
  */
 @Component
+@RequiredArgsConstructor
 public class TestGate {
 
     /**
@@ -67,19 +69,6 @@ public class TestGate {
     private final HistoryRepository history;
     private final TestCompletionWaiverRepository waivers;
     private final Clock clock;
-
-    public TestGate(ProjectAttributeService attributes, TestScopeRepository scopes, TestStandings standings,
-            TestMilestonePin milestonePin, VerificationRepository verifications, HistoryRepository history,
-            TestCompletionWaiverRepository waivers, Clock clock) {
-        this.attributes = attributes;
-        this.scopes = scopes;
-        this.standings = standings;
-        this.milestonePin = milestonePin;
-        this.verifications = verifications;
-        this.history = history;
-        this.waivers = waivers;
-        this.clock = clock;
-    }
 
     /** The status of the completion of an issue or task of {@code project} as it is now (read-only console display). */
     public Status status(HistoryEntity entity, String id, ProjectId project) {

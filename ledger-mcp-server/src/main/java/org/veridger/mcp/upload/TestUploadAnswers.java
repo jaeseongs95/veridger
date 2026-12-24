@@ -4,6 +4,7 @@ package org.veridger.mcp.upload;
 
 import java.time.Clock;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.veridger.application.attachment.AttachmentProperties;
@@ -21,18 +22,12 @@ import org.veridger.mcp.tool.WriteOutputs;
  * files gives no ticket.
  */
 @Component
+@RequiredArgsConstructor
 public class TestUploadAnswers {
 
     private final ObjectProvider<TestIngestTickets> tickets;
     private final ObjectProvider<AttachmentTransferProperties> transfer;
     private final Clock clock;
-
-    public TestUploadAnswers(ObjectProvider<TestIngestTickets> tickets,
-            ObjectProvider<AttachmentTransferProperties> transfer, Clock clock) {
-        this.tickets = tickets;
-        this.transfer = transfer;
-        this.clock = clock;
-    }
 
     public WriteOutputs.TestResultsRecorded answer(WriteResult.TestResultsResult recorded) {
         WriteResult.TestResultsResult.Upload file = recorded.upload();

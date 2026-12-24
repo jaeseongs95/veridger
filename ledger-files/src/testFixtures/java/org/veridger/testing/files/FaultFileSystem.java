@@ -56,6 +56,7 @@ import java.util.concurrent.Future;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -292,13 +293,10 @@ public final class FaultFileSystem extends FileSystem {
         return delegate.newWatchService();
     }
 
+    @RequiredArgsConstructor
     private final class Provider extends FileSystemProvider {
 
         private final FileSystemProvider real;
-
-        Provider(FileSystemProvider real) {
-            this.real = real;
-        }
 
         @Override
         public String getScheme() {
@@ -448,13 +446,10 @@ public final class FaultFileSystem extends FileSystem {
     }
 
     /** The entries of a real directory as paths of this file system. */
+    @RequiredArgsConstructor
     private class Entries implements DirectoryStream<Path> {
 
         private final DirectoryStream<Path> real;
-
-        Entries(DirectoryStream<Path> real) {
-            this.real = real;
-        }
 
         @Override
         public Iterator<Path> iterator() {
@@ -535,13 +530,10 @@ public final class FaultFileSystem extends FileSystem {
     }
 
     /** A file channel that does everything on the real one. */
+    @RequiredArgsConstructor
     private static class RealChannel extends FileChannel {
 
         final FileChannel real;
-
-        RealChannel(FileChannel real) {
-            this.real = real;
-        }
 
         @Override
         protected void implCloseChannel() throws IOException {
@@ -646,15 +638,11 @@ public final class FaultFileSystem extends FileSystem {
     }
 
     /** A channel whose locks end with {@code failure} and whose close fails after it closed the real channel. */
+    @RequiredArgsConstructor
     private static final class UnlockableChannel extends AsynchronousFileChannel {
 
         private final AsynchronousFileChannel real;
         private final Throwable failure;
-
-        UnlockableChannel(AsynchronousFileChannel real, Throwable failure) {
-            this.real = real;
-            this.failure = failure;
-        }
 
         @Override
         public Future<FileLock> lock(long position, long size, boolean shared) {

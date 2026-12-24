@@ -5,16 +5,16 @@ package org.veridger.admin.setup;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.admin.web.QueryFlags;
 
 /**
  * The model of the driver page, made from the state that the registration service answers: the registered driver (when there is
  * one), the effective one, whether a restart is required and whether the page is shown right after a registration.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class DriverPage {
-
-    private DriverPage() {
-    }
 
     static Map<String, Object> model(DriverRegistrationService.State state, HttpServletRequest request) {
         return model(state, QueryFlags.has(request, "registered"));

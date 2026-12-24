@@ -9,6 +9,8 @@ import java.net.http.HttpClient;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.attachment.AttachmentProperties;
@@ -24,6 +26,7 @@ import org.veridger.cli.UsageException;
  * the chunk the server holds.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestUploadClient {
 
     /** The staged file as the answer of {@code ledger_test_results} gives it, with the address the server gave or null. */
@@ -42,11 +45,6 @@ public class TestUploadClient {
 
     private final TransferEndpoint endpoint;
     private final TransferHttp transfer;
-
-    TestUploadClient(TransferEndpoint endpoint, TransferHttp transfer) {
-        this.endpoint = endpoint;
-        this.transfer = transfer;
-    }
 
     /** Where the transfer of the staged file stands. */
     public Progress progress(Staging staging, @Nullable String urlOption) {

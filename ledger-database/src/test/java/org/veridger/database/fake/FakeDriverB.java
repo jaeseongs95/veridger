@@ -2,18 +2,18 @@
 
 package org.veridger.database.fake;
 
+import lombok.NoArgsConstructor;
+
 /**
  * Second driver of the jar: must never be initialized when only {@link FakeDriverA} is registered. Its initialization fails, so
  * a loader that initializes it (as a scan of the services of the jar would) fails the description instead of leaving a mark in
  * the JVM; loading the class without initializing it (ClassLoader.loadClass) still works.
  */
+@NoArgsConstructor
 public final class FakeDriverB extends BaseFakeDriver {
 
     static {
         refuse();
-    }
-
-    public FakeDriverB() {
     }
 
     private static void refuse() {

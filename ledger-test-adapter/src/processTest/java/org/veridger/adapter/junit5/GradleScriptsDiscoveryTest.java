@@ -23,6 +23,7 @@ import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -64,6 +65,7 @@ class GradleScriptsDiscoveryTest {
     private static final long WATCH_MILLIS = 100;
 
     /** How a script is applied, and where it writes for the task {@code test}, for another task and for the discovery. */
+    @RequiredArgsConstructor
     enum Script {
         INIT("veridger-init.gradle") {
             @Override
@@ -101,10 +103,6 @@ class GradleScriptsDiscoveryTest {
         };
 
         final String fileName;
-
-        Script(String fileName) {
-            this.fileName = fileName;
-        }
 
         abstract String buildScriptLine(Path script);
 

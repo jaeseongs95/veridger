@@ -5,6 +5,7 @@ package org.veridger.application.admin;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,16 +21,13 @@ import org.veridger.domain.value.OwnerIdentity;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class SessionScreens {
 
     public record PolicyForm(@Nullable String ttlValue, @Nullable String ttlUnit) {
     }
 
     private final AdminSessionService sessions;
-
-    public SessionScreens(AdminSessionService sessions) {
-        this.sessions = sessions;
-    }
 
     @Transactional(readOnly = true)
     public PageModel page(@Nullable String currentFamilyId) {

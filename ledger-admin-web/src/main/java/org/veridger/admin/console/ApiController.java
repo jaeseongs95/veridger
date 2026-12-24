@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.ott.OneTimeTokenAuthentication;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code Authorization: Bearer}; the browser pages use the session. There is no endpoint that changes the ledger.
  */
 @RestController
+@RequiredArgsConstructor
 public class ApiController {
 
     /** How the owner signed in. */
@@ -39,10 +41,6 @@ public class ApiController {
     }
 
     private final OverviewService overview;
-
-    public ApiController(OverviewService overview) {
-        this.overview = overview;
-    }
 
     @GetMapping("/api/session")
     SessionView session(Authentication authentication) {

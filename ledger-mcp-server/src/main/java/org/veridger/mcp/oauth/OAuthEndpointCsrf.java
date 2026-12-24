@@ -4,6 +4,9 @@ package org.veridger.mcp.oauth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.function.Predicate;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -27,10 +30,8 @@ import org.veridger.mcp.security.NoStoredCsrfTokens;
  * runs. Nothing is read from the body or a parameter.
  */
 @NullMarked
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class OAuthEndpointCsrf {
-
-    private OAuthEndpointCsrf() {
-    }
 
     /** The repository that keeps no token: each request gets a new random one. */
     static CsrfTokenRepository repository() {
@@ -42,13 +43,10 @@ final class OAuthEndpointCsrf {
         return new OriginBoundHandler(allowedOrigin);
     }
 
+    @RequiredArgsConstructor
     private static final class OriginBoundHandler extends CsrfTokenRequestAttributeHandler {
 
         private final Predicate<HttpServletRequest> allowedOrigin;
-
-        OriginBoundHandler(Predicate<HttpServletRequest> allowedOrigin) {
-            this.allowedOrigin = allowedOrigin;
-        }
 
         @Override
         public @Nullable String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken csrfToken) {

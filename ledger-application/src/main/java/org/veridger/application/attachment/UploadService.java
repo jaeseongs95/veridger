@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.UploadCommands.Begin;
 import org.veridger.application.attachment.UploadCommands.BeginFile;
@@ -63,6 +64,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class UploadService {
 
     static final String PURPOSE_EVIDENCE = "evidence";
@@ -118,29 +120,6 @@ public class UploadService {
     private final AttachmentProperties properties;
     private final StorageKeys storageKeys;
     private final Clock clock;
-
-    public UploadService(
-            WriteGate gate,
-            UploadStagingRepository uploads,
-            AttachmentRepository attachments,
-            AttachmentFileRepository files,
-            AttachmentStorageRepository storages,
-            HistoryQueryRepository history,
-            LedgerJson json,
-            AttachmentProperties properties,
-            StorageKeys storageKeys,
-            Clock clock) {
-        this.gate = gate;
-        this.uploads = uploads;
-        this.attachments = attachments;
-        this.files = files;
-        this.storages = storages;
-        this.history = history;
-        this.json = json;
-        this.properties = properties;
-        this.storageKeys = storageKeys;
-        this.clock = clock;
-    }
 
     private Instant now() {
         return clock.instant().truncatedTo(ChronoUnit.MILLIS);

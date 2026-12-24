@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -94,16 +96,13 @@ class ConsoleScreensTest {
     private static final class Registered<T> implements FailurePage<T> {
 
         private @Nullable Supplier<T> page;
+        @Getter(AccessLevel.PACKAGE)
         private int shown;
 
         @Override
         public void show(Supplier<T> page) {
             this.page = page;
             shown++;
-        }
-
-        int shown() {
-            return shown;
         }
 
         T read() {

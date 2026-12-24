@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.MessageSource;
 import org.springframework.http.CacheControl;
@@ -28,6 +29,7 @@ import org.veridger.domain.error.AdminCode;
  * OpenID Connect sign-in never comes here: the security chain sends a browser back to the login page with its cause.
  */
 @Component
+@RequiredArgsConstructor
 public final class SecurityErrorPages {
 
     private static final String SPA_HEADER = "X-Veridger-Spa";
@@ -36,12 +38,6 @@ public final class SecurityErrorPages {
     private final SpringTemplateEngine templates;
     private final MessageSource messages;
     private final LocaleResolver locales;
-
-    public SecurityErrorPages(SpringTemplateEngine templates, MessageSource messages, LocaleResolver locales) {
-        this.templates = templates;
-        this.messages = messages;
-        this.locales = locales;
-    }
 
     /** True when the request wants an HTML page; false for an SPA fetch, which expects a JSON problem detail. */
     public boolean wantsPage(HttpServletRequest request) {

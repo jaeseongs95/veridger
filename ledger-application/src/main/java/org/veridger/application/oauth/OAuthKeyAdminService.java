@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +47,7 @@ import org.veridger.domain.value.OwnerIdentity;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class OAuthKeyAdminService {
 
     private static final int KEY_ID_MAX = 32;
@@ -71,15 +73,6 @@ public class OAuthKeyAdminService {
     private final OwnerAuditWriter audit;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
-
-    public OAuthKeyAdminService(OAuthSigningKeyRepository signingKeys, OAuthKeyRequestRepository keyRequests,
-            IdAllocator ids, OwnerAuditWriter audit, Clock clock) {
-        this.signingKeys = signingKeys;
-        this.keyRequests = keyRequests;
-        this.ids = ids;
-        this.audit = audit;
-        this.clock = clock;
-    }
 
     /**
      * Retires the signing key {@code keyId} on behalf of {@code actor}.

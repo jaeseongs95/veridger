@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.veridger.database.repository.LinkedTestRepository;
 import org.veridger.database.repository.MilestoneRepository;
@@ -21,6 +22,7 @@ import org.veridger.domain.rule.TestStanding;
  * inside the transaction of its caller.
  */
 @Component
+@RequiredArgsConstructor
 public class SpecCases {
 
     /** Where a case stands in one milestone that counts it. */
@@ -40,15 +42,6 @@ public class SpecCases {
     private final LinkedTestRepository tests;
     private final TestStandings standings;
     private final MilestoneRepository milestones;
-
-    public SpecCases(TestCaseSpecRepository specs, TestCaseRepository cases, LinkedTestRepository tests, TestStandings standings,
-            MilestoneRepository milestones) {
-        this.specs = specs;
-        this.cases = cases;
-        this.tests = tests;
-        this.standings = standings;
-        this.milestones = milestones;
-    }
 
     /**
      * The cases that check each specification of {@code specIds}, all of {@code project}, in the order of their numbers; a

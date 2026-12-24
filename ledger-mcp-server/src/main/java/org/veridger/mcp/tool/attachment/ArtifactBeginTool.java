@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.attachment;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -17,18 +18,12 @@ import org.veridger.mcp.upload.AttachmentUploadTickets;
 /** MCP attachment tool {@code artifact_begin}. */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class ArtifactBeginTool implements ToolAdapter {
 
     private final AttachmentFlow flow;
     private final AttachmentTransferProperties transfer;
     private final AttachmentUploadTickets uploads;
-
-    public ArtifactBeginTool(AttachmentFlow flow, AttachmentTransferProperties transfer,
-            AttachmentUploadTickets uploads) {
-        this.flow = flow;
-        this.transfer = transfer;
-        this.uploads = uploads;
-    }
 
     @Override
     public String toolName() {

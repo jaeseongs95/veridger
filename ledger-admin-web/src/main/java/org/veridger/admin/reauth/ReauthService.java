@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -49,6 +50,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * </ul>
  */
 @Service
+@RequiredArgsConstructor
 public class ReauthService {
 
     /** Credential descriptor returned inside {@link PasskeyOptionsBody}. */
@@ -76,17 +78,6 @@ public class ReauthService {
     private final ObjectProvider<WebAuthnRelyingPartyOperations> webAuthn;
     private final ObjectProvider<ClientRegistrationRepository> oidcClients;
     private final Clock clock;
-
-    public ReauthService(AdminTokenProvider tokenProvider, LoginAttempts attempts, LoginDelay delays,
-            ObjectProvider<WebAuthnRelyingPartyOperations> webAuthn,
-            ObjectProvider<ClientRegistrationRepository> oidcClients, Clock clock) {
-        this.tokenProvider = tokenProvider;
-        this.attempts = attempts;
-        this.delays = delays;
-        this.webAuthn = webAuthn;
-        this.oidcClients = oidcClients;
-        this.clock = clock;
-    }
 
     /** Re-authenticates a token-signed-in owner by checking the re-entered admin token. */
     public String verifyToken(@Nullable String token, @Nullable String returnTo, OwnerIdentity actor,

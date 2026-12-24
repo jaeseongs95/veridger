@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -96,7 +97,6 @@ class UpdateClientServiceQueueAndChecksumTest {
                 .hasMessageContaining("v4.3.1");
         assertThatCode(() -> verifier.verifyManifestRelease("# veridger-release v4.3.1\n", "v4.3.1"))
                 .doesNotThrowAnyException();
-
 
         Path emptyFile = dir.resolve("empty.jar");
         Files.write(emptyFile, new byte[0]);
@@ -992,6 +992,7 @@ class UpdateClientServiceQueueAndChecksumTest {
      * An idle queue whose verification directory is {@code verificationDir}, which records whether an update was staged and
      * fails the steps that a test sets a failure for.
      */
+    @RequiredArgsConstructor
     private static final class RecordingQueue implements UpdateQueue {
 
         private final Path verificationDir;
@@ -1000,10 +1001,6 @@ class UpdateClientServiceQueueAndChecksumTest {
         private @Nullable RuntimeException stageRuntime;
         private @Nullable Error stageError;
         private boolean staged;
-
-        RecordingQueue(Path verificationDir) {
-            this.verificationDir = verificationDir;
-        }
 
         @Override
         public UpdateStatus readStatus() {

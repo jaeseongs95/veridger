@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -23,6 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The addresses, the paging and the short texts of the milestone pages. Calls no application service. */
 @Component("milestonePages")
+@RequiredArgsConstructor
 public class MilestonePages {
 
     static final String WORKSPACE = "/milestones/workspace";
@@ -30,11 +32,6 @@ public class MilestonePages {
 
     private final MessageSource messages;
     private final JsonMapper json;
-
-    public MilestonePages(MessageSource messages, JsonMapper json) {
-        this.messages = messages;
-        this.json = json;
-    }
 
     /** The first line of a description as plain text. */
     public String descriptionLine(String description) {

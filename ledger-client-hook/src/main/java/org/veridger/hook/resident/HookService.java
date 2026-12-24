@@ -3,6 +3,8 @@
 package org.veridger.hook.resident;
 
 import java.io.ByteArrayOutputStream;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.hook.HookCli;
 import org.veridger.hookclient.HookAnswer;
 import org.veridger.hookclient.HookCall;
@@ -14,13 +16,10 @@ import org.springframework.stereotype.Component;
  * This is the connection between the transport and the hook; it knows no HTTP and no state folder.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class HookService {
 
     private final HookCli cli;
-
-    HookService(HookCli cli) {
-        this.cli = cli;
-    }
 
     /** The answer to this call. */
     public HookAnswer answer(HookCall call) {

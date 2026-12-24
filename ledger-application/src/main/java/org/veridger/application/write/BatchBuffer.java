@@ -11,6 +11,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.LongConsumer;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.Target;
 import org.veridger.application.history.ChangeSet;
@@ -60,14 +63,10 @@ final class BatchBuffer {
             Instant now, int historyIndex, @Nullable String projectId) {
     }
 
+    @AllArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class PendingHistory {
         private final WriteContext ctx;
         private HistoryWriter.@Nullable Entry entry;
-
-        private PendingHistory(WriteContext ctx, HistoryWriter.@Nullable Entry entry) {
-            this.ctx = ctx;
-            this.entry = entry;
-        }
     }
 
     private record PendingReceipt(boolean replayed, @Nullable OperationKey operationKey, @Nullable AuthorId author,
@@ -91,6 +90,7 @@ final class BatchBuffer {
     private final List<Map.Entry<Long, LongConsumer>> afterHistory = new ArrayList<>();
     private final Set<String> retractions = new HashSet<>();
     private final List<RecordedVerification> recordedVerifications = new ArrayList<>();
+    @Getter(AccessLevel.PACKAGE)
     private final WorkRuleHeadCache workRuleHeads = new WorkRuleHeadCache();
 
     BatchBuffer(Set<ProjectId> pinnedProjects, Set<IssueId> pinnedIssues, Set<SpecId> pinnedSpecs,
@@ -200,10 +200,6 @@ final class BatchBuffer {
     /** Verification record ids retracted earlier in this batch (not yet persisted to {@code verification_retraction}). */
     Set<String> retractedVerifications() {
         return retractions.isEmpty() ? Set.of() : Set.copyOf(retractions);
-    }
-
-    WorkRuleHeadCache workRuleHeads() {
-        return workRuleHeads;
     }
 
     /** Records a verification created inside this batch in operation order so later gate checks honor its exact sequence. */

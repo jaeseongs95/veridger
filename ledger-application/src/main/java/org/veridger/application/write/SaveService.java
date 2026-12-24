@@ -3,6 +3,7 @@
 package org.veridger.application.write;
 
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,13 +17,10 @@ import org.veridger.domain.value.TextRule;
 /** Create or edit an issue, specification, task, or milestone criterion through the author channel. */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class SaveService {
 
     private final SaveOperation operation;
-
-    public SaveService(SaveOperation operation) {
-        this.operation = operation;
-    }
 
     public SaveResult save(@Nullable String actor, SaveCommand command) {
         return operation.run(actor, Channel.AUTHOR, command);

@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -20,6 +21,7 @@ import org.veridger.domain.rule.HistoryOp;
  * rows of the milestones themselves (written from 15.0.0 on).
  */
 @Repository
+@RequiredArgsConstructor
 public class MilestoneEvidenceRepository {
 
     /** The stored answer of a batch write that names a milestone id, and when it was reserved; author and key name the row. */
@@ -31,10 +33,6 @@ public class MilestoneEvidenceRepository {
     }
 
     private final JdbcClient jdbc;
-
-    public MilestoneEvidenceRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** The stored answers of the batches that name a milestone id (the caller reads which milestone each created). */
     public List<Receipt> milestoneReceipts() {

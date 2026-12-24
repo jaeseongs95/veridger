@@ -16,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
@@ -40,6 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@link TestUploadClient}.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class CiUploadClient {
 
     public static final String CI_TOKEN_ENV = "VERIDGER_CI_TOKEN";
@@ -85,18 +88,9 @@ public class CiUploadClient {
     private final TransferEndpoint endpoint;
     private final TestUploadClient chunkUploader;
     private final TransferHttp transfer;
+    /** Writes the JSON bodies of the requests; the answers are read by {@code transfer} */
     private final JsonMapper json;
     private final Environment environment;
-
-    /** @param json writes the JSON bodies of the requests; the answers are read by {@code transfer} */
-    CiUploadClient(TransferEndpoint endpoint, TestUploadClient chunkUploader, TransferHttp transfer, JsonMapper json,
-            Environment environment) {
-        this.endpoint = endpoint;
-        this.chunkUploader = chunkUploader;
-        this.transfer = transfer;
-        this.json = json;
-        this.environment = environment;
-    }
 
     /**
      * The value of {@code --operation-key}: the key the caller chose for one logical run (for example the id of the CI job),

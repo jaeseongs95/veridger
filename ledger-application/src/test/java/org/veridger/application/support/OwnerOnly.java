@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.files.FileModes;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
@@ -17,10 +19,8 @@ import org.veridger.files.ProcessAccount;
  * the test is about. The kind of file system decides ({@link FileProtection}, {@link FileModes}), never the name of the operating
  * system.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class OwnerOnly {
-
-    private OwnerOnly() {
-    }
 
     /** Makes the folder {@code directory}, whose parent exists, owner-only from its first moment. */
     public static Path directory(Path directory) throws IOException {

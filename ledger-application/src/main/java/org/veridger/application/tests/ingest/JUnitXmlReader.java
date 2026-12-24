@@ -14,6 +14,9 @@ import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.value.TestCaseId;
@@ -33,6 +36,7 @@ import org.veridger.domain.value.TestCaseId;
  * {@code flakyFailure}, {@code flakyError}, {@code rerunFailure} and {@code rerunError} and the element {@code rerun} count
  * failed attempts before the final one.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class JUnitXmlReader {
 
     /** The property of a {@code testcase} that holds the numbers of the cases it checks. */
@@ -53,9 +57,6 @@ public final class JUnitXmlReader {
 
     /** The elements of a case that stand for an attempt that failed before the final one. */
     private static final Set<String> RETRIES = Set.of("flakyFailure", "flakyError", "rerunFailure", "rerunError", "rerun");
-
-    private JUnitXmlReader() {
-    }
 
     /** Reads every case of {@code content} into {@code sink}, in the order of the file; returns how many there were. */
     public static int read(InputStream content, Consumer<XmlCase> sink) {
@@ -106,6 +107,7 @@ public final class JUnitXmlReader {
     }
 
     /** The state of the pass. */
+    @RequiredArgsConstructor
     private static final class Walk {
 
         private final Consumer<XmlCase> sink;
@@ -114,10 +116,6 @@ public final class JUnitXmlReader {
         private int cases;
         private long line;
         private @Nullable Open open;
-
-        Walk(Consumer<XmlCase> sink) {
-            this.sink = sink;
-        }
 
         void event(XMLStreamReader xml, int event) {
             line = xml.getLocation() == null ? line : xml.getLocation().getLineNumber();
@@ -197,6 +195,7 @@ public final class JUnitXmlReader {
     }
 
     /** A case being read. */
+    @RequiredArgsConstructor
     private static final class Open {
 
         private final int depth;
@@ -213,14 +212,6 @@ public final class JUnitXmlReader {
         private int textDepth = -1;
         private boolean textForFinal;
         private @Nullable StringBuilder text;
-
-        Open(int depth, long line, @Nullable String classname, @Nullable String name, @Nullable String time) {
-            this.depth = depth;
-            this.line = line;
-            this.classname = classname;
-            this.name = name;
-            this.time = time;
-        }
 
         /** Reads the numbers of one property; a text that is no number and a number given twice are refused. */
         void caseIds(@Nullable String value, long at) {
@@ -299,7 +290,6 @@ public final class JUnitXmlReader {
             return new XmlCase(TestNames.clean(fullName), caseIds, outcome, Math.min(failedAttempts, 99), millis(time),
                     ResultMessage.of(message != null ? message : retryMessage), line);
         }
-
     }
 
     /** How much an outcome weighs among what one attempt reports, and among the attempts of a test that never passed. */

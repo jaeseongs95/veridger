@@ -29,6 +29,8 @@ import java.util.Objects;
 import java.util.Properties;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.diagnostics.FailureAnalysis;
 import org.springframework.boot.env.YamlPropertySourceLoader;
@@ -63,6 +65,7 @@ import org.yaml.snakeyaml.error.YAMLException;
  * The work of {@code host-update} ({@link HostUpdateCommand}), the steps of the privileged host installers and updaters. The web
  * service cannot read the migration files.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HostDatabaseUpdate {
     private static final String POSTGRES_DRIVER = "org.postgresql.Driver";
     private static final String MARKER = ".schema-updates";
@@ -108,9 +111,6 @@ public final class HostDatabaseUpdate {
         Path secret() {
             return directory.resolve(SECRET);
         }
-    }
-
-    private HostDatabaseUpdate() {
     }
 
     /**

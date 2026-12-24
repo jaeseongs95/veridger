@@ -6,6 +6,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Base64;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Sha256;
 
@@ -13,10 +15,8 @@ import org.veridger.domain.value.Sha256;
  * Arguments for the five bundle attachment tools sent in server tests. Null fields are omitted from JSON; a non-null
  * {@code hostAttestation} holds the session author id that {@link Attester} signs for the tool call.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AttachmentCalls {
-
-    private AttachmentCalls() {
-    }
 
     public static String sha256(byte[] bytes) {
         return Sha256.ofBytes(bytes).hex();

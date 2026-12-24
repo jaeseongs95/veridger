@@ -4,6 +4,7 @@ package org.veridger.mcp.upload;
 
 import java.io.IOException;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.ConditionalOnAttachments;
@@ -32,15 +33,11 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @RestController
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class AttachmentChunkController {
 
     private final AttachmentFlow attachments;
     private final AttachmentUploadTickets tickets;
-
-    public AttachmentChunkController(AttachmentFlow attachments, AttachmentUploadTickets tickets) {
-        this.attachments = attachments;
-        this.tickets = tickets;
-    }
 
     @PostMapping(path = "/attachments/upload-chunk", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)

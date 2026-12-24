@@ -11,18 +11,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
 import org.veridger.application.tests.ingest.TestRecord.TestLine;
 
 /** The lines of a test manifest as text, and what the reader makes of them. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class ManifestText {
 
     /** A header of the suite {@code backend}. */
     static final String HEADER = "{\"format_version\":3,\"kind\":\"header\",\"suite\":\"backend\"}\n";
     static final String CASE = "SHOP-TC-UNIT-0001";
-
-    private ManifestText() {
-    }
 
     /** A line of a test of the kind UNIT; {@code more} is empty or further fields, each after a comma. */
     static String test(String name, String more, String... caseIds) {

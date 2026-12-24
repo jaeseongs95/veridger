@@ -24,6 +24,8 @@ import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * what the descriptions of the tools of a running server claim, read from its {@code tools/list} and set against what
@@ -37,6 +39,7 @@ import java.util.stream.Stream;
  * The checks then run against that text and the current behavior, which is how a description that was left behind by a change of
  * behavior is shown to fail. It is a path of the test only: the server is never given another text.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class ToolDescriptionContract {
 
     /** The tools of the first group: the attachment tools. */
@@ -57,9 +60,6 @@ final class ToolDescriptionContract {
     private static final Pattern FIELD_NAME = Pattern.compile("\\b[a-z]+(?:[A-Z][a-z0-9]*)+\\b");
     private static final Pattern ERROR_CODE = Pattern.compile("\\bARTIFACT_[A-Z_]+\\b");
     private static final Pattern OPTION = Pattern.compile("--[a-z][a-z-]*");
-
-    private ToolDescriptionContract() {
-    }
 
     /** The descriptions of tools and of some of their input properties, by tool name and by {@code tool.property}. */
     record Texts(Map<String, String> tools, Map<String, String> properties) {

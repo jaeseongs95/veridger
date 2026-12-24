@@ -2,6 +2,9 @@
 
 package org.veridger.cli.deploy;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+
 /**
  * The options of the Java virtual machine of everything this product starts, written in this one place (a preset): the
  * services (the WinSW configuration, the systemd unit) get them from here, and no other class writes a JVM option. The one option is the default time zone: the database layer refuses to run in another one
@@ -15,6 +18,7 @@ package org.veridger.cli.deploy;
  * compares both with {@link #OPTIONS}. Heap and the like are not set: the JVM sizes itself from the host (the container-aware
  * defaults of the JDK) until a measurement says otherwise.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class JvmPreset {
 
     /** The options for short-lived CLI commands and installers, in the order written before {@code -jar}. */
@@ -31,9 +35,6 @@ public final class JvmPreset {
      * would pay only for a load that this product does not have.
      */
     static final String SERVICE_OPTIONS = OPTIONS + " -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1";
-
-    private JvmPreset() {
-    }
 
     /** The arguments of a Java command line that runs a managed server service jar. */
     static String serviceJar(String jar) {

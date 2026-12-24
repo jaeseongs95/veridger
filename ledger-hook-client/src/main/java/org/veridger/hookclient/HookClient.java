@@ -3,6 +3,8 @@
 package org.veridger.hookclient;
 
 import java.io.IOException;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Carries a hook call to the resident program: finds the program that runs for the key folder, starts it if there is none
@@ -15,6 +17,7 @@ import java.io.IOException;
  * answer and the waits of the retry are each cut to what is left of it, so the whole call ends before the 10 seconds that the
  * hosts allow a hook, with a message that says what failed, instead of being ended by the host without a word.
  */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class HookClient {
 
     /**
@@ -45,23 +48,12 @@ public final class HookClient {
     private final ResidentLauncher launcher;
     private final ResidentLauncher.ProcessControl processes;
     private final long callBudgetMillis;
+    /** The clock of the budget of a host call (the launcher has its own for the waits of a start). */
     private final Ticker ticker;
 
     HookClient(ResidentJar jar, ResidentFinder finder, ResidentClient client, ResidentLauncher launcher,
             ResidentProcess processes) {
         this(jar, finder, client, launcher, processes, CALL_BUDGET_MILLIS, Ticker.SYSTEM);
-    }
-
-    /** @param ticker the clock of the budget of a host call (the launcher has its own for the waits of a start) */
-    HookClient(ResidentJar jar, ResidentFinder finder, ResidentClient client, ResidentLauncher launcher,
-            ResidentLauncher.ProcessControl processes, long callBudgetMillis, Ticker ticker) {
-        this.jar = jar;
-        this.finder = finder;
-        this.client = client;
-        this.launcher = launcher;
-        this.processes = processes;
-        this.callBudgetMillis = callBudgetMillis;
-        this.ticker = ticker;
     }
 
     /**

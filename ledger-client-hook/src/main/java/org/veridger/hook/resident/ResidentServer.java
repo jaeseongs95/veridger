@@ -11,8 +11,9 @@ import java.net.InetSocketAddress;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.OwnerOnlyFiles;
@@ -32,19 +33,14 @@ import org.veridger.hookclient.Wire;
  * a call that is being answered when it is asked to end is finished first.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class ResidentServer {
-
-    private static final Logger LOG = LoggerFactory.getLogger(ResidentServer.class);
     private static final byte[] LOOPBACK = {127, 0, 0, 1};
     private static final int FINISH_CALLS_SECONDS = 2;
 
     private final HookService service;
     private final ResidentAccountProperties account;
-
-    ResidentServer(HookService service, ResidentAccountProperties account) {
-        this.service = service;
-        this.account = account;
-    }
 
     /**
      * Runs the program for this state folder until it is asked to stop. Returns at once, with nothing started, if another

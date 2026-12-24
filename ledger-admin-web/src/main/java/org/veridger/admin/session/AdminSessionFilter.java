@@ -10,6 +10,7 @@ import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
@@ -36,6 +37,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * rotation, and redirects already-authenticated owners away from {@code GET /login}.
  */
 @Component
+@RequiredArgsConstructor
 public final class AdminSessionFilter extends OncePerRequestFilter {
 
     private final ObjectProvider<AdminSessionService> sessions;
@@ -43,13 +45,6 @@ public final class AdminSessionFilter extends OncePerRequestFilter {
     private final SessionSignIn signIn;
     private final HttpSessionSecurityContextRepository httpSessions = new HttpSessionSecurityContextRepository();
     private final RedirectStrategy redirects = new DefaultRedirectStrategy();
-
-    public AdminSessionFilter(ObjectProvider<AdminSessionService> sessions, AdminSessionCookies cookies,
-            SessionSignIn signIn) {
-        this.sessions = sessions;
-        this.cookies = cookies;
-        this.signIn = signIn;
-    }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {

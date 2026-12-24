@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.AttachmentStorage;
@@ -26,6 +27,7 @@ import org.springframework.validation.annotation.Validated;
 /** Immutable stored copy rows in {@code attachment_storage}: rev 0 on finish, incremented on each rekey. */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class AttachmentStorageRepository {
 
     private static final String CURRENT_FILTER = "NOT EXISTS (SELECT 1 FROM attachment_storage m "
@@ -41,10 +43,6 @@ public class AttachmentStorageRepository {
             rs.getString("storage_directory"));
 
     private final JdbcClient jdbc;
-
-    public AttachmentStorageRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     public void insert(@Valid AttachmentStorage storage) {
         jdbc.sql("INSERT INTO attachment_storage (attachment_id, seq, rev, storage_key, key_id, created_at, storage_directory) "

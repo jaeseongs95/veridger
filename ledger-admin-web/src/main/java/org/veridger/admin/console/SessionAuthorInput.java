@@ -3,12 +3,15 @@
 package org.veridger.admin.console;
 
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Splits and combines the host and session ID inputs of the {@code /grants} UI while keeping the stored {@code V11}
  * {@code author_id} format ({@code <host>:<session_id>}) and single-field HTTP requests unchanged.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SessionAuthorInput {
 
     /** Selector token that reveals the free-text custom host input. */
@@ -20,9 +23,6 @@ public final class SessionAuthorInput {
         public boolean isCustom() {
             return CUSTOM_HOST.equals(hostSelect);
         }
-    }
-
-    private SessionAuthorInput() {
     }
 
     /**

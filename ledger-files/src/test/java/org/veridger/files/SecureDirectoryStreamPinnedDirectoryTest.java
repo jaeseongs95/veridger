@@ -35,6 +35,7 @@ import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -53,6 +54,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
     }
 
     /** A stream of the folder with the attributes {@code folder}, in which only the temporary file of a write is there. */
+    @RequiredArgsConstructor
     private static final class FailingStream {
 
         private final BasicFileAttributes folder;
@@ -60,11 +62,6 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         private final List<String> calls = new ArrayList<>();
         private Throwable openFailure = new IOException("simulated WRITE failure");
         private boolean closeFails;
-
-        FailingStream(BasicFileAttributes folder, BasicFileAttributes file) {
-            this.folder = folder;
-            this.file = file;
-        }
 
         SecureDirectoryStream<Path> stream() {
             return (PathStream) Proxy.newProxyInstance(FailingStream.class.getClassLoader(),
@@ -207,6 +204,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
     private static final Account SERVICE = new Account("veridger");
 
     /** An open folder whose entries are known by their keys alone; what is written goes to one real file. */
+    @RequiredArgsConstructor
     private static final class KeyedStream {
 
         private final BasicFileAttributes folder;
@@ -216,11 +214,6 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         private final List<String> access = new ArrayList<>();
         private @Nullable String swappedBeforeMove;
         private boolean posix = true;
-
-        KeyedStream(BasicFileAttributes folder, Path content) {
-            this.folder = folder;
-            this.content = content;
-        }
 
         void swapNewFile() {
             keys.replaceAll((name, key) -> name.startsWith("..pinned-") ? "another" : key);

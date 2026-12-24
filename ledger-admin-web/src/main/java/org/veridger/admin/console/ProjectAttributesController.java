@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectAttributeScreens;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
@@ -25,6 +26,7 @@ import org.veridger.admin.web.AdminHttpExceptionAdvice;
  * format and code group.
  */
 @Controller
+@RequiredArgsConstructor
 public class ProjectAttributesController {
 
     /**
@@ -53,11 +55,6 @@ public class ProjectAttributesController {
 
     private final ProjectAttributeScreens screens;
     private final Pages pages;
-
-    public ProjectAttributesController(ProjectAttributeScreens screens, Pages pages) {
-        this.screens = screens;
-        this.pages = pages;
-    }
 
     /**
      * The service takes null as "keep the value", so a text that the owner emptied must not become null here as it does in the

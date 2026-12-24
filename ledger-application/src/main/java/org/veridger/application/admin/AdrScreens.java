@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +31,7 @@ import org.veridger.domain.value.OwnerIdentity;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class AdrScreens {
 
     /** How far the detail shows the supersede chain on each side before the rest is folded. */
@@ -44,13 +46,6 @@ public class AdrScreens {
     private final AdrReadService adrs;
     private final AdrService writes;
     private final PageSessions pageSessions;
-
-    public AdrScreens(ChoiceLists choices, AdrReadService adrs, AdrService writes, PageSessions pageSessions) {
-        this.choices = choices;
-        this.adrs = adrs;
-        this.writes = writes;
-        this.pageSessions = pageSessions;
-    }
 
     /** The list page of a project; no page when no project can be listed. */
     public ListScreen<AdrItem> list(AdrRequest request) {

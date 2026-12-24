@@ -14,6 +14,8 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -84,16 +86,13 @@ class FailureOrderTest {
     }
 
     /** A pool whose connections answer every statement until {@link #refusal} is set, and whose close fails when it is told to. */
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class FakePool extends HikariDataSource {
 
         private final List<RuntimeException> refusals = new ArrayList<>();
         private @Nullable RuntimeException refusal;
         private final @Nullable RuntimeException closeFailure;
         private int closes;
-
-        private FakePool(@Nullable RuntimeException closeFailure) {
-            this.closeFailure = closeFailure;
-        }
 
         @Override
         public Connection getConnection() {

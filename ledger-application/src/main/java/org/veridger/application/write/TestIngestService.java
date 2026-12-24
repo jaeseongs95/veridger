@@ -4,6 +4,8 @@ package org.veridger.application.write;
 
 import java.util.ArrayList;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.ci.CiCaller;
@@ -41,20 +43,13 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestIngestService {
 
     private final TestIngestSteps steps;
     private final TestIngestStore store;
     private final TestIngestProperties limits;
     private final TestSyncService publisher;
-
-    TestIngestService(TestIngestSteps steps, TestIngestStore store, TestIngestProperties limits,
-            TestSyncService publisher) {
-        this.steps = steps;
-        this.store = store;
-        this.limits = limits;
-        this.publisher = publisher;
-    }
 
     /** Reads the file of {@code command.ingestId()} into its run if it was not read yet, then publishes the run. */
     public TestResultsResult publish(@Nullable String actor, TestResultsCommand command) {

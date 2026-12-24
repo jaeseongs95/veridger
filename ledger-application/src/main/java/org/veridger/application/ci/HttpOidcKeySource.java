@@ -34,6 +34,9 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 import javax.net.ssl.SSLContext;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.DnsResolver;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.config.ConnectionConfig;
@@ -49,8 +52,6 @@ import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.ssl.SSLContexts;
 import org.apache.hc.core5.util.Timeout;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.veridger.application.json.LedgerJson;
@@ -72,9 +73,9 @@ import org.veridger.domain.error.TrustException;
  * </ul>
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class HttpOidcKeySource implements OidcKeySource {
-
-    private static final Logger LOG = LoggerFactory.getLogger(HttpOidcKeySource.class);
 
     public static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
     public static final int MAX_RESPONSE_BYTES = 256 * 1024;
@@ -125,15 +126,6 @@ public class HttpOidcKeySource implements OidcKeySource {
     @Autowired
     public HttpOidcKeySource(OidcTrustRepository trusts, LedgerJson json, Clock clock) {
         this(trusts, json, clock, defaultTransport(), InetAddress::getAllByName);
-    }
-
-    HttpOidcKeySource(OidcTrustRepository trusts, LedgerJson json, Clock clock, OidcHttpTransport transport,
-            OidcHttpTransport.HostResolver hostResolver) {
-        this.trusts = trusts;
-        this.json = json;
-        this.clock = clock;
-        this.transport = transport;
-        this.hostResolver = hostResolver;
     }
 
     @Override

@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +28,7 @@ import org.veridger.domain.value.AuthorId;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class CiAuthService {
 
     private final CiTokenService tokenService;
@@ -35,17 +37,6 @@ public class CiAuthService {
     private final CiExchangeTokenRepository ciExchanges;
     private final OidcTrustRepository oidcTrusts;
     private final Clock clock;
-
-    public CiAuthService(CiTokenService tokenService, CiOidcExchangeService exchangeService,
-            CiTokenRepository ciTokens, CiExchangeTokenRepository ciExchanges, OidcTrustRepository oidcTrusts,
-            Clock clock) {
-        this.tokenService = tokenService;
-        this.exchangeService = exchangeService;
-        this.ciTokens = ciTokens;
-        this.ciExchanges = ciExchanges;
-        this.oidcTrusts = oidcTrusts;
-        this.clock = clock;
-    }
 
     /** Returns true when {@code rawToken} carries one of the CI credential prefixes ({@code vdu_} or {@code vdc_}). */
     public static boolean looksLikeCiToken(@Nullable String rawToken) {

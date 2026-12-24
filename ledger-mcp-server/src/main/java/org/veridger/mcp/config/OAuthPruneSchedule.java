@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.config;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.SchedulingConfigurer;
 import org.springframework.scheduling.config.ScheduledTaskRegistrar;
@@ -17,17 +18,12 @@ import org.veridger.mcp.oauth.OAuthEndpointPolicy;
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnOAuth
+@RequiredArgsConstructor
 public class OAuthPruneSchedule implements SchedulingConfigurer {
 
     private final OAuthPruner pruner;
     private final LedgerMcpProperties properties;
     private final OAuthEndpointPolicy endpointPolicy;
-
-    public OAuthPruneSchedule(OAuthPruner pruner, LedgerMcpProperties properties, OAuthEndpointPolicy endpointPolicy) {
-        this.pruner = pruner;
-        this.properties = properties;
-        this.endpointPolicy = endpointPolicy;
-    }
 
     @Override
     public void configureTasks(ScheduledTaskRegistrar registrar) {

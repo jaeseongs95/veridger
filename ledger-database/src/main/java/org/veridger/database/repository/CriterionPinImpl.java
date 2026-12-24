@@ -2,18 +2,16 @@
 
 package org.veridger.database.repository;
 
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.ProjectId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Spring Data fragment implementation of {@link CriterionPin}. */
+@RequiredArgsConstructor
 public class CriterionPinImpl implements CriterionPin {
 
     private final JdbcClient jdbc;
-
-    public CriterionPinImpl(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     @Override
     public boolean pinProject(CriterionId criterion, ProjectId project) {

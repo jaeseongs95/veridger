@@ -4,6 +4,8 @@ package org.veridger.database.schema;
 
 import java.util.ArrayList;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
@@ -17,13 +19,11 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
  * found by the end of its name, so a renumbering of the schema files does not break this class. A fill statement is a statement
  * of the file that has the guard {@code owner_key IS NULL}, which every one of them has because it fills only the rows without an owner.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HistoryOwnerKeyFill {
 
     private static final String FILE_NAME_END = "__history_owner_key.sql";
     private static final String GUARD = "owner_key IS NULL";
-
-    private HistoryOwnerKeyFill() {
-    }
 
     /**
      * The fill statements of the schema file, in the order of the file, without the final separator and without comments; every

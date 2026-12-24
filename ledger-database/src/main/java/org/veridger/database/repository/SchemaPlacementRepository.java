@@ -4,6 +4,7 @@ package org.veridger.database.repository;
 
 import java.util.Collection;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -18,13 +19,10 @@ import org.springframework.stereotype.Repository;
  * their caller ({@code SchemaPlacement}).
  */
 @Repository
+@RequiredArgsConstructor
 public class SchemaPlacementRepository {
 
     private final JdbcClient jdbc;
-
-    public SchemaPlacementRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * Whether the account of the connection has the rights of the owner of the database, which {@code ALTER DATABASE} asks for: it

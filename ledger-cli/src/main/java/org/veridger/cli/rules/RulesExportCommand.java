@@ -10,6 +10,8 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
@@ -37,6 +39,7 @@ import org.veridger.files.PinnedDirectory;
  * byte-identical, exit 3 {@code OPERATOR_STEP} with first differing line when missing or drifted).
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class RulesExportCommand implements Command {
 
     static final String PROJECT = "project";
@@ -50,12 +53,6 @@ public class RulesExportCommand implements Command {
     private final ObjectProvider<CliLedger> ledger;
     private final CliOutput output;
     private final CliMessages messages;
-
-    RulesExportCommand(ObjectProvider<CliLedger> ledger, CliOutput output, CliMessages messages) {
-        this.ledger = ledger;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

@@ -3,6 +3,8 @@
 package org.veridger.cli.seed;
 
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.Command;
@@ -17,15 +19,11 @@ import org.springframework.stereotype.Component;
  * database and no driver.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class InstallDefaultCommand implements Command {
 
     private final InstallDefaults defaults;
     private final CliOutput output;
-
-    InstallDefaultCommand(InstallDefaults defaults, CliOutput output) {
-        this.defaults = defaults;
-        this.output = output;
-    }
 
     @Override
     public CliCommand name() {

@@ -2,6 +2,8 @@
 
 package org.veridger.application.tests.ingest;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.TestCaseKey;
 
@@ -10,6 +12,7 @@ import org.veridger.domain.value.TestCaseKey;
  * of a JUnit XML file, so the same run gives the same rows whichever way it is sent. A message is the output of a test and not
  * something a person wrote for the ledger, so it is fitted and never refused.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ResultMessage {
 
     /** The most characters (code points) that are kept of a message. */
@@ -19,9 +22,6 @@ public final class ResultMessage {
 
     private static final String MASK = "[id]";
     private static final int REPLACEMENT = 0xFFFD;
-
-    private ResultMessage() {
-    }
 
     /** The message of a result: {@link #of(String, int)} of at most {@link #MAX_CHARS} characters. */
     public static @Nullable String of(@Nullable String raw) {

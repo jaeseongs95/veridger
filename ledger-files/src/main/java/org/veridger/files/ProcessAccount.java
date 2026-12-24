@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.nio.file.FileSystem;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The account this process runs as, the same way for the server, the command line tool and the hook: the JDK's
@@ -13,10 +15,8 @@ import java.util.Optional;
  * the name into a principal that compares equal to the owner of a file. The system property {@code user.name} is not used: it
  * has no domain, so on a computer that has a domain account and a local account of one name it can name the other account.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ProcessAccount {
-
-    private ProcessAccount() {
-    }
 
     /** The name of the account of this process, or empty when the JDK cannot tell. */
     public static Optional<String> name() {

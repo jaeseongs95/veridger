@@ -7,6 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.AttributeFormat;
@@ -30,6 +32,7 @@ import org.veridger.domain.rule.VerificationVerdict;
  * gives every statement every value, so no statement can name a parameter and leave out its value. The SQL text never holds the
  * stored name of a constant, so a constant that is removed fails to compile instead of leaving a condition that selects nothing.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class StateParameters {
 
     private static final List<Class<? extends Enum<?>>> TYPES = List.of(IssueStatus.class, SpecStatus.class,
@@ -46,9 +49,6 @@ final class StateParameters {
 
     /** Every value a fragment can name, by the name of its parameter. */
     private static final Map<String, String> VALUES = values();
-
-    private StateParameters() {
-    }
 
     private static Map<String, String> values() {
         Map<String, String> values = new LinkedHashMap<>();

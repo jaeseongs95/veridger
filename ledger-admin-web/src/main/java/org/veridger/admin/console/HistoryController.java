@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ListScreens;
 import org.springframework.stereotype.Controller;
@@ -11,6 +12,7 @@ import org.springframework.web.servlet.ModelAndView;
 
 /** The append-only history, filtered and paged with an optional date order. */
 @Controller
+@RequiredArgsConstructor
 public class HistoryController {
 
     /** The filters and the paging position of the history list; an absent project means every project. */
@@ -27,12 +29,6 @@ public class HistoryController {
     private final ListScreens screens;
     private final ListPages listPages;
     private final Pages pages;
-
-    public HistoryController(ListScreens screens, ListPages listPages, Pages pages) {
-        this.screens = screens;
-        this.listPages = listPages;
-        this.pages = pages;
-    }
 
     @GetMapping("/history")
     ModelAndView list(@ModelAttribute("filter") HistoryFilter filter, @ModelAttribute("dates") ListDateFilter dates) {

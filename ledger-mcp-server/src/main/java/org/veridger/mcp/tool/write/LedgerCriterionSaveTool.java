@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.tool.write;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -14,13 +15,10 @@ import org.veridger.mcp.tool.WriteOutputs;
 
 /** MCP write tool {@code ledger_criterion_save}. */
 @Component
+@RequiredArgsConstructor
 public class LedgerCriterionSaveTool implements ToolAdapter {
 
     private final SaveService save;
-
-    public LedgerCriterionSaveTool(SaveService save) {
-        this.save = save;
-    }
 
     @Override
     public String toolName() {

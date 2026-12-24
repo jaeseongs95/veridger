@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists.MilestoneFilter;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
@@ -41,6 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class ListScreens {
 
     /**
@@ -88,13 +90,6 @@ public class ListScreens {
     private final ListService lists;
     private final HistoryService history;
     private final PageSessions pageSessions;
-
-    public ListScreens(ChoiceLists choices, ListService lists, HistoryService history, PageSessions pageSessions) {
-        this.choices = choices;
-        this.lists = lists;
-        this.history = history;
-        this.pageSessions = pageSessions;
-    }
 
     public ListScreen<IssueItem> issues(IssueRequest request, DateRange dates) {
         Map<String, @Nullable Object> data = new LinkedHashMap<>();

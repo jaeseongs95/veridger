@@ -14,6 +14,7 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Talks to a running resident program: one HTTP POST over the loopback, {@code /call} with the request body of {@link Wire}, or
@@ -25,6 +26,7 @@ import java.util.Base64;
  * <p>There is no retry here. A connection that cannot be made, or an answer 401, means the call was not taken
  * ({@link ResidentUnreachableException}); the caller finds the program anew and asks once more.
  */
+@RequiredArgsConstructor
 public final class ResidentClient {
 
     /** The loopback, the one place that a request goes to; the port of the address follows. */
@@ -35,16 +37,11 @@ public final class ResidentClient {
     private static final int OK = 200;
 
     private final Wire wire;
-    private final int readTimeoutMillis;
-
     /**
-     * @param readTimeoutMillis how long a call waits for its answer, at most; a host call cuts it to what is left of its budget,
-     *                          so that the client can say what failed before the host ends it without a word
+     * How long a call waits for its answer, at most; a host call cuts it to what is left of its budget, so that the client can
+     * say what failed before the host ends it without a word
      */
-    public ResidentClient(Wire wire, int readTimeoutMillis) {
-        this.wire = wire;
-        this.readTimeoutMillis = readTimeoutMillis;
-    }
+    private final int readTimeoutMillis;
 
     /** The answer of the program to this call. */
     public HookAnswer call(ResidentAddress address, HookCall call) throws ResidentException {

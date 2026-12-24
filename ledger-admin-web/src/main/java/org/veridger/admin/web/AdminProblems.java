@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.ConflictCode;
@@ -43,6 +44,7 @@ import org.springframework.util.IdGenerator;
  * and never the text of the original failure.
  */
 @Component
+@RequiredArgsConstructor
 public class AdminProblems {
 
     /** The token of a signed-in identity that is not the owner (the owner list of the OIDC sign-in). */
@@ -122,11 +124,6 @@ public class AdminProblems {
 
     private final MessageSource messages;
     private final IdGenerator ids;
-
-    public AdminProblems(MessageSource messages, IdGenerator ids) {
-        this.messages = messages;
-        this.ids = ids;
-    }
 
     public ProblemDetail problem(LedgerException failure, Locale locale) {
         HttpStatus status = status(failure);

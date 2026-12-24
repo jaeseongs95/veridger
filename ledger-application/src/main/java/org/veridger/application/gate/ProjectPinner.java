@@ -3,6 +3,7 @@
 package org.veridger.application.gate;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -19,15 +20,12 @@ import org.springframework.stereotype.Component;
  * again, a bounded number of times. Used by every use case that pins a project: the writes and the grants of the owner.
  */
 @Component
+@RequiredArgsConstructor
 public class ProjectPinner {
 
     private static final int MAX_PIN_ATTEMPTS = 16;
 
     private final ProjectRepository projects;
-
-    public ProjectPinner(ProjectRepository projects) {
-        this.projects = projects;
-    }
 
     /**
      * Pins the project at its current version without altering it.

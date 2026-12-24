@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.MilestoneService.ItemRef;
 import org.veridger.application.gate.Target;
@@ -56,6 +57,7 @@ import org.springframework.stereotype.Component;
  * test_ms_summary (Tier 9, milestone_id asc)}.
  */
 @Component
+@RequiredArgsConstructor
 class BatchLockPlanner {
 
     private static final HistoryEntity[] STATEFUL = {
@@ -85,21 +87,6 @@ class BatchLockPlanner {
             int byProject = projectId.compareTo(other.projectId);
             return byProject != 0 ? byProject : milestoneId.compareTo(other.milestoneId);
         }
-    }
-
-    BatchLockPlanner(Rows rows, ProjectRepository projects, CorrectOperation correctOperation, WriteGate gate,
-            CommonCodeRepository codes, EntityLookupRepository lookup, TestCaseRepository testCases,
-            TestScopeRepository testScopes, MilestoneRepository milestoneRows, TestMilestonePin milestonePin) {
-        this.rows = rows;
-        this.projects = projects;
-        this.correctOperation = correctOperation;
-        this.gate = gate;
-        this.codes = codes;
-        this.lookup = lookup;
-        this.testCases = testCases;
-        this.testScopes = testScopes;
-        this.milestoneRows = milestoneRows;
-        this.milestonePin = milestonePin;
     }
 
     /**

@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.veridger.admin.reauth.ReauthService;
@@ -30,6 +31,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * sensitive action, while {@link WorkRulesController} handlers remain single-call and branchless ({@code ARC-021}).
  */
 @Service
+@RequiredArgsConstructor
 public class WorkRuleConsoleService {
 
     /** The path of the list of the shared rule sets; the page of a set is below it. */
@@ -38,12 +40,6 @@ public class WorkRuleConsoleService {
     private final WorkRuleScreens screens;
     private final StepUpReauthResolver stepUps;
     private final ReauthService reauth;
-
-    public WorkRuleConsoleService(WorkRuleScreens screens, StepUpReauthResolver stepUps, ReauthService reauth) {
-        this.screens = screens;
-        this.stepUps = stepUps;
-        this.reauth = reauth;
-    }
 
     public PageModel projectRulesPage(String projectId, @Nullable String tab, RuleFilter filter, @Nullable Long fromRev,
             @Nullable Long toRev) {

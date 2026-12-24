@@ -4,6 +4,8 @@ package org.veridger.domain.error;
 
 import java.util.Arrays;
 import java.util.Objects;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Why a value failed validation, as a closed set. A reason carries no sentence: the sentence is the
@@ -11,6 +13,7 @@ import java.util.Objects;
  * (English) and {@code messages/ledger-reasons_ko}; the data of the failure travels as the reason arguments of the
  * {@link ValidationIssue}, in the order of the placeholders {0}, {1} ... of the pattern.
  */
+@RequiredArgsConstructor
 public enum ValidationReason {
 
     /** The value is missing or blank. */
@@ -249,16 +252,9 @@ public enum ValidationReason {
      */
     CONTAINS_CONTROL_CHAR("reason.CONTAINS_CONTROL_CHAR");
 
-    private final String messageKey;
-
-    ValidationReason(String messageKey) {
-        this.messageKey = messageKey;
-    }
-
     /** The key of the pattern in the reason bundles. */
-    public String messageKey() {
-        return messageKey;
-    }
+    @Getter
+    private final String messageKey;
 
     /**
      * The reason of a Jakarta Validation message template: {@code {reason.REQUIRED}} is {@link #REQUIRED}.

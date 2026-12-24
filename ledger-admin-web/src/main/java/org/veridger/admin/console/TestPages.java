@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -32,6 +33,7 @@ import org.veridger.domain.rule.TestTagState;
  * application service.
  */
 @Component("testPages")
+@RequiredArgsConstructor
 public class TestPages {
 
     private static final String CASES = "/tests";
@@ -98,10 +100,6 @@ public class TestPages {
     }
 
     private final Links links;
-
-    public TestPages(Links links) {
-        this.links = links;
-    }
 
     /** Maps a test state/outcome/standing/priority token onto an existing badge modifier class. */
     public String badgeClass(@Nullable String value) {
@@ -254,5 +252,4 @@ public class TestPages {
         }
         return null;
     }
-
 }

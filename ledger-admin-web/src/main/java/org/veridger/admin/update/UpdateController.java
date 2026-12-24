@@ -2,6 +2,7 @@
 
 package org.veridger.admin.update;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,13 +17,10 @@ import org.veridger.domain.value.OwnerIdentity;
  * compatibility, host updater status, and a CSRF-protected action to verify and stage an update asynchronously.
  */
 @Controller
+@RequiredArgsConstructor
 public class UpdateController {
 
     private final UpdateService updates;
-
-    public UpdateController(UpdateService updates) {
-        this.updates = updates;
-    }
 
     @GetMapping("/updates")
     ModelAndView page() {

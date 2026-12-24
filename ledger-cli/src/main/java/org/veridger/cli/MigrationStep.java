@@ -4,11 +4,14 @@ package org.veridger.cli;
 
 import java.util.Objects;
 import java.util.Optional;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 /**
  * The steps of {@code tests-migrate}, each one the first operand of the command. The steps that read and change the sources run
  * where the sources are, on a computer that has no ledger database.
  */
+@RequiredArgsConstructor
 public enum MigrationStep {
     EXPORT("export", true),
     PLAN("plan", false),
@@ -16,17 +19,9 @@ public enum MigrationStep {
     APPLY("apply", false);
 
     private final String word;
-    private final boolean usesDatabase;
-
-    MigrationStep(String word, boolean usesDatabase) {
-        this.word = word;
-        this.usesDatabase = usesDatabase;
-    }
-
     /** Whether the step works on the ledger database. */
-    public boolean usesDatabase() {
-        return usesDatabase;
-    }
+    @Getter
+    private final boolean usesDatabase;
 
     /** The step that a word of the command line names. */
     public static Optional<MigrationStep> parse(String word) {

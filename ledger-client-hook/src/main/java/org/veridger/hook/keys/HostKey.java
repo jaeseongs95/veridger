@@ -4,6 +4,9 @@ package org.veridger.hook.keys;
 
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.veridger.attestation.AttestationClaims;
 import org.veridger.attestation.AttestationToken;
 import org.veridger.attestation.PublicKeys;
@@ -14,26 +17,15 @@ import org.veridger.attestation.PublicKeys;
  * accident. The key stands for the host: every session that the hook of this account serves is signed with it, and the
  * server tells the sessions apart by the author in the claims.
  */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class HostKey {
 
+    /** The MCP server (as the host names it) the key is for. */
+    @Getter
     private final String server;
     private final PrivateKey privateKey;
+    @Getter
     private final PublicKey publicKey;
-
-    HostKey(String server, PrivateKey privateKey, PublicKey publicKey) {
-        this.server = server;
-        this.privateKey = privateKey;
-        this.publicKey = publicKey;
-    }
-
-    /** The MCP server (as the host names it) the key is for. */
-    public String server() {
-        return server;
-    }
-
-    public PublicKey publicKey() {
-        return publicKey;
-    }
 
     /** The fingerprint of the public key: the {@code keyId} of the tokens this key signs. */
     public String keyId() {

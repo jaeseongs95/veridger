@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -30,28 +32,22 @@ import org.veridger.domain.value.ProjectId;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class AdrRepository {
 
     /**
      * The kinds of record an ADR links to; the token is the kind of the link and the prefix of its key, and the column holds the
      * id of the linked record in the link row.
      */
+    @RequiredArgsConstructor
     public enum LinkKind {
         ISSUE("issue", "issue_id"),
         SPEC("spec", "spec_id"),
         TASK("task", "task_id");
 
+        @Getter
         private final String token;
         private final String targetColumn;
-
-        LinkKind(String token, String targetColumn) {
-            this.token = token;
-            this.targetColumn = targetColumn;
-        }
-
-        public String token() {
-            return token;
-        }
 
         /** The key of the link row of {@code adr} to {@code target}: {@code <adr id>|<kind>:<target id>}. */
         public String key(AdrId adr, String target) {
@@ -99,11 +95,6 @@ public class AdrRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
-
-    public AdrRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
-        this.sqlBuilder = sqlBuilder;
-    }
 
     /** Inserts a new record (version 0). */
     public void insert(@Valid Adr adr) {

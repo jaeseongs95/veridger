@@ -2,9 +2,12 @@
 
 package org.veridger.domain.rule;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.value.Token;
 
 /** Which items of a milestone a page of its items shows. */
+@RequiredArgsConstructor
 public enum MilestoneItemView implements Token {
     /** The items that still keep the milestone from being closed. */
     OPEN("open"),
@@ -13,14 +16,6 @@ public enum MilestoneItemView implements Token {
     /** Every item. */
     ALL("all");
 
+    @Getter
     private final String token;
-
-    MilestoneItemView(String token) {
-        this.token = token;
-    }
-
-    @Override
-    public String token() {
-        return token;
-    }
 }

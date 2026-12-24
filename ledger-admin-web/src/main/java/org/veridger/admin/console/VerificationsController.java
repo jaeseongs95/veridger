@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.VerificationScreens;
 import org.veridger.domain.value.OwnerIdentity;
@@ -20,6 +21,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * retraction by the owner.
  */
 @Controller
+@RequiredArgsConstructor
 public class VerificationsController {
 
     /** The filters and the paging position of the list; an absent project means every project. */
@@ -35,12 +37,6 @@ public class VerificationsController {
     private final VerificationScreens screens;
     private final ListPages listPages;
     private final Pages pages;
-
-    public VerificationsController(VerificationScreens screens, ListPages listPages, Pages pages) {
-        this.screens = screens;
-        this.listPages = listPages;
-        this.pages = pages;
-    }
 
     @GetMapping("/verifications")
     ModelAndView list(@ModelAttribute("filter") VerificationFilter filter) {

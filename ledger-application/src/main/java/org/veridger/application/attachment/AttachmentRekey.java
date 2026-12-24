@@ -3,6 +3,7 @@
 package org.veridger.application.attachment;
 
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class AttachmentRekey {
 
     /**
@@ -33,17 +35,6 @@ public class AttachmentRekey {
     private final AttachmentStore store;
     private final StorageKeys storageKeys;
     private final AttachmentProperties properties;
-
-    public AttachmentRekey(
-            AttachmentMaintenanceService maintenance,
-            AttachmentStore store,
-            StorageKeys storageKeys,
-            AttachmentProperties properties) {
-        this.maintenance = maintenance;
-        this.store = store;
-        this.storageKeys = storageKeys;
-        this.properties = properties;
-    }
 
     public Result rekey(OwnerIdentity actor, @Nullable String fromKeyId) {
         String activeKeyId = properties.activeKeyId();

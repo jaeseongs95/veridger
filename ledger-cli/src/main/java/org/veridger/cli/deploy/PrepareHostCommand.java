@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
@@ -43,6 +45,7 @@ import org.springframework.stereotype.Component;
  * The Java 25 check is the JVM's own: the jars are compiled for Java 25 and another runtime refuses to load them.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class PrepareHostCommand implements Command {
 
     static final String JARS = "jars";
@@ -57,16 +60,6 @@ public class PrepareHostCommand implements Command {
     private final ServicePlatforms platforms;
     private final CliOutput output;
     private final CliMessages messages;
-
-    PrepareHostCommand(DeployInputReader inputs, DeployRenderer renderer, DeployFiles files, ServicePlatforms platforms,
-            CliOutput output, CliMessages messages) {
-        this.inputs = inputs;
-        this.renderer = renderer;
-        this.files = files;
-        this.platforms = platforms;
-        this.output = output;
-        this.messages = messages;
-    }
 
     private static Set<String> optionNames() {
         Set<String> names = new HashSet<>(DeployOptions.ALL);

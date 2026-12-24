@@ -4,6 +4,8 @@ package org.veridger.cli.passkey;
 
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.admin.PasskeyService.IssuedCode;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
@@ -33,6 +35,7 @@ import org.springframework.stereotype.Component;
  * checks it.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class PasskeyCodeCommand implements Command {
 
     static final String REMOVE_EXISTING = "remove-existing";
@@ -40,12 +43,6 @@ public class PasskeyCodeCommand implements Command {
     private final ObjectProvider<CliLedger> ledger;
     private final CliOutput output;
     private final CliMessages messages;
-
-    PasskeyCodeCommand(ObjectProvider<CliLedger> ledger, CliOutput output, CliMessages messages) {
-        this.ledger = ledger;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

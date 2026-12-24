@@ -7,6 +7,8 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Entry point of {@code java -jar ledger-client-hook.jar <claude|codex|antigravity>}, {@code ... start} and {@code ... stop}: the one
@@ -14,12 +16,11 @@ import java.nio.file.Path;
  * A call to a running resident program loads nothing but {@code java.base}, the classes of this module and those of ledger-files; JNA
  * is loaded only on Windows, when the resident program is started.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Main {
 
     /** The environment variable that names the key folder: the contract with the installed host configurations and the owner. */
     static final String KEY_DIR_VARIABLE = "LEDGER_HOOK_KEY_DIR";
-
-    private Main() {}
 
     static void main(String[] arguments) {
         System.exit(run(arguments));

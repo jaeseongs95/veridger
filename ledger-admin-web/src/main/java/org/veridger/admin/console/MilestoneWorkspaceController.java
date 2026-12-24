@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,6 +28,7 @@ import org.veridger.domain.value.ProjectId;
 /** One milestone: how far it is, and its issues, tasks, specifications, release criteria, test cases and test runs. */
 @Controller
 @RequestMapping(MilestonePages.WORKSPACE)
+@RequiredArgsConstructor
 public class MilestoneWorkspaceController {
 
     private static final String VIEW = "milestone-workspace";
@@ -61,14 +63,6 @@ public class MilestoneWorkspaceController {
     private final MilestonePages milestonePages;
     private final Labels labels;
     private final Pages pages;
-
-    public MilestoneWorkspaceController(MilestoneWorkspaceScreens screens, MilestonePages milestonePages, Labels labels,
-            Pages pages) {
-        this.screens = screens;
-        this.milestonePages = milestonePages;
-        this.labels = labels;
-        this.pages = pages;
-    }
 
     @GetMapping
     ModelAndView view(@ModelAttribute Shown shown) {

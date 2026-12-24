@@ -5,11 +5,13 @@ package org.veridger.files;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 
 /**
  * The stream through which the content of a new file is written ({@link PinnedDirectory.Content}). It does not own the file:
  * closing it only ends the content, and what is written after that is refused instead of reaching a file that is in its place.
  */
+@RequiredArgsConstructor
 final class ContentOutput extends OutputStream {
 
     /** Writes a piece into the open file, all of it. */
@@ -20,10 +22,6 @@ final class ContentOutput extends OutputStream {
 
     private final Piece piece;
     private boolean ended;
-
-    ContentOutput(Piece piece) {
-        this.piece = piece;
-    }
 
     @Override
     public void write(int value) throws IOException {

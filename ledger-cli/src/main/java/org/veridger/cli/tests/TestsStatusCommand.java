@@ -4,6 +4,8 @@ package org.veridger.cli.tests;
 
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.cli.CliCommand;
@@ -20,17 +22,12 @@ import tools.jackson.databind.json.JsonMapper;
  * bytes or to be published, then {@code PARSED} or {@code FAILED}), the bytes the server holds and the next chunk it expects.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestsStatusCommand implements Command {
 
     private final TestUploadClient client;
     private final JsonMapper json;
     private final CliOutput output;
-
-    TestsStatusCommand(TestUploadClient client, JsonMapper json, CliOutput output) {
-        this.client = client;
-        this.json = json;
-        this.output = output;
-    }
 
     @Override
     public CliCommand name() {

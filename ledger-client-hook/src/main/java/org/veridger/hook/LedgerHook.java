@@ -4,12 +4,12 @@ package org.veridger.hook;
 
 import java.time.Clock;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.hook.keys.HostKey;
 import org.veridger.hook.keys.HostKeyException;
 import org.veridger.hook.keys.HostKeyStore;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -39,9 +39,9 @@ import tools.jackson.databind.node.ObjectNode;
  * {@link HostDialects}, and the vendor of the authors is the one that {@link Client} pairs with the client.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 final class LedgerHook {
-
-    private static final Logger LOG = LoggerFactory.getLogger(LedgerHook.class);
     private static final String RESERVED_KEY = Intake.RESERVED_KEY;
     private static final String OPERATION_KEY = "operationKey";
 
@@ -49,13 +49,6 @@ final class LedgerHook {
     private final JsonCodec codec;
     private final Clock clock;
     private final HostKeyStore keys;
-
-    LedgerHook(HostDialects dialects, JsonCodec codec, Clock clock, HostKeyStore keys) {
-        this.dialects = dialects;
-        this.codec = codec;
-        this.clock = clock;
-        this.keys = keys;
-    }
 
     /** Turns the raw stdin bytes of one invocation for this client into the answer for the host. */
     Response handle(Client client, byte[] stdin) {

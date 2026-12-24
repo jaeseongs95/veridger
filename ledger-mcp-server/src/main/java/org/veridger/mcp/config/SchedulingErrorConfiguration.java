@@ -2,8 +2,7 @@
 
 package org.veridger.mcp.config;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.task.SimpleAsyncTaskSchedulerCustomizer;
 import org.springframework.boot.task.ThreadPoolTaskSchedulerCustomizer;
 import org.springframework.context.annotation.Bean;
@@ -11,9 +10,8 @@ import org.springframework.context.annotation.Configuration;
 
 /** The one place where the failure of a scheduled task is logged (with its cause); the schedule goes on. */
 @Configuration(proxyBeanMethods = false)
+@Slf4j
 public class SchedulingErrorConfiguration {
-
-    private static final Logger LOG = LoggerFactory.getLogger(SchedulingErrorConfiguration.class);
 
     /**
      * A {@code @Bean} method because the customizer is the one-method interface of Spring Boot, which the scheduler

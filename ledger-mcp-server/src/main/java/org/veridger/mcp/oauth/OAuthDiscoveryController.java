@@ -5,6 +5,7 @@ package org.veridger.mcp.oauth;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -25,6 +26,7 @@ import org.veridger.domain.rule.OAuthResponseType;
  */
 @RestController
 @ConditionalOnOAuth
+@RequiredArgsConstructor
 public class OAuthDiscoveryController {
 
     private static final List<String> BEARER_METHODS = List.of("header");
@@ -63,13 +65,6 @@ public class OAuthDiscoveryController {
     private final OAuthEndpointPolicy policy;
     private final OAuthKeyBootstrapService bootstrap;
     private final OAuthKeyStore keyStore;
-
-    public OAuthDiscoveryController(OAuthEndpointPolicy policy, OAuthKeyBootstrapService bootstrap,
-            OAuthKeyStore keyStore) {
-        this.policy = policy;
-        this.bootstrap = bootstrap;
-        this.keyStore = keyStore;
-    }
 
     @GetMapping(path = {"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/**"},
             produces = MediaType.APPLICATION_JSON_VALUE)

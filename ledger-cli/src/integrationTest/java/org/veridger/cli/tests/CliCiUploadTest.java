@@ -16,6 +16,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -218,6 +220,7 @@ class CliCiUploadTest {
         }
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private final class FakeCiServer {
 
         private final String expectedBearer;
@@ -233,12 +236,6 @@ class CliCiUploadTest {
         private long declaredSize;
         private @Nullable String declaredSha256;
         private int sequence;
-
-        private FakeCiServer(String expectedBearer, @Nullable String expectedOidcJwt, @Nullable String issuedShortToken) {
-            this.expectedBearer = expectedBearer;
-            this.expectedOidcJwt = expectedOidcJwt;
-            this.issuedShortToken = issuedShortToken;
-        }
 
         private synchronized Reply handle(Request req) {
             Map<String, java.util.function.Function<Request, Reply>> routes = Map.of(

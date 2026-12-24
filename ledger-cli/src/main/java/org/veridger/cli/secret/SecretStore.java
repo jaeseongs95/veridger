@@ -15,6 +15,8 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 import org.veridger.cli.ErrorCode;
@@ -37,23 +39,17 @@ import org.veridger.files.PinnedDirectory.NewFileMode;
  * secret file belongs (UNEXPECTED_FILE_TYPE), and a stored secret whose file is empty (EMPTY_SECRET_FILE). There is no setting
  * that turns a check on.
  */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class SecretStore {
 
     private final Path directory;
+    /**
+     * The directory above {@link #directory} that has to exist, for it belongs to the installation (for example
+     * {@code /etc/veridger}). The directories between the two are made as the secret directory is (the folder of a use,
+     * {@link SecretVault}, below the secret directory). It is the parent of {@code directory} for a store of one directory only.
+     */
     private final @Nullable Path floor;
     private final ProcessUser processUser;
-
-    /**
-     * A store of one directory below {@code floor}: {@code floor} has to exist (it belongs to the installation, for example
-     * {@code /etc/veridger}) and the directories between it and {@code directory} are made as the secret directory is
-     * (the folder of a use, {@link SecretVault}, below the secret directory). {@code floor} is the parent of {@code directory}
-     * for a store of one directory only.
-     */
-    SecretStore(Path directory, @Nullable Path floor, ProcessUser processUser) {
-        this.processUser = processUser;
-        this.directory = directory;
-        this.floor = floor;
-    }
 
     /**
      * Refuses early (before the user types anything) when a secret cannot be stored: a file system that cannot hold an

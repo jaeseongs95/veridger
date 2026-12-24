@@ -43,7 +43,7 @@ class MilestonePagesKeyboardTest {
     /** The menu of the row, the dialog of its form and where the focus is. */
     private static final String ROW = """
             (() => {
-              const button = document.querySelector(".cell-menu .menu-button");
+              const button = document.querySelector(".cell-menu [popovertarget]");
               const active = document.activeElement;
               return {
                 expanded: button.getAttribute("aria-expanded"),
@@ -96,7 +96,7 @@ class MilestonePagesKeyboardTest {
             open(browser, "/milestones?project=" + project.project());
             assertThat(browser.evaluate(ROW).get("expanded").asString()).isEqualTo("false");
 
-            browser.evaluate("document.querySelector('.cell-menu .menu-button').focus()");
+            browser.evaluate("document.querySelector('.cell-menu [popovertarget]').focus()");
             browser.press(Key.ARROW_DOWN);
             JsonNode opened = browser.evaluate(ROW);
             assertThat(opened.get("open").asBoolean()).as("the menu is open").isTrue();

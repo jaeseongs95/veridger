@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -17,8 +19,6 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.veridger.domain.error.AdminCode;
@@ -55,9 +55,9 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  * page before it reaches this class ({@link NavigationErrorPages}).
  */
 @RestControllerAdvice
+@Slf4j
+@RequiredArgsConstructor
 public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
-
-    private static final Logger LOG = LoggerFactory.getLogger(AdminHttpExceptionAdvice.class);
     private static final String RECOVERY_ATTRIBUTE = AdminHttpExceptionAdvice.class.getName() + ".htmlFormRecovery";
     static final String ERROR_VIEW = "error";
     /** In the inputs of a form that marks them: the input whose value has to be free, marked when the value is taken. */
@@ -77,13 +77,6 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     private final AdminProblems problems;
     private final LocaleResolver locales;
     private final SecurityErrorPages securityPages;
-
-    public AdminHttpExceptionAdvice(AdminProblems problems, LocaleResolver localeResolver,
-            SecurityErrorPages securityPages) {
-        this.problems = problems;
-        this.locales = localeResolver;
-        this.securityPages = securityPages;
-    }
 
     /**
      * Registers a form page to re-render with an inline error banner and preserved inputs if this request fails with a

@@ -12,18 +12,18 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The files of the repository that the documentation tests read. The root of the repository is passed in by the Gradle
  * test task of this module (system property {@code ledger.docs.root}), never guessed from the working directory.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class Repository {
 
     private static final Path ROOT = Path.of(Objects.requireNonNull(System.getProperty("ledger.docs.root"),
             "ledger.docs.root is set by the test task of ledger-cli"));
-
-    private Repository() {
-    }
 
     static Path resolve(String relative) {
         return ROOT.resolve(relative);

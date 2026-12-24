@@ -4,6 +4,7 @@ package org.veridger.admin.reauth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.MethodParameter;
 import org.springframework.security.core.Authentication;
@@ -22,15 +23,11 @@ import org.veridger.domain.value.OwnerIdentity;
  * state outside an argument use {@link #resolve(HttpServletRequest)}.
  */
 @Component
+@RequiredArgsConstructor
 public final class StepUpReauthResolver implements HandlerMethodArgumentResolver {
 
     private final OwnerActorResolver owners;
     private final Clock clock;
-
-    public StepUpReauthResolver(OwnerActorResolver owners, Clock clock) {
-        this.owners = owners;
-        this.clock = clock;
-    }
 
     @Override
     public boolean supportsParameter(MethodParameter parameter) {

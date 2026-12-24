@@ -6,6 +6,9 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 /**
  * The forty-nine tools of the server that carry the host attestation (the external contract): twenty-three ledger write/signed
@@ -19,6 +22,7 @@ import java.util.stream.Collectors;
  * arguments covers; the calls that send a chunk and finish are bound to the upload by {@code uploadId} / {@code attachmentId};
  * read tools take no {@code operationKey}.
  */
+@RequiredArgsConstructor
 public enum WriteTool {
     ISSUE_SAVE("ledger_issue_save", true),
     SPEC_SAVE("ledger_spec_save", true),
@@ -70,26 +74,15 @@ public enum WriteTool {
     TESTS("ledger_tests", false),
     RULES("ledger_rules", false);
 
-    private final String canonicalName;
-    private final boolean carriesOperationKey;
-
-    WriteTool(String canonicalName, boolean carriesOperationKey) {
-        this.canonicalName = canonicalName;
-        this.carriesOperationKey = carriesOperationKey;
-    }
-
     /**
-     * The canonical tool name of the server, {@code ledger_<operation>} or {@code artifact_<operation>}: what the
-     * attestation is issued for.
+     * The canonical tool name of the server, {@code ledger_<operation>} or {@code artifact_<operation>}: what the attestation
+     * is issued for.
      */
-    public String canonicalName() {
-        return canonicalName;
-    }
-
+    @Getter
+    private final String canonicalName;
     /** Whether the claim of the call names the {@code operationKey} argument of the call (otherwise the claim's key is empty). */
-    boolean carriesOperationKey() {
-        return carriesOperationKey;
-    }
+    @Getter(AccessLevel.PACKAGE)
+    private final boolean carriesOperationKey;
 
     /**
      * Regex alternation of all canonical names as ONE capturing group, for the tool name patterns of the host dialects:

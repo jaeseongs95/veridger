@@ -5,6 +5,8 @@ package org.veridger.database.schema;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.domain.value.Sha256;
 
 /**
@@ -12,6 +14,7 @@ import org.veridger.domain.value.Sha256;
  * after 17.0.2 without changing any SQL statement. Only the exact {@code (version, fileName, digest)} tuples listed here are
  * accepted alongside the file's current digest; every other digest is still rejected with {@code SCHEMA_DIGEST_MISMATCH}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class PriorMigrationDigests {
 
     private record MigrationKey(int version, String fileName) {
@@ -40,9 +43,6 @@ final class PriorMigrationDigests {
                     Set.of(Sha256.of("e63b0dd230df271cb0176503b42961b2b2fc4f64adeaa263ea7c3ad729535b76"))),
             Map.entry(new MigrationKey(44, "V44__test_catalog.sql"),
                     Set.of(Sha256.of("2dbd2e3050791d38f6307519618eff56493fb852d679a745511da6416c270cde"))));
-
-    private PriorMigrationDigests() {
-    }
 
     /**
      * Returns {@code true} when {@code appliedDigest} matches {@code file.digest()} or an allowlisted pre-18.0.0 digest for

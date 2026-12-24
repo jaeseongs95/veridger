@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleModels;
@@ -17,13 +18,10 @@ import org.veridger.application.workrule.WorkRuleNoticeService;
  * multi-project batches) at response serialization time, without ever persisting notices in {@code request_receipt}.
  */
 @Component
+@RequiredArgsConstructor
 public class WorkRuleNoticeEnricher {
 
     private final WorkRuleNoticeService noticeService;
-
-    public WorkRuleNoticeEnricher(WorkRuleNoticeService noticeService) {
-        this.noticeService = noticeService;
-    }
 
     /** Enriches a write response DTO with fresh {@code rules_notice} entries when applicable; passes non-write DTOs through. */
     public Object enrich(Object output, @Nullable Map<String, Object> arguments) {

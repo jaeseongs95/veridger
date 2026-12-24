@@ -5,6 +5,8 @@ package org.veridger.database.driver;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -14,10 +16,8 @@ import org.veridger.domain.error.InfrastructureException;
  * (ARC-036); the caller gets the business failure instead. The dialect of the SQL of a query ({@code SqlBuilder}) and the
  * check of the configured JDBC URL against the connected product both start from this name.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class DatabaseProductName {
-
-    private DatabaseProductName() {
-    }
 
     /**
      * @param connection a connection the caller has taken and releases

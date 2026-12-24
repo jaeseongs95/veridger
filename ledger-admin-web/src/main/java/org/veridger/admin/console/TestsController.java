@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.stereotype.Controller;
@@ -36,6 +37,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * {@code /tests/new}), their tags ({@code /tests/tags}), and test runs ({@code /tests/runs}, {@code /tests/runs/{id}}).
  */
 @Controller
+@RequiredArgsConstructor
 public class TestsController {
 
     /** Filter and cursor parameters for {@code GET /tests}. */
@@ -128,12 +130,6 @@ public class TestsController {
     private final TestScreens screens;
     private final TestPages testPages;
     private final Pages pages;
-
-    public TestsController(TestScreens screens, TestPages testPages, Pages pages) {
-        this.screens = screens;
-        this.testPages = testPages;
-        this.pages = pages;
-    }
 
     /**
      * The service takes null as "keep the value", so a title or a purpose that the owner emptied must not become null here as it

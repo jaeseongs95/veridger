@@ -5,6 +5,8 @@ package org.veridger.testing.database;
 import java.time.Clock;
 import java.time.Instant;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.HistoryMilestoneFillRepository;
 import org.veridger.database.repository.HistoryMilestoneRepository;
@@ -44,10 +46,8 @@ import org.springframework.transaction.interceptor.TransactionInterceptor;
  *
  * <p>A test of the wiring itself uses a context ({@code SchemaWiringTest}); this class is for the tests of what the services do.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestSchemaServices {
-
-    private TestSchemaServices() {
-    }
 
     public static SchemaHistoryRepository history(DataSource dataSource) {
         return new SchemaHistoryRepository(JdbcClient.create(dataSource), dataSource);

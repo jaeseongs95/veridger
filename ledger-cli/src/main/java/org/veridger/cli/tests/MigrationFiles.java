@@ -9,6 +9,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.adapter.junit5.ManifestFormat;
 import org.veridger.cli.tests.SourceEdits.ByteEdit;
@@ -17,6 +19,7 @@ import org.veridger.cli.tests.SourceEdits.ByteEdit;
  * The files that the steps of {@code tests-migrate} hand to each other, each one JSON object with its {@code format} and
  * {@code format_version}. They may go from the computer of the server to the one of the sources and back, and hold no secret.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class MigrationFiles {
 
     static final int VERSION = 1;
@@ -24,9 +27,6 @@ final class MigrationFiles {
     /** One file; {@code format} names what it holds. */
     sealed interface StepFile permits Cases, Renumber, Plan {
         String format();
-    }
-
-    private MigrationFiles() {
     }
 
     private static void requireFormat(String expected, @Nullable String format, int version) {

@@ -2,6 +2,8 @@
 
 package org.veridger.domain.rule;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.value.Token;
 
 /**
@@ -9,17 +11,10 @@ import org.veridger.domain.value.Token;
  * relation kind the first is the subject: in {@code caused_by} it is caused by the other one. The token is the name of the argument
  * of the link tool that carries the defect.
  */
+@RequiredArgsConstructor
 public enum RelationEnd implements Token {
     A("a"), B("b");
 
+    @Getter
     private final String token;
-
-    RelationEnd(String token) {
-        this.token = token;
-    }
-
-    @Override
-    public String token() {
-        return token;
-    }
 }

@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -26,6 +28,7 @@ import org.veridger.domain.model.OAuthTokenFamily;
  * family is named by its ID, its session author, its client and its scopes.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class OAuthGrantListCommand implements Command {
 
     private static final Set<String> OPTIONS = Set.of("client");
@@ -33,12 +36,6 @@ public class OAuthGrantListCommand implements Command {
     private final ObjectProvider<CliLedger> ledger;
     private final CliOutput output;
     private final CliMessages messages;
-
-    OAuthGrantListCommand(ObjectProvider<CliLedger> ledger, CliOutput output, CliMessages messages) {
-        this.ledger = ledger;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

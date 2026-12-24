@@ -4,6 +4,8 @@ package org.veridger.application.read;
 
 import java.util.List;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.error.LookupCode;
@@ -18,10 +20,8 @@ import org.veridger.domain.value.ProjectId;
  * A milestone that is not in the project is {@code NOT_FOUND}, so that a mistyped or stale name shows as an error rather than as
  * an empty page; when both are given the name must be the current name of the milestone of that id.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class MilestoneFilters {
-
-    private MilestoneFilters() {
-    }
 
     /** Whether a milestone is named (the values are already trimmed to {@code null} when blank). */
     static boolean named(@Nullable String milestoneId, @Nullable String name) {

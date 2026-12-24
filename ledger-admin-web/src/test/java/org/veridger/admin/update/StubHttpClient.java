@@ -27,8 +27,10 @@ import java.util.concurrent.SubmissionPublisher;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSession;
+import lombok.RequiredArgsConstructor;
 
 /** An {@link HttpClient} without a network: it answers every request with what {@code responder} has for its address. */
+@RequiredArgsConstructor
 final class StubHttpClient extends HttpClient {
 
     /** What the server answers to one address. */
@@ -46,10 +48,6 @@ final class StubHttpClient extends HttpClient {
     }
 
     private final Responder responder;
-
-    StubHttpClient(Responder responder) {
-        this.responder = responder;
-    }
 
     @Override
     public <T> HttpResponse<T> send(HttpRequest request, BodyHandler<T> handler) throws IOException {

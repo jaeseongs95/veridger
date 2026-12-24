@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,6 +68,7 @@ import org.veridger.domain.value.Tokens;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class TestScreens {
 
     private static final int MAX_QUERY_LEN = 200;
@@ -275,29 +277,6 @@ public class TestScreens {
     private final Cursors cursors;
     private final PageSessions pageSessions;
     private final ConsoleTestService consoleTests;
-
-    public TestScreens(ChoiceLists choices, MilestoneService milestones, MilestoneRepository milestoneRepo,
-            ProjectAttributeService attributes, TestCaseRepository caseRepo, LinkedTestRepository linkedTests,
-            TestCaseSpecRepository caseSpecs, TestTagRepository testTags, SpecRepository specs,
-            TestRunRepository runs, TestScopeRepository scopes,
-            TestIngestRepository ingests, Cursors cursors,
-            PageSessions pageSessions, ConsoleTestService consoleTests) {
-        this.choices = choices;
-        this.milestones = milestones;
-        this.milestoneRepo = milestoneRepo;
-        this.attributes = attributes;
-        this.caseRepo = caseRepo;
-        this.linkedTests = linkedTests;
-        this.caseSpecs = caseSpecs;
-        this.testTags = testTags;
-        this.specs = specs;
-        this.runs = runs;
-        this.scopes = scopes;
-        this.ingests = ingests;
-        this.cursors = cursors;
-        this.pageSessions = pageSessions;
-        this.consoleTests = consoleTests;
-    }
 
     /** Catalog list ({@code GET /tests}). */
     @Transactional(readOnly = true)

@@ -9,6 +9,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -23,6 +25,7 @@ import org.jspecify.annotations.Nullable;
  * Spring Boot reads them (UTF-8, no fallback to the locale of the machine) in the locale that {@link CliMessages} uses (the
  * locale of the JVM when none is set).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class CliHelp {
 
     /** The words that ask for the list of every command when they come first. */
@@ -48,9 +51,6 @@ public final class CliHelp {
             commands = List.copyOf(commands);
             basenames = List.copyOf(basenames);
         }
-    }
-
-    private CliHelp() {
     }
 
     /**

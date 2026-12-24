@@ -2,6 +2,7 @@
 
 package org.veridger.application.attachment;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
@@ -11,17 +12,12 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class AttachmentStartCheck {
 
     private final AttachmentStore store;
     private final AttachmentKeys keys;
     private final AttachmentMaintenanceService maintenance;
-
-    public AttachmentStartCheck(AttachmentStore store, AttachmentKeys keys, AttachmentMaintenanceService maintenance) {
-        this.store = store;
-        this.keys = keys;
-        this.maintenance = maintenance;
-    }
 
     /** Runs the check; the first failure is thrown. */
     public void verify() {

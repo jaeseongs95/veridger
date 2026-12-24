@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -45,14 +46,11 @@ class CliDeprecationWarningTest {
         }
     }
 
+    @RequiredArgsConstructor
     private static final class Recorder implements Command {
 
         private final List<String> runs = new ArrayList<>();
         private final String word;
-
-        Recorder(String word) {
-            this.word = word;
-        }
 
         @Override
         public CommandName name() {

@@ -12,6 +12,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.BatchResult;
 import org.veridger.application.write.WhoamiService;
@@ -23,10 +25,8 @@ import org.veridger.application.write.WriteStatus;
  * Null fields are omitted to keep MCP tool responses concise; {@code Batched} hoists shared {@code status},
  * {@code author}, and {@code login} to the top level instead of repeating them on every result item.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class WriteOutputs {
-
-    private WriteOutputs() {
-    }
 
     /** What one write operation did; a batch lists one of these per operation. */
     public sealed interface Result permits Saved, Transitioned, DeliverableRecorded, CaseRecorded, Linked, Corrected,

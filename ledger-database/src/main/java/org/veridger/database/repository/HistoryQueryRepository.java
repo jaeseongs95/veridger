@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.ActorAssurance;
@@ -75,6 +76,7 @@ public class HistoryQueryRepository {
     }
 
     /** The table that a list reads its positions from, and the names of the number and the time of a history row in it. */
+    @RequiredArgsConstructor
     private enum Source {
         HISTORY("history h", "h.id", "h.occurred_at"),
         /** The rows of one milestone, when no other condition needs the history rows themselves. */
@@ -84,12 +86,6 @@ public class HistoryQueryRepository {
         private final String tables;
         private final String id;
         private final String at;
-
-        Source(String tables, String id, String at) {
-            this.tables = tables;
-            this.id = id;
-            this.at = at;
-        }
     }
 
     /** The conditions of a list, in the order they are written, with their parameters. */

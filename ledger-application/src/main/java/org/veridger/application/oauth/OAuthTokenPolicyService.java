@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +35,7 @@ import org.veridger.domain.value.OwnerIdentity;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class OAuthTokenPolicyService {
 
     public static final Duration DEFAULT_ACCESS_TTL = Duration.ofMinutes(15);
@@ -58,12 +60,6 @@ public class OAuthTokenPolicyService {
     private final OAuthTokenPolicyRepository repository;
     private final OwnerAuditWriter audit;
     private final Clock clock;
-
-    public OAuthTokenPolicyService(OAuthTokenPolicyRepository repository, OwnerAuditWriter audit, Clock clock) {
-        this.repository = repository;
-        this.audit = audit;
-        this.clock = clock;
-    }
 
     @Transactional(readOnly = true)
     public StoredTokenPolicy currentStoredPolicy() {

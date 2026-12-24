@@ -2,32 +2,25 @@
 
 package org.veridger.cli.support;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.secret.SecretInput;
 
 /** Test double for the input boundary; the product implementation is Console.readPassword only. */
+@RequiredArgsConstructor
 public final class ScriptedSecretInput implements SecretInput {
 
     private final char @Nullable [] answer;
+    @Getter
     private int reads;
+    @Getter
     private @Nullable String lastPrompt;
-
-    public ScriptedSecretInput(char @Nullable [] answer) {
-        this.answer = answer;
-    }
 
     @Override
     public char @Nullable [] read(String prompt) {
         reads++;
         lastPrompt = prompt;
         return answer;
-    }
-
-    public int reads() {
-        return reads;
-    }
-
-    public @Nullable String lastPrompt() {
-        return lastPrompt;
     }
 }

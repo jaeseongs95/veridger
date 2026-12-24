@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -379,15 +380,12 @@ public class HistoryMilestoneFillRepository {
     }
 
     /** The times in which each record was linked to a milestone, as the rows start and end the links. */
+    @RequiredArgsConstructor
     private static final class Links {
 
         private final Ledger ledger;
         private final Map<Item, Map<String, Long>> open = new HashMap<>();
         private final Map<Item, List<Span>> spans = new HashMap<>();
-
-        Links(Ledger ledger) {
-            this.ledger = ledger;
-        }
 
         Map<Item, List<Span>> read(List<Row> rows) {
             Names names = ledger.names();

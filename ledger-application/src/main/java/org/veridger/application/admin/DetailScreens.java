@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.DetailService;
@@ -47,6 +48,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class DetailScreens {
 
     /** What the owner sent to change a state; kept so that a refusal shows the page again with the choice and the reason. */
@@ -103,26 +105,6 @@ public class DetailScreens {
     private final TestCompletionWaiverRepository testCompletionWaivers;
     private final TestGate testGate;
     private final MilestoneRepository milestoneRepo;
-
-    public DetailScreens(DetailService details, MilestoneService milestones, ItemStatusService transitions,
-            PageSessions pageSessions, AttachmentPanels attachmentPanels, VerificationReadService verifications,
-            ProjectAttributeService attributes, TestScopeRepository testScopes, TestCaseRepository testCases,
-            TestStandings testStandings, TestCompletionWaiverRepository testCompletionWaivers, TestGate testGate,
-            MilestoneRepository milestoneRepo) {
-        this.details = details;
-        this.milestones = milestones;
-        this.transitions = transitions;
-        this.pageSessions = pageSessions;
-        this.attachmentPanels = attachmentPanels;
-        this.verifications = verifications;
-        this.attributes = attributes;
-        this.testScopes = testScopes;
-        this.testCases = testCases;
-        this.testStandings = testStandings;
-        this.testCompletionWaivers = testCompletionWaivers;
-        this.testGate = testGate;
-        this.milestoneRepo = milestoneRepo;
-    }
 
     @Transactional(readOnly = true)
     public PageModel issue(String id) {

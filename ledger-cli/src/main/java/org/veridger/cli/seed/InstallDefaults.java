@@ -3,6 +3,7 @@
 package org.veridger.cli.seed;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.springframework.stereotype.Component;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Component;
  * holds a second copy.
  */
 @Component
+@RequiredArgsConstructor
 public class InstallDefaults {
 
     /** The name of an instance: its services, its service user and its directories follow it. */
@@ -26,10 +28,6 @@ public class InstallDefaults {
     public static final List<String> NAMES = List.of(INSTANCE_NAME, MCP_PORT, ADMIN_PORT);
 
     private final PackagedSeed seed;
-
-    public InstallDefaults(PackagedSeed seed) {
-        this.seed = seed;
-    }
 
     /**
      * @param name one of {@link #NAMES}

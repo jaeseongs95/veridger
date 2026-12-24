@@ -8,6 +8,9 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
@@ -32,7 +35,9 @@ public final class Browser {
     private static final AtomicInteger ADDRESSES = new AtomicInteger();
 
     private final MockMvc mvc;
+    @Getter
     private final String address;
+    @Getter
     private final MockHttpSession session = new MockHttpSession();
 
     public Browser(MockMvc mvc) {
@@ -51,14 +56,6 @@ public final class Browser {
                 new SecurityContextImpl(UsernamePasswordAuthenticationToken.authenticated("owner", null,
                         List.of(new SimpleGrantedAuthority("ROLE_OWNER")))));
         return browser;
-    }
-
-    public MockHttpSession session() {
-        return session;
-    }
-
-    public String address() {
-        return address;
     }
 
     public MockHttpServletRequestBuilder get(String uri, Object... variables) {
@@ -119,10 +116,8 @@ public final class Browser {
     }
 
     /** Form fields from alternating names and values; a name may repeat (check boxes). */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class Form {
-
-        private Form() {
-        }
 
         public static MultiValueMap<String, String> of(String... namesAndValues) {
             MultiValueMap<String, String> fields = new LinkedMultiValueMap<>();

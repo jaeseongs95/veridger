@@ -6,6 +6,9 @@ import com.zaxxer.hikari.HikariDataSource;
 import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -13,6 +16,7 @@ import org.jspecify.annotations.Nullable;
  * ({@link TestDatabases#newDatabase()}) or an empty database ({@link TestDatabases#newEmptyDatabase()}). Its pools open when they are first asked for;
  * {@link #close()} closes them and drops the database. Only the owner account and the application account may connect to it.
  */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class ClonedDatabase implements AutoCloseable {
 
     /** Connections of the pool of the owner account. */
@@ -23,7 +27,14 @@ public final class ClonedDatabase implements AutoCloseable {
     public static final int EXTRA_POOL_SIZE = 2;
 
     private final TestDatabases databases;
+    /** The name of the database. */
+    @Getter
     private final String name;
+    /**
+     * The schema that holds the tables of the product ({@link TestDatabases#SCHEMA}) in a copy of the template; {@code null} in
+     * an empty database, which has none.
+     */
+    @Getter
     private final @Nullable String schema;
     private final Object lock = new Object();
     private @Nullable HikariDataSource ownerPool;
@@ -32,28 +43,9 @@ public final class ClonedDatabase implements AutoCloseable {
     private final List<HikariDataSource> pools = new ArrayList<>();
     private boolean closed;
 
-    ClonedDatabase(TestDatabases databases, String name, @Nullable String schema) {
-        this.databases = databases;
-        this.name = name;
-        this.schema = schema;
-    }
-
-    /** The name of the database. */
-    public String name() {
-        return name;
-    }
-
     /** The JDBC URL of the database. */
     public String url() {
         return databases.settings().urlOf(name);
-    }
-
-    /**
-     * The schema that holds the tables of the product ({@link TestDatabases#SCHEMA}) in a copy of the template; {@code null} in an
-     * empty database, which has none.
-     */
-    public @Nullable String schema() {
-        return schema;
     }
 
     /** The pool of the owner account (sessions in UTC). Do not close it: {@link #close()} does. */

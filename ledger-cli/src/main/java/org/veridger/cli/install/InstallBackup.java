@@ -9,6 +9,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.deploy.DeployLayout;
 import org.veridger.files.FileKind;
@@ -24,6 +27,7 @@ import org.veridger.files.PosixAccess;
  * <p>Secrets, attachment keys, {@code local.yaml}, and database data are deliberately excluded from snapshots so an
  * upgrade never copies sensitive material into a backup folder.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class InstallBackup implements AutoCloseable {
 
     /** How a file is copied into the backup and back ({@link InstallFiles#copyAtomic(Path, Path, NewFile)} but in a test). */
@@ -40,16 +44,8 @@ final class InstallBackup implements AutoCloseable {
     private final @Nullable Path backupDirectory;
     private final List<SavedEntry> savedEntries;
     private final List<Path> absentBefore;
+    @Getter(AccessLevel.PACKAGE)
     private final boolean updaterExistedBefore;
-
-    private InstallBackup(Copier copier, @Nullable Path backupDirectory, List<SavedEntry> savedEntries,
-            List<Path> absentBefore, boolean updaterExistedBefore) {
-        this.copier = copier;
-        this.backupDirectory = backupDirectory;
-        this.savedEntries = savedEntries;
-        this.absentBefore = absentBefore;
-        this.updaterExistedBefore = updaterExistedBefore;
-    }
 
     static InstallBackup capture(InstallPlan plan) throws IOException {
         return capture(plan, InstallFiles::copyAtomic);
@@ -94,10 +90,6 @@ final class InstallBackup implements AutoCloseable {
             }
             throw captureFailure;
         }
-    }
-
-    boolean updaterExistedBefore() {
-        return updaterExistedBefore;
     }
 
     /**

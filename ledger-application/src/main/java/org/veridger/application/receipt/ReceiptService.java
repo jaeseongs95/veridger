@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.ReceiptCompletionRepository;
 import org.veridger.database.repository.ReceiptRepository;
@@ -35,6 +36,7 @@ import org.springframework.stereotype.Component;
  * everything else, so a retry with a corrected payload is not a conflict.
  */
 @Component
+@RequiredArgsConstructor
 public class ReceiptService {
 
     private final ReceiptRepository receipts;
@@ -42,15 +44,6 @@ public class ReceiptService {
     private final ReceiptCompletionRepository completion;
     private final LedgerJson json;
     private final Clock clock;
-
-    public ReceiptService(ReceiptRepository receipts, ReceiptReservationRepository reservations,
-            ReceiptCompletionRepository completion, LedgerJson json, Clock clock) {
-        this.receipts = receipts;
-        this.reservations = reservations;
-        this.completion = completion;
-        this.json = json;
-        this.clock = clock;
-    }
 
     /**
      * What {@link #reserve} found: the caller is the first, or the same request was answered before. The two differ in

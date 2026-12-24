@@ -4,6 +4,7 @@ package org.veridger.mcp.upload;
 
 import java.io.IOException;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.write.TestIngestFlow;
@@ -28,17 +29,13 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @RestController
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class TestIngestChunkController {
 
     static final String PATH = "/tests/ingest-chunk";
 
     private final TestIngestFlow flow;
     private final TestIngestTickets tickets;
-
-    public TestIngestChunkController(TestIngestFlow flow, TestIngestTickets tickets) {
-        this.flow = flow;
-        this.tickets = tickets;
-    }
 
     @PostMapping(path = PATH, consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public Progress upload(

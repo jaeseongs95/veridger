@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -37,12 +38,15 @@ public final class LedgerTestContext implements AutoCloseable {
     /** The schema of the tables in a database that a context migrates itself. */
     private static final String SCHEMA = TestDatabases.SCHEMA;
 
+    @Getter
     private final DataSource pool;
     private final String schema;
     private final @Nullable HikariDataSource owned;
     /** The database this context made and drops at its end; null for a database of the caller. */
     private final @Nullable ClonedDatabase database;
+    @Getter
     private final RecordingDataSource spy;
+    @Getter
     private final TestClock clock = new TestClock(START);
     private final ConfigurableApplicationContext context;
     private final TransactionTemplate transactions;
@@ -134,21 +138,9 @@ public final class LedgerTestContext implements AutoCloseable {
         spy.clear();
     }
 
-    public DataSource pool() {
-        return pool;
-    }
-
     /** The schema name configured for this context ({@code ledger.schema.name}). */
     public String schemaName() {
         return schema;
-    }
-
-    public RecordingDataSource spy() {
-        return spy;
-    }
-
-    public TestClock clock() {
-        return clock;
     }
 
     /** The names of all beans: for a test about every bean of the context. */

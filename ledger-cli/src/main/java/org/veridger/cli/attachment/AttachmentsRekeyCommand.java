@@ -5,6 +5,8 @@ package org.veridger.cli.attachment;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentRekey;
 import org.veridger.cli.CliCommand;
@@ -28,6 +30,7 @@ import org.springframework.stereotype.Component;
  * since the new row, which the message tells the owner. The key itself is never printed.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class AttachmentsRekeyCommand implements Command {
 
     static final String FROM = "from";
@@ -37,15 +40,6 @@ public class AttachmentsRekeyCommand implements Command {
     private final ObjectProvider<AttachmentProperties> properties;
     private final CliOutput output;
     private final CliMessages messages;
-
-    AttachmentsRekeyCommand(ObjectProvider<CliLedger> ledger, ObjectProvider<AttachmentRekey> rekey,
-            ObjectProvider<AttachmentProperties> properties, CliOutput output, CliMessages messages) {
-        this.ledger = ledger;
-        this.rekey = rekey;
-        this.properties = properties;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

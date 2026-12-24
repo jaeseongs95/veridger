@@ -13,6 +13,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Base64;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * The address file of the state folder ({@link StateFolder#addressFile}): the resident program writes it when it is ready to
@@ -24,6 +26,7 @@ import java.util.Optional;
  * secret is written) and is moved over the address file in one step, so a reader sees the old file or the new one and never half
  * of a file.
  */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class AddressFile {
 
     private static final String PORT = "port";
@@ -51,6 +54,7 @@ public final class AddressFile {
     private final long moveWaitLimitMillis;
     private final Move move;
     private final Ticker ticker;
+    /** What reads the text of the file; a seam for the tests of the read of a file that is being replaced. */
     private final Load load;
 
     public AddressFile(Path file) {
@@ -64,15 +68,6 @@ public final class AddressFile {
     /** @param ticker the pause between the tries of a replacement or of a read */
     AddressFile(Path file, long moveWaitLimitMillis, Move move, Ticker ticker) {
         this(file, moveWaitLimitMillis, move, ticker, new FileText());
-    }
-
-    /** @param load what reads the text of the file; a seam for the tests of the read of a file that is being replaced */
-    AddressFile(Path file, long moveWaitLimitMillis, Move move, Ticker ticker, Load load) {
-        this.file = file;
-        this.moveWaitLimitMillis = moveWaitLimitMillis;
-        this.move = move;
-        this.ticker = ticker;
-        this.load = load;
     }
 
     /** The one step that puts the new file over the old one; a seam for the tests of the wait. */

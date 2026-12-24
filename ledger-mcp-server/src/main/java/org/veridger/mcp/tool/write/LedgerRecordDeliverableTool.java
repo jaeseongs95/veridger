@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.tool.write;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -17,13 +18,10 @@ import org.veridger.mcp.tool.WriteOutputs;
 
 /** MCP write tool {@code ledger_record_deliverable}. */
 @Component
+@RequiredArgsConstructor
 public class LedgerRecordDeliverableTool implements ToolAdapter {
 
     private final RecordDeliverableService recordDeliverable;
-
-    public LedgerRecordDeliverableTool(RecordDeliverableService recordDeliverable) {
-        this.recordDeliverable = recordDeliverable;
-    }
 
     @Override
     public String toolName() {

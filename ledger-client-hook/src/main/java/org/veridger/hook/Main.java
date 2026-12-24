@@ -8,6 +8,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.hook.install.HookInstallBootstrap;
 import org.veridger.hook.install.HookInstallCommand;
 import org.veridger.hook.install.HookInstallOutput;
@@ -40,6 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@link SpringApplication#exit(org.springframework.context.ApplicationContext,
  * org.springframework.boot.ExitCodeGenerator...)}, keeping the AOT and dynamic bootstrap contracts identical.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Main {
 
     /**
@@ -49,8 +52,6 @@ public final class Main {
      */
     private static final String APPLICATION_PROPERTIES = "classpath:/application.properties";
     private static final String AOT_INITIALIZER = "org.veridger.hook.Main__ApplicationContextInitializer";
-
-    private Main() {}
 
     public static void main(String[] args) throws Exception {
         System.exit(execute(jarOnlyEnvironment(), Main.class.getClassLoader(), args));

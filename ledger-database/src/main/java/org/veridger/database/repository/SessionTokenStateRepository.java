@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.SessionToken;
 import org.veridger.domain.value.AuthorId;
@@ -15,16 +16,13 @@ import org.springframework.stereotype.Repository;
  * Reads, touches, and revokes {@code session_token} rows using plain ANSI SQL. Tokens are never deleted.
  */
 @Repository
+@RequiredArgsConstructor
 public class SessionTokenStateRepository {
 
     private static final String COLUMNS = "id, author_id, token_hash, token_prefix, issued_by, issued_at, "
             + "expires_at, revoked_at, last_used_at, note";
 
     private final JdbcClient jdbc;
-
-    public SessionTokenStateRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Active non-expired token matching {@code tokenHash}, if any. */
     public Optional<SessionToken> findLiveByHash(String tokenHash, Instant now) {

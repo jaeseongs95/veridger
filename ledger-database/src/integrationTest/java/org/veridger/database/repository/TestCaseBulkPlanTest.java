@@ -11,11 +11,10 @@ import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -36,9 +35,8 @@ import org.veridger.domain.value.Sha256;
  */
 @VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
+@Slf4j
 class TestCaseBulkPlanTest {
-
-    private static final Logger LOG = LoggerFactory.getLogger(TestCaseBulkPlanTest.class);
     private static final Instant T0 = Instant.parse("2026-12-21T00:00:00Z");
     /** The largest number of cases of one sync (the limit of a file of cases). */
     private static final int CASES = 100_000;

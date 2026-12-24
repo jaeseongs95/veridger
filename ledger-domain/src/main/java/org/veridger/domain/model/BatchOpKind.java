@@ -4,12 +4,15 @@ package org.veridger.domain.model;
 
 import java.util.HashSet;
 import java.util.Set;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.value.Token;
 
 /**
  * The author operations a batch can hold. The key sets are the external contract that
  * the JSON boundary checks: required keys must be present, unknown keys are rejected.
  */
+@RequiredArgsConstructor
 public enum BatchOpKind implements Token {
     SAVE("save", Set.of("entity", "fields", "reason"), Set.of("id", "expected_version", "milestone", "milestone_id")),
     TRANSITION("transition", Set.of("entity", "id", "expected_version", "to", "reason"),
@@ -40,20 +43,10 @@ public enum BatchOpKind implements Token {
     /** The most operations one batch holds (a batch has 1 to this many). */
     public static final int MAX_OPS_PER_BATCH = 200;
 
+    @Getter
     private final String token;
     private final Set<String> required;
     private final Set<String> optional;
-
-    BatchOpKind(String token, Set<String> required, Set<String> optional) {
-        this.token = token;
-        this.required = required;
-        this.optional = optional;
-    }
-
-    @Override
-    public String token() {
-        return token;
-    }
 
     public Set<String> requiredKeys() {
         return required;

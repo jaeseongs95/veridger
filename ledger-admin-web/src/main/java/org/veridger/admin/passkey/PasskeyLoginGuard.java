@@ -7,6 +7,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import lombok.RequiredArgsConstructor;
 import org.veridger.admin.security.AdminAuthenticationException;
 import org.veridger.admin.security.LoginAttempts;
 import org.veridger.admin.security.LoginDelay;
@@ -27,6 +28,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * filters.
  */
 @Component
+@RequiredArgsConstructor
 public final class PasskeyLoginGuard extends OncePerRequestFilter {
 
     /** The sign-in as the framework matches it (decoded, within the context path), not as the text of the request reads. */
@@ -36,12 +38,6 @@ public final class PasskeyLoginGuard extends OncePerRequestFilter {
     private final LoginAttempts attempts;
     private final LoginDelay delays;
     private final SecurityFailures failures;
-
-    public PasskeyLoginGuard(LoginAttempts attempts, LoginDelay delays, SecurityFailures failures) {
-        this.attempts = attempts;
-        this.delays = delays;
-        this.failures = failures;
-    }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {

@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.SchemaPlacementRepository;
 import org.veridger.domain.error.InfrastructureCode;
@@ -42,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class GrantApplier {
 
     /** The class path location of the template. */
@@ -59,11 +61,6 @@ public class GrantApplier {
 
     private final DataSource dataSource;
     private final SchemaPlacementRepository placement;
-
-    public GrantApplier(DataSource dataSource, SchemaPlacementRepository placement) {
-        this.dataSource = dataSource;
-        this.placement = placement;
-    }
 
     /**
      * Whether the text can be an account name in the template; no other text is ever put into the SQL. A plain unquoted

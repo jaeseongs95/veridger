@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.IntFunction;
 import java.util.stream.IntStream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -141,16 +142,13 @@ class TestIngestReadersBoundaryTest {
     }
 
     /** A manifest without an end: the header, then the line that {@code lines} gives for 0, 1, 2 and so on. */
+    @RequiredArgsConstructor
     private static final class Generated extends InputStream {
 
         private final IntFunction<String> lines;
         private byte[] current = ManifestText.HEADER.getBytes(StandardCharsets.UTF_8);
         private int pos;
         private int index;
-
-        Generated(IntFunction<String> lines) {
-            this.lines = lines;
-        }
 
         @Override
         public int read() {

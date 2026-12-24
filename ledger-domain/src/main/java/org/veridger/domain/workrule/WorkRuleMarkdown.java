@@ -10,6 +10,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -24,6 +26,7 @@ import org.veridger.domain.value.VisibleText;
  * block quote, every line of it, so nothing in it reaches the structure around it: a heading stays inside the quote, and a code
  * fence or an HTML comment that is never closed ends with it. The text itself is not changed.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class WorkRuleMarkdown {
 
     public static final String LANG_EN = "en";
@@ -49,9 +52,6 @@ public final class WorkRuleMarkdown {
             composition = List.copyOf(composition);
             rules = List.copyOf(rules);
         }
-    }
-
-    private WorkRuleMarkdown() {
     }
 
     /** Validates and normalizes the export language ({@code en} default, or {@code ko}). */

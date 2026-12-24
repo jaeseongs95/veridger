@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.ResidentClient;
@@ -22,11 +24,10 @@ import java.time.Duration;
  * The resident programs of a test workspace, found from its state folders ({@code <home>/.veridger/resident/*}) and from
  * the processes of the machine: the tests look at them and always end them, the way a test never leaves a process behind.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class Residents {
 
     private static final ResidentProcess PROCESSES = new ResidentProcess();
-
-    private Residents() {}
 
     /** The state folders that exist under this home folder. */
     static List<Path> stateFolders(Path home) throws IOException {

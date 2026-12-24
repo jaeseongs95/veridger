@@ -4,6 +4,8 @@ package org.veridger.domain.rule;
 
 import java.util.Comparator;
 import java.util.function.Function;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.domain.value.ProjectId;
 
 /**
@@ -23,6 +25,7 @@ import org.veridger.domain.value.ProjectId;
  * <p>No path relies on a database {@code ORDER BY} for lock ordering, because database collation may differ from Java
  * byte order.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class LockOrder {
 
     /**
@@ -33,9 +36,6 @@ public final class LockOrder {
 
     /** Scopes by their stored names, independent of enum declaration order. */
     public static final Comparator<Scope> SCOPE = Comparator.comparing(Scope::name);
-
-    private LockOrder() {
-    }
 
     /** The order of the grant rows of the callers' type: by project, then by scope. */
     public static <T> Comparator<T> grant(Function<T, ProjectId> project, Function<T, Scope> scope) {

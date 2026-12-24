@@ -3,6 +3,7 @@
 package org.veridger.attestation;
 
 import java.io.Serial;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -31,6 +32,7 @@ public final class AttestationException extends RuntimeException {
         KEY_BLOCK_FINGERPRINT
     }
 
+    @Getter
     private final Reason reason;
 
     public AttestationException(Reason reason, @Nullable Throwable cause) {
@@ -40,9 +42,5 @@ public final class AttestationException extends RuntimeException {
 
     public AttestationException(Reason reason) {
         this(reason, null);
-    }
-
-    public Reason reason() {
-        return reason;
     }
 }

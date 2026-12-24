@@ -5,6 +5,7 @@ package org.veridger.application.attachment;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.domain.error.LookupCode;
@@ -22,13 +23,10 @@ import org.springframework.stereotype.Component;
  * one that does not exist.
  */
 @Component
+@RequiredArgsConstructor
 public class AttachmentLinks {
 
     private final AttachmentRepository attachments;
-
-    public AttachmentLinks(AttachmentRepository attachments) {
-        this.attachments = attachments;
-    }
 
     /**
      * Checks the attachment of a record; nothing is checked for a record without one.

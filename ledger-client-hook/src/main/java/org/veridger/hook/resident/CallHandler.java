@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import lombok.RequiredArgsConstructor;
 import org.veridger.hookclient.HookAnswer;
 import org.veridger.hookclient.HookCall;
 import org.veridger.hookclient.Wire;
@@ -18,6 +19,7 @@ import org.veridger.hookclient.Wire;
  * here (the method, a declared length within the limit, a body that is a call); the secret was checked before the request got
  * this far ({@link SecretAuthenticator}). The size is checked from the declared length before a byte of the body is read.
  */
+@RequiredArgsConstructor
 final class CallHandler implements HttpHandler {
 
     private static final int OK = 200;
@@ -38,13 +40,6 @@ final class CallHandler implements HttpHandler {
     private final Wire wire;
     private final CallMemory memory;
     private final Duration memoryWait;
-
-    CallHandler(HookService service, Wire wire, CallMemory memory, Duration memoryWait) {
-        this.service = service;
-        this.wire = wire;
-        this.memory = memory;
-        this.memoryWait = memoryWait;
-    }
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {

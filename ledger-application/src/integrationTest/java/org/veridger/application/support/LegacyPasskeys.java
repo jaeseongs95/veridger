@@ -2,6 +2,8 @@
 
 package org.veridger.application.support;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
 import org.veridger.database.repository.PasskeyRepository;
@@ -13,12 +15,10 @@ import org.veridger.domain.model.OwnerPasskey;
  * needs several live ones therefore writes the rows the way the earlier version did, through the repository: the closing of one
  * of two, the refusal on top of an old set, the race of two revocations.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class LegacyPasskeys {
 
     private static final String OWNER = "passkey:owner";
-
-    private LegacyPasskeys() {
-    }
 
     /** Stores the passkey as a live row, with the fingerprint and the time the service would have given it. */
     public static void insert(Scenario s, NewPasskey passkey) {

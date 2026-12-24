@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckRow;
 import org.veridger.application.workrule.WorkRuleReadService;
@@ -48,6 +49,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class VerificationReadService {
 
     private static final Pattern CURSOR_MICROS = Pattern.compile("-?[0-9]{1,19}");
@@ -204,18 +206,6 @@ public class VerificationReadService {
     private final ProjectRepository projects;
     private final Cursors cursors;
     private final WorkRuleReadService workRules;
-
-    public VerificationReadService(VerificationRepository verifications, VerificationQueryRepository queries,
-            VerificationGate gate, EntityLookupRepository lookup, ProjectRepository projects, Cursors cursors,
-            WorkRuleReadService workRules) {
-        this.verifications = verifications;
-        this.queries = queries;
-        this.gate = gate;
-        this.lookup = lookup;
-        this.projects = projects;
-        this.cursors = cursors;
-        this.workRules = workRules;
-    }
 
     /**
      * The verification state of {@code entity} {@code id} of {@code project}, with at most {@code recent} newest records.

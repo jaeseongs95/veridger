@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
@@ -36,6 +38,7 @@ import org.veridger.database.validation.ViolationTranslator;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class BatchService {
 
     private final SaveOperation save;
@@ -56,32 +59,6 @@ public class BatchService {
     private final IdAllocator ids;
     private final IssueCaseRepository cases;
     private final HistoryWriter history;
-
-    BatchService(SaveOperation save, TransitionOperation transition,
-            RecordDeliverableOperation recordDeliverable, RecordCaseOperation recordCase, LinkOperation link,
-            CorrectOperation correct, MilestoneBatchOperation milestone, RecordVerificationOperation recordVerification,
-            TestScopeOperation testScope, TestTagOperation testTag,
-            TestCaseSaveOperation testCaseSave, WriteGate gate, ReceiptService receipts, Validator validator,
-            BatchLockPlanner lockPlanner, IdAllocator ids, IssueCaseRepository cases, HistoryWriter history) {
-        this.save = save;
-        this.transition = transition;
-        this.recordDeliverable = recordDeliverable;
-        this.recordCase = recordCase;
-        this.link = link;
-        this.correct = correct;
-        this.milestone = milestone;
-        this.recordVerification = recordVerification;
-        this.testScope = testScope;
-        this.testTag = testTag;
-        this.testCaseSave = testCaseSave;
-        this.gate = gate;
-        this.receipts = receipts;
-        this.validator = validator;
-        this.lockPlanner = lockPlanner;
-        this.ids = ids;
-        this.cases = cases;
-        this.history = history;
-    }
 
     public record Recorded(int count) {
     }

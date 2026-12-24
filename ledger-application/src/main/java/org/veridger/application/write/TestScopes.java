@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -34,6 +35,7 @@ import org.veridger.domain.rule.TestStanding;
  * matched fields mutated. Runs inside the caller's transaction under the project lock.
  */
 @Component
+@RequiredArgsConstructor
 class TestScopes {
 
     /**
@@ -70,16 +72,6 @@ class TestScopes {
     private final EntityLookupRepository lookup;
     private final TestGate testGate;
     private final TestStandings standings;
-
-    TestScopes(TestCaseRepository cases, TestTagRepository tags, TestScopeRepository scopes,
-            EntityLookupRepository lookup, TestGate testGate, TestStandings standings) {
-        this.cases = cases;
-        this.tags = tags;
-        this.scopes = scopes;
-        this.lookup = lookup;
-        this.testGate = testGate;
-        this.standings = standings;
-    }
 
     /** The selectors of the scope as the domain rule reads them. */
     static List<TestSelector> rules(List<TestScopeRepository.Selector> selectors) {

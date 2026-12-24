@@ -2,9 +2,9 @@
 
 package org.veridger.database.fake;
 
-/** First of two drivers in one jar: the one a registration names. */
-public final class FakeDriverA extends BaseFakeDriver {
+import lombok.NoArgsConstructor;
 
-    public FakeDriverA() {
-    }
+/** First of two drivers in one jar: the one a registration names. */
+@NoArgsConstructor
+public final class FakeDriverA extends BaseFakeDriver {
 }

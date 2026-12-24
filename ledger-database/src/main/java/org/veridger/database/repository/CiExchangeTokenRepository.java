@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.validation.annotation.Validated;
@@ -19,6 +20,7 @@ import org.veridger.domain.model.CiExchangeToken;
 /** Plain ANSI SQL persistence for short-lived OIDC exchange tokens ({@code test_ci_exchange}). */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class CiExchangeTokenRepository {
 
     private static final String COLUMNS = "id, trust_id, project_id, token_hash, allowed_scopes, "
@@ -26,11 +28,6 @@ public class CiExchangeTokenRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
-
-    public CiExchangeTokenRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.sql = sql;
-    }
 
     public void insert(@Valid CiExchangeToken token) {
         jdbc.sql("INSERT INTO test_ci_exchange (" + COLUMNS + ") VALUES (:id, :trustId, :projectId, :tokenHash, "

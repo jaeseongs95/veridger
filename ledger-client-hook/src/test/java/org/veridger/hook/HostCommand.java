@@ -10,6 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -17,12 +19,11 @@ import tools.jackson.databind.JsonNode;
  * client with exactly the JVM options of that command, so that what the tests prove is what the hosts get (an option that breaks
  * the clean standard output, or the speed, would be seen by the tests, not only by a user).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class HostCommand {
 
     private static final Path CLIENTS = Path.of(System.getProperty("ledger.hook.clients"));
     private static final Pattern OPTIONS = Pattern.compile("^(?:cmd\\.exe /d /c )?java ((?:-\\S+ )*)-jar ");
-
-    private HostCommand() {}
 
     /** The JVM options of the command of the Codex plugin ({@code command}), between {@code java} and {@code -jar}. */
     static List<String> jvmOptions() {

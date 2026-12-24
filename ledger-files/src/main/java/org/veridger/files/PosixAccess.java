@@ -15,6 +15,8 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.Objects;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.jspecify.annotations.NullUnmarked;
 
@@ -24,6 +26,7 @@ import org.jspecify.annotations.NullUnmarked;
  * taken here and nowhere else (rule ARC-033). Every read and change is of the path itself and refuses a symbolic link
  * ({@link LinkOption#NOFOLLOW_LINKS}), so that a link never leads a change to what it points at.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PosixAccess {
 
     /** The owner, the group and the mode of a path, as {@link #read} found them. */
@@ -33,9 +36,6 @@ public final class PosixAccess {
         public String modeText() {
             return PosixFilePermissions.toString(mode);
         }
-    }
-
-    private PosixAccess() {
     }
 
     /**

@@ -5,8 +5,12 @@ package org.veridger.cli;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 /** The commands this tool offers; the usage text lists them in this order. */
+@RequiredArgsConstructor
+@Getter
 public enum CliCommand implements CommandName {
 
     SECRET_SET("secret-set", "usage.secret-set"),
@@ -62,16 +66,8 @@ public enum CliCommand implements CommandName {
     HOST_UPDATE("host-update", "usage.host-update");
 
     private final String cliName;
+    /** Message key of this command line in the usage text. */
     private final String usageKey;
-
-    CliCommand(String cliName, String usageKey) {
-        this.cliName = cliName;
-        this.usageKey = usageKey;
-    }
-
-    public String cliName() {
-        return cliName;
-    }
 
     /**
      * Whether the command works on the ledger database. The others never need it: a registered driver and a database that is
@@ -89,12 +85,6 @@ public enum CliCommand implements CommandName {
                     .filter(MigrationStep::usesDatabase).isPresent();
             default -> true;
         };
-    }
-
-    /** Message key of this command line in the usage text. */
-    @Override
-    public String usageKey() {
-        return usageKey;
     }
 
     /** The one place where a command line word becomes a command. */

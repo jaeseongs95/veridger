@@ -6,6 +6,8 @@ import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import java.util.List;
 import java.util.Map;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.cli.seed.InstallDefaults;
 import org.veridger.cli.seed.PackagedSeed;
 
@@ -14,10 +16,8 @@ import org.veridger.cli.seed.PackagedSeed;
  * options with a real Jakarta validator. The components take their collaborators by constructor, so this is what the container
  * does; the accounts and the process user are never asked by what these tests do (they render and validate).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class DeployTestBeans {
-
-    private DeployTestBeans() {
-    }
 
     static ServicePlatforms platforms() {
         DeployFiles files = new DeployFiles();

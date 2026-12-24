@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.TestIngestFormat;
@@ -38,6 +39,7 @@ import org.veridger.domain.validation.SelfConsistent;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class TestIngestRepository {
 
     /** One uploaded file. */
@@ -87,11 +89,6 @@ public class TestIngestRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
-
-    public TestIngestRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
-        this.sqlBuilder = sqlBuilder;
-    }
 
     public void insert(@Valid Ingest i) {
         jdbc.sql("INSERT INTO test_ingest (" + COLUMNS + ") VALUES (:id, :project, :milestone, :run, :sha, :size, :format, "

@@ -4,6 +4,8 @@ package org.veridger.hook;
 
 import java.util.Map;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
@@ -12,6 +14,7 @@ import tools.jackson.databind.JsonNode;
  * merged into the tool args of the host. A direct call overwrites only {@code _hostAttestation}
  * (the hook generates no key); a {@code call_mcp_tool} call overwrites only {@code Arguments}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class AntigravityHost implements HostScenario {
 
     static final AntigravityHost INSTANCE = new AntigravityHost();
@@ -25,8 +28,6 @@ final class AntigravityHost implements HostScenario {
     record Envelope(@Nullable Object ServerName, Object ToolName, Object Arguments, @Nullable Object extra) {}
 
     record Answer(String decision, @Nullable String reason, @Nullable Object overwrite) {}
-
-    private AntigravityHost() {}
 
     @Override
     public Client client() {

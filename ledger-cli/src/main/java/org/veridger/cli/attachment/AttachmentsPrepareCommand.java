@@ -6,6 +6,8 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.cli.CliCommand;
@@ -22,17 +24,13 @@ import tools.jackson.databind.json.JsonMapper;
  * JSON {@code {fileName, size, sha256, mediaType}} for {@code artifact_begin}. Connects to neither database nor server.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class AttachmentsPrepareCommand implements Command {
 
     static final String NAME = "name";
 
     private final JsonMapper json;
     private final CliOutput output;
-
-    AttachmentsPrepareCommand(JsonMapper json, CliOutput output) {
-        this.json = json;
-        this.output = output;
-    }
 
     @Override
     public CliCommand name() {

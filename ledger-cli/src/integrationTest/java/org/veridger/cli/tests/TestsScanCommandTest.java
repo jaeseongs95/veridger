@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -385,6 +386,7 @@ class TestsScanCommandTest {
     }
 
     /** The answers of a server that takes one file of a CI run and syncs it, and what the program declared and sent. */
+    @RequiredArgsConstructor
     private static final class CiSyncServer {
 
         private final JsonMapper mapper;
@@ -396,12 +398,6 @@ class TestsScanCommandTest {
         private long declaredSize;
         private String declaredSha = "";
         private String declaredFormat = "";
-
-        CiSyncServer(JsonMapper mapper, String token, String ticket) {
-            this.mapper = mapper;
-            this.token = token;
-            this.ticket = ticket;
-        }
 
         Reply answer(Request req) {
             seenPaths.add(req.method() + " " + req.path());

@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -15,15 +16,11 @@ import org.veridger.domain.rule.OwnerAction;
 
 /** Read-only keyset paging queries over {@code owner_audit} (append-only; never updates or deletes). */
 @Repository
+@RequiredArgsConstructor
 public class OwnerAuditQueryRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
-
-    public OwnerAuditQueryRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.sql = sql;
-    }
 
     /**
      * Keyset page of {@code owner_audit} entries matching {@code actions}, newest first ({@code id DESC}).

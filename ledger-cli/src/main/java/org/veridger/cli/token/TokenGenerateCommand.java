@@ -7,6 +7,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
@@ -30,6 +32,7 @@ import org.springframework.stereotype.Component;
  * put into the client configuration; the admin token has to be known to sign in; both are printed once at the installation.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TokenGenerateCommand implements Command {
 
     static final String PRINT = "print";
@@ -40,13 +43,6 @@ public class TokenGenerateCommand implements Command {
     private final TokenGenerator generator;
     private final CliOutput output;
     private final CliMessages messages;
-
-    TokenGenerateCommand(SecretVault store, TokenGenerator generator, CliOutput output, CliMessages messages) {
-        this.store = store;
-        this.generator = generator;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.EntityLookupRepository.Found;
@@ -25,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class GetService {
 
     public static final int MAX_IDS = 200;
@@ -37,10 +39,6 @@ public class GetService {
     }
 
     private final EntityLookupRepository lookup;
-
-    public GetService(EntityLookupRepository lookup) {
-        this.lookup = lookup;
-    }
 
     public Result get(@Nullable List<@Nullable String> ids) {
         return get(ids, null);

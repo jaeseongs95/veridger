@@ -4,6 +4,8 @@ package org.veridger.mcp.support;
 
 import java.util.List;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.domain.rule.ToolContract;
 
 /**
@@ -11,6 +13,7 @@ import org.veridger.domain.rule.ToolContract;
  * of {@link ToolContract}, which the CLI command {@code mcp-check} also requires; the catalogue tests compare this list with
  * the tools of the real server, so the two cannot drift apart unnoticed.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ToolNames {
 
     public static final List<String> WRITE = ToolContract.WRITE;
@@ -18,9 +21,6 @@ public final class ToolNames {
     public static final List<String> ATTACHMENT = ToolContract.ATTACHMENT;
 
     public static final List<String> READ = ToolContract.READ;
-
-    private ToolNames() {
-    }
 
     public static List<String> all() {
         return ToolContract.all();

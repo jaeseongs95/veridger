@@ -6,6 +6,7 @@ import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.InputStream;
 
+import lombok.Getter;
 import org.springframework.stereotype.Component;
 
 /**
@@ -18,12 +19,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class StandardInput {
 
-    private final InputStream stream = ofProcess();
-
     /** The input. It is never closed by the program. */
-    public InputStream stream() {
-        return stream;
-    }
+    @Getter
+    private final InputStream stream = ofProcess();
 
     /** The standard input of the process, also for the code that runs before the application context exists. */
     public static InputStream ofProcess() {

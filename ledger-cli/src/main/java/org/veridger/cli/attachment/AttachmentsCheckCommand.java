@@ -4,6 +4,8 @@ package org.veridger.cli.attachment;
 
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.attachment.AttachmentCheck;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
@@ -29,6 +31,7 @@ import org.springframework.stereotype.Component;
  * owner's audit trail; nothing else deletes a file, and there is no option that removes the files of the check.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class AttachmentsCheckCommand implements Command {
 
     static final String PURGE_ORPHANS = "purge-orphans";
@@ -37,14 +40,6 @@ public class AttachmentsCheckCommand implements Command {
     private final ObjectProvider<AttachmentCheck> check;
     private final CliOutput output;
     private final CliMessages messages;
-
-    AttachmentsCheckCommand(ObjectProvider<CliLedger> ledger, ObjectProvider<AttachmentCheck> check, CliOutput output,
-            CliMessages messages) {
-        this.ledger = ledger;
-        this.check = check;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

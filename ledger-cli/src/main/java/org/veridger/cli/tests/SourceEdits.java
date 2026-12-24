@@ -7,19 +7,19 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.cli.tests.MigrationSource.Edit;
 
 /**
  * The edits of one file as places in its bytes, so that they are made without decoding the file: every byte outside them stays,
  * with the line breaks, the byte order mark and all other text of the file.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class SourceEdits {
 
     /** Puts {@code text} in the place of the bytes from {@code start} to before {@code end}. */
     record ByteEdit(int start, int end, String text) {
-    }
-
-    private SourceEdits() {
     }
 
     /** The first line break of {@code text}, which new lines take over; a line feed when it has none. */

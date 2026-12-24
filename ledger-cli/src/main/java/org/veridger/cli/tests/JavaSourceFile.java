@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.tests.JavaTokens.Kind;
 import org.veridger.cli.tests.JavaTokens.Token;
@@ -68,16 +70,28 @@ final class JavaSourceFile {
     /** A class, an interface, an enum, a record or an annotation type. */
     static final class Type {
 
+        @Getter(AccessLevel.PACKAGE)
         private final JavaSourceFile file;
+        @Getter(AccessLevel.PACKAGE)
         private final @Nullable Type outer;
+        /** The top-level type that this one stands in, or the type itself. */
+        @Getter(AccessLevel.PACKAGE)
         private final Type top;
         private final String keyword;
+        @Getter(AccessLevel.PACKAGE)
         private final String simpleName;
         private final Set<String> modifiers;
+        @Getter(AccessLevel.PACKAGE)
         private final List<Annotation> annotations;
         private final Map<String, String> typeVariables;
+        /** The superclass as the source names it, or null. */
+        @Getter(AccessLevel.PACKAGE)
         private final @Nullable String superclass;
+        /** The interfaces that this type implements or, as an interface, extends, as the source names them. */
+        @Getter(AccessLevel.PACKAGE)
         private final List<String> interfaces;
+        /** Where the declaration starts: at its first annotation or modifier. */
+        @Getter(AccessLevel.PACKAGE)
         private final int start;
         private final Map<String, Method> methods = new LinkedHashMap<>();
 
@@ -94,23 +108,6 @@ final class JavaSourceFile {
             this.superclass = isInterface || header.extended.isEmpty() ? null : header.extended.getFirst();
             this.interfaces = isInterface ? header.extended : header.implemented;
             this.start = head.start;
-        }
-
-        JavaSourceFile file() {
-            return file;
-        }
-
-        @Nullable Type outer() {
-            return outer;
-        }
-
-        /** The top-level type that this one stands in, or the type itself. */
-        Type top() {
-            return top;
-        }
-
-        String simpleName() {
-            return simpleName;
         }
 
         /** The name with {@code .} between all its parts, as other sources write it. */
@@ -135,20 +132,6 @@ final class JavaSourceFile {
             return (file.packageName.isEmpty() ? "" : file.packageName + ".") + String.join(separator, names);
         }
 
-        /** The superclass as the source names it, or null. */
-        @Nullable String superclass() {
-            return superclass;
-        }
-
-        /** The interfaces that this type implements or, as an interface, extends, as the source names them. */
-        List<String> interfaces() {
-            return interfaces;
-        }
-
-        List<Annotation> annotations() {
-            return annotations;
-        }
-
         @Nullable Annotation annotation(String name) {
             return find(annotations, name);
         }
@@ -163,11 +146,6 @@ final class JavaSourceFile {
 
         boolean isPrivate() {
             return modifiers.contains("private");
-        }
-
-        /** Where the declaration starts: at its first annotation or modifier. */
-        int start() {
-            return start;
         }
 
         private boolean isInterface() {
@@ -220,6 +198,7 @@ final class JavaSourceFile {
     private static final Set<String> MODIFIERS = Set.of("public", "protected", "private", "static", "final", "abstract",
             "default", "synchronized", "native", "transient", "volatile", "strictfp", "sealed");
 
+    @Getter(AccessLevel.PACKAGE)
     private final String path;
     private final String source;
     private final JavaTokens tokens;
@@ -227,7 +206,10 @@ final class JavaSourceFile {
     private final Map<String, String> constants;
     private final List<Import> imports = new ArrayList<>();
     private final List<Type> types = new ArrayList<>();
+    @Getter(AccessLevel.PACKAGE)
     private String packageName = "";
+    /** Where the package statement ends, or 0 when there is none. */
+    @Getter(AccessLevel.PACKAGE)
     private int packageEnd;
 
     private JavaSourceFile(String path, String source) {
@@ -242,19 +224,6 @@ final class JavaSourceFile {
     /** Reads {@code source}, the text of the file {@code path}; a place in it counts from its start, a byte order mark included. */
     static JavaSourceFile parse(String source, String path) {
         return new JavaSourceFile(path, source);
-    }
-
-    String path() {
-        return path;
-    }
-
-    String packageName() {
-        return packageName;
-    }
-
-    /** Where the package statement ends, or 0 when there is none. */
-    int packageEnd() {
-        return packageEnd;
     }
 
     /** The names of the imports that are not static. */

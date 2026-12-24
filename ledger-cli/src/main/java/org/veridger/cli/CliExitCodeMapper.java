@@ -2,18 +2,17 @@
 
 package org.veridger.cli;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.boot.ExitCodeExceptionMapper;
 import org.springframework.stereotype.Component;
 
 /** Boot standard path from a failed runner to the process exit code (0 means "not mine", Boot then uses 1). */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class CliExitCodeMapper implements ExitCodeExceptionMapper {
 
     private final CliErrorTranslator translator;
-
-    CliExitCodeMapper(CliErrorTranslator translator) {
-        this.translator = translator;
-    }
 
     @Override
     public int getExitCode(Throwable exception) {

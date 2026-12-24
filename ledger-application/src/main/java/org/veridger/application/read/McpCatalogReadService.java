@@ -2,6 +2,7 @@
 
 package org.veridger.application.read;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,6 +16,7 @@ import org.veridger.application.workrule.WorkRuleReadService;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class McpCatalogReadService {
 
     private final ReadGate readGate;
@@ -22,15 +24,6 @@ public class McpCatalogReadService {
     private final ListService lists;
     private final TestReadService tests;
     private final WorkRuleReadService rules;
-
-    public McpCatalogReadService(ReadGate readGate, CatalogService catalog, ListService lists,
-            TestReadService tests, WorkRuleReadService rules) {
-        this.readGate = readGate;
-        this.catalog = catalog;
-        this.lists = lists;
-        this.tests = tests;
-        this.rules = rules;
-    }
 
     public CatalogService.ProjectCatalog projectCatalog(String actor, CatalogService.ProjectsQuery query,
             @Nullable Boolean includeMilestones, @Nullable Boolean includeInactive,

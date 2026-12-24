@@ -11,6 +11,7 @@ import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 import org.veridger.cli.ErrorCode;
@@ -29,16 +30,13 @@ import org.veridger.cli.FailureException;
  * (LF or CRLF) is not part of the secret. A line of more than {@value #MAX_BYTES} bytes is refused, text that is not UTF-8
  * is refused, and no refusal holds a byte of the secret. The bytes are wiped after they are decoded.
  */
+@RequiredArgsConstructor
 public final class StdinSecretInput implements SecretInput {
 
     /** The longest secret: far more than a token or a password, and a bound on what a wrong input can make the program hold. */
     static final int MAX_BYTES = 1024;
 
     private final InputStream stream;
-
-    public StdinSecretInput(InputStream stream) {
-        this.stream = stream;
-    }
 
     /** @param prompt not shown: nothing is written to the output for a secret that comes from a pipe */
     @Override

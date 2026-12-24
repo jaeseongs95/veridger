@@ -2,9 +2,12 @@
 
 package org.veridger.domain.rule;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.value.Token;
 
 /** Which test cases of a milestone a page of its cases shows, by the standing of the case. */
+@RequiredArgsConstructor
 public enum MilestoneCaseView implements Token {
     /** Every case that is not met. */
     UNMET("unmet"),
@@ -15,11 +18,8 @@ public enum MilestoneCaseView implements Token {
     /** Every case. */
     ALL("all");
 
+    @Getter
     private final String token;
-
-    MilestoneCaseView(String token) {
-        this.token = token;
-    }
 
     /** Whether a case of {@code standing} is shown. */
     public boolean shows(TestStanding standing) {
@@ -29,10 +29,5 @@ public enum MilestoneCaseView implements Token {
             case FAILED -> standing == TestStanding.FAIL || standing == TestStanding.ERROR || standing == TestStanding.UNSTABLE;
             case NOT_RUN -> standing == TestStanding.NOT_RUN || standing == TestStanding.SKIP;
         };
-    }
-
-    @Override
-    public String token() {
-        return token;
     }
 }

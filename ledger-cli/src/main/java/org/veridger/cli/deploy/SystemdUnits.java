@@ -2,6 +2,8 @@
 
 package org.veridger.cli.deploy;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -15,10 +17,8 @@ import org.jspecify.annotations.Nullable;
  * is not set because the JIT compiler of the JVM needs memory that is writable and executable. Both units run as the one
  * service user.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class SystemdUnits {
-
-    private SystemdUnits() {
-    }
 
     /**
      * @param after         the units this one starts after

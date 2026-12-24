@@ -5,6 +5,8 @@ package org.veridger.application.support;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.FieldsInput;
 import org.veridger.domain.value.Patch;
@@ -13,15 +15,13 @@ import org.veridger.domain.value.Patch;
  * Builds a {@link FieldsInput} from a map of wire keys for tests: present keys become {@link Patch#set}, absent keys
  * become {@code null} ({@link Patch#absent}).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Fields {
 
     private static final Set<String> KEYS = Set.of(
             "project_id", "parent_id", "title", "category", "severity", "symptom", "root_cause",
             "summary", "acceptance_criteria", "priority", "owner_actor_id", "purpose", "success_condition",
             "origin_ref", "origin_quote", "milestone", "goal_label", "code", "criterion_text", "milestone_id");
-
-    private Fields() {
-    }
 
     public static FieldsInput of(Map<String, ? extends @Nullable String> raw) {
         for (String key : raw.keySet()) {

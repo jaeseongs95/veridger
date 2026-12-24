@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.Attachment;
 import org.veridger.domain.value.AuthorId;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Repository;
 
 /** Immutable bundle records in {@code attachment}. */
 @Repository
+@RequiredArgsConstructor
 public class AttachmentRepository {
 
     private static final RowMapper<Attachment> MAPPER = (rs, _) -> new Attachment(
@@ -23,11 +25,6 @@ public class AttachmentRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
-
-    public AttachmentRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.sql = sql;
-    }
 
     public void insert(Attachment attachment) {
         jdbc.sql("INSERT INTO attachment (id, created_by, created_at) VALUES (?, ?, ?)")

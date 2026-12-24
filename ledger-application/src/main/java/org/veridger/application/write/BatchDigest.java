@@ -5,6 +5,8 @@ package org.veridger.application.write;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.Patch;
@@ -13,10 +15,8 @@ import org.veridger.domain.value.Sha256;
 /**
  * Canonical digest of all operations in a {@code ledger_batch} request for receipt idempotency.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class BatchDigest {
-
-    private BatchDigest() {
-    }
 
     static Sha256 of(List<BatchOpInput> ops) {
         List<CanonicalPayload> items = new ArrayList<>();

@@ -16,6 +16,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -237,9 +239,11 @@ class HeadlessBrowserStopTest {
     }
 
     /** A process of the test; the system lists only processes that are alive, so a process lists only its live children. */
+    @RequiredArgsConstructor
     private static final class FakeProcess implements ProcessHandle {
         private static final AtomicLong IDS = new AtomicLong(100_000);
 
+        @Getter
         private final long pid = IDS.incrementAndGet();
         private final @Nullable Instant start;
         private final List<FakeProcess> children = new ArrayList<>();
@@ -249,15 +253,6 @@ class HeadlessBrowserStopTest {
         private Runnable whenStopped = () -> {};
         private int stops;
         private int reads;
-
-        FakeProcess(@Nullable Instant start) {
-            this.start = start;
-        }
-
-        @Override
-        public long pid() {
-            return pid;
-        }
 
         @Override
         public Optional<ProcessHandle> parent() {

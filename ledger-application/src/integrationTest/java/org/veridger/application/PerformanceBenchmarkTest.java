@@ -15,10 +15,9 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore;
@@ -43,9 +42,8 @@ import org.veridger.domain.error.InfrastructureException;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@Slf4j
 class PerformanceBenchmarkTest {
-
-    private static final Logger LOG = LoggerFactory.getLogger(PerformanceBenchmarkTest.class);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8489")
     @Test

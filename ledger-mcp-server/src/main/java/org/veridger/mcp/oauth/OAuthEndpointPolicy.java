@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.ObjectProvider;
@@ -29,21 +30,35 @@ import org.veridger.mcp.config.LedgerMcpProperties;
 @Component
 public class OAuthEndpointPolicy {
 
+    @Getter
     private final boolean enabled;
     private final Duration defaultPruneRetention;
     private final YamlCeiling yamlCeiling;
+    @Getter
     private final String issuer;
+    @Getter
     private final String resourceUri;
+    @Getter
     private final String authorizationEndpoint;
+    @Getter
     private final String tokenEndpoint;
+    @Getter
     private final String revocationEndpoint;
     private final @Nullable String registrationEndpoint;
+    @Getter
     private final String jwksUri;
+    @Getter
     private final String protectedResourceMetadataUrl;
     static final Duration POLICY_CACHE_TTL = Duration.ofSeconds(5);
 
     private final Duration defaultAccessTokenTtl;
     private final Duration defaultRefreshTokenTtl;
+    /**
+     * Upper-bound access-token lifetime used for retired signing-key verification windows and refresh-less existing connection
+     * liveness/pruning so lowering the dynamic access-token TTL never retroactively invalidates already-issued tokens or
+     * connections.
+     */
+    @Getter
     private final Duration existingTokenRetentionWindow;
     private final OAuthTokenPolicyService tokenPolicyService;
     private final OAuthSettingService settingService;
@@ -119,10 +134,6 @@ public class OAuthEndpointPolicy {
         return path.startsWith("/") ? path : "/" + path;
     }
 
-    public boolean enabled() {
-        return enabled;
-    }
-
     /** Effective runtime operational state ({@code ON}, {@code PAUSED}, or {@code OFF}), cached at most 5 seconds. */
     public OAuthOperationalState effectiveState() {
         if (!enabled) {
@@ -167,26 +178,6 @@ public class OAuthEndpointPolicy {
         this.cachedSetting = null;
     }
 
-    public String issuer() {
-        return issuer;
-    }
-
-    public String resourceUri() {
-        return resourceUri;
-    }
-
-    public String authorizationEndpoint() {
-        return authorizationEndpoint;
-    }
-
-    public String tokenEndpoint() {
-        return tokenEndpoint;
-    }
-
-    public String revocationEndpoint() {
-        return revocationEndpoint;
-    }
-
     public @Nullable String registrationEndpoint() {
         return dcrEnabled() && effectiveState() != OAuthOperationalState.OFF ? registrationEndpoint : null;
     }
@@ -200,23 +191,6 @@ public class OAuthEndpointPolicy {
         EffectiveSetting resolved = settingService.resolveEffective(yamlCeiling);
         this.cachedSetting = new CachedSetting(resolved, now.plus(POLICY_CACHE_TTL));
         return resolved;
-    }
-
-    public String jwksUri() {
-        return jwksUri;
-    }
-
-    public String protectedResourceMetadataUrl() {
-        return protectedResourceMetadataUrl;
-    }
-
-    /**
-     * Upper-bound access-token lifetime used for retired signing-key verification windows and refresh-less existing
-     * connection liveness/pruning so lowering the dynamic access-token TTL never retroactively invalidates already-issued
-     * tokens or connections.
-     */
-    public Duration existingTokenRetentionWindow() {
-        return existingTokenRetentionWindow;
     }
 
     /**

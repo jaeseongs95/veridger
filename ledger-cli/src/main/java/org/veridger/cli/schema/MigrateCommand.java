@@ -5,6 +5,8 @@ package org.veridger.cli.schema;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
@@ -26,13 +28,10 @@ import org.springframework.stereotype.Component;
  * beforehand with the tools of the DBMS: creating an account is not ANSI SQL and not part of the product.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class MigrateCommand implements Command {
 
     private final SchemaMigration migration;
-
-    MigrateCommand(SchemaMigration migration) {
-        this.migration = migration;
-    }
 
     @Override
     public CliCommand name() {

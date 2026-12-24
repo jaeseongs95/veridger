@@ -12,6 +12,7 @@ import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -103,14 +104,11 @@ class IdleInputTest {
     }
 
     /** Delivers nothing until it is closed, which fails when {@code closeFailure} is given. */
+    @RequiredArgsConstructor
     private static final class SilentInput extends InputStream {
 
         private final CountDownLatch closed = new CountDownLatch(1);
         private final @Nullable IOException closeFailure;
-
-        SilentInput(@Nullable IOException closeFailure) {
-            this.closeFailure = closeFailure;
-        }
 
         @Override
         public int read() throws IOException {

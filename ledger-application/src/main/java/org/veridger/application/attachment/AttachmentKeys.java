@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -30,6 +31,7 @@ import org.veridger.domain.error.InfrastructureException;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class AttachmentKeys {
 
     /** A key and its id; the text of the record never shows the key. */
@@ -48,14 +50,8 @@ public class AttachmentKeys {
 
     private final AttachmentProperties properties;
     private final PrivateFiles files;
+    @Qualifier(AttachmentConfiguration.RANDOM)
     private final SecureRandom random;
-
-    public AttachmentKeys(AttachmentProperties properties, PrivateFiles files,
-            @Qualifier(AttachmentConfiguration.RANDOM) SecureRandom random) {
-        this.properties = properties;
-        this.files = files;
-        this.random = random;
-    }
 
     /** The key that new uploads are written with. */
     public Key active() {

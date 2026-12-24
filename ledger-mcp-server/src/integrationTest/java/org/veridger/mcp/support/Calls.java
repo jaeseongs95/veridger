@@ -8,6 +8,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
@@ -15,10 +17,8 @@ import tools.jackson.databind.annotation.JsonNaming;
 /**
  * Typed MCP tool argument records for the 2.0 universal ledger tests.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Calls {
-
-    private Calls() {
-    }
 
     public static String freshKey() {
         return UUID.randomUUID().toString();

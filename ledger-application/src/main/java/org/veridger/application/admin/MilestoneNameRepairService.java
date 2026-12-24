@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +42,7 @@ import org.veridger.domain.value.VisibleText;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class MilestoneNameRepairService {
 
     /** The name of a milestone whose old name was white space only. */
@@ -53,12 +55,6 @@ public class MilestoneNameRepairService {
     private final MilestoneRepository milestones;
     private final ProjectPinner projectPinner;
     private final OwnerAuditWriter audit;
-
-    public MilestoneNameRepairService(MilestoneRepository milestones, ProjectPinner projectPinner, OwnerAuditWriter audit) {
-        this.milestones = milestones;
-        this.projectPinner = projectPinner;
-        this.audit = audit;
-    }
 
     /** Renames every milestone whose name the rule cannot address and returns the renames, in order; empty when none. */
     public List<Renamed> repair(OwnerIdentity actor) {

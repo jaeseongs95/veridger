@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
@@ -39,6 +40,7 @@ import org.springframework.validation.annotation.Validated;
 @Service
 @Transactional
 @Validated
+@RequiredArgsConstructor
 public class ProjectService {
 
     /**
@@ -112,20 +114,6 @@ public class ProjectService {
     private final WorkRuleEnforcementPolicy rulesPolicy;
     private final WorkRuleSetService workRuleSets;
     private final DefaultProjectRepository defaultProject;
-
-    public ProjectService(ProjectRepository projects, ProjectPinner pinner, OwnerAuditWriter audit,
-            VerificationRepository verifications, ProjectAttributeService attributes,
-            WorkRuleEnforcementPolicy rulesPolicy, WorkRuleSetService workRuleSets,
-            DefaultProjectRepository defaultProject) {
-        this.projects = projects;
-        this.pinner = pinner;
-        this.audit = audit;
-        this.verifications = verifications;
-        this.attributes = attributes;
-        this.rulesPolicy = rulesPolicy;
-        this.workRuleSets = workRuleSets;
-        this.defaultProject = defaultProject;
-    }
 
     /**
      * Turns on or off the rule that the completion of an issue ({@code RESOLVED}) or a task ({@code COMPLETED}) of the project

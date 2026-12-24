@@ -46,6 +46,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import lombok.AccessLevel;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -1425,6 +1427,7 @@ class OAuthAccessTokenProviderTest {
     private static final class StubOAuthServer implements AutoCloseable {
 
         private final HttpServer server;
+        @Getter(AccessLevel.PACKAGE)
         private final List<String> registrationRequests = new CopyOnWriteArrayList<>();
         private final List<Map<String, String>> tokenRequests = new CopyOnWriteArrayList<>();
         private final ConcurrentLinkedQueue<TokenResponse> tokenResponses = new ConcurrentLinkedQueue<>();
@@ -1434,6 +1437,7 @@ class OAuthAccessTokenProviderTest {
         private final AtomicInteger clientSequence = new AtomicInteger();
         private final Map<String, TokenResponse> overrides = new java.util.concurrent.ConcurrentHashMap<>();
         private final Map<String, Redirect> redirects = new java.util.concurrent.ConcurrentHashMap<>();
+        @Getter(AccessLevel.PACKAGE)
         private final List<String> requestedPaths = new CopyOnWriteArrayList<>();
 
         private StubOAuthServer() throws IOException {
@@ -1469,15 +1473,7 @@ class OAuthAccessTokenProviderTest {
             redirects.put(path, new Redirect(status, location));
         }
 
-        List<String> requestedPaths() {
-            return requestedPaths;
-        }
-
         List<String> registrations() {
-            return registrationRequests;
-        }
-
-        List<String> registrationRequests() {
             return registrationRequests;
         }
 

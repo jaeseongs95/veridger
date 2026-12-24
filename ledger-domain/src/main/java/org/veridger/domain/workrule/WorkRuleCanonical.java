@@ -9,6 +9,8 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Sha256;
 
@@ -29,6 +31,7 @@ import org.veridger.domain.value.Sha256;
  *       ({@code f(set_code) f(set_rev_no) f(set_sha256)})</li>
  * </ul>
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class WorkRuleCanonical {
 
     private static final byte[] SET_PREFIX = "VWR1".getBytes(StandardCharsets.US_ASCII);
@@ -70,9 +73,6 @@ public final class WorkRuleCanonical {
 
     public static final Comparator<RuleEntry> RULE_ORDER = Comparator.comparingInt(RuleEntry::sortOrder)
             .thenComparing(RuleEntry::ruleId, BYTE_ORDER);
-
-    private WorkRuleCanonical() {
-    }
 
     /** Serializes a set revision to its canonical UTF-8 byte sequence. */
     public static byte[] setBytes(String setCode, List<RuleEntry> rules) {

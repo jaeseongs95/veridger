@@ -4,8 +4,11 @@ package org.veridger.domain.rule;
 
 import java.util.Arrays;
 import java.util.List;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 /** The kinds of item that need attention across issues, specs, tasks, and milestone criteria. */
+@RequiredArgsConstructor
 public enum AttentionKind {
     OPEN_WITH_DELIVERABLE(HistoryEntity.ISSUE),
     RESOLVED_WITHOUT_DELIVERABLE(HistoryEntity.ISSUE),
@@ -20,16 +23,9 @@ public enum AttentionKind {
     CRITERION_NOT_MET(HistoryEntity.CRITERION),
     CRITERION_COMPLETED_NOT_VERIFIED(HistoryEntity.CRITERION);
 
-    private final HistoryEntity entity;
-
-    AttentionKind(HistoryEntity entity) {
-        this.entity = entity;
-    }
-
     /** The entity kind this item belongs to: ISSUE, SPEC, TASK, or CRITERION. */
-    public HistoryEntity entity() {
-        return entity;
-    }
+    @Getter
+    private final HistoryEntity entity;
 
     public static List<AttentionKind> of(HistoryEntity entity) {
         return Arrays.stream(values()).filter(kind -> kind.entity == entity).toList();

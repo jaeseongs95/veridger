@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -38,6 +39,7 @@ import org.veridger.domain.validation.SelfConsistent;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class CriterionVersionArchiveRepository {
 
     /** Where an archived link came from: the copy of the database before the upgrade, or a history row. */
@@ -72,10 +74,6 @@ public class CriterionVersionArchiveRepository {
             + "history_id, restored_at, restored_by";
 
     private final JdbcClient jdbc;
-
-    public CriterionVersionArchiveRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * The history rows of criteria with the operation {@code LINK} or {@code UNLINK}, oldest first, of one project or of all

@@ -10,6 +10,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Objects;
+import lombok.Getter;
 
 /**
  * {@link AutoCloseable} guard for a temporary file created during an atomic write or external command step: deletes the
@@ -23,6 +24,7 @@ public final class TemporaryFile implements AutoCloseable {
         void deleteIfExists(Path path) throws IOException;
     }
 
+    @Getter
     private final Path path;
     private final Deleter deleter;
     private boolean moved;
@@ -34,10 +36,6 @@ public final class TemporaryFile implements AutoCloseable {
     TemporaryFile(Path path, Deleter deleter) {
         this.path = Objects.requireNonNull(path, "path");
         this.deleter = Objects.requireNonNull(deleter, "deleter");
-    }
-
-    public Path path() {
-        return path;
     }
 
     /**

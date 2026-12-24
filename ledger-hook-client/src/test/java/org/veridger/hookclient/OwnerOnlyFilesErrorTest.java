@@ -43,6 +43,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -271,16 +272,11 @@ class OwnerOnlyFilesErrorTest {
         }
     }
 
+    @RequiredArgsConstructor
     private static final class FaultProvider extends FileSystemProvider {
         private final FileSystemProvider delegate;
         private final FaultFileSystem fs;
         private final FaultConfig faults;
-
-        FaultProvider(FileSystemProvider delegate, FaultFileSystem fs, FaultConfig faults) {
-            this.delegate = delegate;
-            this.fs = fs;
-            this.faults = faults;
-        }
 
         private static Path unwrap(Path path) {
             return path instanceof FaultPath fp ? fp.delegate : path;
@@ -619,14 +615,10 @@ class OwnerOnlyFilesErrorTest {
         }
     }
 
+    @RequiredArgsConstructor
     private static final class FaultFileChannel extends FileChannel {
         private final FileChannel delegate;
         private final FaultConfig faults;
-
-        FaultFileChannel(FileChannel delegate, FaultConfig faults) {
-            this.delegate = delegate;
-            this.faults = faults;
-        }
 
         @Override
         public int read(ByteBuffer dst) throws IOException {

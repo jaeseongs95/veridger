@@ -4,6 +4,8 @@ package org.veridger.cli.project;
 
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
@@ -24,17 +26,12 @@ import org.springframework.stereotype.Component;
  * id, the code and the title and refuses a duplicate.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class ProjectAddCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
     private final CliOutput output;
     private final CliMessages messages;
-
-    ProjectAddCommand(ObjectProvider<CliLedger> ledger, CliOutput output, CliMessages messages) {
-        this.ledger = ledger;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

@@ -11,6 +11,8 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.function.ThrowingConsumer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.transaction.annotation.Propagation;
@@ -23,10 +25,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * that a rule must refuse, so a test can show for every sample that its rule finds it. Nothing in the product uses this package, and
  * the rules of the modules look at production classes only.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Planted {
-
-    private Planted() {
-    }
 
     /**
      * A class with a {@code @Bean} method of a type of ours. It is not annotated {@code @Configuration}, so that the component

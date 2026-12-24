@@ -14,6 +14,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.hook.Client;
@@ -27,6 +29,7 @@ import org.veridger.hook.install.HookInstallEnvironment.SmokeResult;
  * autostart, installing the {@code ledger-cli} launcher wrapper, and checking that each host configuration holds the command
  * that was written and that the call it stands for signs an event of that host.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HookInstallWorkflow {
 
     /** Name of the light client jar executed by host hooks. */
@@ -50,9 +53,6 @@ public final class HookInstallWorkflow {
     private static final String ANTIGRAVITY_SMOKE_EVENT =
             "{\"conversationId\":\"install-smoke\","
                     + "\"toolCall\":{\"name\":\"mcp:veridger:ledger_whoami\",\"args\":{}}}";
-
-    private HookInstallWorkflow() {
-    }
 
     /** Outcome of a completed installation. */
     public record InstallResult(

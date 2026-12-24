@@ -3,6 +3,8 @@
 package org.veridger.cli.deploy;
 
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.files.ServiceFileText;
 
 /**
@@ -20,10 +22,8 @@ import org.veridger.files.ServiceFileText;
  * <p>Paths are written with backslashes only where Windows needs them (the executable and the log directory); the arguments
  * are read by Java and Spring Boot, which accept {@code /}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class WinswServices {
-
-    private WinswServices() {
-    }
 
     static String configuration(DeployParameters p, Service service) {
         StringBuilder xml = new StringBuilder();

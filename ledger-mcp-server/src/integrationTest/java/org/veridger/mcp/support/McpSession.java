@@ -22,6 +22,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
+import lombok.Getter;
 import org.awaitility.Awaitility;
 import org.jspecify.annotations.Nullable;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
@@ -41,7 +42,9 @@ public final class McpSession implements AutoCloseable {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
 
+    @Getter
     private final McpSyncClient client;
+    @Getter
     private final JsonMapper mapper;
     private final McpJsonMapper wire;
     private final BlockingQueue<List<Tool>> listChanges = new LinkedBlockingQueue<>();
@@ -114,14 +117,6 @@ public final class McpSession implements AutoCloseable {
     /** The id of the session, known once the client asked for its listening stream; empty before. */
     public Optional<String> sessionId() {
         return Optional.ofNullable(sessionId.get());
-    }
-
-    public McpSyncClient client() {
-        return client;
-    }
-
-    public JsonMapper mapper() {
-        return mapper;
     }
 
     public List<Tool> tools() {

@@ -8,9 +8,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.function.BooleanSupplier;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.AuthenticationException;
@@ -32,9 +31,8 @@ import org.veridger.domain.rule.OAuthOperationalState;
  */
 @Component
 @NullMarked
+@Slf4j
 public final class OAuthBearerEntryPoint implements AuthenticationEntryPoint {
-
-    private static final Logger LOG = LoggerFactory.getLogger(OAuthBearerEntryPoint.class);
 
     private final BearerTokenAuthenticationEntryPoint delegate = new BearerTokenAuthenticationEntryPoint();
     private final BooleanSupplier turnedOff;

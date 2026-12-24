@@ -6,39 +6,25 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /** Closed set of sort directions accepted on admin console list screens. */
+@RequiredArgsConstructor
+@Getter
 public enum SortDirection {
     ASC("asc", "ascending", "↑"),
     DESC("desc", "descending", "↓");
 
     private static final List<String> WIRE_VALUES = Arrays.stream(values()).map(SortDirection::wireValue).toList();
 
-    private final String wireValue;
-    private final String ariaSort;
-    private final String arrow;
-
-    SortDirection(String wireValue, String ariaSort, String arrow) {
-        this.wireValue = wireValue;
-        this.ariaSort = ariaSort;
-        this.arrow = arrow;
-    }
-
     /** Query parameter token. */
-    public String wireValue() {
-        return wireValue;
-    }
-
+    private final String wireValue;
     /** ARIA {@code aria-sort} attribute value. */
-    public String ariaSort() {
-        return ariaSort;
-    }
-
+    private final String ariaSort;
     /** Visual direction arrow rendered in table headers. */
-    public String arrow() {
-        return arrow;
-    }
+    private final String arrow;
 
     /** Immutable list of accepted query parameter values. */
     public static List<String> wireValues() {

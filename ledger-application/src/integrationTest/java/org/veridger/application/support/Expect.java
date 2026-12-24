@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.function.Consumer;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ErrorCode;
@@ -17,10 +19,8 @@ import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
 /** Assertions on the business failures of the services. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Expect {
-
-    private Expect() {
-    }
 
     /** The English message of a failure, resolved from the message bundle of the domain. */
     public static String message(LedgerException failure) {

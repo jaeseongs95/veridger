@@ -14,8 +14,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
@@ -55,6 +55,7 @@ import org.veridger.domain.value.TextRule;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class MilestoneService {
 
     /**
@@ -238,20 +239,6 @@ public class MilestoneService {
     private final ConsoleMilestoneHistory linkHistory;
     private final TestRunRepository testRuns;
     private final ReopenedMilestones reopened;
-
-    @Autowired
-    public MilestoneService(ProjectPinner projectPinner, MilestoneRepository milestones,
-            EntityLookupRepository lookup, SaveService saves, OwnerAuditWriter audit, ConsoleMilestoneHistory linkHistory,
-            TestRunRepository testRuns, ReopenedMilestones reopened) {
-        this.projectPinner = projectPinner;
-        this.milestones = milestones;
-        this.lookup = lookup;
-        this.saves = saves;
-        this.audit = audit;
-        this.linkHistory = linkHistory;
-        this.testRuns = testRuns;
-        this.reopened = reopened;
-    }
 
     @Transactional(readOnly = true)
     public List<Milestone> list(String project) {

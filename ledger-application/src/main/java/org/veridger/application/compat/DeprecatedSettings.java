@@ -3,8 +3,8 @@
 package org.veridger.application.compat;
 
 import java.util.List;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.Getter;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
@@ -18,10 +18,11 @@ import org.veridger.domain.rule.Deprecations;
  * learns about it before the upgrade that removes it.
  */
 @Component
+@Slf4j
 public class DeprecatedSettings {
 
-    private static final Logger LOG = LoggerFactory.getLogger(DeprecatedSettings.class);
-
+    /** What was logged: one sentence for each deprecated setting that is set. */
+    @Getter
     private final List<String> warnings;
 
     @Autowired
@@ -38,10 +39,5 @@ public class DeprecatedSettings {
                         + " instead")
                 .toList();
         warnings.forEach(LOG::warn);
-    }
-
-    /** What was logged: one sentence for each deprecated setting that is set. */
-    public List<String> warnings() {
-        return warnings;
     }
 }

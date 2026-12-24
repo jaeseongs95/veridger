@@ -16,6 +16,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,6 +61,7 @@ import org.veridger.domain.value.TestCaseText;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestCaseMigration {
 
     static final String REASON = "Test case renumbered to the kind that its source states";
@@ -93,29 +96,6 @@ public class TestCaseMigration {
     private final TestStandings standings;
     private final HistoryWriter history;
     private final Clock clock;
-
-    TestCaseMigration(Rows rows, IdAllocator ids, CommonCodeRepository codes, TestMilestones testMilestones,
-            MilestoneRepository milestones, TestCaseRepository cases, TestCaseSpecRepository specLinks,
-            TestCaseSpecs specs, TestTagRepository tags, TestScopeRepository scopeRows, TestScopes scopes,
-            TestRunRepository runs, TestMilestonePin milestonePin, TestStandings standings,
-            HistoryWriter history, Clock clock) {
-        this.rows = rows;
-        this.ids = ids;
-        this.codes = codes;
-        this.testMilestones = testMilestones;
-        this.milestones = milestones;
-        this.cases = cases;
-        this.specLinks = specLinks;
-        this.specs = specs;
-        this.tags = tags;
-        this.scopeRows = scopeRows;
-        this.scopes = scopes;
-        this.runs = runs;
-        this.milestonePin = milestonePin;
-        this.standings = standings;
-        this.history = history;
-        this.clock = clock;
-    }
 
     /** The active cases of a project that still have the test name of an earlier release, in the order they were made. */
     @Transactional(readOnly = true)

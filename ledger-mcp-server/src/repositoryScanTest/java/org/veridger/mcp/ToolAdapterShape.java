@@ -7,6 +7,8 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.Predicate;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.veridger.testing.HandlerShape;
 
@@ -19,12 +21,10 @@ import org.veridger.testing.HandlerShape;
  * wire types, the records of the answers, the tickets): those may branch, as a conversion at the boundary does, but a tool that
  * goes through one of them to an application service fails.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class ToolAdapterShape {
 
     private static final Predicate<Method> IS_TOOL = method -> method.isAnnotationPresent(McpTool.class);
-
-    private ToolAdapterShape() {
-    }
 
     /**
      * @param adapters the tool adapter classes

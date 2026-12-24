@@ -4,9 +4,13 @@ package org.veridger.domain.error;
 
 import java.util.Objects;
 import java.util.Optional;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /** Closed set of upload limit kinds reported in {@link ConflictCode#ARTIFACT_LIMIT} error details. */
+@RequiredArgsConstructor
+@Getter
 public enum ArtifactLimitKind {
     FILE_SIZE("file-size", false),
     MANIFEST_SIZE("manifest-size", false),
@@ -15,23 +19,10 @@ public enum ArtifactLimitKind {
     STAGING_BUDGET("staging-budget", true),
     OPEN_UPLOADS("open-uploads", true);
 
-    private final String wireValue;
-    private final boolean retryable;
-
-    ArtifactLimitKind(String wireValue, boolean retryable) {
-        this.wireValue = wireValue;
-        this.retryable = retryable;
-    }
-
     /** Wire value stored under {@link ArtifactRetry#LIMIT_KEY}. */
-    public String wireValue() {
-        return wireValue;
-    }
-
+    private final String wireValue;
     /** Whether retrying the same request later can succeed once transient staging pressure clears. */
-    public boolean retryable() {
-        return retryable;
-    }
+    private final boolean retryable;
 
     /** Resolves a limit wire value without string switch bytecode. */
     public static Optional<ArtifactLimitKind> fromWireValue(@Nullable String value) {

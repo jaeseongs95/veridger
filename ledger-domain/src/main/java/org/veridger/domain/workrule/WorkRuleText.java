@@ -2,6 +2,8 @@
 
 package org.veridger.domain.workrule;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.domain.error.ValidationException;
@@ -14,6 +16,7 @@ import org.veridger.domain.value.VisibleText;
  * one policy of human-entered text ({@link VisibleText#text}): no field holds a control, format (bidirectional), unassigned or
  * private-use character, a value without a visible glyph is blank, and a title, a set name and an ADR reference are one line.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class WorkRuleText {
 
     public static final int MAX_TITLE = 200;
@@ -30,9 +33,6 @@ public final class WorkRuleText {
 
     /** Minimum client hook release required for work-rule acknowledgement and delegated rule tools (derived from build major version). */
     public static final String MIN_HOOK_VERSION = ProductVersion.current().major() + ".0.0";
-
-    private WorkRuleText() {
-    }
 
     public static String requiredTitle(@Nullable String raw) {
         return required("title", VisibleText.text("title", raw, false, true, MAX_TITLE));

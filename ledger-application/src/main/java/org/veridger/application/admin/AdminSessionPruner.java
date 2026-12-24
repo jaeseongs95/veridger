@@ -5,6 +5,7 @@ package org.veridger.application.admin;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -21,6 +22,7 @@ import org.springframework.stereotype.Component;
  * {@code maxBatches} batches; what is left then waits for the next run.
  */
 @Component
+@RequiredArgsConstructor
 public class AdminSessionPruner {
 
     /**
@@ -36,11 +38,6 @@ public class AdminSessionPruner {
 
     private final AdminSessionService sessions;
     private final Clock clock;
-
-    public AdminSessionPruner(AdminSessionService sessions, Clock clock) {
-        this.sessions = sessions;
-        this.clock = clock;
-    }
 
     /** A run with the batch size and the batch limit of the product. */
     public Run prune(@Nullable Duration retention) {

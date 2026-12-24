@@ -4,6 +4,7 @@ package org.veridger.cli.attachment;
 
 import java.net.URI;
 import java.util.Locale;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
@@ -23,13 +24,10 @@ import org.springframework.stereotype.Component;
  * address.
  */
 @Component
+@RequiredArgsConstructor
 class TransferEndpoint {
 
     private final InstallDefaults defaults;
-
-    TransferEndpoint(InstallDefaults defaults) {
-        this.defaults = defaults;
-    }
 
     /**
      * The {@code scheme://authority} of the server: the {@code --url} value when there is one, else the {@code transferUrl} of the

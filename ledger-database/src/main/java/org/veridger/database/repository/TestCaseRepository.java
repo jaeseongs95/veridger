@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.IntStream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -48,6 +49,7 @@ import org.veridger.domain.validation.SelfConsistent;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class TestCaseRepository {
 
     /** One test case of a project's catalog. */
@@ -155,14 +157,6 @@ public class TestCaseRepository {
     private final JdbcTemplate batchJdbc;
     private final NamedParameterJdbcOperations namedBatch;
     private final SqlBuilder sqlBuilder;
-
-    public TestCaseRepository(JdbcClient jdbc, JdbcTemplate batchJdbc, NamedParameterJdbcOperations namedBatch,
-            SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
-        this.batchJdbc = batchJdbc;
-        this.namedBatch = namedBatch;
-        this.sqlBuilder = sqlBuilder;
-    }
 
     // ---- catalog reads
 

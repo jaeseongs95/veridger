@@ -4,6 +4,7 @@ package org.veridger.database.jdbc;
 
 import java.util.Set;
 import java.util.function.Function;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.convert.TypeDescriptor;
@@ -13,15 +14,11 @@ import org.springframework.data.convert.ReadingConverter;
 /** Reading half of the converter pair of a value record that is stored as one text column. */
 @NullMarked
 @ReadingConverter
+@RequiredArgsConstructor
 final class StringValueReader<T> implements GenericConverter {
 
     private final Class<T> type;
     private final Function<String, T> factory;
-
-    StringValueReader(Class<T> type, Function<String, T> factory) {
-        this.type = type;
-        this.factory = factory;
-    }
 
     @Override
     public Set<ConvertiblePair> getConvertibleTypes() {

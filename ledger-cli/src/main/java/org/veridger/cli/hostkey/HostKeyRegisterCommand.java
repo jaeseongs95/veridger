@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.attestation.AttestationException;
 import org.veridger.attestation.KeyBlock;
@@ -35,17 +37,12 @@ import org.springframework.stereotype.Component;
  * command of the owner tool; no MCP tool registers keys.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class HostKeyRegisterCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
     private final CliOutput output;
     private final CliMessages messages;
-
-    HostKeyRegisterCommand(ObjectProvider<CliLedger> ledger, CliOutput output, CliMessages messages) {
-        this.ledger = ledger;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

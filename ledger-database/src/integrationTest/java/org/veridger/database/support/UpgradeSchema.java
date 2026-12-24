@@ -9,6 +9,8 @@ import java.sql.Statement;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.testplatform.database.SchemaDataSource;
 import org.veridger.testplatform.database.TestDatabases;
@@ -18,15 +20,12 @@ import org.veridger.testplatform.database.TestDatabases;
  * shipped them left it (a copy of the template of that version, {@link TestDatabases#newDatabaseAt(int)}). The test then applies the
  * later files itself. {@link #close()} drops the database.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class UpgradeSchema implements AutoCloseable {
 
     private static final Pattern ACCOUNT = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,62}");
 
     private final ClonedDatabase copy;
-
-    private UpgradeSchema(ClonedDatabase copy) {
-        this.copy = copy;
-    }
 
     /** The tables that the shipped files up to the version {@code last} made. */
     public static UpgradeSchema at(int last) {

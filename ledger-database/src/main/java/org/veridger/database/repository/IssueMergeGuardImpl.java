@@ -2,18 +2,16 @@
 
 package org.veridger.database.repository;
 
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.IssueId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Spring Data fragment implementation of {@link IssueMergeGuard}. */
+@RequiredArgsConstructor
 public class IssueMergeGuardImpl implements IssueMergeGuard {
 
     private final JdbcClient jdbc;
-
-    public IssueMergeGuardImpl(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     @Override
     public boolean pinRow(IssueId id) {

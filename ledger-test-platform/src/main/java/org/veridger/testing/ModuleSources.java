@@ -7,18 +7,18 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The Java source roots of the module a test runs in (its working directory is the module directory, as Gradle starts it): the source
  * rules read the main code and the code of every test suite ({@code src/<source set>/java}), whichever suites the module has.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ModuleSources {
 
     /** The main code of the module. */
     public static final Path MAIN_JAVA = Path.of("src", "main", "java");
-
-    private ModuleSources() {
-    }
 
     /** The source roots of all source sets of the module, main first, then the others by name. */
     public static Path[] allJavaRoots() {

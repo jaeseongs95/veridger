@@ -3,6 +3,8 @@
 package org.veridger.hook;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.cfg.JsonNodeFeature;
@@ -14,6 +16,7 @@ import tools.jackson.databind.util.RawValue;
  * The tests' own JSON reader and writer, independent of the hook's codec: exact numbers, trailing zeros kept.
  * A Java {@code null} component is left out of the written document; a JSON {@code null} is a {@code NullNode}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class Json {
 
     static final JsonMapper MAPPER = JsonMapper.builder()
@@ -23,8 +26,6 @@ final class Json {
             .build();
 
     static final String RESERVED_KEY = "_hostAttestation";
-
-    private Json() {}
 
     /** A JSON value from its text; for host values a test needs as they are (null, 3, {}, [] ...). */
     static JsonNode of(String text) {

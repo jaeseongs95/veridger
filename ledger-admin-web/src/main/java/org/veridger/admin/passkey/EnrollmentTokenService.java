@@ -4,6 +4,7 @@ package org.veridger.admin.passkey;
 
 import java.time.Clock;
 import java.time.Duration;
+import lombok.RequiredArgsConstructor;
 import org.veridger.admin.security.AdminAuthenticationException;
 import org.veridger.admin.security.LoginAttempts;
 import org.veridger.admin.security.LoginDelay;
@@ -29,19 +30,13 @@ import org.springframework.stereotype.Component;
  * delayed, never refused, so the right code always signs in.
  */
 @Component
+@RequiredArgsConstructor
 public final class EnrollmentTokenService implements OneTimeTokenService {
 
     private final PasskeyService passkeys;
     private final LoginAttempts attempts;
     private final LoginDelay delays;
     private final Clock clock;
-
-    public EnrollmentTokenService(PasskeyService passkeys, LoginAttempts attempts, LoginDelay delays, Clock clock) {
-        this.passkeys = passkeys;
-        this.attempts = attempts;
-        this.delays = delays;
-        this.clock = clock;
-    }
 
     /**
      * The web makes no code: the framework's endpoint that asks for one ({@code /ott/generate}) gets a token that is stored

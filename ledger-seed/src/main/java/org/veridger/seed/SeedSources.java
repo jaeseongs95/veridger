@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.domain.value.VisibleText;
 
 /**
@@ -32,6 +34,7 @@ import org.veridger.domain.value.VisibleText;
  * instance name, the ports).</li>
  * </ul>
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SeedSources {
 
     public static final String CATEGORIES = "issue-categories.tsv";
@@ -54,9 +57,6 @@ public final class SeedSources {
     /** The format of a code of the ledger ({@code CodeValue}). */
     private static final Pattern CODE = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,31}");
     private static final Pattern DEFAULT_NAME = Pattern.compile("[a-z][a-z0-9-]{0,63}");
-
-    private SeedSources() {
-    }
 
     /** The codes of {@value #CATEGORIES}, given as its bytes, in its order. */
     static List<SeedCode> codes(byte[] content) {

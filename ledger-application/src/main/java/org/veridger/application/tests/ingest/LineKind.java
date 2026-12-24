@@ -5,23 +5,20 @@ package org.veridger.application.tests.ingest;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 /** The {@code kind} of a line of the Veridger test manifest v3: the header, a test or a result. */
+@RequiredArgsConstructor
 enum LineKind {
     HEADER("header"),
     TEST("test"),
     RESULT("result");
 
-    private final String token;
-
-    LineKind(String token) {
-        this.token = token;
-    }
-
     /** The value of the field {@code kind} in the file. */
-    String token() {
-        return token;
-    }
+    @Getter(AccessLevel.PACKAGE)
+    private final String token;
 
     /** The kind a line names; empty for a value that is not one of the three. */
     static Optional<LineKind> ofToken(String value) {

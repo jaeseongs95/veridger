@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Repository;
  * joins the transaction of its caller, if there is one (principle 4.4).
  */
 @Repository
+@RequiredArgsConstructor
 public class DatabaseEncodingRepository {
 
     /**
@@ -25,11 +27,6 @@ public class DatabaseEncodingRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
-
-    public DatabaseEncodingRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
-        this.sqlBuilder = sqlBuilder;
-    }
 
     /** Sends {@link SqlBuilder#ENCODING_PROBE_TEXT} through the probe query and returns the length and the value it came back with. */
     public EncodingProbe encodingProbe() {

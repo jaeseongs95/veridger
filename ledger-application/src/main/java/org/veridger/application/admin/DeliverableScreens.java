@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists.MilestoneFilter;
 import org.veridger.application.admin.ListScreens.ListScreen;
@@ -32,6 +33,7 @@ import org.springframework.stereotype.Component;
  * service). Nothing here writes.
  */
 @Component
+@RequiredArgsConstructor
 public class DeliverableScreens {
 
     /** The narrowing and the page of the deliverable list; blank values are absent, an absent project means every project. */
@@ -44,14 +46,6 @@ public class DeliverableScreens {
     private final DeliverableService deliverables;
     private final PageSessions pageSessions;
     private final AttachmentPanels attachmentPanels;
-
-    public DeliverableScreens(ChoiceLists choices, DeliverableService deliverables, PageSessions pageSessions,
-            AttachmentPanels attachmentPanels) {
-        this.choices = choices;
-        this.deliverables = deliverables;
-        this.pageSessions = pageSessions;
-        this.attachmentPanels = attachmentPanels;
-    }
 
     /**
      * The deliverable list: the page of rows and, beside it, the projects (active ones to choose from, every name to label a row),

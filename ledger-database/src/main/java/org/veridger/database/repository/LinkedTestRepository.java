@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
@@ -30,6 +31,7 @@ import org.veridger.database.time.UtcTime;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class LinkedTestRepository {
 
     /** The method that checks a case, as the sync of its suite gave it. */
@@ -50,12 +52,6 @@ public class LinkedTestRepository {
     private final JdbcClient jdbc;
     private final NamedParameterJdbcOperations batchJdbc;
     private final SqlBuilder sqlBuilder;
-
-    public LinkedTestRepository(JdbcClient jdbc, NamedParameterJdbcOperations batchJdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
-        this.batchJdbc = batchJdbc;
-        this.sqlBuilder = sqlBuilder;
-    }
 
     /** The tests of the cases of a project, by case; a case that no test checks has no entry. */
     public Map<String, LinkedTest> ofCases(String project, Collection<String> caseIds) {

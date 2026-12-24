@@ -3,6 +3,8 @@
 package org.veridger.database.schema;
 
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -15,13 +17,11 @@ import org.veridger.domain.error.InfrastructureException;
  * found by the end of its name, so a renumbering of the schema files does not break this class. A fill statement is a
  * statement of the file that has the guard {@code project_id IS NULL}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HistoryProjectIdFill {
 
     private static final String FILE_NAME_END = "__query_tuning_indexes_and_history_project.sql";
     private static final String GUARD = "project_id IS NULL";
-
-    private HistoryProjectIdFill() {
-    }
 
     /**
      * The fill statements of the schema file, in the order of the file, without the final separator and without

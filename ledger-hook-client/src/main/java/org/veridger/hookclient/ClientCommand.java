@@ -9,6 +9,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.function.LongSupplier;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * One run of the light client: the words of the command line, the standard input of the host and the two output streams in,
@@ -20,6 +22,7 @@ import java.util.function.LongSupplier;
  * <p>The contract with the host stays as it always was: exit 0 after a JSON answer or silence, 2 when the call cannot be
  * answered. A resident program that cannot be reached or started is such a case, with a line on the standard error that names it.
  */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class ClientCommand {
 
     /** The word that ends the resident program of the key folder. */
@@ -38,6 +41,10 @@ public final class ClientCommand {
 
     private final HookClient hook;
     private final int maxStdinBytes;
+    /**
+     * When the host call began ({@link System#nanoTime}); the process of the client gives {@link #processStarted()}, since the
+     * host counts its 10 seconds from the start of the process
+     */
     private final LongSupplier began;
 
     /** A command whose host call begins when it runs ({@link System#nanoTime}). */
@@ -47,16 +54,6 @@ public final class ClientCommand {
 
     ClientCommand(HookClient hook, int maxStdinBytes) {
         this(hook, maxStdinBytes, System::nanoTime);
-    }
-
-    /**
-     * @param began when the host call began ({@link System#nanoTime}); the process of the client gives
-     *              {@link #processStarted()}, since the host counts its 10 seconds from the start of the process
-     */
-    ClientCommand(HookClient hook, int maxStdinBytes, LongSupplier began) {
-        this.hook = hook;
-        this.maxStdinBytes = maxStdinBytes;
-        this.began = began;
     }
 
     /**

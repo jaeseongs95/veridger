@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,10 +26,8 @@ import org.jspecify.annotations.Nullable;
  * parameter of a request (of its query and of its body, {@code maxParameterCount}) and fails the request past that number, so a
  * body is read only up to it and never holds more values than the container would have taken.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class FormBody {
-
-    private FormBody() {
-    }
 
     /**
      * The parameters in the order of the body, the values of a repeated name in their order; {@code null} when the body is not a valid

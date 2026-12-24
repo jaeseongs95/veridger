@@ -16,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.apache.catalina.Context;
 import org.apache.catalina.LifecycleException;
 import org.apache.catalina.startup.Tomcat;
@@ -31,17 +33,13 @@ import tools.jackson.databind.json.JsonMapper;
  * not carry the bearer token. The tool handlers are never called by {@code mcp-check}. Tomcat is a library of the integration
  * tests only: the shipped command line jar holds no servlet class (CLI-002 reads the jar).
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class McpTestServer implements AutoCloseable {
 
     private static final String ENDPOINT = "/mcp";
 
     private final Tomcat tomcat;
     private final McpSyncServer server;
-    private McpTestServer(Tomcat tomcat, McpSyncServer server) {
-        this.tomcat = tomcat;
-        this.server = server;
-    }
-
     /**
      * Starts a server that lists these tools and accepts this bearer token.
      *

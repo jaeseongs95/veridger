@@ -3,9 +3,10 @@
 package org.veridger.hook;
 
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
@@ -28,15 +29,11 @@ import tools.jackson.databind.json.JsonMapper;
  * ignored, which is a Boot default.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class JsonCodec {
 
-    private static final Logger LOG = LoggerFactory.getLogger(JsonCodec.class);
-
     private final JsonMapper mapper;
-
-    JsonCodec(JsonMapper mapper) {
-        this.mapper = mapper;
-    }
 
     /**
      * Binds one host event. A JSON document that is valid but not an object of the host (null, an array, a number,

@@ -18,11 +18,12 @@ import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /** The jar of a stub that the launcher starts as the resident program. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class StubJar {
-
-    private StubJar() {}
 
     /** Writes a client jar and, next to it, a program file that runs {@code stub}; returns the client jar. */
     static Path create(Path dir, Class<?> stub) throws IOException {
@@ -45,9 +46,8 @@ final class StubJar {
     }
 
     /** What the stubs do alike. The jar of a stub holds this class and its own, so both use the JDK alone. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
     static final class Program {
-
-        private Program() {}
 
         /** Gets the stub ready: writes the address file that names its process at {@code port}. */
         static void publish(Path stateDir, String port, String build) throws IOException {

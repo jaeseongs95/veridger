@@ -14,6 +14,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import lombok.Getter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -228,6 +229,7 @@ class PriorMigrationDigestsTest {
 
     private static final class StubHistoryRepository extends SchemaHistoryRepository {
 
+        @Getter
         private final List<Row> rows;
 
         StubHistoryRepository(List<Row> rows) {
@@ -248,11 +250,6 @@ class PriorMigrationDigestsTest {
         @Override
         public void probeRead(String table) {
             // readable in this stub
-        }
-
-        @Override
-        public List<Row> rows() {
-            return rows;
         }
 
         @Override

@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -40,6 +41,7 @@ import org.veridger.domain.model.GrantPreset;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class GrantScreens {
 
     /** The rows a page of sessions holds when no size is asked for. */
@@ -114,15 +116,6 @@ public class GrantScreens {
     private final ChoiceLists choices;
     private final PageSessions pageSessions;
     private final GrantPresetService presets;
-
-    public GrantScreens(GrantService grants, SessionAliasService aliases, ChoiceLists choices,
-            PageSessions pageSessions, GrantPresetService presets) {
-        this.grants = grants;
-        this.aliases = aliases;
-        this.choices = choices;
-        this.pageSessions = pageSessions;
-        this.presets = presets;
-    }
 
     /** One page of the sessions, narrowed. */
     @Transactional(readOnly = true)

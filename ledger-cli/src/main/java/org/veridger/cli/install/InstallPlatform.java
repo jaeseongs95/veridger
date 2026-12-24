@@ -5,6 +5,8 @@ package org.veridger.cli.install;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.veridger.files.FileKind;
 
 /**
@@ -14,25 +16,14 @@ import org.veridger.files.FileKind;
 public interface InstallPlatform {
 
     /** Supported target platform families for server installations. */
+    @RequiredArgsConstructor
+    @Getter
     enum Kind {
         LINUX("linux", "veridger-updater.sh"),
         WINDOWS("windows", "veridger-updater.cmd");
 
         private final String optionValue;
         private final String updaterFileName;
-
-        Kind(String optionValue, String updaterFileName) {
-            this.optionValue = optionValue;
-            this.updaterFileName = updaterFileName;
-        }
-
-        public String optionValue() {
-            return optionValue;
-        }
-
-        public String updaterFileName() {
-            return updaterFileName;
-        }
 
         public static Kind parse(String raw) {
             for (Kind candidate : values()) {

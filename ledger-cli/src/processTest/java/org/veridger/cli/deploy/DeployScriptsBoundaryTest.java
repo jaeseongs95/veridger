@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.io.TempDir;
@@ -53,6 +54,7 @@ class DeployScriptsBoundaryTest {
     private static final String TAG = "v1.2.3";
 
     /** The two installers: the JARs they stage, the one they start, and an option that keeps a run without questions. */
+    @RequiredArgsConstructor
     enum Installer {
         SERVER("install", "ledger-cli.jar", List.of("ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar"),
                 "--non-interactive", "--name"),
@@ -64,17 +66,10 @@ class DeployScriptsBoundaryTest {
         private final List<String> jars;
         private final String flag;
         private final String textOption;
-
-        Installer(String script, String startedJar, List<String> jars, String flag, String textOption) {
-            this.script = script;
-            this.startedJar = startedJar;
-            this.jars = jars;
-            this.flag = flag;
-            this.textOption = textOption;
-        }
     }
 
     /** One thing that is wrong with a release: a change of SHA256SUMS before it is signed, or of the folder afterward. */
+    @RequiredArgsConstructor
     enum Fault {
         CHANGED_JAR(text -> text) {
             @Override
@@ -118,16 +113,13 @@ class DeployScriptsBoundaryTest {
 
         private final UnaryOperator<String> sums;
 
-        Fault(UnaryOperator<String> sums) {
-            this.sums = sums;
-        }
-
         void after(Path folder, Installer installer) throws IOException {
             assertThat(folder).isDirectory();
         }
     }
 
     /** The Windows scripts, each with the arguments of a run that starts Java. */
+    @RequiredArgsConstructor
     enum WindowsScript {
         SERVER("install", "--home"),
         HOOK("install-hook", "--data-dir"),
@@ -135,11 +127,6 @@ class DeployScriptsBoundaryTest {
 
         private final String script;
         private final String pathOption;
-
-        WindowsScript(String script, String pathOption) {
-            this.script = script;
-            this.pathOption = pathOption;
-        }
 
         List<String> arguments(DeployScriptsBoundaryTest test) throws IOException {
             return switch (this) {

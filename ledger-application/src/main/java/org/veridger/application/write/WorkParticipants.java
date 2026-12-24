@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.Snapshot;
@@ -39,6 +40,7 @@ import org.springframework.stereotype.Component;
  * rule that each item is judged by itself. Reviewing an item is no part of its work.
  */
 @Component
+@RequiredArgsConstructor
 class WorkParticipants {
 
     private final Rows rows;
@@ -50,20 +52,6 @@ class WorkParticipants {
     private final HistoryQueryRepository historyQueries;
     private final ReviewReversals reversals;
     private final LedgerJson json;
-
-    WorkParticipants(Rows rows, DeliverableRepository deliverables, IssueCaseRepository cases,
-            MergeChainRepository mergeChain, LinkRepository links, HistoryRepository historyRows,
-            HistoryQueryRepository historyQueries, ReviewReversals reversals, LedgerJson json) {
-        this.rows = rows;
-        this.deliverables = deliverables;
-        this.cases = cases;
-        this.mergeChain = mergeChain;
-        this.links = links;
-        this.historyRows = historyRows;
-        this.historyQueries = historyQueries;
-        this.reversals = reversals;
-        this.json = json;
-    }
 
     /** Every session that worked on the specification; {@code entries} is its whole history, oldest first. */
     List<SessionKey> ofSpec(Spec row, List<HistoryEntry> entries) {

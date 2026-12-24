@@ -17,6 +17,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupCode;
@@ -24,8 +27,6 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.model.Attachment;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.model.AttachmentStorage;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -37,9 +38,9 @@ import org.springframework.stereotype.Component;
  * it returns, holds a storage key or a path: the page and the headers carry the attachment id and the metadata only.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class AttachmentPanels {
-
-    private static final Logger LOG = LoggerFactory.getLogger(AttachmentPanels.class);
 
     private static final Pattern UUID_PATTERN = Pattern
             .compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
@@ -79,15 +80,11 @@ public class AttachmentPanels {
     }
 
     /** What a download needs; the place of the file stays inside. */
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class Download {
 
         private final AttachmentFile file;
         private final AttachmentStorage storage;
-
-        private Download(AttachmentFile file, AttachmentStorage storage) {
-            this.file = file;
-            this.storage = storage;
-        }
 
         public String fileName() {
             return file.fileName();
@@ -100,11 +97,6 @@ public class AttachmentPanels {
 
     private final AttachmentReadService read;
     private final ObjectProvider<AttachmentStore> stores;
-
-    public AttachmentPanels(AttachmentReadService read, ObjectProvider<AttachmentStore> stores) {
-        this.read = read;
-        this.stores = stores;
-    }
 
     /** True when the attachments are configured on this installation. */
     public boolean configured() {

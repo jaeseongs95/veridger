@@ -20,6 +20,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -46,6 +47,7 @@ import org.veridger.domain.validation.SelfConsistent;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class TestRunRepository {
 
     /** One run. */
@@ -165,12 +167,6 @@ public class TestRunRepository {
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
     private final SqlBuilder sqlBuilder;
-
-    public TestRunRepository(JdbcClient jdbc, JdbcTemplate batchJdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
-        this.batchJdbc = batchJdbc;
-        this.sqlBuilder = sqlBuilder;
-    }
 
     public Optional<Run> runByKey(String project, String runKey) {
         return jdbc.sql("SELECT " + RUN_COLUMNS + " FROM test_run WHERE project_id = :project AND run_key = :key")

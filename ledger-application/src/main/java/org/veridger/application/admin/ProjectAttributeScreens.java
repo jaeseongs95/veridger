@@ -5,6 +5,7 @@ package org.veridger.application.admin;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
 import org.veridger.domain.model.ProjectAttrDef;
@@ -22,13 +23,10 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class ProjectAttributeScreens {
 
     private final ProjectAttributeService attributes;
-
-    public ProjectAttributeScreens(ProjectAttributeService attributes) {
-        this.attributes = attributes;
-    }
 
     /** The page: every definition, the formats, the code groups and states, and the flags a definition can depend on. */
     @Transactional(readOnly = true)

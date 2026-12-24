@@ -4,6 +4,7 @@ package org.veridger.application.admin;
 
 import java.util.List;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
@@ -21,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class ItemStatusService {
 
     /**
@@ -63,10 +65,6 @@ public class ItemStatusService {
     }
 
     private final ConsoleTransitionService transitions;
-
-    public ItemStatusService(ConsoleTransitionService transitions) {
-        this.transitions = transitions;
-    }
 
     @Transactional(readOnly = true)
     public Choices choices(String entity, String id) {

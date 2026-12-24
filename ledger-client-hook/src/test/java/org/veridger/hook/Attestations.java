@@ -12,6 +12,8 @@ import java.security.PublicKey;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Map;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.attestation.AttestationClaims;
 import org.veridger.attestation.AttestationToken;
@@ -25,6 +27,7 @@ import tools.jackson.databind.node.ObjectNode;
  * verifies the signature with the public key of the host key of the PC account for the MCP server of the call, taken from
  * the key folder of the test.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class Attestations {
 
     /** The checked token and its claims; the hook adds nothing to the arguments but the token (OPK-009). */
@@ -38,8 +41,6 @@ final class Attestations {
             return new Window(instant.getEpochSecond(), instant.getEpochSecond());
         }
     }
-
-    private Attestations() {}
 
     /**
      * Verifies the attestation that the hook put into {@code carrier} (the object of the answer that holds the stamped

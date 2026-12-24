@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.tool.write;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -18,13 +19,10 @@ import org.veridger.mcp.tool.WriteOutputs;
 
 /** MCP write tool {@code ledger_transition}. */
 @Component
+@RequiredArgsConstructor
 public class LedgerTransitionTool implements ToolAdapter {
 
     private final TransitionService transition;
-
-    public LedgerTransitionTool(TransitionService transition) {
-        this.transition = transition;
-    }
 
     @Override
     public String toolName() {

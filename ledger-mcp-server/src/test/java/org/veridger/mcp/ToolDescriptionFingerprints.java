@@ -56,6 +56,8 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
@@ -89,6 +91,7 @@ import org.veridger.testing.ArchitectureRules;
  * That central processing has one fingerprint of its own ({@link #computeSchemaProcessing}), over the sources of the catalog
  * and the reflection packages and the versions of the libraries that generate the base schema.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class ToolDescriptionFingerprints {
 
     static final Path MAIN_JAVA = Path.of("src", "main", "java");
@@ -120,9 +123,6 @@ final class ToolDescriptionFingerprints {
     static final List<String> SCHEMA_LIBRARIES = List.of("springAi", "mcpSdk", "jackson");
 
     private static final Pattern VERSION_LINE = Pattern.compile("([A-Za-z0-9_-]+)\\s*=\\s*\"([^\"]*)\"\\s*(?:#.*)?");
-
-    private ToolDescriptionFingerprints() {
-    }
 
     /** The fingerprints of {@link #RECORDED}, as they were last reviewed. */
     static Properties recorded() throws IOException {
@@ -202,7 +202,6 @@ final class ToolDescriptionFingerprints {
         }
         return versions;
     }
-
 
     /** Review-focused failure diagnostic when the central processing of the served schema changed; never the new hash. */
     static String schemaProcessingMismatchMessage(String key) {

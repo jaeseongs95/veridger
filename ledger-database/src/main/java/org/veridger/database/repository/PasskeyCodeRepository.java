@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import java.time.Instant;
+import lombok.RequiredArgsConstructor;
 import org.veridger.database.time.UtcTime;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -13,13 +14,10 @@ import org.springframework.stereotype.Repository;
  * code cannot be spent twice. The repository only joins the transaction of the service method that calls it.
  */
 @Repository
+@RequiredArgsConstructor
 public class PasskeyCodeRepository {
 
     private final JdbcClient jdbc;
-
-    public PasskeyCodeRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Stores a new code (by its hash). */
     public void insert(String codeHash, String issuedBy, Instant issuedAt, Instant expiresAt) {

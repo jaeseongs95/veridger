@@ -2,14 +2,15 @@
 
 package org.veridger.application.support;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+
 /** The bodies of test uploads: deterministic bytes of a size and a seed, and the name a test file carries. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class UploadBodies {
 
     public static final String NAME = "report.md";
     public static final String MEDIA_TYPE = "text/markdown";
-
-    private UploadBodies() {
-    }
 
     /** {@code size} bytes that depend only on {@code seed}. */
     public static byte[] body(int size, long seed) {

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,20 +32,13 @@ import org.veridger.domain.rule.OAuthKeyState;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class OAuthKeyBootstrapService {
 
     private final OAuthSigningKeyRepository signingKeys;
     private final OAuthKeyRequestRepository keyRequests;
     private final IdAllocator ids;
     private final Clock clock;
-
-    public OAuthKeyBootstrapService(OAuthSigningKeyRepository signingKeys, OAuthKeyRequestRepository keyRequests,
-            IdAllocator ids, Clock clock) {
-        this.signingKeys = signingKeys;
-        this.keyRequests = keyRequests;
-        this.ids = ids;
-        this.clock = clock;
-    }
 
     /** Whether at least one unfulfilled owner key-rotation request is queued. */
     @Transactional(readOnly = true)

@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.adapter.junit5.ManifestFormat;
 import org.veridger.cli.tests.MigrationFiles.CaseTests;
@@ -38,6 +40,7 @@ import org.veridger.cli.tests.MigrationSource.OuterMarker;
  * nothing. A test gets the number of the test case whose stored name is one of its own, when no other test claims it and the
  * number has the kind of the class.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class MigrationPlanner {
 
     /** The edits by the path of their file, the report, and the test cases that need a number of another kind. */
@@ -67,12 +70,6 @@ final class MigrationPlanner {
     private final List<CaseTests> withSeveralTests = new ArrayList<>();
     private final List<OtherKind> otherKinds = new ArrayList<>();
     private int paired;
-
-    private MigrationPlanner(List<MigrationSource> sources, TestKindRules rules, @Nullable Cases cases) {
-        this.sources = sources;
-        this.rules = rules;
-        this.cases = cases;
-    }
 
     /** @param cases the test cases of the project, or null when only the kinds are to be written */
     static Decision decide(List<MigrationSource> sources, TestKindRules rules, @Nullable Cases cases) {

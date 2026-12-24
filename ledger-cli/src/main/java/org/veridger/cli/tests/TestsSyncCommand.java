@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -35,6 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
  * holds, and prints the {@code ingest_id} to sync from.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestsSyncCommand implements Command {
 
     static final String STAGING = "staging";
@@ -44,13 +47,6 @@ public class TestsSyncCommand implements Command {
     private final JsonMapper json;
     private final CliOutput output;
     private final CliMessages messages;
-
-    TestsSyncCommand(TestUploadClient client, JsonMapper json, CliOutput output, CliMessages messages) {
-        this.client = client;
-        this.json = json;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

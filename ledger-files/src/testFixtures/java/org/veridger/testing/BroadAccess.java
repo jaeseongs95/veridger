@@ -23,6 +23,8 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.jspecify.annotations.NullUnmarked;
 import org.veridger.files.ProcessAccount;
@@ -36,13 +38,11 @@ import org.veridger.files.WellKnownAccounts;
  * ({@link WellKnownAccounts}, {@link ProcessAccount}, {@link ServicePrincipalAcl}), with no hardcoded English Windows account
  * names.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class BroadAccess {
 
     private static final List<WellKnownAccount> BROAD_ACCOUNTS = List.of(
             WellKnownAccount.AUTHENTICATED_USERS, WellKnownAccount.USERS, WellKnownAccount.EVERYONE);
-
-    private BroadAccess() {
-    }
 
     /** True when the file system has the POSIX view or the ACL view for the path. */
     public static boolean supported(Path path) {

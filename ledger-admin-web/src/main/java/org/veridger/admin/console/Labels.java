@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.read.CatalogService.CodeView;
@@ -47,6 +48,7 @@ import org.springframework.web.context.request.RequestContextHolder;
  * values and URLs.
  */
 @Component("labels")
+@RequiredArgsConstructor
 public class Labels {
 
     private static final String CODE_MAP_ATTR = Labels.class.getName() + ".codeMap";
@@ -390,11 +392,6 @@ public class Labels {
 
     private final MessageSource messages;
     private final ChoiceLists choices;
-
-    public Labels(MessageSource messages, ChoiceLists choices) {
-        this.messages = messages;
-        this.choices = choices;
-    }
 
     /** Localized label for an {@link IssueStatus} name. */
     public String issueStatus(@Nullable String value) {

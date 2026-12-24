@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.value.Sha256;
@@ -23,6 +24,7 @@ import org.springframework.validation.annotation.Validated;
 /** Immutable file entries within a kept attachment bundle in {@code attachment_file}. */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class AttachmentFileRepository {
 
     private static final RowMapper<AttachmentFile> MAPPER = (rs, _) -> new AttachmentFile(
@@ -34,10 +36,6 @@ public class AttachmentFileRepository {
             Sha256.of(rs.getString("content_sha256")));
 
     private final JdbcClient jdbc;
-
-    public AttachmentFileRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     public void insert(@Valid AttachmentFile file) {
         jdbc.sql("INSERT INTO attachment_file (attachment_id, seq, file_name, media_type, size_bytes, content_sha256) "

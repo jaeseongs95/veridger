@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -37,6 +38,7 @@ import org.veridger.domain.value.Tokens;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class GrantPresetService {
 
     /** Input for creating a new session permission preset. */
@@ -56,12 +58,6 @@ public class GrantPresetService {
     private final GrantPresetRepository repository;
     private final OwnerAuditWriter audit;
     private final Clock clock;
-
-    public GrantPresetService(GrantPresetRepository repository, OwnerAuditWriter audit, Clock clock) {
-        this.repository = repository;
-        this.audit = audit;
-        this.clock = clock;
-    }
 
     @Transactional(readOnly = true)
     public List<GrantPreset> list() {

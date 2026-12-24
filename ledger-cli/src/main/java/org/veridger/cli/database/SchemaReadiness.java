@@ -2,6 +2,7 @@
 
 package org.veridger.cli.database;
 
+import lombok.RequiredArgsConstructor;
 import org.veridger.cli.CliException;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -20,18 +21,13 @@ import org.veridger.database.schema.UtcSessionCheck;
  * the CLI has its database. A configured schema that the account may not use is the operator's step instead
  * ({@code SCHEMA_NOT_USABLE}).
  */
+@RequiredArgsConstructor
 public final class SchemaReadiness {
 
     private final SchemaVerifier verifier;
     private final UtcSessionCheck utcCheck;
     private final SchemaProperties properties;
     private boolean verified;
-
-    public SchemaReadiness(SchemaVerifier verifier, UtcSessionCheck utcCheck, SchemaProperties properties) {
-        this.verifier = verifier;
-        this.utcCheck = utcCheck;
-        this.properties = properties;
-    }
 
     /** Checks once per process; a failed check is repeated by the next call. */
     public synchronized void require() {

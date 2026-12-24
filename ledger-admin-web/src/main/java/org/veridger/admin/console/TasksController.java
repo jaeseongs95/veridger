@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
@@ -19,6 +20,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /** The tasks and the milestone criteria of a project (filtered, paged) and the detail of a task. */
 @Controller
+@RequiredArgsConstructor
 public class TasksController {
 
     /** The filters and the paging position of the task list. */
@@ -50,13 +52,6 @@ public class TasksController {
     private final DetailScreens details;
     private final ListPages listPages;
     private final Pages pages;
-
-    public TasksController(ListScreens lists, DetailScreens details, ListPages listPages, Pages pages) {
-        this.lists = lists;
-        this.details = details;
-        this.listPages = listPages;
-        this.pages = pages;
-    }
 
     @GetMapping("/tasks")
     ModelAndView tasks(@ModelAttribute("filter") TaskFilter filter, @ModelAttribute("dates") ListDateFilter dates) {

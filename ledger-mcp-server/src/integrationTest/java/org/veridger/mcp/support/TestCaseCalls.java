@@ -8,6 +8,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.domain.model.ProjectAttrInput;
@@ -17,10 +19,8 @@ import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 
 /** Test cases, their tests and their results over MCP, as an agent writes them: the case first, then its number on the test. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestCaseCalls {
-
-    private TestCaseCalls() {
-    }
 
     /** Turns the test cases of the project on. */
     public static void enable(Scenario scenario) {

@@ -10,6 +10,10 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
@@ -19,22 +23,17 @@ import org.veridger.files.PinnedDirectory.NewFileMode;
  * Windows {@code cmd.exe}) atomically inside a pinned directory. An existing file not written by Veridger is preserved
  * as {@code <name>.backup}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HookWrapperWriter {
 
     /** Wrapper format selected by environment capability rather than operating-system name checks. */
+    @RequiredArgsConstructor
     public enum WrapperKind {
         POSIX("ledger-cli"),
         WINDOWS_CMD("ledger-cli.cmd");
 
+        @Getter
         private final String fileName;
-
-        WrapperKind(String fileName) {
-            this.fileName = fileName;
-        }
-
-        public String fileName() {
-            return fileName;
-        }
     }
 
     private static final String POSIX_MARKER = "# Written by ledger-client-hook install-hook";
@@ -42,9 +41,6 @@ public final class HookWrapperWriter {
     private static final String CMD_MARKER = "rem Written by ledger-client-hook install-hook";
     private static final String PRIOR_CMD_MARKER = "rem Written by deploy\\install-hook.cmd";
     private static final int MAX_WRAPPER_BYTES = 64 * 1024;
-
-    private HookWrapperWriter() {
-    }
 
     /** Renders the wrapper script text using the requested format and safe escaping rules. */
     public static String render(WrapperKind kind, String installTag, String javaExecutable, String cliJarPath) {

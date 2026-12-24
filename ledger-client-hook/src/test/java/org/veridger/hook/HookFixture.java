@@ -11,6 +11,9 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.veridger.hook.keys.HostKeyStore;
 import tools.jackson.databind.JsonNode;
 
@@ -19,6 +22,7 @@ import tools.jackson.databind.JsonNode;
  * with {@link #at}). The signed attestation of a run is checked with {@link #stamp}: parsed, claims compared, signature
  * verified with the public key of the host key of the key folder.
  */
+@RequiredArgsConstructor
 final class HookFixture {
 
     /** The host session id used by the tests; it exercises the whole allowed character set. */
@@ -29,17 +33,10 @@ final class HookFixture {
 
     private final JsonCodec codec = HookContext.bean(JsonCodec.class);
     private final HostDialects dialects = HookContext.bean(HostDialects.class);
+    /** The key folder of this test (not created until the first key). */
+    @Getter(AccessLevel.PACKAGE)
     private final Path keyDirectory;
     private Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-
-    HookFixture(Path keyDirectory) {
-        this.keyDirectory = keyDirectory;
-    }
-
-    /** The key folder of this test (not created until the first key). */
-    Path keyDirectory() {
-        return keyDirectory;
-    }
 
     /** Moves the injected clock; the next run issues its attestation at this time. */
     HookFixture at(Instant instant) {

@@ -2,8 +2,8 @@
 
 package org.veridger.mcp.ci;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.veridger.application.ci.CiPruneService;
@@ -11,15 +11,11 @@ import org.veridger.application.ci.CiPruneService.PruneCounts;
 
 /** Periodically removes expired OIDC {@code jti} replay entries and expired/revoked CI exchange credentials. */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class CiPruneSchedule {
 
-    private static final Logger LOG = LoggerFactory.getLogger(CiPruneSchedule.class);
-
     private final CiPruneService prune;
-
-    public CiPruneSchedule(CiPruneService prune) {
-        this.prune = prune;
-    }
 
     @Scheduled(fixedDelay = 900_000L, initialDelay = 120_000L)
     public void pruneExpired() {

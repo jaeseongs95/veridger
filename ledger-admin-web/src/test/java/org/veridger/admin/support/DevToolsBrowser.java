@@ -25,6 +25,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -312,6 +313,7 @@ public final class DevToolsBrowser implements AutoCloseable {
     }
 
     /** A key that a test presses, with the code the browser knows it by. */
+    @RequiredArgsConstructor
     public enum Key {
         ARROW_DOWN("ArrowDown", 40, ""), ARROW_UP("ArrowUp", 38, ""), TAB("Tab", 9, ""), ESCAPE("Escape", 27, ""),
         ENTER("Enter", 13, "\r"), SPACE("Space", 32, " ");
@@ -320,12 +322,6 @@ public final class DevToolsBrowser implements AutoCloseable {
         private final int code;
         /** The character that the key writes; empty for a key that writes none. */
         private final String written;
-
-        Key(String text, int code, String written) {
-            this.text = text;
-            this.code = code;
-            this.written = written;
-        }
     }
 
     /** Presses and releases a key as a person does: the focused element of the page gets it with its default action. */

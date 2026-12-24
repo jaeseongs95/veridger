@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,6 +43,7 @@ import org.veridger.domain.value.Tokens;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class MilestoneWorkspaceScreens {
 
     /** The rows of one page of any kind. */
@@ -91,19 +93,6 @@ public class MilestoneWorkspaceScreens {
     private final WorkRuleReadService workRules;
     private final ConsoleTestService consoleTests;
     private final Cursors cursors;
-
-    public MilestoneWorkspaceScreens(ChoiceLists choices, MilestoneService milestones, ProjectAttributeService attributes,
-            TestStandings testStandings, TestScreens testScreens, WorkRuleReadService workRules,
-            ConsoleTestService consoleTests, Cursors cursors) {
-        this.choices = choices;
-        this.milestones = milestones;
-        this.attributes = attributes;
-        this.testStandings = testStandings;
-        this.testScreens = testScreens;
-        this.workRules = workRules;
-        this.consoleTests = consoleTests;
-        this.cursors = cursors;
-    }
 
     @Transactional(readOnly = true)
     public PageModel page(WorkspaceRequest request) {

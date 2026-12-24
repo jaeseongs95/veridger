@@ -19,6 +19,8 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.TreeSet;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.application.tests.ingest.TestFileInput;
 import org.veridger.cli.CliPaths;
 import org.veridger.cli.ErrorCode;
@@ -35,13 +37,11 @@ import org.veridger.files.PathGuards;
  * and as a reparse point at once, so a walk that asks only whether it is a folder would enter it). The files come sorted, each
  * once, at most {@value #MAX_FILES}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestFileSet {
 
     /** The most files of one command. */
     public static final int MAX_FILES = 10_000;
-
-    private TestFileSet() {
-    }
 
     /** Consumes an opened plain regular test file within the lifetime of its channel. */
     @FunctionalInterface

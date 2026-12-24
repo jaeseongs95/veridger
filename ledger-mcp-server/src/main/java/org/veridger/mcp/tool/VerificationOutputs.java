@@ -6,6 +6,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.VerificationReadService;
 
@@ -14,10 +16,8 @@ import org.veridger.application.read.VerificationReadService;
  * records and waived completions with the count of each kind), and the {@code verification} state that {@code ledger_issue},
  * {@code ledger_spec} and {@code ledger_task} carry.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class VerificationOutputs {
-
-    private VerificationOutputs() {
-    }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Target(@JsonProperty("entity") String entity, @JsonProperty("id") String id,

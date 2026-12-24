@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleAckGate;
@@ -42,6 +43,7 @@ import org.veridger.domain.workrule.WorkRuleRole;
  * {@link WorkRuleAckRepository} — never mutates {@code project_rules_head}.
  */
 @Component
+@RequiredArgsConstructor
 public class WorkRuleCheckGate {
 
     public record WaiverPlan(long rulesRev, String missingRules, String reason) {
@@ -53,16 +55,6 @@ public class WorkRuleCheckGate {
     private final VerificationGate verificationGate;
     private final VerificationRepository verifications;
     private final Clock clock;
-
-    public WorkRuleCheckGate(WorkRuleReadRepository read, WorkRuleAckRepository ackRepo, WorkRuleAckGate ackGate,
-            VerificationGate verificationGate, VerificationRepository verifications, Clock clock) {
-        this.read = read;
-        this.ackRepo = ackRepo;
-        this.ackGate = ackGate;
-        this.verificationGate = verificationGate;
-        this.verifications = verifications;
-        this.clock = clock;
-    }
 
     /** Evaluates current CHECK status for an issue or task (used by both completions and owner console warnings). */
     public RuleCheckStatus status(HistoryEntity entity, String targetId, ProjectId projectId) {

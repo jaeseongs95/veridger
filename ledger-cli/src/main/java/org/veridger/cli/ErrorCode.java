@@ -2,7 +2,11 @@
 
 package org.veridger.cli;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
 /** Every reason a command can be refused; each code has a message under {@link #messageKey()} in the message bundles. */
+@RequiredArgsConstructor
 public enum ErrorCode implements ErrorKey {
 
     MISSING_COMMAND("error.MISSING_COMMAND"),
@@ -101,14 +105,6 @@ public enum ErrorCode implements ErrorKey {
     HOST_UPDATE_FAILED("error.HOST_UPDATE_FAILED"),
     HOST_UPDATE_INTERRUPTED("error.HOST_UPDATE_INTERRUPTED");
 
+    @Getter
     private final String messageKey;
-
-    ErrorCode(String messageKey) {
-        this.messageKey = messageKey;
-    }
-
-    @Override
-    public String messageKey() {
-        return messageKey;
-    }
 }

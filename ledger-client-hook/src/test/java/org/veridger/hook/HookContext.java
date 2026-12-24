@@ -2,6 +2,8 @@
 
 package org.veridger.hook;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
@@ -12,11 +14,10 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
  * {@code ApplicationContextRunner}. The runner of the application ({@code ResidentRunner}) is a bean of it but is not started:
  * only {@code SpringApplication.run} starts runners, and the tests of the real jar do that in a process of their own.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class HookContext {
 
     private static final AnnotationConfigApplicationContext CONTEXT = start();
-
-    private HookContext() {}
 
     /** The bean of this type from the shared context. */
     static <T> T bean(Class<T> type) {

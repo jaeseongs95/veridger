@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -15,12 +17,10 @@ import org.jspecify.annotations.Nullable;
  * {@code self/stat} under the procfs root) and decodes with {@link StandardCharsets#ISO_8859_1} so arbitrary non-ASCII bytes
  * in the command name never fail decoding.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ProcStat {
 
     private static final Path PROC_ROOT = Path.of("/proc");
-
-    private ProcStat() {
-    }
 
     /**
      * Checks whether the host procfs reports {@code pid} as zombie or dead; treats a missing entry as dead when

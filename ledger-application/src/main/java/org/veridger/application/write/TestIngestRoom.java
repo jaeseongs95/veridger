@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.database.repository.TestIngestRepository;
@@ -20,20 +21,13 @@ import org.springframework.stereotype.Component;
  * It is not public: only the operations that stage a test file call it, inside their transaction.
  */
 @Component
+@RequiredArgsConstructor
 class TestIngestRoom {
 
     private final TestIngestRepository ingests;
     private final UploadStagingRepository gateRow;
     private final TestIngestProperties limits;
     private final Clock clock;
-
-    TestIngestRoom(TestIngestRepository ingests, UploadStagingRepository gateRow, TestIngestProperties limits,
-            Clock clock) {
-        this.ingests = ingests;
-        this.gateRow = gateRow;
-        this.limits = limits;
-        this.clock = clock;
-    }
 
     /**
      * Refuses a new staged file over the limits of open files of the project and of the author, or over the budget. The limit of

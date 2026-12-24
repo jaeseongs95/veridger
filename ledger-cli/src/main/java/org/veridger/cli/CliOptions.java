@@ -4,6 +4,8 @@ package org.veridger.cli;
 
 import java.util.List;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
 
@@ -16,10 +18,8 @@ import org.springframework.boot.ApplicationArguments;
  * written as a second word, because Boot reads that as a non-option argument. The runner has already refused every option
  * a command does not declare.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class CliOptions {
-
-    private CliOptions() {
-    }
 
     /**
      * The operand of a command that takes exactly one.

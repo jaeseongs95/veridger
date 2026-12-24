@@ -8,6 +8,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import lombok.RequiredArgsConstructor;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.secret.StandardInput;
@@ -20,16 +21,13 @@ import org.springframework.stereotype.Component;
  * the ticket.
  */
 @Component
+@RequiredArgsConstructor
 class TicketSource {
 
     private static final String STANDARD_INPUT = "-";
     private static final int MAX_LINE_BYTES = 4096;
 
     private final StandardInput standardInput;
-
-    TicketSource(StandardInput standardInput) {
-        this.standardInput = standardInput;
-    }
 
     /** The ticket named by {@code --upload-ticket-file}: a path, or {@code -} for the standard input. */
     String read(String source) {

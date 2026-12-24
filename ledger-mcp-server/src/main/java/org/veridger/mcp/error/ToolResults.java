@@ -4,6 +4,7 @@ package org.veridger.mcp.error;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.util.function.Supplier;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -14,17 +15,13 @@ import tools.jackson.databind.json.JsonMapper;
  * single MCP boundary that catches runtime exceptions.
  */
 @Component
+@RequiredArgsConstructor
 public class ToolResults {
 
     public record Success(Object data, boolean structuredOnly) {}
 
     private final JsonMapper mapper;
     private final ToolErrorMapper errors;
-
-    public ToolResults(JsonMapper mapper, ToolErrorMapper errors) {
-        this.mapper = mapper;
-        this.errors = errors;
-    }
 
     public CallToolResult run(Supplier<Success> call) {
         try {

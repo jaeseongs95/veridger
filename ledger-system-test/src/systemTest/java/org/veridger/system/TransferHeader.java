@@ -3,8 +3,10 @@
 package org.veridger.system;
 
 import java.net.http.HttpRequest;
+import lombok.RequiredArgsConstructor;
 
 /** The headers of the transfer of attachments, written out here as a client of the product sends them. */
+@RequiredArgsConstructor
 enum TransferHeader {
     /** The ticket of the file that is uploaded. */
     UPLOAD("X-Veridger-Upload"),
@@ -12,10 +14,6 @@ enum TransferHeader {
     CLIENT_VERSION("X-Veridger-Client-Version");
 
     private final String wireName;
-
-    TransferHeader(String wireName) {
-        this.wireName = wireName;
-    }
 
     /** The request with this header added. */
     HttpRequest.Builder on(HttpRequest.Builder request, String value) {

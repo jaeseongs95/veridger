@@ -6,13 +6,13 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /** Value records exchanged by {@link AttachmentFlow}, {@link UploadService}, MCP tools, and admin panels. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class UploadCommands {
-
-    private UploadCommands() {
-    }
 
     /**
      * What a signed upload ticket binds a transfer to besides the author and the upload: the attachment and the declared size and

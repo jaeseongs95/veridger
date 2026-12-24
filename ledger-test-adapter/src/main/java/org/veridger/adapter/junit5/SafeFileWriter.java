@@ -18,6 +18,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -29,6 +32,7 @@ import org.jspecify.annotations.Nullable;
  * given path steps back out of. The rules are those of the path checks of the ledger tools; this adapter keeps its own copy
  * because it has no runtime dependencies.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class SafeFileWriter {
 
     private static final Set<String> RESERVED_WINDOWS_NAMES = Set.of(
@@ -44,9 +48,6 @@ final class SafeFileWriter {
 
     /** A white space or control character at the start or the end of a path, which one program would cut and another keep. */
     private static final Pattern INVISIBLE_EDGE = Pattern.compile(INVISIBLE + "\\z|\\A" + INVISIBLE);
-
-    private SafeFileWriter() {
-    }
 
     /** Validates {@code raw} against UNC, device, reserved-name, and link-traversal hazards. */
     static Path validateOutputPath(@Nullable String raw) throws IOException {
@@ -217,15 +218,11 @@ final class SafeFileWriter {
         void deleteIfExists(Path temp) throws IOException;
     }
 
+    @RequiredArgsConstructor
     private static final class TemporaryFile implements AutoCloseable {
         private final Path path;
         private final TempCleaner cleaner;
         private boolean moved;
-
-        TemporaryFile(Path path, TempCleaner cleaner) {
-            this.path = path;
-            this.cleaner = cleaner;
-        }
 
         void moved() {
             moved = true;

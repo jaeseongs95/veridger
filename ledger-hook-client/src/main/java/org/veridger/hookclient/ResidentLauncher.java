@@ -8,6 +8,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.FileLocks;
 
@@ -25,6 +27,7 @@ import org.veridger.files.FileLocks;
  * its output and error in the log file of the state folder. It outlives the client and the host call that started it.
  * Nothing kills a program because it is slow to start: a client that is out of time gives up waiting and the program goes on.
  */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class ResidentLauncher {
 
     /** The options of the JVM of the resident program (see the measurements in the release notes of the change). */
@@ -62,6 +65,7 @@ public final class ResidentLauncher {
     private final ProcessControl processes;
     private final AddressFile addressFile;
     private final long goneWaitMillis;
+    /** The clock and the pause of every wait of the launcher. */
     private final Ticker ticker;
     /** The starter of a unit test; {@code null}: the program is a process of the operating system ({@link #spawn}). */
     private final @Nullable Starter starter;
@@ -74,25 +78,6 @@ public final class ResidentLauncher {
     ResidentLauncher(StateFolder state, ClientEnvironment environment, ResidentJar jar, ResidentFinder finder,
             ResidentClient client, ProcessControl processes, AddressFile addressFile, long goneWaitMillis) {
         this(state, environment, jar, finder, client, processes, addressFile, goneWaitMillis, Ticker.SYSTEM, null);
-    }
-
-    /**
-     * @param ticker  the clock and the pause of every wait of the launcher
-     * @param starter what starts the program by its command; {@code null} for a process of the operating system
-     */
-    ResidentLauncher(StateFolder state, ClientEnvironment environment, ResidentJar jar, ResidentFinder finder,
-            ResidentClient client, ProcessControl processes, AddressFile addressFile, long goneWaitMillis, Ticker ticker,
-            @Nullable Starter starter) {
-        this.state = state;
-        this.environment = environment;
-        this.jar = jar;
-        this.finder = finder;
-        this.client = client;
-        this.processes = processes;
-        this.addressFile = addressFile;
-        this.goneWaitMillis = goneWaitMillis;
-        this.ticker = ticker;
-        this.starter = starter;
     }
 
     /**

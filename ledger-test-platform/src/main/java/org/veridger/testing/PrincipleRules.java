@@ -26,6 +26,8 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Architecture rules for the development principles that every module holds for its production code:
@@ -37,6 +39,7 @@ import java.util.stream.Stream;
  * is not followed (the calls of a lambda body are attributed to the method that holds it). The source rules read the main sources through {@link CodingScan#strip}, so comments and the content of
  * string literals are never looked at.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PrincipleRules {
 
     public static final String BEAN_OF_OWN_TYPE = "ARC-PRN-01";
@@ -83,9 +86,6 @@ public final class PrincipleRules {
     private static final Pattern EQUALS_CALL = Pattern.compile("\\.\\s*equals\\s*\\(");
     private static final Pattern EMBEDDED_PROFILE = Pattern.compile("\"!?embedded\"");
     private static final Pattern CONSTANT_NAME = Pattern.compile("[A-Z][A-Z0-9_]*");
-
-    private PrincipleRules() {
-    }
 
     /**
      * One thing a rule found.

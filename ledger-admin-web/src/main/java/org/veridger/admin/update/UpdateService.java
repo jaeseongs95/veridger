@@ -21,9 +21,8 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.stereotype.Service;
@@ -39,6 +38,7 @@ import org.veridger.release.TargetWriteException;
  * {@code SHA256SUMS} and of the SHA-256 digest of every artifact, and staging of least-privilege OS update requests.
  */
 @Service
+@Slf4j
 public final class UpdateService {
 
     /** Server JARs downloaded, verified against {@code SHA256SUMS}, and staged for host update. */
@@ -71,8 +71,6 @@ public final class UpdateService {
 
     private record CachedRelease(ReleaseInfo release, Instant expiresAt) {
     }
-
-    private static final Logger LOG = LoggerFactory.getLogger(UpdateService.class);
 
     /** High-level availability classification shown on {@code /updates}. */
     public enum Availability {

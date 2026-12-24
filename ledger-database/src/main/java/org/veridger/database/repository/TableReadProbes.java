@@ -7,6 +7,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
@@ -16,8 +19,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * those of {@code db-templates/dml-grants.sql}; a test compares the two, so a table the template grants without a statement
  * here, or a statement here for a table the template does not grant, fails the build.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class TableReadProbes {
 
+    @RequiredArgsConstructor
     private enum Probe {
         PROJECT("project", "SELECT COUNT(*) FROM project WHERE 1 = 0"),
         DEFAULT_PROJECT("default_project", "SELECT COUNT(*) FROM default_project WHERE 1 = 0"),
@@ -127,18 +132,10 @@ final class TableReadProbes {
 
         private final String table;
         private final String sql;
-
-        Probe(String table, String sql) {
-            this.table = table;
-            this.sql = sql;
-        }
     }
 
     private static final Map<String, Probe> PROBES = Arrays.stream(Probe.values())
             .collect(Collectors.toUnmodifiableMap(probe -> probe.table, probe -> probe));
-
-    private TableReadProbes() {
-    }
 
     /**
      * The statement that reads no row of {@code table}.

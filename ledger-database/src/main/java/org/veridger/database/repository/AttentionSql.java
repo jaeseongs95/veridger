@@ -2,6 +2,8 @@
 
 package org.veridger.database.repository;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.CriterionState;
@@ -19,6 +21,7 @@ import org.veridger.domain.rule.TestOutcome;
  * criterion that makes it an item of the kind. Every state and kind it compares is a parameter of {@link StateParameters}:
  * a statement that holds a fragment binds them with {@link StateParameters#binding}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class AttentionSql {
 
     private static final String HAS_DELIVERABLE = "EXISTS (SELECT 1 FROM deliverable x "
@@ -30,9 +33,6 @@ final class AttentionSql {
     private static final String ISSUE = text(HistoryEntity.ISSUE);
     private static final String TASK = text(HistoryEntity.TASK);
     private static final String FAILED = text(TestOutcome.FAIL, TestOutcome.ERROR);
-
-    private AttentionSql() {
-    }
 
     /** The parameters of {@code constants} (see {@link StateParameters}); the statement binds them. */
     private static String text(Enum<?>... constants) {

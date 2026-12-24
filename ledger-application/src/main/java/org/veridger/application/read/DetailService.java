@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.tests.SpecCases;
 import org.veridger.database.repository.InLists;
@@ -66,6 +67,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class DetailService {
 
     public static final int RECENT_CHANGES = 5;
@@ -157,26 +159,6 @@ public class DetailService {
     private final MilestoneRepository milestones;
     private final CriterionVersionArchiveRepository versionArchive;
     private final SpecCases specCases;
-
-    public DetailService(IssueRepository issues, SpecRepository specs, TaskRepository tasks,
-            CriterionRepository criteria, DeliverableRepository deliverables, IssueCaseRepository cases,
-            LinkRepository links, MergeChainRepository mergeChain, HistoryQueryRepository historyQueries,
-            EntityLookupRepository entityLookup, MilestoneRepository milestones,
-            CriterionVersionArchiveRepository versionArchive, SpecCases specCases) {
-        this.issues = issues;
-        this.specs = specs;
-        this.tasks = tasks;
-        this.criteria = criteria;
-        this.deliverables = deliverables;
-        this.cases = cases;
-        this.links = links;
-        this.mergeChain = mergeChain;
-        this.historyQueries = historyQueries;
-        this.entityLookup = entityLookup;
-        this.milestones = milestones;
-        this.versionArchive = versionArchive;
-        this.specCases = specCases;
-    }
 
     private record HistoryDigest(@Nullable LastChange lastChange, List<ChangeSummary> recentChanges) {
     }

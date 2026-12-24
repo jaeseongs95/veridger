@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.TransitionCode;
@@ -38,6 +39,7 @@ import org.springframework.stereotype.Component;
  * The undoing of a reviewer's return and an import are not completions of new work and are never asked about.
  */
 @Component
+@RequiredArgsConstructor
 public class VerificationGate {
 
     /** The latest standing record of a target and the gap of a completion ({@code missing}, null when there is none). */
@@ -57,11 +59,6 @@ public class VerificationGate {
 
     private final VerificationRepository verifications;
     private final Clock clock;
-
-    public VerificationGate(VerificationRepository verifications, Clock clock) {
-        this.verifications = verifications;
-        this.clock = clock;
-    }
 
     /** Whether moving {@code entity} to {@code to} is no completion that the rule covers. */
     public static boolean isExempt(HistoryEntity entity, LifecycleState to) {

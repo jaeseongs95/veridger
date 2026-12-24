@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * The instance that {@code render-deploy} makes in a temporary directory, on the platform of the host the system test runs on:
@@ -28,6 +30,7 @@ import java.util.regex.Pattern;
  * the root. Nothing that needs root runs: no account, no service, no {@code prepare-host}.</li>
  * </ul>
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class InstalledInstance {
 
     private static final Pattern DRIVE_PATH = Pattern.compile("[A-Za-z]:(?:/[A-Za-z0-9._+-]+)+");
@@ -41,11 +44,6 @@ final class InstalledInstance {
 
     private final Platform platform;
     private final Path directory;
-
-    private InstalledInstance(Platform platform, Path directory) {
-        this.platform = platform;
-        this.directory = directory;
-    }
 
     /**
      * The instance below {@code work}. On Windows the test is skipped (an assumption) when the directory is no drive path

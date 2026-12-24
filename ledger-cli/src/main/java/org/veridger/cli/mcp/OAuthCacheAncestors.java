@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.files.PathGuards;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccounts;
@@ -27,15 +29,13 @@ import org.veridger.files.WellKnownAccounts;
  * The system and the administrators can already do anything to the account's files, so they are trusted, as is the account of
  * this process. Pure decisions over the attributes of the file system; the caller reads them.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class OAuthCacheAncestors {
 
     /** Rights that let a principal put another folder where the private one is, or change who may do so. */
     static final Set<AclEntryPermission> CONTROL = Collections.unmodifiableSet(EnumSet.of(
             AclEntryPermission.WRITE_DATA, AclEntryPermission.APPEND_DATA, AclEntryPermission.DELETE,
             AclEntryPermission.DELETE_CHILD, AclEntryPermission.WRITE_ACL, AclEntryPermission.WRITE_OWNER));
-
-    private OAuthCacheAncestors() {
-    }
 
     /** A real directory: neither a symbolic link nor a junction or another reparse point (reported as "other"). */
     static boolean plainDirectory(BasicFileAttributes attributes) {

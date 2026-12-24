@@ -13,6 +13,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -55,6 +57,7 @@ import org.veridger.domain.workrule.WorkRuleText;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class WorkRuleSetService {
 
     public record TogglePreview(String setCode, boolean targetAllProjects, int affectedProjectCount,
@@ -80,16 +83,6 @@ public class WorkRuleSetService {
     private final ProjectRepository projects;
     private final OwnerAuditWriter audit;
     private final Clock clock;
-
-    WorkRuleSetService(WorkRuleReadRepository read, WorkRuleMutationRepository mut, WorkRulePlanner planner,
-            ProjectRepository projects, OwnerAuditWriter audit, Clock clock) {
-        this.read = read;
-        this.mut = mut;
-        this.planner = planner;
-        this.projects = projects;
-        this.audit = audit;
-        this.clock = clock;
-    }
 
     /**
      * Initializes the {@code code_namespace} entry, {@code PROJECT} rule set, and initial {@code project_rules_head}

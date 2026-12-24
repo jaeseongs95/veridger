@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -83,6 +84,7 @@ import org.veridger.domain.value.Tokens;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class OAuthScreens {
 
     /** Form payload submitted from {@code POST /oauth/authorize/consent}. */
@@ -200,27 +202,6 @@ public class OAuthScreens {
     private final OidcTrustService oidcTrustService;
     private final LedgerJson json;
     private final GrantPresetService grantPresetService;
-
-    public OAuthScreens(OAuthConsentService consentService, OAuthAdminService adminService,
-            OAuthTokenPolicyService tokenPolicyService, ChoiceLists choices, PageSessions pageSessions, Clock clock,
-            OAuthSettingService settingService, OAuthKeyAdminService keyAdminService,
-            OAuthKeyBootstrapService keyBootstrapService, OAuthKeyStore keyStore, CiTokenService ciTokenService,
-            OidcTrustService oidcTrustService, LedgerJson json, GrantPresetService grantPresetService) {
-        this.consentService = consentService;
-        this.adminService = adminService;
-        this.tokenPolicyService = tokenPolicyService;
-        this.choices = choices;
-        this.pageSessions = pageSessions;
-        this.clock = clock;
-        this.settingService = settingService;
-        this.keyAdminService = keyAdminService;
-        this.keyBootstrapService = keyBootstrapService;
-        this.keyStore = keyStore;
-        this.ciTokenService = ciTokenService;
-        this.oidcTrustService = oidcTrustService;
-        this.json = json;
-        this.grantPresetService = grantPresetService;
-    }
 
     /**
      * Validates an incoming OAuth 2.1 authorization request on the public {@code GET /oauth/authorize} entry route and

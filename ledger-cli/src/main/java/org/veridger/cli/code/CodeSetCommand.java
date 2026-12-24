@@ -4,6 +4,8 @@ package org.veridger.cli.code;
 
 import java.util.List;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.CommonCodeService.CodeResult;
@@ -33,6 +35,7 @@ import org.springframework.stereotype.Component;
  * A code is never deleted or renamed. The owner's audit trail records {@code cli:<process user>}.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class CodeSetCommand implements Command {
 
     static final String NAME_EN = "name-en";
@@ -48,12 +51,6 @@ public class CodeSetCommand implements Command {
     private final ObjectProvider<CliLedger> ledger;
     private final CliOutput output;
     private final CliMessages messages;
-
-    CodeSetCommand(ObjectProvider<CliLedger> ledger, CliOutput output, CliMessages messages) {
-        this.ledger = ledger;
-        this.output = output;
-        this.messages = messages;
-    }
 
     @Override
     public CliCommand name() {

@@ -5,6 +5,7 @@ package org.veridger.admin.session;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.core.Authentication;
@@ -16,15 +17,11 @@ import org.veridger.application.admin.AdminSessionService;
  * Revokes the backing server session family and clears the persistent {@code LEDGER_ADMIN_AUTH} cookie on logout.
  */
 @Component
+@RequiredArgsConstructor
 public class AdminSessionLogoutHandler implements LogoutHandler {
 
     private final ObjectProvider<AdminSessionService> sessions;
     private final AdminSessionCookies cookies;
-
-    public AdminSessionLogoutHandler(ObjectProvider<AdminSessionService> sessions, AdminSessionCookies cookies) {
-        this.sessions = sessions;
-        this.cookies = cookies;
-    }
 
     @Override
     public void logout(HttpServletRequest request, HttpServletResponse response, @Nullable Authentication authentication) {

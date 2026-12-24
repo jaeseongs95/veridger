@@ -6,15 +6,15 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.TestReadService;
 import org.veridger.domain.rule.TestTally;
 
 /** Payload records of the read of test cases, {@code ledger_tests}. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestOutputs {
-
-    private TestOutputs() {
-    }
 
     /** Where the milestone stands: enabled linked cases and how many count, by kind. */
     @JsonInclude(JsonInclude.Include.NON_NULL)

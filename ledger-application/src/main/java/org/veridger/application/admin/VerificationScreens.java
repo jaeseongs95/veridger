@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.CatalogService.ProjectView;
@@ -26,6 +27,7 @@ import org.springframework.stereotype.Component;
  * targets; and the retraction of a record by the owner.
  */
 @Component
+@RequiredArgsConstructor
 public class VerificationScreens {
 
     /**
@@ -61,16 +63,6 @@ public class VerificationScreens {
     private final AttachmentPanels attachmentPanels;
     private final ConsoleRetractionService retractions;
     private final Clock clock;
-
-    public VerificationScreens(ChoiceLists choices, VerificationReadService verifications, PageSessions pageSessions,
-            AttachmentPanels attachmentPanels, ConsoleRetractionService retractions, Clock clock) {
-        this.clock = clock;
-        this.choices = choices;
-        this.verifications = verifications;
-        this.pageSessions = pageSessions;
-        this.attachmentPanels = attachmentPanels;
-        this.retractions = retractions;
-    }
 
     /**
      * The list with the projects to choose from, the values of its filters, the counts of each kind and, for the default period,

@@ -18,6 +18,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.FileProtection;
 import org.veridger.files.PathGuards;
@@ -33,13 +36,12 @@ import org.veridger.files.PathGuards;
  * still open to others after that is refused. A folder or file that exists is used as it is: who owns it is not looked at (the
  * personal edition trusts the whole PC, as the key store does).
  */
+@RequiredArgsConstructor
 public final class OwnerOnlyFiles {
 
+    /** The protection that this instance gives to what it creates (the choice of {@code ledger-files}). */
+    @Getter(AccessLevel.PACKAGE)
     private final FileProtection protection;
-
-    public OwnerOnlyFiles(FileProtection protection) {
-        this.protection = protection;
-    }
 
     /**
      * The protection, for the account {@code userName}, of what is made in {@code folder}: chosen by the volume that holds the
@@ -65,11 +67,6 @@ public final class OwnerOnlyFiles {
             UserPrincipal owner = fileSystem.getUserPrincipalLookupService().lookupPrincipalByName(userName);
             return new FileProtection.Acl(owner);
         }
-    }
-
-    /** The protection that this instance gives to what it creates (the choice of {@code ledger-files}). */
-    FileProtection protection() {
-        return protection;
     }
 
     /**

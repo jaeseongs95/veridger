@@ -5,10 +5,11 @@ package org.veridger.hook.resident;
 import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.veridger.hook.HookExitCode;
 import org.veridger.hookclient.StateFolder;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
@@ -19,21 +20,16 @@ import org.springframework.stereotype.Component;
  * usage error: the hosts call the light client, never this program.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class ResidentRunner implements ApplicationRunner {
 
     /** The first word of the command line. */
     public static final String START = "start";
-
-    private static final Logger LOG = LoggerFactory.getLogger(ResidentRunner.class);
     private static final int EXIT_FAILED = 2;
 
     private final ResidentServer server;
     private final HookExitCode exitCode;
-
-    ResidentRunner(ResidentServer server, HookExitCode exitCode) {
-        this.server = server;
-        this.exitCode = exitCode;
-    }
 
     @Override
     public void run(ApplicationArguments arguments) {

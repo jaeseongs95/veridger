@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,6 +50,7 @@ import org.veridger.domain.value.VisibleText;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class TestReadService {
 
     private static final int MAX_CONTAINS = 200;
@@ -156,23 +158,6 @@ public class TestReadService {
     private final TestScopeRepository scopes;
     private final EntityLookupRepository lookup;
     private final Cursors cursors;
-
-    public TestReadService(ProjectRepository projects, TestMilestones milestones, TestCaseRepository caseRepo,
-            LinkedTestRepository linkedTests, TestCaseSpecRepository specs, TestTagRepository tags,
-            TestRunRepository runs, TestStandings standings, TestScopeRepository scopes,
-            EntityLookupRepository lookup, Cursors cursors) {
-        this.projects = projects;
-        this.milestones = milestones;
-        this.caseRepo = caseRepo;
-        this.linkedTests = linkedTests;
-        this.specs = specs;
-        this.tags = tags;
-        this.runs = runs;
-        this.standings = standings;
-        this.scopes = scopes;
-        this.lookup = lookup;
-        this.cursors = cursors;
-    }
 
     public View read(Query q) {
         String project = VisibleText.text("project_id", q.project(), false, true);

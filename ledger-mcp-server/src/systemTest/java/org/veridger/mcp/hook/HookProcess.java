@@ -8,6 +8,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.testing.ChildEnvironment;
 
 /**
@@ -17,6 +19,7 @@ import org.veridger.testing.ChildEnvironment;
  * folder: {@link #start} starts the resident program of the test, which lives in that home folder and which {@link #stop} ends.
  * The path of the jar comes from the build ({@code ledger.hook.jar}).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class HookProcess {
 
     private static final Path JAR = Path.of(System.getProperty("ledger.hook.jar"));
@@ -24,9 +27,6 @@ final class HookProcess {
 
     /** What one start wrote and how it ended. */
     public record Result(int exit, String out, String err) {
-    }
-
-    private HookProcess() {
     }
 
     /**

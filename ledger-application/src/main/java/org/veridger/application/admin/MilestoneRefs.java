@@ -4,6 +4,7 @@ package org.veridger.application.admin;
 
 import java.util.List;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.database.repository.MilestoneRepository;
@@ -23,13 +24,10 @@ import org.veridger.domain.value.TextRule;
  * alike.
  */
 @Component
+@RequiredArgsConstructor
 public class MilestoneRefs {
 
     private final MilestoneRepository milestones;
-
-    public MilestoneRefs(MilestoneRepository milestones) {
-        this.milestones = milestones;
-    }
 
     /**
      * The milestone named by {@code rawId}, {@code rawName} or both in {@code project}.

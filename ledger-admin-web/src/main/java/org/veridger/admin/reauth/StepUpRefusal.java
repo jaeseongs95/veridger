@@ -3,12 +3,15 @@
 package org.veridger.admin.reauth;
 
 import java.util.Objects;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Why the callback of an OpenID Connect step-up was refused. The name is the value of the query parameter
  * {@value #PARAMETER} the browser returns to its page with, and {@link #messageKey()} the sentence the page shows for it.
  */
+@RequiredArgsConstructor
 public enum StepUpRefusal {
 
     /** The ID token does not prove an authentication made for this step-up ({@code auth_time} missing, old or repeated). */
@@ -19,16 +22,9 @@ public enum StepUpRefusal {
     /** The query parameter that carries the name of the refusal. */
     public static final String PARAMETER = "reauthError";
 
-    private final String messageKey;
-
-    StepUpRefusal(String messageKey) {
-        this.messageKey = messageKey;
-    }
-
     /** The key of the sentence of this refusal in the message bundle. */
-    public String messageKey() {
-        return messageKey;
-    }
+    @Getter
+    private final String messageKey;
 
     /** The message key of the refusal {@code parameter} names, or null when it names none. */
     public static @Nullable String messageKeyOf(@Nullable String parameter) {

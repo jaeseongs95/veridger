@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.AdrScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
@@ -23,6 +24,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * with the agents (MCP).
  */
 @Controller
+@RequiredArgsConstructor
 public class AdrsController {
 
     /** The filters and the paging position of the list; a blank status is the default, the records in force or proposed. */
@@ -37,12 +39,6 @@ public class AdrsController {
     private final AdrScreens screens;
     private final ListPages listPages;
     private final Pages pages;
-
-    public AdrsController(AdrScreens screens, ListPages listPages, Pages pages) {
-        this.screens = screens;
-        this.listPages = listPages;
-        this.pages = pages;
-    }
 
     @GetMapping("/adrs")
     ModelAndView list(@ModelAttribute("filter") AdrFilter filter) {

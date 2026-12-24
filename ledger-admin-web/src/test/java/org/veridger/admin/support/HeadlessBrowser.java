@@ -35,6 +35,9 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.ProcStat;
 
@@ -52,6 +55,7 @@ import org.veridger.files.ProcStat;
  * (a new session, through {@code setsid}, or through {@code perl} where there is no {@code setsid}), every process it
  * starts is in that group unless it leaves it, and every process of the group is stopped until none is left in it.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HeadlessBrowser {
 
     private static final List<String> ALL_CANDIDATES = List.of(
@@ -78,8 +82,6 @@ public final class HeadlessBrowser {
             List.of("/usr/bin/perl", "-e", "setpgrp(0, 0) or die \"setpgrp: $!\\n\"; exec { $ARGV[0] } @ARGV; "
                     + "die \"exec $ARGV[0]: $!\\n\";", "--"));
     private static final Duration GROUP_POLL = Duration.ofMillis(50);
-
-    private HeadlessBrowser() {}
 
     /** The browser of this machine; fails (the tests are not skipped) when there is none. */
     public static String executable() {
@@ -472,15 +474,12 @@ public final class HeadlessBrowser {
      * process that ends while the run waits for another. A process added after it ended is seen to end when it is added.
      * Used by the thread of the run only; the clock is read by the thread that reports an end.
      */
+    @RequiredArgsConstructor
     static final class Tree {
 
         private final Supplier<Instant> clock;
         private final Map<ProcessHandle, CompletableFuture<Instant>> ends = new LinkedHashMap<>();
         private final Map<ProcessHandle, Optional<Instant>> starts = new HashMap<>();
-
-        Tree(Supplier<Instant> clock) {
-            this.clock = clock;
-        }
 
         /** Adds the process (once), records its start time while known, and starts watching for its end. */
         void add(ProcessHandle handle) {
@@ -577,6 +576,7 @@ public final class HeadlessBrowser {
      * The process group, read and signaled through {@code pgrep -g} and {@code pkill -g} of the system (the arguments are a
      * list, no shell reads them). Not used on Windows.
      */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class Signals {
 
         private static final String PGREP = "/usr/bin/pgrep";
@@ -584,8 +584,6 @@ public final class HeadlessBrowser {
         private static final int MATCHED = 0;
         private static final int NONE_MATCHED = 1;
         private static volatile @Nullable String groupFlag;
-
-        private Signals() {}
 
         /** Sends the kill signal to every process of the group; a group that holds no process is left as it is. */
         static void killGroup(long group) throws IOException {

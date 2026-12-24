@@ -2,12 +2,14 @@
 
 package org.veridger.hook;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** The answer a host gets to malformed input (HK-008), shared by the tests of the hook in process and of the built jar. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class MalformedAnswers {
-
-    private MalformedAnswers() {}
 
     /** The run answered as the host expects malformed input to be answered: its exit code, standard output and standard error. */
     static void assertMalformedAnswer(HostScenario host, Run run) {

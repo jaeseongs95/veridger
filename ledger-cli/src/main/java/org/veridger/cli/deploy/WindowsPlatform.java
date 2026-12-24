@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.FileKind;
 import org.veridger.files.ServicePrincipalAcl;
@@ -49,6 +50,7 @@ import org.springframework.stereotype.Component;
  * folders it changed back as it found them: the services of the installation, stopped for the run, can start again.
  */
 @Component
+@RequiredArgsConstructor
 final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
 
     /** A drive and plain segments, with {@code /}: the form every path of a Windows installation is written in. */
@@ -64,15 +66,6 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
     private final WindowsAccess access;
     private final HostFiles host;
     private final DeployFiles files;
-
-    WindowsPlatform(HostAccounts accounts, ProcessUser processUser, WindowsAccess access, HostFiles host,
-            DeployFiles files) {
-        this.accounts = accounts;
-        this.processUser = processUser;
-        this.access = access;
-        this.host = host;
-        this.files = files;
-    }
 
     @Override
     public Platform platform() {

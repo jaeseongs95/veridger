@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -77,16 +78,13 @@ class TestsUploadCommandTest {
     }
 
     /** The staged file of the fake server: what it declared, the bytes it holds and the next chunk it expects. */
+    @RequiredArgsConstructor
     private static final class Staged {
 
         final String id = UUID.randomUUID().toString();
         final byte[] declared;
         final ByteArrayOutputStream received = new ByteArrayOutputStream();
         int sequence;
-
-        Staged(byte[] declared) {
-            this.declared = declared;
-        }
 
         String progress() {
             return "{\"ingestId\":\"" + id + "\",\"state\":\"STAGED\",\"size\":" + declared.length

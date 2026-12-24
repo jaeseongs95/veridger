@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -65,8 +66,11 @@ public final class Scenario {
     public static final String REASON = "a reason that is long enough";
     public static final String EVIDENCE = "https://evidence.example/1";
 
+    @Getter
     private final LedgerAppContext ctx;
+    @Getter
     private final String projectId;
+    @Getter
     private final String code;
     private final Map<String, String> archivedAttachments = new ConcurrentHashMap<>();
 
@@ -98,20 +102,8 @@ public final class Scenario {
         ctx.bean(ProjectService.class).setVerificationRequired(projectId, true, TestOwners.OWNER);
     }
 
-    public LedgerAppContext ctx() {
-        return ctx;
-    }
-
     public <T> T bean(Class<T> type) {
         return ctx.bean(type);
-    }
-
-    public String projectId() {
-        return projectId;
-    }
-
-    public String code() {
-        return code;
     }
 
     public String issueId(int number) {

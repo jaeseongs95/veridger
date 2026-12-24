@@ -3,12 +3,14 @@
 package org.veridger.mcp.upload;
 
 import java.io.Serial;
+import lombok.Getter;
 
 /**
  * A request of a client of another major version than the server ({@link TransferClientVersion}). It carries the version of
  * the client as the client named it (or what stands in for it) and the major version of the server, which the answer names
  * so that the client can tell its user which release to install; no other detail of the server goes out.
  */
+@Getter
 public final class ClientVersionRefusal extends RuntimeException {
 
     @Serial
@@ -21,13 +23,5 @@ public final class ClientVersionRefusal extends RuntimeException {
         super("client " + clientVersion + " is not of the major version " + serverMajor + " of the server", null, false, false);
         this.clientVersion = clientVersion;
         this.serverMajor = serverMajor;
-    }
-
-    public String clientVersion() {
-        return clientVersion;
-    }
-
-    public int serverMajor() {
-        return serverMajor;
     }
 }

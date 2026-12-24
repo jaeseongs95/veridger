@@ -4,6 +4,8 @@ package org.veridger.cli.database;
 
 import java.io.IOException;
 import java.nio.file.FileSystems;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.secret.ProcessUser;
@@ -15,16 +17,13 @@ import org.springframework.stereotype.Component;
  * (the admin web records the identity the owner signed in with instead). The one place that builds it.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class CliActor {
 
     /** The audit actor prefix of the CLI. */
     public static final String PREFIX = "cli:";
 
     private final ProcessUser processUser;
-
-    CliActor(ProcessUser processUser) {
-        this.processUser = processUser;
-    }
 
     /** @throws FailureException UNKNOWN_PROCESS_USER when the account of the process cannot be determined */
     public OwnerIdentity current() {

@@ -3,6 +3,7 @@
 package org.veridger.application.read;
 
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.ProjectId;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class VerifiedDetailService {
 
     /** The newest verification records a detail lists. */
@@ -31,11 +33,6 @@ public class VerifiedDetailService {
 
     private final DetailService details;
     private final VerificationReadService verifications;
-
-    public VerifiedDetailService(DetailService details, VerificationReadService verifications) {
-        this.details = details;
-        this.verifications = verifications;
-    }
 
     public Issue issue(String rawId) {
         return issue(rawId, null);

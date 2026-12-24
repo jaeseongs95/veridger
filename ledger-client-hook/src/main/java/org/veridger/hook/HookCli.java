@@ -8,12 +8,13 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.function.Function;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.veridger.hook.keys.HostKeyException;
 import org.veridger.hook.keys.HostKeyStore;
 import org.veridger.hook.keys.KeyInfo;
 import org.veridger.hookclient.Wire;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -32,12 +33,12 @@ import org.springframework.stereotype.Component;
  * {@link #render} turns it into the output and the exit code.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class HookCli {
 
     /** The first argument of the key command. */
     static final String HOST_KEY_COMMAND = "host-key";
-
-    private static final Logger LOG = LoggerFactory.getLogger(HookCli.class);
     private static final int EXIT_OK = 0;
     private static final int EXIT_BLOCK_OR_USAGE = 2;
     private static final String USAGE = "usage: java -jar ledger-client-hook.jar <" + Client.choices() + "> | "
@@ -53,13 +54,6 @@ public final class HookCli {
     @org.springframework.beans.factory.annotation.Autowired
     HookCli(JsonCodec codec, LedgerHook hook, HostKeyStore keys) {
         this(codec, hook, keys, Wire.MAX_STDIN_BYTES);
-    }
-
-    HookCli(JsonCodec codec, LedgerHook hook, HostKeyStore keys, int maxStdinBytes) {
-        this.codec = codec;
-        this.hook = hook;
-        this.keys = keys;
-        this.maxStdinBytes = maxStdinBytes;
     }
 
     /**

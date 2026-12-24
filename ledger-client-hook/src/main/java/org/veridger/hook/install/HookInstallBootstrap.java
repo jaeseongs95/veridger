@@ -14,8 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.veridger.files.PathGuards;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -24,16 +25,13 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code org.veridger.hook.Main}, keeping {@code java.nio.file.Path} inside {@code org.veridger.hook.install} and
  * delegating every child process launch to {@link SystemHookAutostart}.
  */
+@Slf4j
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HookInstallBootstrap {
-
-    private static final Logger LOG = LoggerFactory.getLogger(HookInstallBootstrap.class);
     private static final Duration RESIDENT_CONTROL_TIMEOUT = Duration.ofSeconds(60);
     private static final List<String> POSIX_SEARCH_DIRS = List.of("/usr/bin", "/bin", "/usr/local/bin");
     private static final List<String> USER_HOME_KEYS = List.of("HOME", "USERPROFILE", "user.home");
     private static final Pattern PATH_SPLIT = Pattern.compile(Pattern.quote(File.pathSeparator));
-
-    private HookInstallBootstrap() {
-    }
 
     /** Executes {@code install-hook} using values read from the host environment by {@code Main}. */
     public static int runFromHost(

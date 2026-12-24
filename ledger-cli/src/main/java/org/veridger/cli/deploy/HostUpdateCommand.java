@@ -15,6 +15,8 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
@@ -45,6 +47,7 @@ import org.veridger.files.FileKind;
  * after {@code host-update: } as the reason of a failed update).
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class HostUpdateCommand implements Command {
 
     static final String LIB = HostUpdateApplyOptions.OPTION_LIB;
@@ -66,6 +69,7 @@ public final class HostUpdateCommand implements Command {
     static final String JAVA = HostUpdateApplyOptions.OPTION_JAVA;
 
     /** The operations, each with the options it requires, the optional valued options, and the flags it accepts. */
+    @RequiredArgsConstructor
     enum Operation {
         PROVISION("provision", List.of(LIB, ETC, DRIVER_JAR, PG_DUMP, OWNER_ACCOUNT, JDBC_URL, APP_ACCOUNT), Set.of(), Set.of(STDIN)),
         PLAN("plan", List.of(LIB, CANDIDATE, ETC), Set.of(), Set.of()),
@@ -78,13 +82,6 @@ public final class HostUpdateCommand implements Command {
         private final List<String> required;
         private final Set<String> optional;
         private final Set<String> flags;
-
-        Operation(String cliName, List<String> required, Set<String> optional, Set<String> flags) {
-            this.cliName = cliName;
-            this.required = required;
-            this.optional = optional;
-            this.flags = flags;
-        }
 
         boolean accepts(String option) {
             return required.contains(option) || optional.contains(option) || flags.contains(option);
@@ -103,14 +100,6 @@ public final class HostUpdateCommand implements Command {
     @Autowired
     public HostUpdateCommand(CliOutput output) {
         this(output, StandardInput::ofProcess, new SystemHostAccounts(), HostDatabaseUpdate::writePinned);
-    }
-
-    HostUpdateCommand(CliOutput output, Supplier<InputStream> standardInput, HostAccounts accounts,
-            HostDatabaseUpdate.PosixFileWriter posix) {
-        this.output = output;
-        this.standardInput = standardInput;
-        this.accounts = accounts;
-        this.posix = posix;
     }
 
     @Override

@@ -11,6 +11,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
@@ -19,6 +21,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
  * Platform threads, because a blocked JDBC call pins a virtual thread's carrier and a test JVM with one processor
  * would then never let the lock holder finish.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Parallel {
 
     /** What one task ended with: its value or the exception it threw. */
@@ -32,9 +35,6 @@ public final class Parallel {
         public T result() {
             return Objects.requireNonNull(value, () -> "the task failed: " + failure);
         }
-    }
-
-    private Parallel() {
     }
 
     /** Runs all tasks concurrently (all start together) and returns the outcome of each, in task order. */

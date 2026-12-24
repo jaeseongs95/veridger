@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.write.BatchOpInput;
@@ -30,12 +32,10 @@ import org.veridger.testing.TestOwners;
  * The tests tell a case by its title: {@code a::one} is a unit case with the tag {@code a} (its code is {@code A}), checked by a
  * test of the same name.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestRuns {
 
     private static final String SUITE = "backend";
-
-    private TestRuns() {
-    }
 
     /** Turns the test cases of the project on, with an active {@code milestone} and the scopes that the author and the reviewer need. */
     public static void enable(Scenario s, String milestone) {

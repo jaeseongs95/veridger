@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -74,6 +75,7 @@ import org.veridger.domain.workrule.WorkRuleSetKind;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class WorkRuleReadService {
 
     private final WorkRuleReadRepository read;
@@ -83,18 +85,6 @@ public class WorkRuleReadService {
     private final VerificationRepository verifications;
     private final GrantStateRepository grants;
     private final Clock clock;
-
-    public WorkRuleReadService(WorkRuleReadRepository read, WorkRuleEnforcementPolicy policy,
-            ProjectRepository projects, LinkRepository links, VerificationRepository verifications,
-            GrantStateRepository grants, Clock clock) {
-        this.read = read;
-        this.policy = policy;
-        this.projects = projects;
-        this.links = links;
-        this.verifications = verifications;
-        this.grants = grants;
-        this.clock = clock;
-    }
 
     /**
      * Reads the current published rulebook for {@code projectId} in JSON or deterministic Markdown format.

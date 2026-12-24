@@ -6,6 +6,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -24,14 +25,11 @@ import org.springframework.security.web.csrf.CsrfException;
  * request with a cookie (what a browser attaches by itself), one of an authenticated caller, and any other refusal get 403.
  */
 @NullMarked
+@RequiredArgsConstructor
 final class McpAccessDeniedHandler implements AccessDeniedHandler {
 
     private final AuthenticationEntryPoint bearerEntryPoint;
     private final AccessDeniedHandler forbidden = new AccessDeniedHandlerImpl();
-
-    McpAccessDeniedHandler(AuthenticationEntryPoint bearerEntryPoint) {
-        this.bearerEntryPoint = bearerEntryPoint;
-    }
 
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException denied)

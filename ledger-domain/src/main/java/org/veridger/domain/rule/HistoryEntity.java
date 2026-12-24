@@ -2,9 +2,12 @@
 
 package org.veridger.domain.rule;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.value.Token;
 
 /** The kind of row a history entry is about. */
+@RequiredArgsConstructor
 public enum HistoryEntity implements Token {
     ISSUE("issue"),
     SPEC("spec"),
@@ -48,16 +51,8 @@ public enum HistoryEntity implements Token {
     /** A link recording an issue as a violation of a work rule. */
     ISSUE_RULE_LINK("issue_rule_link");
 
+    @Getter
     private final String token;
-
-    HistoryEntity(String token) {
-        this.token = token;
-    }
-
-    @Override
-    public String token() {
-        return token;
-    }
 
     public Scope createScope() {
         return switch (this) {

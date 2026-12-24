@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -47,6 +48,7 @@ import org.springframework.validation.annotation.Validated;
 @Service
 @Transactional(readOnly = true)
 @Validated
+@RequiredArgsConstructor
 public class HistoryService {
 
     /** The most ids one history call may carry (they become the {@code IN} list of the SQL). */
@@ -163,16 +165,6 @@ public class HistoryService {
     private final MilestoneRepository milestones;
     private final HistoryRedaction redaction;
     private final Clock clock;
-
-    public HistoryService(HistoryQueryRepository queries, HistoryRepository rows, Cursors cursors,
-            MilestoneRepository milestones, HistoryRedaction redaction, Clock clock) {
-        this.queries = queries;
-        this.rows = rows;
-        this.cursors = cursors;
-        this.milestones = milestones;
-        this.redaction = redaction;
-        this.clock = clock;
-    }
 
     public HistoryPage history(@Valid HistoryQuery q) {
         return history(q, DateRange.NONE, false, null, null, null);

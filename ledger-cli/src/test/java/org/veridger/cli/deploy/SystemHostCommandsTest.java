@@ -24,6 +24,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -276,15 +279,11 @@ class SystemHostCommandsTest {
     }
 
     /** The child, except that its standard input fails to close. */
+    @RequiredArgsConstructor
     private static final class UnclosableInput extends Process {
 
         private final Process child;
         private final IOException closeFailure;
-
-        UnclosableInput(Process child, IOException closeFailure) {
-            this.child = child;
-            this.closeFailure = closeFailure;
-        }
 
         @Override
         public OutputStream getOutputStream() {
@@ -333,10 +332,8 @@ class SystemHostCommandsTest {
         }
     }
 
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class SampleChild {
-
-        private SampleChild() {
-        }
 
         @FunctionalInterface
         private interface ChildMode {

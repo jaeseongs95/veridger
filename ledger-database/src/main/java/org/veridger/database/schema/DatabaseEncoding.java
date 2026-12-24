@@ -8,6 +8,8 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.domain.error.InfrastructureCode;
@@ -22,13 +24,11 @@ import org.veridger.domain.error.InfrastructureException;
  * functions of what the database answered (the migrator asks the repository and
  * calls them), so that no name of a character set is compared in Java, and the reading of a failed probe (a SQLSTATE of the class 22).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class DatabaseEncoding {
 
     /** The first two characters of the SQLSTATE of a data exception, the class 22 of the SQL standard (the same for every product). */
     private static final String DATA_EXCEPTION_CLASS = "22";
-
-    private DatabaseEncoding() {
-    }
 
     /**
      * Judges the answer of the encoding probe: the length the database counted and the text it gave back for

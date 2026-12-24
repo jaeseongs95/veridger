@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.http.HttpHeaders;
@@ -46,6 +47,7 @@ import org.veridger.domain.value.OwnerIdentity;
  */
 @Controller
 @ConditionalOnBooleanProperty(prefix = OAuthUiProperties.PREFIX, name = OAuthUiProperties.ENABLED_PROPERTY)
+@RequiredArgsConstructor
 public class OAuthAuthorizeController {
 
     /** Form payload bound on {@code POST /oauth/authorize/consent}. */
@@ -76,12 +78,6 @@ public class OAuthAuthorizeController {
     private final OAuthScreens screens;
     private final OAuthUiProperties oauthProperties;
     private final Pages pages;
-
-    public OAuthAuthorizeController(OAuthScreens screens, OAuthUiProperties oauthProperties, Pages pages) {
-        this.screens = screens;
-        this.oauthProperties = oauthProperties;
-        this.pages = pages;
-    }
 
     @GetMapping("/oauth/authorize")
     ModelAndView entry(@RequestParam(name = "client_id", required = false) String clientId,

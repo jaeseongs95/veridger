@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.domain.rule.ToolContract;
@@ -28,6 +30,7 @@ import tools.jackson.databind.json.JsonMapper;
  * one, a token a test made itself) is sent as it is, and so is a call whose test asks for
  * {@link McpSession#callUnsigned}.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Attester {
 
     private static final String ATTESTATION = "_hostAttestation";
@@ -44,11 +47,6 @@ public final class Attester {
 
     private final @Nullable KeyRing keys;
     private final @Nullable JsonMapper mapper;
-
-    private Attester(@Nullable KeyRing keys, @Nullable JsonMapper mapper) {
-        this.keys = keys;
-        this.mapper = mapper;
-    }
 
     /** The attester of the server in the context. */
     public static Attester of(ApplicationContext context) {

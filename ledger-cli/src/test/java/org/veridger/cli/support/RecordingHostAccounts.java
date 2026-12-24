@@ -9,6 +9,7 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.veridger.cli.deploy.HostAccounts;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
@@ -20,6 +21,7 @@ import org.veridger.files.WellKnownAccounts;
  * product does. A well-known account (by its meaning) maps to the principal the test chose, or is found by its SID as the product
  * does. It records the names that were asked for.
  */
+@RequiredArgsConstructor
 public final class RecordingHostAccounts implements HostAccounts {
 
     private final Map<String, UserPrincipal> users;
@@ -30,13 +32,6 @@ public final class RecordingHostAccounts implements HostAccounts {
 
     public RecordingHostAccounts(Map<String, UserPrincipal> users, Map<String, GroupPrincipal> groups) {
         this(users, groups, Map.of());
-    }
-
-    public RecordingHostAccounts(Map<String, UserPrincipal> users, Map<String, GroupPrincipal> groups,
-            Map<WellKnownAccount, UserPrincipal> wellKnown) {
-        this.users = users;
-        this.groups = groups;
-        this.wellKnown = wellKnown;
     }
 
     @Override

@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -27,6 +29,7 @@ import org.jspecify.annotations.Nullable;
  * lot). The standard input is a pipe: a secret that a process has to read from its standard input ({@code --stdin}) is never
  * written to a file. A password goes to a process only through {@code environment} or {@code stdin}, never as an argument.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class JavaProcess {
 
     /**
@@ -46,9 +49,6 @@ final class JavaProcess {
         String streams() {
             return "exit " + exit + "\nstdout:\n" + tail(out) + "\nstderr:\n" + tail(err);
         }
-    }
-
-    private JavaProcess() {
     }
 
     /** The Java binary that runs this test JVM. */

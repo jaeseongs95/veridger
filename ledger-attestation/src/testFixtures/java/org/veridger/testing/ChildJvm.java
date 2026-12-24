@@ -10,6 +10,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * A second JVM that a test starts to run a main method as the program runs it: in a process of its own, so that what the main
@@ -18,10 +20,8 @@ import java.util.Optional;
  * environment hands to every JVM ({@link ChildEnvironment#JVM_OPTION_VARIABLES}), and the coverage agent of the test JVM when it
  * has one, so that the code the second JVM runs counts for the coverage of the module (the agent appends to the same file).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ChildJvm {
-
-    private ChildJvm() {
-    }
 
     /**
      * The process of a JVM that runs the main method of {@code main} with {@code arguments}; its argument file is written in

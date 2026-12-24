@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -73,6 +74,7 @@ import org.veridger.domain.workrule.WorkRuleText;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class WorkRuleDraftService {
 
     private static final String DEFAULT_IMPORT_KIND = "PROCESS";
@@ -84,18 +86,6 @@ public class WorkRuleDraftService {
     private final OwnerAuditWriter audit;
     private final HistoryWriter history;
     private final Clock clock;
-
-    public WorkRuleDraftService(WorkRuleReadRepository read, WorkRuleMutationRepository mut,
-            CommonCodeRepository codes, AdrRepository adrs, OwnerAuditWriter audit, HistoryWriter history,
-            Clock clock) {
-        this.read = read;
-        this.mut = mut;
-        this.codes = codes;
-        this.adrs = adrs;
-        this.audit = audit;
-        this.history = history;
-        this.clock = clock;
-    }
 
     /** Creates or updates an owner draft row ({@code origin_author = NULL}) under the set lock. */
     public DraftItemView saveDraftAsOwner(String rawSetCode, @Nullable DraftInput input, OwnerIdentity actor) {

@@ -9,12 +9,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import lombok.Getter;
 import org.veridger.domain.value.Token;
 
 /**
  * The sets of permissions that the product offers to choose from. A preset only fills the choice in: what is granted and
  * stored are its scopes. Each preset lists what it includes, so a new scope is in none of them until it is put there.
  */
+@Getter
 public enum ProvidedPreset implements Token {
     /** Reading only. */
     VIEW("view"),
@@ -27,22 +29,13 @@ public enum ProvidedPreset implements Token {
     REVIEW("review", Scope.ISSUE_CREATE, Scope.VERIFICATION_REC, Scope.VERIFY);
 
     private final String token;
+    /** The scopes of the preset, in the order of {@link Scope#assignable()}. */
     private final List<Scope> scopes;
 
     /** @param more what the preset includes besides reading, which every preset does */
     ProvidedPreset(String token, Scope... more) {
         this.token = token;
         this.scopes = Stream.concat(Stream.of(Scope.READ), Arrays.stream(more)).toList();
-    }
-
-    @Override
-    public String token() {
-        return token;
-    }
-
-    /** The scopes of the preset, in the order of {@link Scope#assignable()}. */
-    public List<Scope> scopes() {
-        return scopes;
     }
 
     /** The tokens of the scopes, separated by commas. */

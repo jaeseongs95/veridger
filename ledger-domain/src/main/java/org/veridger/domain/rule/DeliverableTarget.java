@@ -2,25 +2,20 @@
 
 package org.veridger.domain.rule;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Token;
 
 /** Entity kinds that can own a recorded deliverable. */
+@RequiredArgsConstructor
 public enum DeliverableTarget implements Token {
     ISSUE("issue"),
     SPEC("spec"),
     TASK("task");
 
+    @Getter
     private final String token;
-
-    DeliverableTarget(String token) {
-        this.token = token;
-    }
-
-    @Override
-    public String token() {
-        return token;
-    }
 
     public HistoryEntity historyEntity() {
         return switch (this) {

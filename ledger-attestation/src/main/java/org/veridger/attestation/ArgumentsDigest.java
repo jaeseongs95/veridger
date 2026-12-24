@@ -5,6 +5,8 @@ package org.veridger.attestation;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -22,15 +24,13 @@ import org.jspecify.annotations.Nullable;
  * <p>SHA-256 is {@code MessageDigest} of the JDK (FIPS 180-4); the canonical form is RFC 8785
  * (<a href="https://www.rfc-editor.org/rfc/rfc8785">RFC 8785</a>).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ArgumentsDigest {
 
     /** The argument that carries the attestation itself: it cannot be part of what it signs. */
     public static final String ATTESTATION_MEMBER = "_hostAttestation";
 
     private static final Pattern FORMAT = Pattern.compile("[0-9a-f]{64}");
-
-    private ArgumentsDigest() {
-    }
 
     /**
      * The digest of the arguments of a call.

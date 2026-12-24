@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.database.repository.TestCaseRepository;
@@ -25,13 +26,10 @@ import org.veridger.domain.value.Sha256;
  * ({@link Resolution}); it opens no transaction (the caller's holds the reads).
  */
 @Component
+@RequiredArgsConstructor
 class TestResultRows {
 
     private final TestCaseRepository caseRepo;
-
-    public TestResultRows(TestCaseRepository caseRepo) {
-        this.caseRepo = caseRepo;
-    }
 
     /** What the check of the reported results came to: every result, or the first one that is refused. */
     sealed interface Resolution {

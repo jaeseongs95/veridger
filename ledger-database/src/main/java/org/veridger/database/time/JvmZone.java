@@ -2,6 +2,9 @@
 
 package org.veridger.database.time;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+
 /**
  * The default time zone of the JVM of a program of the product: UTC, whatever zone the host has. The database layer refuses to run
  * in another zone ({@code UtcSessionCheck}, JVM_ZONE_NOT_UTC) and every time the product keeps is UTC; the default zone of a JVM
@@ -14,13 +17,11 @@ package org.veridger.database.time;
  * that was read before it is not changed; the check of the database layer then still refuses it, so a program never runs in a
  * zone that is not UTC.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class JvmZone {
 
     private static final String PROPERTY = "user.timezone";
     private static final String UTC = "UTC";
-
-    private JvmZone() {
-    }
 
     /** Sets the default time zone of this JVM to UTC (the property that the JDK reads once, when the zone is first needed). */
     public static void pinUtc() {

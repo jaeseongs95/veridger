@@ -15,6 +15,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -178,16 +179,13 @@ class SchemaCatalogTest {
                 .contains("source_ref", "owner_key", "project_id");
     }
 
+    @RequiredArgsConstructor
     private enum SchemaObjectView {
         TRIGGERS("SELECT COUNT(*) FROM information_schema.triggers WHERE event_object_schema = :schema"),
         ROUTINES("SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = :schema"),
         SEQUENCES("SELECT COUNT(*) FROM information_schema.sequences WHERE sequence_schema = :schema");
 
         private final String countSql;
-
-        SchemaObjectView(String countSql) {
-            this.countSql = countSql;
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9555")

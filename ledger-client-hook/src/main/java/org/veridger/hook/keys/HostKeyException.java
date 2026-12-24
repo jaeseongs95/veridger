@@ -3,6 +3,7 @@
 package org.veridger.hook.keys;
 
 import java.io.Serial;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -36,6 +37,7 @@ public final class HostKeyException extends RuntimeException {
         IO_FAILED
     }
 
+    @Getter
     private final Reason reason;
 
     public HostKeyException(Reason reason, @Nullable Throwable cause) {
@@ -45,9 +47,5 @@ public final class HostKeyException extends RuntimeException {
 
     public HostKeyException(Reason reason) {
         this(reason, null);
-    }
-
-    public Reason reason() {
-        return reason;
     }
 }

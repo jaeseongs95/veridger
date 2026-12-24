@@ -7,6 +7,8 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.zip.GZIPInputStream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Opens a file of test results or a test manifest for reading: it refuses a file larger than
@@ -14,12 +16,10 @@ import java.util.zip.GZIPInputStream;
  * {@link IngestLimits#MAX_EXPANDED_BYTES} (a gzip bomb stops at the limit, it is never expanded whole), and tells JUnit XML from
  * a manifest by its first character.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestFileInput {
 
     private static final int PEEK_BYTES = 4096;
-
-    private TestFileInput() {
-    }
 
     /** The content of an opened file and how it is written; closing it closes the raw stream. */
     public record Opened(TestFileSyntax syntax, InputStream content) implements AutoCloseable {

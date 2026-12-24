@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.database.repository.MilestoneRepository;
@@ -30,6 +31,7 @@ import org.springframework.stereotype.Component;
  * milestone, named by its id or its name, is one of the project.
  */
 @Component
+@RequiredArgsConstructor
 public class TestMilestones {
 
     /** A milestone of a test case write or read: its id and its name. */
@@ -38,11 +40,6 @@ public class TestMilestones {
 
     private final ProjectAttributeService attributes;
     private final MilestoneRepository milestones;
-
-    public TestMilestones(ProjectAttributeService attributes, MilestoneRepository milestones) {
-        this.attributes = attributes;
-        this.milestones = milestones;
-    }
 
     /** Refuses a project that does not use test cases. */
     public void requireEnabled(String project) {

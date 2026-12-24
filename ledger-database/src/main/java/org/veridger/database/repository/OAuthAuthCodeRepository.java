@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -19,6 +20,7 @@ import org.veridger.domain.value.AuthorId;
  * {@code oauth_auth_code}.
  */
 @Repository
+@RequiredArgsConstructor
 public class OAuthAuthCodeRepository {
 
     private static final String COLUMNS = "id, handoff_hash, code_hash, client_id, author_id, owner_identity, "
@@ -27,11 +29,6 @@ public class OAuthAuthCodeRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
-
-    public OAuthAuthCodeRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.sql = sql;
-    }
 
     public void insertHandoff(OAuthAuthCode handoff) {
         jdbc.sql("INSERT INTO oauth_auth_code (" + COLUMNS + ") VALUES (:id, :handoffHash, :codeHash, :clientId, "

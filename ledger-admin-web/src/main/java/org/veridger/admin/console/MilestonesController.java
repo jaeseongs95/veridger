@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
 import org.springframework.util.MultiValueMap;
@@ -21,6 +22,7 @@ import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.value.OwnerIdentity;
 
 @Controller
+@RequiredArgsConstructor
 public class MilestonesController {
 
     public record MilestoneForm(@Nullable String project, @Nullable String milestoneId, @Nullable String name, @Nullable String description,
@@ -29,12 +31,6 @@ public class MilestonesController {
     private final MilestoneScreens screens;
     private final ChoiceLists choices;
     private final Pages pages;
-
-    public MilestonesController(MilestoneScreens screens, ChoiceLists choices, Pages pages) {
-        this.screens = screens;
-        this.choices = choices;
-        this.pages = pages;
-    }
 
     @GetMapping("/milestones")
     ModelAndView page(@RequestParam(required = false) String project, @RequestParam(required = false) String status) {

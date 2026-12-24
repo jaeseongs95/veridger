@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,6 +31,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * {@link OAuthScreens} method without branching ({@code ARC-021}).
  */
 @Controller
+@RequiredArgsConstructor
 public class OAuthClientsController {
 
     private static final Map<String, String> CLIENT_INPUTS = Map.of(
@@ -142,16 +144,6 @@ public class OAuthClientsController {
     private final OAuthPages oauthPages;
     private final Pages pages;
     private final StepUpReauthResolver stepUps;
-
-    public OAuthClientsController(OAuthScreens screens, OAuthUiProperties oauthProperties, OAuthCeiling ceiling,
-            OAuthPages oauthPages, Pages pages, StepUpReauthResolver stepUps) {
-        this.screens = screens;
-        this.oauthProperties = oauthProperties;
-        this.ceiling = ceiling;
-        this.oauthPages = oauthPages;
-        this.pages = pages;
-        this.stepUps = stepUps;
-    }
 
     @GetMapping("/oauth")
     ModelAndView page(@ModelAttribute("filter") OAuthConsoleFilter filter, StepUpState stepUp) {

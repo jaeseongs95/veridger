@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Positive;
 import java.util.List;
 import java.util.OptionalLong;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
@@ -26,13 +27,10 @@ import org.springframework.validation.annotation.Validated;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class IdAllocator {
 
     private final JdbcClient jdbc;
-
-    public IdAllocator(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** The next issue number of a project (the first is 1). */
     public long nextIssueNo(ProjectCode code) {

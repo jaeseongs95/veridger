@@ -7,6 +7,8 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
@@ -15,10 +17,8 @@ import org.veridger.files.PinnedDirectory.NewFileMode;
  * Shared {@link PinnedDirectory} opening helpers that refuse symbolic links and reparse points along every ancestor
  * segment before creating missing directories or touching files inside them.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class PinnedDirs {
-
-    private PinnedDirs() {
-    }
 
     /** Creates missing directories safely after verifying existing ancestors, then opens and pins {@code directory}. */
     static PinnedDirectory openOrCreate(Path directory) throws IOException {

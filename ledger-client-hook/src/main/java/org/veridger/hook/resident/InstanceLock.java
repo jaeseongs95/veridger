@@ -7,6 +7,8 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.hookclient.OwnerOnlyFiles;
 
@@ -15,15 +17,11 @@ import org.veridger.hookclient.OwnerOnlyFiles;
  * programs on one state folder (the first is the startup lock of the client that starts a program). The operating system
  * releases it when the process ends, however it ends, so a program that was killed leaves no lock behind.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class InstanceLock implements AutoCloseable {
 
     private final FileChannel channel;
     private final @Nullable FileLock lock;
-
-    private InstanceLock(FileChannel channel, @Nullable FileLock lock) {
-        this.channel = channel;
-        this.lock = lock;
-    }
 
     /** Takes the lock on this file if nobody holds it; {@link #held} tells whether it did. */
     static InstanceLock take(Path file, OwnerOnlyFiles files) throws IOException {

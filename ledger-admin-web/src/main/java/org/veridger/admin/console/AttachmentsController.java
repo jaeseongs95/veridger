@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.attachment.AttachmentConsole;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.domain.value.OwnerIdentity;
@@ -22,15 +23,11 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * storage key is in the URL, the headers or the log.
  */
 @Controller
+@RequiredArgsConstructor
 public class AttachmentsController {
 
     private final AttachmentConsole attachments;
     private final Pages pages;
-
-    public AttachmentsController(AttachmentConsole attachments, Pages pages) {
-        this.attachments = attachments;
-        this.pages = pages;
-    }
 
     /** The attachment settings: where new uploads go and the size limit of their file list (no attachment file is read). */
     @GetMapping("/attachments")

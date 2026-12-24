@@ -17,15 +17,15 @@ import java.util.Objects;
 import javax.tools.JavaCompiler;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The shared contract vectors of the manifest ({@code adapters/contract/manifest-vectors.json}), a test resource. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class ContractVectors {
-
-    private ContractVectors() {
-    }
 
     /** The vectors under {@code name}. */
     static JsonNode of(String name) throws IOException {

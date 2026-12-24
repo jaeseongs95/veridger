@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.CatalogService;
@@ -28,12 +30,10 @@ import org.veridger.application.read.VerifiedDetailService;
  * Payload records placed inside {@code data} of the {@code ApiResult.v1} envelope for the read tools.
  * Paginated lists carry {@code items}, {@code truncated}, and {@code next_cursor}; timestamps are UTC ISO-8601.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ReadOutputs {
 
     private static final String JSON_NULL = "null";
-
-    private ReadOutputs() {
-    }
 
     /** One page of a list. */
     @JsonInclude(JsonInclude.Include.NON_NULL)

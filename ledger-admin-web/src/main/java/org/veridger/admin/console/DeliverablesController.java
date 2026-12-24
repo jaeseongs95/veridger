@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DeliverableScreens;
 import org.springframework.stereotype.Controller;
@@ -13,6 +14,7 @@ import org.springframework.web.servlet.ModelAndView;
 
 /** The deliverables of every project, filtered and paged, and the page of one deliverable with its attachment (read only). */
 @Controller
+@RequiredArgsConstructor
 public class DeliverablesController {
 
     /** The filters and the paging position of the deliverable list; an absent project means every project. */
@@ -29,12 +31,6 @@ public class DeliverablesController {
     private final DeliverableScreens screens;
     private final ListPages listPages;
     private final Pages pages;
-
-    public DeliverablesController(DeliverableScreens screens, ListPages listPages, Pages pages) {
-        this.screens = screens;
-        this.listPages = listPages;
-        this.pages = pages;
-    }
 
     @GetMapping("/deliverables")
     ModelAndView list(@ModelAttribute("filter") DeliverableFilter filter,

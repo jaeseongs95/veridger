@@ -5,6 +5,8 @@ package org.veridger.cli.project;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
@@ -15,10 +17,8 @@ import org.veridger.domain.model.ProjectAttrInput;
  * that keeps one main value is its main value; {@code <name>=} with nothing after it clears the attribute, so its default is in
  * effect again. The ledger checks the names and the values; a text without {@code =} is refused here.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class AttributeArguments {
-
-    private AttributeArguments() {
-    }
 
     static List<ProjectAttrInput> parse(@Nullable List<@Nullable String> texts) {
         List<ProjectAttrInput> inputs = new ArrayList<>();

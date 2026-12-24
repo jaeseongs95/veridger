@@ -10,13 +10,12 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.dataformat.yaml.YAMLMapper;
@@ -41,6 +40,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  * ERROR and thrown to the caller (the row stays, it records the attempt), never swallowed.
  */
 @Component
+@Slf4j
 public final class DriverRegistrationFile {
 
     /**
@@ -101,8 +101,6 @@ public final class DriverRegistrationFile {
             }
         }
     }
-
-    private static final Logger LOG = LoggerFactory.getLogger(DriverRegistrationFile.class);
 
     /** Kebab-case keys, no line splitting; the one YAML mapper of the registration file. */
     private static final YAMLMapper YAML = YAMLMapper.builder()

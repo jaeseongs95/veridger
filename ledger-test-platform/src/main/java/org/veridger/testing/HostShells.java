@@ -8,6 +8,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -15,12 +17,10 @@ import org.jspecify.annotations.Nullable;
  * ({@code cmd.exe}, Windows {@code powershell.exe}, {@code /bin/sh}, or a tool on {@code PATH}) is actually present and
  * executable on this host instead of inferring host tools from file-system attribute views or OS names.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HostShells {
 
     private static final Path POSIX_SH = Path.of("/bin/sh");
-
-    private HostShells() {
-    }
 
     /** Locates an executable Windows {@code cmd.exe} on this host, if present. */
     public static Optional<Path> findCmdExe() {

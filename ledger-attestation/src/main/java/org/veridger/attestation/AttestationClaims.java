@@ -6,6 +6,8 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -60,19 +62,13 @@ public record AttestationClaims(String author, String tool, String operationKey,
     }
 
     /** The fields of a call that an attestation is bound to, with the token the external contract names them by. */
+    @RequiredArgsConstructor
     public enum Field {
         TOOL("tool"), OPERATION_KEY("operationKey"), ARGUMENTS("arguments");
 
-        private final String token;
-
-        Field(String token) {
-            this.token = token;
-        }
-
         /** The name of the field in the error of a binding mismatch ({@code details.field}). */
-        public String token() {
-            return token;
-        }
+        @Getter
+        private final String token;
     }
 
     /**

@@ -2,16 +2,16 @@
 
 package org.veridger.application.ci;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Linear-time non-backtracking wildcard matcher ({@code *} matches zero or more characters, {@code ?} matches one
  * character). Runs in O(N*M) worst-case without regular expression compilation, eliminating catastrophic backtracking.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class GlobMatcher {
-
-    private GlobMatcher() {
-    }
 
     /** Returns {@code true} when {@code text} matches {@code pattern} under {@code *} / {@code ?} glob semantics. */
     public static boolean matches(@Nullable String pattern, @Nullable String text) {

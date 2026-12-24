@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -11,13 +12,10 @@ import org.springframework.stereotype.Repository;
  * for one registration. It only joins the transaction of the service method that calls it.
  */
 @Repository
+@RequiredArgsConstructor
 public class DriverAuditKeyRepository {
 
     private final JdbcClient jdbc;
-
-    public DriverAuditKeyRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * Claims the registration.

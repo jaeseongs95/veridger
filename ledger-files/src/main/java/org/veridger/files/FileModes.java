@@ -13,6 +13,8 @@ import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.jspecify.annotations.NullUnmarked;
 
@@ -22,6 +24,7 @@ import org.jspecify.annotations.NullUnmarked;
  * in (a Windows file system: the ACL it inherits, and the read-only flag for a file that must not be changed). Every inspection and
  * change of an existing file uses {@link LinkOption#NOFOLLOW_LINKS}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class FileModes {
 
     /** A file only its owner can read and write. */
@@ -36,9 +39,6 @@ public final class FileModes {
     public static final String WORLD_READABLE = "rw-r--r--";
     /** A program that everybody can read and run and its owner write. */
     public static final String WORLD_EXECUTABLE = "rwxr-xr-x";
-
-    private FileModes() {
-    }
 
     /**
      * The attribute that makes a file, a folder or a temporary file or folder {@code mode} from its first moment, so that it never

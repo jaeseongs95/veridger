@@ -6,22 +6,18 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.Project;
 
 /** Inserts the milestones and the test cases of one project as plain rows, for the tests of what refers to them. */
+@RequiredArgsConstructor
 public final class TestCaseRows {
 
     private final JdbcClient jdbc;
     private final Project project;
     private final Instant createdAt;
-
-    public TestCaseRows(JdbcClient jdbc, Project project, Instant createdAt) {
-        this.jdbc = jdbc;
-        this.project = project;
-        this.createdAt = createdAt;
-    }
 
     /** Inserts an active milestone and answers its id. */
     public String milestone(String name, long sortOrder) {

@@ -3,26 +3,21 @@
 package org.veridger.domain.rule;
 
 import java.util.Locale;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
 
 /** Closed set of CI test ingest kinds accepted by the CI HTTP ingest endpoint. */
+@RequiredArgsConstructor
 public enum TestIngestKind implements Token {
     RESULTS("results"),
     MANIFEST("manifest");
 
+    @Getter
     private final String token;
-
-    TestIngestKind(String token) {
-        this.token = token;
-    }
-
-    @Override
-    public String token() {
-        return token;
-    }
 
     /** Parses a case-insensitive ingest kind; {@code null} or blank defaults to {@link #RESULTS}. */
     public static TestIngestKind parseOrDefault(String field, @Nullable String raw) {

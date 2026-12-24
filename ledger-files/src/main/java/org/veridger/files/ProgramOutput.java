@@ -6,16 +6,16 @@ import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /** Reads what another program wrote, as text. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ProgramOutput {
 
     /** The encoding of the system, in which the tools of Windows write their messages. */
     private static final Charset SYSTEM_ENCODING =
             Charset.forName(System.getProperty("native.encoding", StandardCharsets.UTF_8.name()));
-
-    private ProgramOutput() {
-    }
 
     /** The bytes as UTF-8, or in the encoding of the system when they are no UTF-8. The bytes may end within a character. */
     public static String text(byte[] output) {

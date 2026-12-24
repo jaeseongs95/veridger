@@ -14,6 +14,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -27,13 +28,10 @@ import org.springframework.stereotype.Component;
  * because it changes the file system; the report of a failure ({@link #failure}) is a pure function.
  */
 @Component
+@RequiredArgsConstructor
 final class HostFiles {
 
     private final DeployFiles files;
-
-    HostFiles(DeployFiles files) {
-        this.files = files;
-    }
 
     /** Creates the directory when it is not there and gives it the owner and the mode, as {@code install -d -m -o -g} did. */
     void directory(Path path, String mode, @Nullable UserPrincipal owner, @Nullable GroupPrincipal group) throws IOException {

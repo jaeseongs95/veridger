@@ -4,6 +4,8 @@ package org.veridger.database.driver;
 
 import java.util.Objects;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
@@ -28,6 +30,7 @@ import org.veridger.domain.error.InfrastructureException;
  * runs before any bean exists, and a test makes many contexts in one JVM, so the outcome has to belong to the context that asked
  * and end with it. A context is refreshed by one thread, so the look-up and the registration need no lock of their own.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class LoadedDriver implements DisposableBean {
 
     /** The name of the outcome among the singletons of a bean factory. */
@@ -36,11 +39,6 @@ final class LoadedDriver implements DisposableBean {
     private final @Nullable RegisteredDriver driver;
     private final @Nullable InfrastructureException failure;
     private boolean closed;
-
-    private LoadedDriver(@Nullable RegisteredDriver driver, @Nullable InfrastructureException failure) {
-        this.driver = driver;
-        this.failure = failure;
-    }
 
     /**
      * The outcome of this bean factory: the one that is there, or the outcome of {@code load}, which is then kept for the bean

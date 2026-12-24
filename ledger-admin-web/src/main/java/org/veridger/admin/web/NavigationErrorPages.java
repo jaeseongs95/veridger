@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Locale;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.context.MessageSource;
@@ -27,6 +28,7 @@ import org.springframework.web.servlet.ModelAndView;
  * that a filter hands over before the dispatcher runs, any other exception) is left to the advice.
  */
 @Component
+@RequiredArgsConstructor
 public class NavigationErrorPages implements HandlerExceptionResolver {
 
     private static final Map<String, String> HTTP_ERROR_KEYS = Map.of(
@@ -43,11 +45,6 @@ public class NavigationErrorPages implements HandlerExceptionResolver {
 
     private final MessageSource messages;
     private final LocaleResolver locales;
-
-    public NavigationErrorPages(MessageSource messages, LocaleResolver locales) {
-        this.messages = messages;
-        this.locales = locales;
-    }
 
     @Override
     public @Nullable ModelAndView resolveException(HttpServletRequest request, HttpServletResponse response,

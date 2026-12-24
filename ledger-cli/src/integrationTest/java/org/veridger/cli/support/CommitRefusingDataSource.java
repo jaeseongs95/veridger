@@ -8,6 +8,8 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * A DataSource whose connections do everything the real ones do except commit: a commit is refused with an {@link SQLException}
@@ -15,13 +17,11 @@ import javax.sql.DataSource;
  * the transaction is rolled back, as the database ends it. The statements before it run. For the test of what a command leaves
  * behind when the end of its transaction fails.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class CommitRefusingDataSource {
 
     /** The message of the refusal. */
     public static final String REFUSAL = "the commit is refused (test)";
-
-    private CommitRefusingDataSource() {
-    }
 
     public static DataSource around(DataSource target) {
         return (DataSource) Proxy.newProxyInstance(CommitRefusingDataSource.class.getClassLoader(),

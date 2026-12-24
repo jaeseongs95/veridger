@@ -6,9 +6,12 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.cli.deploy.HostCommands.CommandResult;
 
 /** Tells why a step of the installation failed: its exit code and the end of what it wrote. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class StepOutput {
 
     /** The last lines are shown: a program ends with its error, and a log before it can be long. */
@@ -16,9 +19,6 @@ final class StepOutput {
 
     /** A character that a terminal acts on instead of showing it. */
     private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
-
-    private StepOutput() {
-    }
 
     /**
      * Refuses a step that failed or did not end in time.

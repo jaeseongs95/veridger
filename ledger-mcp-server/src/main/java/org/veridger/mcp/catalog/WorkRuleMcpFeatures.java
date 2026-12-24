@@ -21,6 +21,7 @@ import io.modelcontextprotocol.spec.McpSchema.TextResourceContents;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Lazy;
@@ -47,6 +48,7 @@ import org.veridger.mcp.oauth.OAuthCallerAuthentication;
  * existence.
  */
 @Component
+@RequiredArgsConstructor
 public class WorkRuleMcpFeatures implements SmartInitializingSingleton {
 
     public static final String RESOURCE_NAME = "project_work_rules";
@@ -62,18 +64,11 @@ public class WorkRuleMcpFeatures implements SmartInitializingSingleton {
     public static final String PROMPT_DESC_KEY = "prompt.work_rules";
     public static final String PROMPT_ARG_PROJECT_KEY = "prompt.work_rules.arg.project";
 
+    @Lazy
     private final McpSyncServer server;
     private final McpCatalogReadService reads;
     private final MessageSourceAccessor messages;
     private final DescriptionVersions versions;
-
-    public WorkRuleMcpFeatures(@Lazy McpSyncServer server, McpCatalogReadService reads,
-            MessageSourceAccessor modelMessages, DescriptionVersions versions) {
-        this.server = server;
-        this.reads = reads;
-        this.messages = modelMessages;
-        this.versions = versions;
-    }
 
     @Override
     public void afterSingletonsInstantiated() {

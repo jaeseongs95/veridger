@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.tool.read;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -15,13 +16,10 @@ import org.veridger.mcp.tool.VerificationOutputs;
 
 /** MCP read tool {@code ledger_verifications}: verification records and waived completions, newest first. */
 @Component
+@RequiredArgsConstructor
 public class LedgerVerificationsTool implements ToolAdapter {
 
     private final McpQueryReadService reads;
-
-    public LedgerVerificationsTool(McpQueryReadService reads) {
-        this.reads = reads;
-    }
 
     @Override
     public String toolName() {

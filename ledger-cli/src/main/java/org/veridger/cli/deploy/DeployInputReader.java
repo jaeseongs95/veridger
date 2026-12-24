@@ -11,6 +11,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.ErrorCode;
@@ -32,18 +33,13 @@ import org.springframework.stereotype.Component;
  * {@link DeployOptions#ALL} is named, so the answer does not depend on the order the validator visits them.
  */
 @Component
+@RequiredArgsConstructor
 final class DeployInputReader {
 
     private final Validator validator;
     private final ServicePlatforms platforms;
     /** The name of the instance and the two ports an option that is not given takes (the seed bundle, the one place they are written). */
     private final InstallDefaults defaults;
-
-    DeployInputReader(Validator validator, ServicePlatforms platforms, InstallDefaults defaults) {
-        this.validator = validator;
-        this.platforms = platforms;
-        this.defaults = defaults;
-    }
 
     /**
      * @throws UsageException MISSING_ARGUMENT for a required option that is absent; INVALID_DEPLOY_VALUE for a value that is

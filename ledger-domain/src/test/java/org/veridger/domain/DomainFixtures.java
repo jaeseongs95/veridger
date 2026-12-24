@@ -3,6 +3,8 @@
 package org.veridger.domain;
 
 import java.time.Instant;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Spec;
@@ -15,12 +17,10 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 
 /** Small builders shared by the domain tests. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class DomainFixtures {
 
     public static final Instant NOW = Instant.parse("2026-11-05T10:00:00Z");
-
-    private DomainFixtures() {
-    }
 
     public static Issue issue(IssueStatus status, @Nullable IssueId mergedInto) {
         return new Issue(IssueId.of("E2E-I-0001"), ProjectId.of("e2e"), "title", CodeValue.of("PROCESS"),

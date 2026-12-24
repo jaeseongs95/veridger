@@ -3,6 +3,7 @@
 package org.veridger.application.write;
 
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,17 +20,13 @@ import org.veridger.domain.value.OwnerIdentity;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class ConsoleTestService {
 
     private static final String REASON_TAG = "Test case tag changed by the owner at the admin console";
 
     private final ConsoleTestCaseOperation cases;
     private final TestTagOperation tags;
-
-    public ConsoleTestService(ConsoleTestCaseOperation cases, TestTagOperation tags) {
-        this.cases = cases;
-        this.tags = tags;
-    }
 
     /** Creates a new test case in a project's catalog (and optionally links it to active milestones). */
     public TestCaseSaveResult createCase(OwnerIdentity owner, CreateCaseCommand command) {

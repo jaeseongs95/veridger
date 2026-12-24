@@ -4,6 +4,8 @@ package org.veridger.application.admin;
 
 import java.util.Locale;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.value.Tokens;
@@ -12,13 +14,11 @@ import org.veridger.domain.value.Tokens;
  * The tabs of the milestone list: {@link #ALL} shows every milestone, the other tabs are the names of {@link MilestoneStatus}.
  * A value rule and no service, so a controller can name a tab without reaching a screen service.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class MilestoneTab {
 
     /** The tab of the milestone list that shows every milestone. */
     public static final String ALL = "ALL";
-
-    private MilestoneTab() {
-    }
 
     /**
      * The tab a page goes back to after a write: the tab {@code raw} names, in any case, or the tab of

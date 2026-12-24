@@ -4,6 +4,8 @@ package org.veridger.database.schema;
 
 import java.util.ArrayList;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -16,15 +18,13 @@ import org.veridger.domain.error.InfrastructureException;
  * white space around it; a piece that holds nothing but comments or white space is no statement. A script that is read by the
  * database driver in another way (a dollar-quoted body, a vendor delimiter) is not a schema file of this project.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SqlScriptSplitter {
 
     private static final char SEPARATOR = ';';
     private static final String LINE_COMMENT = "--";
     private static final String BLOCK_COMMENT_START = "/*";
     private static final String BLOCK_COMMENT_END = "*/";
-
-    private SqlScriptSplitter() {
-    }
 
     /**
      * The statements of the script in the order of the script.

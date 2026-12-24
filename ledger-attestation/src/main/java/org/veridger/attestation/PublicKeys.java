@@ -10,6 +10,8 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -17,13 +19,11 @@ import org.jspecify.annotations.Nullable;
  * hook prints and the owner registers, and its fingerprint, the SHA-256 of the DER bytes in 64 lower-case hex
  * characters, which the owner compares with the one the requesting session showed.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PublicKeys {
 
     private static final String ALGORITHM = "Ed25519";
     private static final Pattern FINGERPRINT = Pattern.compile("[0-9a-f]{64}");
-
-    private PublicKeys() {
-    }
 
     /**
      * Reads a key. Only a canonical Ed25519 key is accepted: the JDK must read the DER as such a key and write the

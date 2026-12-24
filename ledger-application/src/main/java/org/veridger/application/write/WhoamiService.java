@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.McpCallerResolver;
 import org.veridger.application.gate.ToolCall;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** What a declared author may do right now (read only). */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class WhoamiService {
 
     /** One live grant. */
@@ -42,12 +44,6 @@ public class WhoamiService {
     private final McpCallerResolver callerResolver;
     private final GrantStateRepository grants;
     private final Clock clock;
-
-    public WhoamiService(McpCallerResolver callerResolver, GrantStateRepository grants, Clock clock) {
-        this.callerResolver = callerResolver;
-        this.grants = grants;
-        this.clock = clock;
-    }
 
     /**
      * @param actor the signed {@code _hostAttestation} token of the host (author {@code <vendor>:<session-id>}); null or blank is

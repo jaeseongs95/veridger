@@ -8,16 +8,16 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.files.PathGuards;
 
 /**
  * The paths that a person gives a command, read through the one check of {@link PathGuards}: a refused path is a usage error with
  * the error code of the command.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class CliPaths {
-
-    private CliPaths() {
-    }
 
     /**
      * The text of the small plain file {@code path} ({@link PathGuards#readPlainFile}), without a byte order mark. A file that is

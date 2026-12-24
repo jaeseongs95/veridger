@@ -4,27 +4,23 @@ package org.veridger.testing.database;
 
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.veridger.database.schema.GrantApplier;
 
 /**
  * One schema of the test database that a test (or a test class) owns: created empty, dropped by {@link #close()}.
  * {@link #dataSource()} reaches it through the shared pool of the owner account.
  */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class TestSchema implements AutoCloseable {
 
     private static final Pattern ACCOUNT = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,29}");
 
     private final TestDatabase database;
+    @Getter
     private final String name;
-
-    TestSchema(TestDatabase database, String name) {
-        this.database = database;
-        this.name = name;
-    }
-
-    public String name() {
-        return name;
-    }
 
     /** The owner account's connections, all using this schema. */
     public DataSource dataSource() {

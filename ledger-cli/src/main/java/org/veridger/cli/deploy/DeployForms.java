@@ -5,6 +5,8 @@ package org.veridger.cli.deploy;
 import java.nio.file.Path;
 import java.util.OptionalInt;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
@@ -16,6 +18,7 @@ import org.veridger.database.schema.SchemaProperties;
  * {@code $} (a Spring placeholder), {@code %} (a systemd specifier) or {@code <} would change what such a file means, so each
  * value is restricted to the plain characters it needs. Nothing is quoted or escaped to make a value pass.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class DeployForms {
 
     static final int FIRST_UNPRIVILEGED_PORT = 1024;
@@ -58,9 +61,6 @@ public final class DeployForms {
 
     /** At most nine digits, as in the scripts, so that every one of them is an int. */
     private static final Pattern POSITIVE_NUMBER = Pattern.compile("[1-9][0-9]{0,8}");
-
-    private DeployForms() {
-    }
 
     /**
      * The number that an option names: decimal digits without a sign, a blank or a leading zero, as the scripts in {@code deploy/}

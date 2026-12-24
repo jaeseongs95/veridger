@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.HistoryEntity;
@@ -21,6 +22,7 @@ import org.springframework.stereotype.Repository;
  * is checked again here.
  */
 @Repository
+@RequiredArgsConstructor
 public class EntityLookupRepository {
 
     /** How many times the {@code UNION ALL} lookup binds its id list: once per table it reads. */
@@ -36,10 +38,6 @@ public class EntityLookupRepository {
     }
 
     private final JdbcClient jdbc;
-
-    public EntityLookupRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * Exact case-sensitive lookup across issues, specifications, tasks, milestone criteria and architecture decision records

@@ -3,6 +3,8 @@
 package org.veridger.testing;
 
 import java.time.Duration;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The one way test code lets time pass. A test waits for a condition ({@link #until}), checks that a condition holds for a time
@@ -13,6 +15,7 @@ import java.time.Duration;
  * <p>The first look comes at once, the next ones after pauses that start at {@value #FIRST_PAUSE_MILLIS} ms and double up to
  * {@value #LONGEST_PAUSE_MILLIS} ms, so a condition that holds early is seen early and one that takes long costs few looks.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Waits {
 
     /** The first pause between two looks, in milliseconds. */
@@ -26,9 +29,6 @@ public final class Waits {
 
         /** Whether the condition holds now. */
         boolean holds() throws E;
-    }
-
-    private Waits() {
     }
 
     /** The looks of one wait: the pauses between them, until its time is up. */

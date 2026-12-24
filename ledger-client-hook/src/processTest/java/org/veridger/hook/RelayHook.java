@@ -7,6 +7,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -14,9 +16,8 @@ import org.jspecify.annotations.Nullable;
  * I/O). While running, any inheritable handles passed into this relay remain open in its handle table and test whether a
  * grandchild resident process accidentally inherits them.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class RelayHook {
-
-    private RelayHook() {}
 
     static void main(String[] args) throws IOException, InterruptedException {
         if (args.length == 0) {

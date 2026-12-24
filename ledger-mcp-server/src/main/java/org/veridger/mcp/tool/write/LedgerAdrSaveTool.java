@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.write;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -16,13 +17,10 @@ import org.veridger.mcp.tool.ToolAdapter;
 
 /** MCP write tool {@code ledger_adr_save}. */
 @Component
+@RequiredArgsConstructor
 public class LedgerAdrSaveTool implements ToolAdapter {
 
     private final AdrService adrs;
-
-    public LedgerAdrSaveTool(AdrService adrs) {
-        this.adrs = adrs;
-    }
 
     @Override
     public String toolName() {
