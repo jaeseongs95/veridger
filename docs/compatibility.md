@@ -25,9 +25,19 @@ release note (see [the release note format](RELEASE_NOTES_FORMAT.md)).
 
 An installation upgrades to a new major version only from the **last release of the previous major version**. 18.x upgrades from
 17.0.2, the last release of 17.x (schema version `V56`; every 17.x release left `V56`). Any installation already at
-`V56` upgrades directly to 18.x without an extra release mark; an installation on 16.x or earlier (`V55` or lower) must first
-install 17.0.2 and run its `migrate` once. Within one major version every release upgrades from every earlier one of that major
-version.
+`V56` upgrades directly to 18.x without an extra release mark; an installation on 16.x or earlier (`V55` or lower) steps through
+the last release of each major version in between, because each of them refuses a database that is too old for it as well. Within
+one major version every release upgrades from every earlier one of that major version.
+
+| Installed release | Install before 18.x, in this order |
+|---|---|
+| 17.x | nothing |
+| 16.x | 16.1.0, 17.0.2 |
+| 15.x | 15.0.4, 16.1.0, 17.0.2 |
+| 14.x or earlier, except 1.x | 14.2.2, 15.0.4, 16.1.0, 17.0.2 |
+| 1.x | cannot be upgraded |
+
+Leave out a release that is already installed. What `migrate` of 18.x does depends on the release that migrated the database last:
 
 | Database last migrated by | 18.x `migrate` |
 |---|---|
@@ -45,10 +55,10 @@ first (`17.0.2`) and its schema version (`V56`).
 Upgrade step by step:
 
 1. Back up the database and verify that the backup can be restored.
-2. If your installation is below `V56` (16.x or earlier), install 17.0.2 and run its `ledger-cli migrate` once (installations on
-   15.x or earlier step through 15.0.4 and 16.1.0 first). 17.0.2 runs `V56`, which renumbers the test-case primary keys
-   irreversibly (`<PROJECT_CODE>-TC-<NNNNNN>` -> `<PROJECT_CODE>-TC-<KIND>-<NNNN>`) and drops the test-plan revision tables, so
-   back up before it as well. Check that both services start and work.
+2. If your installation is below `V56` (16.x or earlier), install the releases that the first table lists for it, one after the
+   other. Run the `ledger-cli migrate` of each once, and check that both services start and work before you install the next one.
+   17.0.2 runs `V56`, which renumbers the test-case primary keys irreversibly (`<PROJECT_CODE>-TC-<NNNNNN>` ->
+   `<PROJECT_CODE>-TC-<KIND>-<NNNN>`) and drops the test-plan revision tables, so back up before it as well.
 3. Install the 18.x release and run its `ledger-cli migrate --app-account=<account>`. Its schema versions rebuild a table that the
    application account reads and writes, so the grants of that account are applied again, and a schema version keeps the two
    cases of a test-case alias inside one project: its data checks stop the run before it changes anything when a row would be

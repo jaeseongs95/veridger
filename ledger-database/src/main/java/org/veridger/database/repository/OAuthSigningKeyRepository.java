@@ -75,9 +75,10 @@ public class OAuthSigningKeyRepository {
                 .list();
     }
 
-    /** The ids of the {@code RETIRED} keys, which never sign again. */
-    public List<String> findRetiredKeyIds() {
-        return jdbc.sql("SELECT key_id FROM oauth_signing_key WHERE key_state = :retired")
+    /** The ids of the {@code VERIFY_ONLY} and {@code RETIRED} keys, which never sign again. */
+    public List<String> findKeyIdsThatStoppedSigning() {
+        return jdbc.sql("SELECT key_id FROM oauth_signing_key WHERE key_state IN (:verifyOnly, :retired)")
+                .param("verifyOnly", OAuthKeyState.VERIFY_ONLY.name())
                 .param("retired", OAuthKeyState.RETIRED.name())
                 .query((rs, _) -> rs.getString(1))
                 .list();

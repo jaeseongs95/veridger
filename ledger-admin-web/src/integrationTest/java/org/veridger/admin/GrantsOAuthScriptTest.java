@@ -9,12 +9,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -38,6 +40,7 @@ import org.veridger.application.admin.SessionAliasService;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
+import org.veridger.domain.model.SessionGrant;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -690,6 +693,32 @@ class GrantsOAuthScriptTest {
         assertThat(texts(result.get("texts"))).containsExactly("No changes", "Pending: expiry or note", "No changes",
                 "Pending: expiry or note", "No changes");
         assertThat(result.get("undoHidden").asBoolean()).isTrue();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10075")
+    @Test
+    @DisplayName("the permission editor sends back which grants of its project it was opened from, for whichever project it is"
+            + " opened")
+    void theEditorNamesTheGrantsItWasOpenedFrom() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        Fixture fixture = sessions(1);
+        JsonNode result = run(render(owner, "/grants?q=" + fixture.named() + "&session=" + fixture.named()), 1280, 800, Map.of(),
+                """
+                const awm = window.awm;
+                const sent = [...document.querySelectorAll('[data-modal-open="modal-edit-scopes"]')].map((edit) => {
+                  edit.click();
+                  const form = new FormData(awm.q("#edit-scopes-form"));
+                  awm.q("#modal-edit-scopes").close();
+                  return form.get("project") + "=" + form.get("shownGrants");
+                });
+                awm.done({ sent });
+                """);
+        Map<String, String> live = grants.live(fixture.named()).stream().sorted(Comparator.comparing(SessionGrant::id))
+                .collect(Collectors.groupingBy(grant -> grant.projectId().value(),
+                        Collectors.mapping(grant -> String.valueOf(grant.id()), Collectors.joining(","))));
+        assertThat(live).hasSize(2);
+        assertThat(texts(result.get("sent"))).containsExactlyInAnyOrderElementsOf(
+                live.entrySet().stream().map(shown -> shown.getKey() + "=" + shown.getValue()).toList());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9750")

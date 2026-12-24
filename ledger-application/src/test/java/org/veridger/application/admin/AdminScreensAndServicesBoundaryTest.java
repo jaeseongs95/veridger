@@ -51,6 +51,7 @@ import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
+import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.VersionedCode;
@@ -140,7 +141,7 @@ class AdminScreensAndServicesBoundaryTest {
                 ProjectAttrValue.ofText(ProjectAttrDef.TEST_GATE, "N")));
 
         DetailScreens screens = new DetailScreens(details, milestones, transitions, pageSessions, attachmentPanels,
-                verifications, attributes, testScopes, testCases, testStandings, testCompletionWaivers, testGate,
+                verifications, attributes, testScopes, mock(TestScopeDropRepository.class), testCases, testStandings, testCompletionWaivers, testGate,
                 milestoneRepo);
 
         // 1. Empty selectors -> hasScope = false, completion still blocked by the gate, and task ruleCheckCompletion == COMPLETED
@@ -294,7 +295,7 @@ class AdminScreensAndServicesBoundaryTest {
         when(milestones.items(eq("P1"), eq("m-1"), any(), eq(MilestoneItemView.OPEN), eq(null), eq(0L), anyInt()))
                 .thenReturn(new MilestoneService.MilestoneItems(List.of(), 0));
         MilestoneWorkspaceScreens screens = new MilestoneWorkspaceScreens(choices, milestones, attributes, testStandings,
-                testScreens, workRules, mock(org.veridger.application.write.ConsoleTestService.class), new Cursors());
+                mock(TestScopeDropRepository.class), mock(PageSessions.class), testScreens, workRules, mock(org.veridger.application.write.ConsoleTestService.class), new Cursors());
 
         // a project without tests has no tab of them: an address of one shows the issues
         when(attributes.of("P1")).thenReturn(new ProjectAttributes("P1", List.of(), List.of()));
@@ -343,8 +344,8 @@ class AdminScreensAndServicesBoundaryTest {
         ItemStatusService itemStatus = new ItemStatusService(consoleTransitions);
         OwnerIdentity owner = OwnerIdentity.of("token:owner");
         itemStatus.change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v");
-        verify(consoleTransitions).change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v", null);
-        assertThat(itemStatus.changeWithRuleWarning(owner, "op-2", "issue", "P1-I-1", 1L, "RESOLVED", "done", null))
+        verify(consoleTransitions).change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v", null, null);
+        assertThat(itemStatus.changeWithRuleWarning(owner, "op-2", "issue", "P1-I-1", 1L, "RESOLVED", "done", null, null, null))
                 .isEmpty();
 
         // ProjectService: values-only edit (fields == false, values == true), fields+values, fields-only, and no-op

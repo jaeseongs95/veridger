@@ -22,6 +22,7 @@ import org.veridger.cli.secret.SecretsProperties;
 import org.veridger.files.NewFile;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 
 /**
  * The first key of the attachments, made by {@code setup} (common design 4.3): when the attachments are configured
@@ -123,8 +124,9 @@ public class AttachmentKeySetup {
         }
         String content = formatLocalYamlWithActiveKey(existingContent, keyId);
 
+        // the service account reads this file: where the file system has ACLs it takes the rights that the folder gives
         try (PinnedDirectory folder = PinnedDirectory.open(parent)) {
-            folder.writeAtomic(normalized.getFileName().toString(), NewFile.ownerOnly(parent),
+            folder.writeAtomic(normalized.getFileName().toString(), NewFile.of(NewFileMode.PRIVATE),
                     out -> out.write(content.getBytes(StandardCharsets.UTF_8)));
         }
     }

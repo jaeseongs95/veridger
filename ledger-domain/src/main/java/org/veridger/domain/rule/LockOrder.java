@@ -13,12 +13,15 @@ import org.veridger.domain.value.ProjectId;
  *
  * <ol>
  *   <li>{@code project} rows by {@link #PROJECT}</li>
+ *   <li>{@code ledger_session} rows (only the changes of grants, sessions and consents lock them, no write of an agent)</li>
  *   <li>Work-rule locks: {@code work_rule_lock} sentinel -> {@code work_rule_set} rows by the characters of their code ->
  *       {@code project_rules_head} rows by {@link #PROJECT} (no path that holds any of these pins a {@code project}
  *       afterward; write gates and {@code ledger_rules_ack} read {@code project_rules_head} without locking it)</li>
  *   <li>Entity rows ({@code issue -> spec -> task -> milestone_criterion}, and {@code work_rule_proposal})</li>
- *   <li>{@code session_grant} rows by {@link #grant}</li>
+ *   <li>{@code session_grant} rows by {@link #grant}; a write of a pipeline has no grant and locks the row of its credential here
+ *       ({@code test_ci_token} or {@code test_oidc_trust})</li>
  *   <li>{@code common_code} direction locks by code text</li>
+ *   <li>{@code test_ms_summary} rows by the id of their milestone</li>
  *   <li>Counters ({@code Counter})</li>
  * </ol>
  *

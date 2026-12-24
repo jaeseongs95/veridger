@@ -72,9 +72,9 @@ public class WorkRuleConsoleService {
         return screens.publishProjectSet(projectId, expectedDraftRev, reason, actor, failure);
     }
 
-    public RevertResult revertProjectDrafts(String projectId, long revNo, OwnerIdentity actor,
+    public RevertResult revertProjectDrafts(String projectId, long revNo, long expectedDraftRev, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
-        return screens.revertProjectDrafts(projectId, revNo, actor, failure);
+        return screens.revertProjectDrafts(projectId, revNo, expectedDraftRev, actor, failure);
     }
 
     public void decideProjectProposal(String projectId, String proposalId, String decision, @Nullable String reason,
@@ -82,9 +82,9 @@ public class WorkRuleConsoleService {
         screens.decideProjectProposal(projectId, proposalId, decision, reason, expectedVersion, actor, failure);
     }
 
-    public void linkSetToProject(String projectId, String setCode, @Nullable Integer sortOrder, OwnerIdentity actor,
-            FailurePage<PageModel> failure) {
-        screens.linkSetToProject(projectId, setCode, sortOrder, actor, failure);
+    public void linkSetToProject(String projectId, String setCode, @Nullable Integer sortOrder, @Nullable String operationKey,
+            OwnerIdentity actor, FailurePage<PageModel> failure) {
+        screens.linkSetToProject(projectId, setCode, sortOrder, operationKey, actor, failure);
     }
 
     public void unlinkSetFromProject(String projectId, String setCode, OwnerIdentity actor,
@@ -149,10 +149,10 @@ public class WorkRuleConsoleService {
         return screens.publishSharedSet(setCode, expectedDraftRev, reason, actor, wrapped, stepUp::requireAndConsume);
     }
 
-    public RevertResult revertSharedDrafts(String setCode, long revNo, OwnerIdentity actor, HttpServletRequest request,
-            FailurePage<PageModel> failure) {
+    public RevertResult revertSharedDrafts(String setCode, long revNo, long expectedDraftRev, OwnerIdentity actor,
+            HttpServletRequest request, FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
-        return screens.revertSharedDrafts(setCode, revNo, actor, wrapped);
+        return screens.revertSharedDrafts(setCode, revNo, expectedDraftRev, actor, wrapped);
     }
 
     public void decideSharedProposal(String setCode, String proposalId, String decision, @Nullable String reason,

@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database.repository;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
+import org.veridger.database.repository.TestScopeRepository.Owner;
+import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.TestCaseState;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/**
+ * The test cases that were taken out before they were met: out of the test scope of an issue or a task, or out of a milestone,
+ * whose owner is then the milestone itself. A row names the history row of the change, which tells who did it, when and why. Like
+ * every repository it joins the transaction of its caller and opens none; the callers hold the row of the project.
+ */
+@Repository
+@RequiredArgsConstructor
+public class TestScopeDropRepository {
+
+    /** One case that one owner lost before it was met. */
+    public record Drop(Owner owner, String caseId, String title, String droppedBy, Instant droppedAt, String reason) {
+    }
+
+    private static final int BATCH = 1000;
+
+    private static final String DROPS = "SELECT d.owner_entity, d.owner_id, d.case_id, c.title, h.author_id, h.occurred_at, "
+            + "h.reason FROM test_scope_drop d "
+            + "JOIN test_case c ON c.project_id = d.project_id AND c.id = d.case_id "
+            + "JOIN history h ON h.id = d.history_id ";
+
+    private final JdbcClient jdbc;
+    private final JdbcTemplate batchJdbc;
+    private final SqlBuilder sqlBuilder;
+
+    /** Records that the change of {@code historyId} took the cases from the owner, in place of an earlier change that did. */
+    public void replace(Owner owner, String project, String milestone, List<String> caseIds, long historyId) {
+        batchJdbc.batchUpdate("DELETE FROM test_scope_drop WHERE owner_entity = ? AND owner_id = ? AND milestone_id = ? "
+                + "AND case_id = ?", caseIds, BATCH, (ps, caseId) -> {
+                    ps.setString(1, owner.entity());
+                    ps.setString(2, owner.id());
+                    ps.setString(3, milestone);
+                    ps.setString(4, caseId);
+                });
+        batchJdbc.batchUpdate("INSERT INTO test_scope_drop (owner_entity, owner_id, milestone_id, case_id, project_id, "
+                + "history_id) VALUES (?, ?, ?, ?, ?, ?)", caseIds, BATCH, (ps, caseId) -> {
+                    ps.setString(1, owner.entity());
+                    ps.setString(2, owner.id());
+                    ps.setString(3, milestone);
+                    ps.setString(4, caseId);
+                    ps.setString(5, project);
+                    ps.setLong(6, historyId);
+                });
+    }
+
+    /** Forgets the drops of a milestone whose case its owner has again. */
+    public void deleteReturned(String milestone) {
+        jdbc.sql("DELETE FROM test_scope_drop WHERE milestone_id = :milestone AND EXISTS (SELECT 1 FROM test_scope_member m "
+                + "WHERE m.owner_entity = test_scope_drop.owner_entity AND m.owner_id = test_scope_drop.owner_id "
+                + "AND m.case_id = test_scope_drop.case_id)")
+                .param("milestone", milestone).update();
+        jdbc.sql("DELETE FROM test_scope_drop WHERE milestone_id = :milestone AND owner_entity = :milestoneEntity "
+                + "AND EXISTS (SELECT 1 FROM test_case_milestone l "
+                + "JOIN test_case c ON c.project_id = l.project_id AND c.id = l.case_id "
+                + "WHERE l.project_id = test_scope_drop.project_id AND l.milestone_id = test_scope_drop.milestone_id "
+                + "AND l.case_id = test_scope_drop.case_id AND l.disabled_flag = 0 AND c.state = :activeState)")
+                .param("milestone", milestone).param("milestoneEntity", HistoryEntity.MILESTONE.name())
+                .param("activeState", TestCaseState.ACTIVE.token()).update();
+    }
+
+    /** The cases that an issue or a task of the project lost and does not have again, in the order of their id. */
+    public List<Drop> ofOwner(Owner owner, String project) {
+        return jdbc.sql(DROPS + "WHERE d.owner_entity = :entity AND d.owner_id = :id AND d.project_id = :project "
+                + "AND NOT EXISTS (SELECT 1 FROM test_scope_member m WHERE m.owner_entity = d.owner_entity "
+                + "AND m.owner_id = d.owner_id AND m.case_id = d.case_id) ORDER BY d.case_id, d.history_id")
+                .param("entity", owner.entity()).param("id", owner.id()).param("project", project)
+                .query((rs, _) -> row(rs)).list();
+    }
+
+    /** How many cases a milestone, or work in it, lost. */
+    public long countOfMilestone(String milestone) {
+        return jdbc.sql("SELECT COUNT(DISTINCT case_id) FROM test_scope_drop WHERE milestone_id = :milestone")
+                .param("milestone", milestone).query(Long.class).single();
+    }
+
+    /**
+     * The ids after {@code afterCaseId} of the cases that a milestone, or work in it, lost and whose id or title contains
+     * {@code contains} (null: every one), in order, at most {@code limit}.
+     */
+    public List<String> casePage(String milestone, @Nullable String contains, String afterCaseId, int limit) {
+        String sql = "SELECT DISTINCT d.case_id FROM test_scope_drop d "
+                + "JOIN test_case c ON c.project_id = d.project_id AND c.id = d.case_id "
+                + "WHERE d.milestone_id = :milestone AND d.case_id > :after " + (contains == null ? ""
+                : "AND (LOWER(d.case_id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(c.title) LIKE LOWER(:contains) ESCAPE '\\') ")
+                + "ORDER BY d.case_id";
+        var spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("milestone", milestone).param("after", afterCaseId)
+                .param("row_count", limit);
+        if (contains != null) {
+            spec = spec.param("contains", LikePattern.contains(contains));
+        }
+        return spec.query((rs, _) -> rs.getString(1)).list();
+    }
+
+    /** Who in a milestone lost each of the cases, in the order of the case. */
+    public List<Drop> ofMilestone(String milestone, Collection<String> caseIds) {
+        return InLists.read(List.copyOf(caseIds), chunk -> jdbc.sql(DROPS + "WHERE d.milestone_id = :milestone "
+                + "AND d.case_id IN (:ids) ORDER BY d.case_id, d.owner_entity, d.owner_id")
+                .param("milestone", milestone).param("ids", chunk).query((rs, _) -> row(rs)).list());
+    }
+
+    private static Drop row(ResultSet rs) throws SQLException {
+        return new Drop(new Owner(rs.getString("owner_entity"), rs.getString("owner_id")), rs.getString("case_id"),
+                rs.getString("title"), rs.getString("author_id"), UtcTime.readPresent(rs, "occurred_at"),
+                rs.getString("reason"));
+    }
+}

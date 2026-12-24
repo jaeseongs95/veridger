@@ -13,6 +13,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.ProjectGrantTerms;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.history.ChangeSet;
@@ -130,20 +131,60 @@ public final class Scenario {
         return String.valueOf(ch).repeat(40);
     }
 
-    /** A record in the state its author reports it in, at version 2: an issue with a deliverable, any other completed. */
-    public SaveResult reported(HistoryEntity kind) {
-        SaveResult record = switch (kind) {
-            case ISSUE -> resolvedIssue("issue");
+    /** A new record of this kind by the author, at version 1. */
+    public SaveResult created(HistoryEntity kind) {
+        return switch (kind) {
+            case ISSUE -> newIssue("issue");
             case SPEC -> newSpec("spec");
             case TASK -> newTask("task");
             case CRITERION -> newCriterion("1", "milestone", "criterion");
             default -> throw new IllegalArgumentException(kind.name());
         };
-        if (kind != HistoryEntity.ISSUE) {
+    }
+
+    /** A record in the state its author reports it in, at version 2: an issue with a deliverable, any other completed. */
+    public SaveResult reported(HistoryEntity kind) {
+        SaveResult record = created(kind);
+        if (kind == HistoryEntity.ISSUE) {
+            deliver(AUTHOR, record.id(), ref('a'));
+        } else {
             bean(TransitionService.class).transition(AUTHOR,
                     withEvidence(AUTHOR, move(kind.token(), record.id(), 1, "COMPLETED", EVIDENCE)));
         }
         return record;
+    }
+
+    /** An open record that a transition can complete: an issue with a deliverable that left it open, or a new task. */
+    public String completable(HistoryEntity kind) {
+        String id = created(kind).id();
+        if (kind == HistoryEntity.ISSUE) {
+            deliverOpen(id);
+        }
+        return id;
+    }
+
+    /** Records a deliverable of the author on an issue and leaves the issue open. */
+    public void deliverOpen(String issueId) {
+        bean(RecordDeliverableService.class).recordDeliverable(AUTHOR, withEvidence(AUTHOR, new RecordDeliverableCommand(uuid(),
+                "issue", issueId, "code_change", ref('a'), REASON, "repo/e2e", "Deliverable for " + issueId, null, null, null,
+                false)));
+    }
+
+    /** Writes {@code text} as the title of a record, or as the text of a criterion, which has no title. */
+    public SaveResult reword(String actor, HistoryEntity kind, String id, long version, String text) {
+        return bean(SaveService.class).save(actor, edit(kind.token(), id, version,
+                Map.of(kind == HistoryEntity.CRITERION ? "criterion_text" : "title", text)));
+    }
+
+    /** What {@link #reword} writes, as the record has it now. */
+    public @Nullable String wordingOf(HistoryEntity kind, String id) {
+        return switch (kind) {
+            case ISSUE -> issue(id).title();
+            case SPEC -> spec(id).title();
+            case TASK -> task(id).title();
+            case CRITERION -> criterion(id).criterionText();
+            default -> throw new IllegalArgumentException(kind.name());
+        };
     }
 
     /** The name of the state that a record is in. */
@@ -245,8 +286,7 @@ public final class Scenario {
         }
         return new RecordDeliverableCommand(c.operationKey(), c.targetEntity(), c.targetId(), c.kind(),
                 c.deliverableRef(), c.reason(), c.location(), c.summary(), c.checkRef(), c.checkResult(), c.checkedAt(),
-                c.markDone(), archivedAttachment(actor), c.verificationWaivedReason(), c.testsWaivedReason(),
-                c.rulesWaivedReason());
+                c.markDone(), archivedAttachment(actor), c.testsWaivedReason());
     }
 
     public RecordCaseCommand withEvidence(@Nullable String actor, RecordCaseCommand c) {
@@ -323,6 +363,12 @@ public final class Scenario {
 
     public void grant(String actor, String project, String... scopes) {
         bean(GrantService.class).grant(new GrantCommand(actor, project, GrantSets.tokens(scopes), null, null), TestOwners.OWNER);
+    }
+
+    /** What the edit form of the permissions of {@code actor} on the project names as shown when it is opened now. */
+    public String shownGrants(String actor) {
+        return ProjectGrantTerms.of(bean(GrantService.class).live(actor).stream()
+                .filter(grant -> projectId.equals(grant.projectId().value())).toList()).grantIds();
     }
 
     public String otherProject() {

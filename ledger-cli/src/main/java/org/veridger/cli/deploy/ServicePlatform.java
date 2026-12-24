@@ -5,7 +5,11 @@ package org.veridger.cli.deploy;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import org.veridger.cli.ErrorCode;
+import org.veridger.cli.UsageException;
 import org.veridger.cli.deploy.DeployLayout.Platform;
 
 /**
@@ -43,6 +47,27 @@ interface ServicePlatform extends HostPaths {
 
     /** The files that define the two services (the MCP server and the admin web) for the service manager of the platform. */
     List<RenderedFile> serviceDefinitions(DeployParameters parameters);
+
+    /**
+     * The account that the files of an earlier installation are made for, as the files that it rendered say; empty for a first
+     * one.
+     */
+    default Optional<String> installedServiceAccount(DeployLayout layout, @Nullable Path root) throws IOException {
+        return Optional.empty();
+    }
+
+    /**
+     * Refuses another service account than the one of the installation that is there: its secrets, its keys and its data are made
+     * for that one, and the services could not read them.
+     *
+     * @throws UsageException SERVICE_ACCOUNT_CHANGED naming the account of the installation
+     */
+    default void requireSameServiceAccount(DeployLayout layout, @Nullable Path root) throws IOException {
+        Optional<String> installed = installedServiceAccount(layout, root);
+        if (installed.isPresent() && !Objects.equals(installed.orElseThrow(), layout.serviceAccount())) {
+            throw new UsageException(ErrorCode.SERVICE_ACCOUNT_CHANGED, installed.orElseThrow());
+        }
+    }
 
     /**
      * Prepares the files of the host ({@code prepare-host}): the folders with their owner and mode, or their ACLs, and the

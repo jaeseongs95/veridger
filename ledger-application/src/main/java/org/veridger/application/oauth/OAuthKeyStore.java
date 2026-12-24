@@ -26,7 +26,9 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.veridger.application.ServiceAccountProperties;
 import org.veridger.attestation.AttestationException;
 import org.veridger.attestation.Ed25519Jws;
 import org.veridger.attestation.PublicKeys;
@@ -41,6 +43,7 @@ import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PrivateFolder;
 import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.WindowsServiceAccount;
 
 /**
  * Non-transactional owner-only disk store and in-memory holder for Ed25519 OAuth 2.1 signing keys.
@@ -76,6 +79,17 @@ public class OAuthKeyStore {
     }
 
     private final AtomicReference<Snapshot> snapshot = new AtomicReference<>(new Snapshot(null, Map.of()));
+    private final WindowsServiceAccount serviceAccount;
+
+    @Autowired
+    public OAuthKeyStore(ServiceAccountProperties service) {
+        this.serviceAccount = service.account();
+    }
+
+    /** For services that run as the default account. */
+    public OAuthKeyStore() {
+        this.serviceAccount = WindowsServiceAccount.LOCAL_SERVICE;
+    }
 
     /**
      * Ensures {@code keyDirectory} exists with owner-only permissions, loads any existing {@code *.ed25519} key files,
@@ -86,8 +100,8 @@ public class OAuthKeyStore {
     }
 
     /**
-     * As {@link #prepareOnDisk(Path)}, leaving out the key files of {@code retiredKeyIds}: a retired key never signs
-     * again, and when every key file is retired a new key is generated. The retired files stay on disk.
+     * As {@link #prepareOnDisk(Path)}, leaving out the key files of {@code retiredKeyIds}: a key that stopped signing
+     * never signs again, and when no other key file is there a new key is generated. The files left out stay on disk.
      */
     public List<LoadedKey> prepareOnDisk(Path keyDirectory, Set<String> retiredKeyIds) {
         return prepareOnDisk(keyDirectory, retiredKeyIds, false).keys();
@@ -173,7 +187,7 @@ public class OAuthKeyStore {
         return List.copyOf(keys);
     }
 
-    private static void ensurePrivateDirectory(Path directory) {
+    private void ensurePrivateDirectory(Path directory) {
         try {
             rejectLinksAndNonDirectoryTarget(directory);
             Path parent = directory.getParent();
@@ -222,7 +236,7 @@ public class OAuthKeyStore {
         }
     }
 
-    private static Map<String, SigningMaterial> loadExistingKeys(Path directory) {
+    private Map<String, SigningMaterial> loadExistingKeys(Path directory) {
         List<Path> keyFiles;
         try (Stream<Path> walk = Files.list(directory)) {
             keyFiles = walk.filter(p -> p.getFileName().toString().endsWith(KEY_SUFFIX))
@@ -240,7 +254,7 @@ public class OAuthKeyStore {
         return loaded;
     }
 
-    private static SigningMaterial readKeyFile(Path file) {
+    private SigningMaterial readKeyFile(Path file) {
         String fileName = file.getFileName().toString();
         String expectedKid = fileName.substring(0, fileName.length() - KEY_SUFFIX.length());
         List<String> lines;
@@ -292,7 +306,7 @@ public class OAuthKeyStore {
         }
     }
 
-    private static SigningMaterial generateAndWriteKey(Path directory) {
+    private SigningMaterial generateAndWriteKey(Path directory) {
         KeyPair pair = Ed25519Jws.generateKeyPair();
         String privB64 = Ed25519Jws.encodePrivateKey(pair.getPrivate());
         String pubB64 = PublicKeys.encode(pair.getPublic());
@@ -330,15 +344,15 @@ public class OAuthKeyStore {
     }
 
     /** The protection of what is kept at {@code path}, chosen by the volume that holds it. */
-    private static FileProtection protectionOf(Path path) throws IOException {
+    private FileProtection protectionOf(Path path) throws IOException {
         return FileProtection
                 .select(path, aclSystem -> new FileProtection.Acl(processUser(aclSystem), serviceAccount(aclSystem), true))
                 .orElseThrow(() -> unsafe("the volume has neither POSIX permissions nor ACLs"));
     }
 
-    private static UserPrincipal serviceAccount(FileSystem fileSystem) {
+    private UserPrincipal serviceAccount(FileSystem fileSystem) {
         try {
-            return ServicePrincipalAcl.principal(fileSystem);
+            return ServicePrincipalAcl.principal(fileSystem, serviceAccount);
         } catch (UserPrincipalNotFoundException unknown) {
             throw unsafe("the service account is not known to the file system", unknown);
         } catch (IOException failure) {

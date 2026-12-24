@@ -136,15 +136,21 @@ class OperationKeyTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0831")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
-    @DisplayName("OPK-002: an operationKey of exactly 128 characters is accepted by each keyed write tool and is "
-            + "the key of the receipt")
-    void aKeyOf128CharactersIsAccepted(WriteCase write, McpSession session, Scenario scenario) {
+    @DisplayName("OPK-002: each keyed write tool takes an operationKey of exactly 128 characters, and the same call sent again "
+            + "under it answers as the first did and writes nothing more: no history row, no receipt")
+    void aCallSentAgainUnderItsKeyIsWrittenOnce(WriteCase write, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         String key = keyOf(128);
+        Args call = callOf(session, write, seed).with(KEY, key);
 
-        CallToolResult result = session.call(write.tool(), callOf(session, write, seed).with(KEY, key));
+        CallToolResult first = session.call(write.tool(), call);
+        assertThat(first.isError()).as("%s with a key of 128 characters: %s", write.tool(), first.content()).isFalse();
+        Before resend = Before.of(session, scenario, seed, write);
+        CallToolResult again = session.call(write.tool(), call);
 
-        assertThat(result.isError()).as("%s with a key of 128 characters: %s", write.tool(), result.content()).isFalse();
+        assertThat(again.structuredContent()).as("the answer of %s to the call sent again", write.tool())
+                .isEqualTo(first.structuredContent());
+        resend.assertUnchanged(session, scenario, seed, write);
         assertThat(Ledger.writes(scenario, key)).isOne();
     }
 

@@ -14,6 +14,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.veridger.system.InstalledProduct;
@@ -60,6 +61,15 @@ final class Owner implements AutoCloseable {
                 .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)));
         assertThat(response.statusCode()).as("the form %s answered:\n%s", path, response.body()).isIn(302, 303);
         return response.headers().firstValue("Location").orElseThrow();
+    }
+
+    /** Completes a task in its form, with the reasons for what stands against the completion. */
+    void completes(String task, long version, List<Input> reasons) {
+        List<Input> inputs = new ArrayList<>(List.of(new Input("id", task), new Input("version", Long.toString(version)),
+                new Input("to", "COMPLETED"), new Input("reason", "The owner takes the work as it is"),
+                new Input("operationKey", UUID.randomUUID().toString())));
+        inputs.addAll(reasons);
+        send("/tasks/detail?id=" + encoded(task), "/tasks/status", inputs);
     }
 
     /** Opens an address that sends the browser on and answers where to. */

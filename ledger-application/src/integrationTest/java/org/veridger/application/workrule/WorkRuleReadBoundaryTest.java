@@ -34,9 +34,7 @@ import org.veridger.application.workrule.WorkRuleModels.RuleItemView;
 import org.veridger.application.workrule.WorkRuleModels.RuleNotice;
 import org.veridger.application.workrule.WorkRuleModels.RuleViolationView;
 import org.veridger.application.workrule.WorkRuleModels.RulesSnapshot;
-import org.veridger.application.write.BatchOpInput;
-import org.veridger.application.write.BatchResult;
-import org.veridger.application.write.BatchService;
+import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RecordVerificationCommand;
@@ -357,15 +355,14 @@ class WorkRuleReadBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8892")
     @Test
-    @DisplayName("ruleCheckTable covers PASS/NA/STALE_VER/WAIVED/MISSING/empty-required and WorkRuleCheckGate supports batch waivers")
-    void ruleCheckTableMatrixAndBatchWaiver(Scenario s) {
+    @DisplayName("ruleCheckTable covers PASS/NA/STALE_VER/WAIVED/MISSING/empty-required, and the owner's completion at the console waives the unchecked rules with a reason and is RULES_UNCHECKED without one")
+    void ruleCheckTableMatrixAndConsoleWaiver(Scenario s) {
         s.requireVerification();
         WorkRuleCheckGate checkGate = s.bean(WorkRuleCheckGate.class);
         ProjectAttributeService attrs = s.bean(ProjectAttributeService.class);
         SaveService saves = s.bean(SaveService.class);
         TransitionService transitions = s.bean(TransitionService.class);
         RecordVerificationService verifications = s.bean(RecordVerificationService.class);
-        BatchService batch = s.bean(BatchService.class);
 
         // Check gate status when enforce == NONE and when enforce == CHECK at rev 0
         assertThat(checkGate.status(HistoryEntity.TASK, "T-1", ProjectId.of(s.projectId())).enforced()).isFalse();
@@ -434,12 +431,10 @@ class WorkRuleReadBoundaryTest {
                                 new ItemInput("stale rule", "ran", "ok", "v1 ok", "PASS", rStale.ruleId())),
                         "PASS", Scenario.REASON, null, null, List.of()));
 
-        // Complete task1 at rev 3 via batch with waiver for rWaived -> exercises deferred batch waiver!
-        BatchResult waivedBatch = batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.Transition("task", task1.id(), 2L, "COMPLETED", Scenario.REASON,
-                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null, null,
-                        "Waived rule 4 inside batch transaction")));
-        assertThat(waivedBatch.results()).hasSize(1);
+        // The owner completes task1 at rev 3 without the check of rWaived
+        ConsoleTransitionService console = s.bean(ConsoleTransitionService.class);
+        console.change(TestOwners.OWNER, Scenario.uuid(), "task", task1.id(), 2L, "COMPLETED", Scenario.REASON, null, null,
+                "Rule 4 does not hold for this work");
         assertThat(s.bean(WorkRuleReadRepository.class).waiversOfTarget(DeliverableTarget.TASK, task1.id()))
                 .singleElement()
                 .satisfies(w -> {
@@ -492,9 +487,8 @@ class WorkRuleReadBoundaryTest {
                         List.of(new TargetInput("task", task2.id())), "fail ver",
                         List.of(new ItemInput("failed check", "ran", "ok", "failed", "FAIL", rPass.ruleId())),
                         "FAIL", Scenario.REASON, null, null, List.of()));
-        assertThatThrownBy(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task",
-                task2.id(), 2L, "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR), "waive verification to reach check gate", null, null)))
+        assertThatThrownBy(() -> console.change(TestOwners.OWNER, Scenario.uuid(), "task", task2.id(), 2L, "COMPLETED",
+                Scenario.REASON, "waive verification to reach check gate", null, null))
                 .isInstanceOfSatisfying(TransitionException.class,
                         e -> assertThat(e.code()).isEqualTo(TransitionCode.RULES_UNCHECKED));
 
@@ -506,10 +500,8 @@ class WorkRuleReadBoundaryTest {
                                 new ItemInput("pass rule", "ran", "ok", "ok", "PASS", rPass.ruleId()),
                                 new ItemInput("na rule", "ran", "na", "not applicable", "NA", rNa.ruleId())),
                         "PASS", Scenario.REASON, null, null, List.of()));
-        transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task2.id(), 2L,
-                "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR), null, null,
-                "Waiving remaining 3 rules after manual sign-off"));
+        console.change(TestOwners.OWNER, Scenario.uuid(), "task", task2.id(), 2L, "COMPLETED", Scenario.REASON, null, null,
+                "Waiving remaining 3 rules after manual sign-off");
         assertThat(read.ruleCheckTable(s.projectId(), DeliverableTarget.TASK, task2.id(), verPass2.id()))
                 .extracting(RuleCheckRow::ruleId, RuleCheckRow::status).containsExactly(
                         org.assertj.core.groups.Tuple.tuple(rPass.ruleId(), "PASS"),

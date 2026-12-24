@@ -22,6 +22,7 @@ import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,6 +33,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.secret.SecretFolder;
+import org.veridger.cli.support.RecordingHostAccounts;
 import org.veridger.files.PosixAccess;
 import org.veridger.files.WellKnownAccount;
 
@@ -109,6 +111,28 @@ class LinuxPlatformPrepareTest {
         }
         order.verify(host).copyProduct(jars, driver, lib, etc.resolve("drivers"));
         verify(host, never()).restore(any());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7860")
+    @Test
+    @DisplayName("prepare gives the folders of the service to the given service account, not to the name of the instance")
+    void prepareGivesTheFoldersToTheGivenServiceAccount(@TempDir Path root) throws IOException {
+        UserPrincipal user = () -> "ledger-svc";
+        GroupPrincipal group = () -> "ledger-svc";
+        LinuxPlatform platform = new LinuxPlatform(new RecordingHostAccounts(
+                Map.of("veridger", SERVICE_USER, "ledger-svc", user), Map.of("veridger", SERVICE_GROUP, "ledger-svc", group)),
+                host, new DeployFiles());
+        DeployLayout given = DeployTestBeans.parameters(Map.of(DeployOptions.JAVA, "/usr/bin/java", DeployOptions.JDBC_URL,
+                "jdbc:postgresql://localhost:5432/ledger", DeployOptions.APP_ACCOUNT, "ledger_app",
+                "service-account", "ledger-svc")).layout();
+        when(host.save(any())).thenReturn(Optional.empty());
+
+        platform.prepare(given, root, root.resolve("jars"), root.resolve("driver.jar"), List.of());
+
+        verify(host).directory(linux.hostPath(root, layout.etc()), "rwxr-x---", null, group);
+        for (Path folder : changedFolders(root).subList(3, changedFolders(root).size())) {
+            verify(host).directory(folder, "rwx------", user, group);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6311")

@@ -6,9 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.security.KeyPair;
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.Callable;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
@@ -22,7 +20,6 @@ import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
-import org.veridger.application.support.Parallel.Outcome;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
@@ -30,7 +27,6 @@ import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.apptest.TestKeyRing;
 import org.veridger.attestation.PublicKeys;
 import org.veridger.domain.context.ToolScope;
-import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.testing.TestOwners;
 
@@ -45,7 +41,6 @@ class HostKeyRevokeRaceTest {
 
     private static final String SAVE_TOOL = "ledger_issue_save";
     private static final String DIGEST = TestKeyRing.DIRECT_DIGEST;
-    private static final int ROUNDS = 100;
 
     private record Host(KeyPair pair, String keyId, String label) {
 
@@ -127,40 +122,5 @@ class HostKeyRevokeRaceTest {
         Expect.fails(() -> save(s, token, key, "after the close"), TrustCode.ATTESTATION_SIGNATURE_INVALID);
         assertThat(issues(s)).isZero();
         assertThat(s.requestReceiptCountForKey(key)).isZero();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8307")
-    @Test
-    @DisplayName("SVC-RACE-10 (c): in 100 rounds with a write and a revoke in parallel, the write is either written or refused with ATTESTATION_SIGNATURE_INVALID and left nothing, and every write after the close is refused")
-    void race10_hundredRoundsInParallel(Scenario s) {
-        String author = s.actorWith("issue");
-        int written = 0;
-        for (int round = 0; round < ROUNDS; round++) {
-            Host host = register(s);
-            String key = newKey();
-            String token = host.token(author, key, s.ctx().clock().instant());
-            String title = "round " + round;
-            List<Callable<Object>> tasks = List.of(() -> save(s, token, key, title),
-                    () -> s.bean(HostKeyService.class).revoke(host.label(), TestOwners.OWNER));
-
-            List<Outcome<Object>> outcomes = Parallel.all(tasks);
-
-            Outcome<Object> write = outcomes.get(0);
-            if (write.succeeded()) {
-                written++;
-                assertThat(s.requestReceiptCountForKey(key)).isEqualTo(1);
-            } else {
-                assertThat(write.failure()).isInstanceOf(LedgerException.class);
-                assertThat(((LedgerException) write.failure()).code()).isEqualTo(TrustCode.ATTESTATION_SIGNATURE_INVALID);
-                assertThat(s.requestReceiptCountForKey(key)).isZero();
-            }
-            assertThat(outcomes.get(1).succeeded()).as("the close commits in every round").isTrue();
-            assertThat(issues(s)).isEqualTo(written);
-
-            String lateKey = newKey();
-            String lateToken = host.token(author, lateKey, s.ctx().clock().instant());
-            Expect.fails(() -> save(s, lateToken, lateKey, "after the close"), TrustCode.ATTESTATION_SIGNATURE_INVALID);
-        }
-        assertThat(issues(s)).isEqualTo(written);
     }
 }

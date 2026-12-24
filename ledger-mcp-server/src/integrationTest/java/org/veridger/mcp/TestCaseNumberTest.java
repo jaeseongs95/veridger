@@ -146,9 +146,8 @@ class TestCaseNumberTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9671")
     @Test
-    @DisplayName("under test_gate a sync that turns off the test of an unmet case is refused with the case and the milestone; once "
-            + "the case is met the same sync turns it off in the milestone")
-    void turningOffAnUnmetTestIsRefused(McpSession session, Scenario scenario) {
+    @DisplayName("under test_gate a sync turns off the test of an unmet case in the milestone, as an author may take a case out")
+    void turningOffAnUnmetTestIsAccepted(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         TestCaseCalls.milestone(scenario, MILESTONE);
         TestCaseCalls.enable(scenario);
@@ -159,12 +158,6 @@ class TestCaseNumberTest {
         Map<String, Object> off = test("demo.A.one()", "UNIT", caseId);
         off.put("disabled", true);
 
-        assertRefusal(session.failed("ledger_test_sync", sync(project, SUITE, List.of(off), "milestone", MILESTONE)), "tests",
-                caseId, MILESTONE, "not met yet");
-        assertThat(Objects.requireNonNull(read(session, project, caseId).test()).disabled()).isFalse();
-
-        session.ok("ledger_test_results", Calls.write(Scenario.AUTHOR, "project_id", project, "milestone", MILESTONE,
-                "results", List.of(TestCaseCalls.result(caseId, "PASS"))), WriteOutputs.TestResultsRecorded.class);
         WriteOutputs.TestSynced synced = session.ok("ledger_test_sync", sync(project, SUITE, List.of(off), "milestone",
                 MILESTONE), WriteOutputs.TestSynced.class);
         assertThat(synced.milestoneDisabled()).isEqualTo(1);

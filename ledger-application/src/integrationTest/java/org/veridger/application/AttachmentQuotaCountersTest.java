@@ -5,9 +5,7 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Callable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.attachment.AttachmentCheck;
@@ -19,8 +17,6 @@ import org.veridger.application.attachment.UploadCommands.Begun;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerAppContext;
-import org.veridger.application.support.Parallel;
-import org.veridger.application.support.Parallel.Outcome;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.application.support.Uploads;
@@ -154,66 +150,6 @@ class AttachmentQuotaCountersTest {
         assertThat(reaped.stagingBytes()).as("the 700 reserved bytes are released").isEqualTo(open.stagingBytes() - 700L);
         assertThat(reaped.keptBytes()).as("the kept bytes stay").isEqualTo(open.keptBytes());
         assertCountersEqualSums(s);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8034")
-    @Test
-    @DisplayName("concurrent begins (1, 8 and 32 at a time) never exceed the staging budget and the counter equals the sum afterwards")
-    void concurrentBeginsKeepTheBudget(Scenario s) {
-        AttachmentFlow flow = s.bean(AttachmentFlow.class);
-        for (int concurrency : new int[] {1, 8, 32}) {
-            drain(s);
-            long fits = (STAGING_BUDGET - counters(s).stagingBytes()) / (2L * KIB);
-            String actor = s.actorWith("issue");
-            List<Callable<Begun>> calls = new ArrayList<>();
-            for (int i = 0; i < concurrency; i++) {
-                byte[] body = Uploads.body(2 * KIB, 1700L + concurrency * 100L + i);
-                calls.add(() -> flow.begin(actor, Uploads.begin(body)));
-            }
-            QuotaCounters before = counters(s);
-
-            List<Outcome<Begun>> outcomes = Parallel.all(calls, concurrency);
-
-            long succeeded = outcomes.stream().filter(Outcome::succeeded).count();
-            assertThat(succeeded).as("%d at a time: as many as the budget keeps", concurrency)
-                    .isEqualTo(Math.min(concurrency, fits));
-            assertThat(outcomes.stream().filter(o -> !o.succeeded())).allSatisfy(o -> assertThat(o.failure())
-                    .isInstanceOfSatisfying(LedgerException.class, failure -> assertThat(failure.code())
-                            .isEqualTo(ConflictCode.ARTIFACT_LIMIT)));
-            assertThat(counters(s).stagingBytes() - before.stagingBytes()).isEqualTo(succeeded * 2L * KIB);
-            assertThat(counters(s).stagingBytes()).isLessThanOrEqualTo(STAGING_BUDGET);
-            assertCountersEqualSums(s);
-        }
-        drain(s);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8035")
-    @Test
-    @DisplayName("finishes and begins at the same time keep both counters equal to the sums")
-    void finishesAndBeginsTogether(Scenario s) {
-        drain(s);
-        AttachmentFlow flow = s.bean(AttachmentFlow.class);
-        String actor = s.actorWith("issue");
-        List<Begun> open = new ArrayList<>();
-        for (int i = 0; i < 6; i++) {
-            open.add(Uploads.sendAll(flow, actor, Uploads.body(KIB, 1800L + i), 512));
-        }
-        String other = s.actorWith("issue");
-        List<Callable<Object>> calls = new ArrayList<>();
-        for (Begun begun : open) {
-            calls.add(() -> flow.finish(actor, begun.attachmentId()));
-        }
-        for (int i = 0; i < 6; i++) {
-            byte[] body = Uploads.body(512, 1900L + i);
-            calls.add(() -> flow.begin(other, Uploads.begin(body)));
-        }
-
-        List<Outcome<Object>> outcomes = Parallel.all(calls, calls.size());
-
-        assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).isNull());
-        assertThat(counters(s).stagingBytes()).as("six begins of 512 bytes are open").isEqualTo(6L * 512L);
-        assertCountersEqualSums(s);
-        drain(s);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8036")

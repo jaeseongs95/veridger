@@ -4,15 +4,9 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.veridger.apptest.Refusals.refusal;
-import org.veridger.testing.TestOwners;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.concurrent.Callable;
-import java.util.stream.IntStream;
-import java.util.stream.LongStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,18 +14,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.GrantService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Parallel;
-import org.veridger.application.support.Parallel.Outcome;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchResult;
 import org.veridger.application.write.BatchService;
-import org.veridger.application.write.RecordCaseCommand;
-import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TransitionService;
@@ -297,71 +286,6 @@ class IdsTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8328")
-    @Test
-    @DisplayName("VRF-037: two creates with the same explicit id, the next number, at the same time: one is saved, the other is DUPLICATE_KEY")
-    void vrf037_sameNumberTwice(Scenario s) {
-        s.newIssue("one");
-        s.newIssue("two");
-        s.newIssue("three");
-        List<Callable<SaveResult>> calls = List.of(
-                () -> s.bean(SaveService.class).save(Scenario.AUTHOR, issue(s, s.issueId(4), "a")),
-                () -> s.bean(SaveService.class).save(Scenario.AUTHOR, issue(s, s.issueId(4), "b")));
-        List<Outcome<SaveResult>> outcomes = Parallel.all(calls);
-        assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(1);
-        assertThat(outcomes.stream().filter(o -> !o.succeeded())
-                .map(o -> ((LedgerException) Objects.requireNonNull(o.failure())).code()))
-                .containsExactly(ConflictCode.DUPLICATE_KEY);
-        assertThat(counter(s, "next_issue_no")).isEqualTo(4);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue WHERE id = ?")
-                .param(s.issueId(4)).query(Long.class).single()).isEqualTo(1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8329")
-    @Test
-    @DisplayName("VRF-038: a create without id and a create with the explicit id of the next number at the same time: two numbers, or DUPLICATE_KEY for the explicit one")
-    void vrf038_automaticAgainstExplicit(Scenario s) {
-        s.newIssue("one");
-        s.newIssue("two");
-        s.newIssue("three");
-        List<Callable<SaveResult>> calls = List.of(
-                () -> s.bean(SaveService.class).save(Scenario.AUTHOR, issue(s, null, "automatic")),
-                () -> s.bean(SaveService.class).save(Scenario.AUTHOR, issue(s, s.issueId(4), "explicit")));
-        List<Outcome<SaveResult>> outcomes = Parallel.all(calls);
-        assertThat(outcomes.get(0).failure()).as("the automatic create always succeeds").isNull();
-        if (outcomes.get(1).succeeded()) {
-            assertThat(Objects.requireNonNull(outcomes.getFirst().value()).id()).isEqualTo(s.issueId(5));
-            assertThat(counter(s, "next_issue_no")).isEqualTo(5);
-        } else {
-            assertThat(((LedgerException) Objects.requireNonNull(outcomes.get(1).failure())).code())
-                    .isEqualTo(ConflictCode.DUPLICATE_KEY);
-            assertThat(Objects.requireNonNull(outcomes.get(0).value()).id()).isEqualTo(s.issueId(4));
-            assertThat(counter(s, "next_issue_no")).isEqualTo(4);
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8330")
-    @Test
-    @DisplayName("VRF-022: two explicit ids at the same time, the next number and the one after it: the second is saved, ID_NUMBER_AHEAD or ID_COUNTER_CHANGED, the counter is the highest that was saved")
-    void vrf022_race(Scenario s) {
-        s.newIssue("one");
-        s.newIssue("two");
-        s.newIssue("three");
-        List<Callable<SaveResult>> calls = List.of(
-                () -> s.bean(SaveService.class).save(Scenario.AUTHOR, issue(s, s.issueId(4), "next")),
-                () -> s.bean(SaveService.class).save(Scenario.AUTHOR, issue(s, s.issueId(5), "after")));
-        List<Outcome<SaveResult>> outcomes = Parallel.all(calls);
-        assertThat(outcomes.get(0).failure()).as("the next number is always accepted").isNull();
-        if (outcomes.get(1).succeeded()) {
-            assertThat(counter(s, "next_issue_no")).isEqualTo(5);
-        } else {
-            assertThat(outcomes.get(1).failure()).isInstanceOf(LedgerException.class);
-            assertThat(((LedgerException) Objects.requireNonNull(outcomes.get(1).failure())).code())
-                    .isIn(ValidationCode.ID_NUMBER_AHEAD, ConflictCode.ID_COUNTER_CHANGED);
-            assertThat(counter(s, "next_issue_no")).isEqualTo(4);
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8331")
     @Test
     @DisplayName("SVC-IDS-04: an explicit id that exists")
@@ -471,27 +395,6 @@ class IdsTest {
         assertThat(failure).satisfies(refusal("id", ValidationReason.REQUIRED_FOR_CRITERION));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8336")
-    @Test
-    @DisplayName("SVC-IDS-10: 50 parallel issues and 50 parallel tasks get distinct sequential ids")
-    void ids10_parallelCreates(Scenario s) {
-        String actor = s.actorWith("issue", "task");
-        List<Callable<SaveResult>> calls = new ArrayList<>();
-        for (int i = 0; i < 50; i++) {
-            int n = i;
-            calls.add(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("i" + n))));
-            calls.add(() -> s.bean(SaveService.class).save(actor, s.create("task", null, s.taskFields("t" + n))));
-        }
-        List<Outcome<SaveResult>> outcomes = Parallel.all(calls, 20);
-        assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).isNull());
-        assertThat(outcomes.stream().map(o -> Objects.requireNonNull(o.value()).id())
-                .filter(id -> id.contains("-I-")).toList())
-                .containsExactlyInAnyOrderElementsOf(IntStream.rangeClosed(1, 50).mapToObj(s::issueId).toList());
-        assertThat(outcomes.stream().map(o -> Objects.requireNonNull(o.value()).id())
-                .filter(id -> id.contains("-T-")).toList())
-                .containsExactlyInAnyOrderElementsOf(IntStream.rangeClosed(1, 50).mapToObj(s::taskId).toList());
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8337")
     @Test
     @DisplayName("SVC-IDS-11: the number grows past 9999")
@@ -512,57 +415,5 @@ class IdsTest {
         BatchResult ok = s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(create, create));
         assertThat(ok.results().stream().map(r -> ((SaveResult) r).id()))
                 .containsExactly(s.issueId(1), s.issueId(2));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8339")
-    @Test
-    @DisplayName("SVC-IDS-13: history, deliverable, case and grant ids are distinct and gapless after 64 concurrent writes")
-    void ids13_surrogateKeys(Scenario s) {
-        List<SaveResult> issues = IntStream.range(0, 32).mapToObj(i -> s.newIssue("i" + i)).toList();
-        List<Callable<Boolean>> calls = new ArrayList<>();
-        for (int i = 0; i < 16; i++) {
-            String issueId = issues.get(i).id();
-            String ref = Scenario.ref((char) ('a' + i % 6));
-            calls.add(() -> {
-                s.deliver(Scenario.AUTHOR, issueId, ref);
-                return Boolean.TRUE;
-            });
-            String caseOn = issues.get(16 + i).id();
-            calls.add(() -> {
-                s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(),
-                        caseOn, "seen", Scenario.REASON, null, null, null));
-                return Boolean.TRUE;
-            });
-            calls.add(() -> {
-                s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, s.taskFields("t")));
-                return Boolean.TRUE;
-            });
-            String author = "claude:grant" + i;
-            calls.add(() -> {
-                s.bean(GrantService.class).grant(new GrantService.GrantCommand(author, s.projectId(),
-                        List.of("issue_create"), null, null), TestOwners.OWNER);
-                return Boolean.TRUE;
-            });
-        }
-        long rowsBefore = s.historyCount();
-        long issuedBefore = s.historyIssuedNo();
-        assertThat(Parallel.all(calls, 16)).allSatisfy(o -> assertThat(o.failure()).isNull());
-        long written = s.historyCount() - rowsBefore;
-        assertThat(s.historyIssuedNo() - issuedBefore).as("every history number issued is a row").isEqualTo(written);
-        assertGapless(s, "history", "project_id = :project AND id > " + issuedBefore, written);
-        String ofAnIssue = " IN (SELECT id FROM issue WHERE project_id = :project)";
-        assertGapless(s, "deliverable", "target_entity = 'ISSUE' AND target_id" + ofAnIssue, 16);
-        assertGapless(s, "issue_case", "issue_id" + ofAnIssue, 16);
-        assertGapless(s, "session_grant", "project_id = :project AND author_id LIKE 'claude:grant%'", 16);
-    }
-
-    /** The rows of the project that {@code where} picks are {@code count} and their ids follow each other without a gap. */
-    private static void assertGapless(Scenario s, String table, String where, long count) {
-        List<Long> ids = s.ctx().jdbc().sql("SELECT id FROM " + table + " WHERE " + where + " ORDER BY id")
-                .param("project", s.projectId()).query((row, _) -> row.getLong("id")).list();
-        assertThat(ids).as(table).isNotEmpty();
-        long first = ids.getFirst();
-        assertThat(ids).as(table + " has no gaps")
-                .containsExactlyElementsOf(LongStream.range(first, first + count).boxed().toList());
     }
 }

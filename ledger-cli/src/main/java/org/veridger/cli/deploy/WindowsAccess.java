@@ -29,9 +29,9 @@ import org.springframework.stereotype.Component;
  * {@code AclFileAttributeView} of {@code ledger-files}, the one place that takes it) and no {@code icacls}:
  * <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/attribute/AclFileAttributeView.html">AclFileAttributeView</a>.
  * The rights are the ones the installer gave with {@code icacls}: the home is closed to every account but SYSTEM and
- * Administrators; the one service account (LocalService) reads and runs the jars, changes the settings and writes its logs and
+ * Administrators; the one service account reads and runs the jars, changes the settings and writes its logs and
  * the attachments. The secrets are the installing user's (a folder made by {@code prepare-host} has the ACL of
- * {@link org.veridger.files.ServicePrincipalAcl}: the installing user with everything, LocalService with
+ * {@link org.veridger.files.ServicePrincipalAcl}: the installing user with everything, the service account with
  * read), and nothing is handed over to the service account (the installing user stays the owner), and no privilege is used. An ACL is written whole ({@code setAcl}) and is not
  * propagated to the children by the file system: this class sets it on each path itself, and a folder's entries are inherited
  * by what is made in it afterward.

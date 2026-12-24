@@ -8,8 +8,6 @@ import static org.veridger.apptest.Refusals.failedWith;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -17,17 +15,16 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
+import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.application.support.TestRuns;
@@ -43,9 +40,9 @@ import org.veridger.application.write.TestResultsFlow;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.AuthorId;
@@ -169,6 +166,21 @@ class TestIngestCoreTest {
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(other).reason()).isEqualTo(ValidationReason.TEST_RUN_KEY_REUSED);
         assertThat(s.testRunCountInProject()).isEqualTo(1);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10074")
+    @Test
+    @DisplayName("a file of results takes no chunk after the owner revoked the grant of its author")
+    void aFileTakesNoChunkAfterTheRevocation(Scenario s) {
+        enable(s, "acme::one");
+        String actor = s.actorWith("test_upload");
+        byte[] bytes = file(result(s, "acme::one", "PASS"));
+        String ingestId = Objects.requireNonNull(stage(s, actor, "ci-1", bytes).upload()).ingestId();
+        s.bean(GrantService.class).revoke(new RevokeCommand(actor, null, null), TestOwners.OWNER);
+
+        Expect.fails(() -> send(s, actor, ingestId, 0, bytes), TrustCode.SESSION_NOT_GRANTED);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ingest_file WHERE ingest_id = ?").param(ingestId)
+                .query(Long.class).single()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8735")
@@ -375,45 +387,21 @@ class TestIngestCoreTest {
         String milestone = other + "-acme";
         long budget = s.bean(TestIngestProperties.class).budgetBytes().toBytes();
         String competitor = UUID.randomUUID().toString();
-        CompletableFuture<TestResultsResult> staging;
-        try (Connection held = s.bean(DataSource.class).getConnection()) {
-            held.setAutoCommit(false);
-            // another request that stages a file of the whole budget in another project, whose rows it alone touches: it holds
-            // the gate until it commits
-            try (PreparedStatement mine = held.prepareStatement(
-                    "INSERT INTO milestone (id, project_id, name, status, sort_order) VALUES (?, ?, ?, 'ACTIVE', 1)");
-                    PreparedStatement gate = held.prepareStatement(
-                    "UPDATE upload_quota_gate SET revision = revision + 1 WHERE id = 1");
-                    PreparedStatement insert = held.prepareStatement("INSERT INTO test_ingest (id, project_id, milestone_id, "
-                            + "file_sha256, byte_size, file_format, parser_version, state, created_by, created_at, purge_after) "
-                            + "VALUES (?, ?, ?, ?, ?, 'TEST_NDJSON', '1', 'STAGED', ?, ?, ?)")) {
-                mine.setString(1, milestone);
-                mine.setString(2, other);
-                mine.setString(3, MILESTONE);
-                mine.executeUpdate();
-                gate.executeUpdate();
-                insert.setString(1, competitor);
-                insert.setString(2, other);
-                insert.setString(3, milestone);
-                insert.setString(4, Sha256.ofBytes(bytes).hex());
-                insert.setLong(5, budget);
-                insert.setString(6, Scenario.AUTHOR);
-                insert.setTimestamp(7, Timestamp.valueOf("2026-11-05 10:00:00"));
-                insert.setTimestamp(8, Timestamp.valueOf("2026-11-06 10:00:00"));
-                insert.executeUpdate();
-            }
-            staging = CompletableFuture.supplyAsync(() -> stage(s, actor, "ci-10", bytes));
-            assertThatThrownBy(() -> staging.get(1, TimeUnit.SECONDS))
-                    .as("the staging counted before the other staging committed")
-                    .isInstanceOf(java.util.concurrent.TimeoutException.class);
-            held.commit();
-        }
+        // another request that stages a file of the whole budget in another project, whose rows it alone touches: it holds the
+        // gate until it commits
+        HeldTransaction<Integer> competing = HeldTransaction.start(s.ctx(), () -> {
+            s.ctx().jdbc().sql("INSERT INTO milestone (id, project_id, name, status, sort_order) VALUES (?, ?, ?, 'ACTIVE', 1)")
+                    .params(milestone, other, MILESTONE).update();
+            s.ctx().jdbc().sql("UPDATE upload_quota_gate SET revision = revision + 1 WHERE id = 1").update();
+            return s.ctx().jdbc().sql("INSERT INTO test_ingest (id, project_id, milestone_id, file_sha256, byte_size, "
+                    + "file_format, parser_version, state, created_by, created_at, purge_after) "
+                    + "VALUES (?, ?, ?, ?, ?, 'TEST_NDJSON', '1', 'STAGED', ?, ?, ?)")
+                    .params(competitor, other, milestone, Sha256.ofBytes(bytes).hex(), budget, Scenario.AUTHOR,
+                            Timestamp.valueOf("2026-11-05 10:00:00"), Timestamp.valueOf("2026-11-06 10:00:00")).update();
+        });
         try {
-            assertThatThrownBy(() -> staging.get(10, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
-                    .cause().isInstanceOfSatisfying(ConflictException.class, refused -> {
-                        assertThat(refused.code()).isEqualTo(ConflictCode.ARTIFACT_LIMIT);
-                        assertThat(refused.args()).containsExactly("test_ingest_budget");
-                    });
+            assertThat(competing.commitBefore(() -> Expect.failure(() -> stage(s, actor, "ci-10", bytes),
+                    ConflictCode.ARTIFACT_LIMIT)).args()).containsExactly("test_ingest_budget");
         } finally {
             s.ctx().jdbc().sql("UPDATE test_ingest SET state = 'PURGED' WHERE id = ?").param(competitor).update();
         }

@@ -15,6 +15,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.veridger.apptest.Refusals.failedWith;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -40,6 +41,7 @@ import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
@@ -60,6 +62,7 @@ import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.workrule.RulesEnforce;
 
 @VeridgerKind("UNIT")
@@ -258,6 +261,68 @@ class ProjectAttributesBoundaryTest {
         verify(standings).refreshAllForProject("P1");
         service.refreshStandingsIfAffected(new ValuesPlan("P2", Map.of(ProjectAttrDef.TEST_CASES, List.of()), List.of()));
         verify(standings).refreshAllForProject("P2");
+    }
+
+    private static ProjectAttrDef rulesDefinition(String defaultValue) {
+        return ProjectAttrDef.of(ProjectAttrDef.RULES_ENFORCE, "규칙", "Rules", AttributeFormat.CODE,
+                CodeGroup.RULES_ENFORCEMENT, false, false, false, true, 1, defaultValue, null, 3, CodeState.ACTIVE, 1L,
+                AuthorId.OWNER, NOW);
+    }
+
+    private static ProjectAttributeService attributeService(ProjectAttrRepository attrs, WorkRuleEnforcementPolicy policy) {
+        return new ProjectAttributeService(attrs, mock(ProjectRepository.class), mock(CommonCodeRepository.class), policy,
+                mock(OwnerAuditWriter.class), mock(TestStandings.class), CLOCK);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7856")
+    @Test
+    @DisplayName("the default of rules_enforce is in force for a project without a value of its own: at the gate, when its value is "
+            + "cleared, and when its verification records are turned off")
+    void theDefaultOfRulesEnforceIsInForceWithoutAValue() {
+        ProjectAttrRepository attrs = mock(ProjectAttrRepository.class);
+        ProjectAttrDef definition = rulesDefinition("CHECK");
+        when(attrs.definitions()).thenReturn(List.of(definition));
+        when(attrs.findDefinition(ProjectAttrDef.RULES_ENFORCE)).thenReturn(Optional.of(definition));
+        when(attrs.values("OWN")).thenReturn(List.of(ProjectAttrValue.ofCode(ProjectAttrDef.RULES_ENFORCE,
+                CodeGroup.RULES_ENFORCEMENT, CodeValue.of("NONE"), false)));
+        WorkRuleEnforcementPolicy policy = new WorkRuleEnforcementPolicy(attrs, mock(VerificationRepository.class));
+
+        assertThat(policy.currentForGate("P1")).isEqualTo(RulesEnforce.CHECK);
+        assertThat(policy.currentForGate("OWN")).isEqualTo(RulesEnforce.NONE);
+        assertThat(attributeService(attrs, policy).plannedRulesEnforce(
+                new ValuesPlan("P1", Map.of(ProjectAttrDef.RULES_ENFORCE, List.of()), List.of()))).contains(RulesEnforce.CHECK);
+        assertThatThrownBy(() -> policy.requireVerificationDisableAllowedAfterProjectLock(ProjectId.of("P1")))
+                .satisfies(refusal("verification_required", ValidationReason.RULES_CHECK_NEEDS_VERIFICATION));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7857")
+    @Test
+    @DisplayName("a default of rules_enforce outside its values is refused, and CHECK is refused while a project without a value of "
+            + "its own keeps no verification records")
+    void aDefaultOfRulesEnforceThatCannotHoldIsRefused() {
+        ProjectAttrRepository attrs = mock(ProjectAttrRepository.class);
+        when(attrs.findDefinition(ProjectAttrDef.RULES_ENFORCE)).thenReturn(Optional.of(rulesDefinition("NONE")));
+        when(attrs.updateDefinition(any(), anyLong())).thenReturn(true);
+        when(attrs.values("OWN")).thenReturn(List.of(ProjectAttrValue.ofCode(ProjectAttrDef.RULES_ENFORCE,
+                CodeGroup.RULES_ENFORCEMENT, CodeValue.of("NONE"), false)));
+        VerificationRepository verifications = mock(VerificationRepository.class);
+        ProjectAttributeService service = attributeService(attrs, new WorkRuleEnforcementPolicy(attrs, verifications));
+
+        assertThatThrownBy(() -> service.define(defaultOfRules("STRICT"), OWNER))
+                .satisfies(refusal("default_val", ValidationReason.UNKNOWN_VALUE, "STRICT"));
+        when(verifications.projectsWithoutVerification()).thenReturn(Set.of("OWN", "P1"));
+        assertThatThrownBy(() -> service.define(defaultOfRules("CHECK"), OWNER))
+                .satisfies(refusal("default_val", ValidationReason.RULES_CHECK_NEEDS_VERIFICATION));
+        verify(attrs, never()).updateDefinition(any(), anyLong());
+
+        when(verifications.projectsWithoutVerification()).thenReturn(Set.of("OWN"));
+        service.define(defaultOfRules("CHECK"), OWNER);
+        verify(attrs).updateDefinition(any(), eq(1L));
+    }
+
+    private static DefinitionCommand defaultOfRules(String value) {
+        return new DefinitionCommand(ProjectAttrDef.RULES_ENFORCE, null, null, null, null, null, null, null, null, value, null,
+                null, null, 1L);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1347")

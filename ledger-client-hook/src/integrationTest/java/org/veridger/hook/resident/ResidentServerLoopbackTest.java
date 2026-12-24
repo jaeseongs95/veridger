@@ -22,6 +22,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,8 @@ import org.veridger.testing.Waits;
  */
 @VeridgerKind("INT")
 class ResidentServerLoopbackTest {
+
+    private static final Duration HANGS = Duration.ofSeconds(30);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9464")
     @Test
@@ -78,7 +81,7 @@ class ResidentServerLoopbackTest {
             });
             try {
                 AddressFile addressFile = new AddressFile(state.addressFile());
-                ResidentAddress address = waitForAddress(addressFile);
+                ResidentAddress address = waitForAddress(addressFile, running::isDone);
                 assertThat(address.build()).isEqualTo("build-test");
 
                 // A second ResidentServer on the same state folder exits immediately because InstanceLock is held
@@ -120,7 +123,7 @@ class ResidentServerLoopbackTest {
 
                 // Clean shutdown via /stop removes the address file
                 client.stop(address);
-                running.get(5, TimeUnit.SECONDS);
+                running.get(HANGS.toSeconds(), TimeUnit.SECONDS);
                 assertThat(state.addressFile()).doesNotExist();
             } finally {
                 running.cancel(true);
@@ -142,14 +145,14 @@ class ResidentServerLoopbackTest {
                 return null;
             });
             try {
-                ResidentAddress address = waitForAddress(new AddressFile(state.addressFile()));
+                ResidentAddress address = waitForAddress(new AddressFile(state.addressFile()), running::isDone);
                 // a folder in the place of the address file cannot be read, so the removal at the end fails
                 Files.delete(state.addressFile());
                 Files.createDirectory(state.addressFile());
 
                 new ResidentClient(new Wire(), 2000).stop(address);
 
-                assertThatThrownBy(() -> running.get(10, TimeUnit.SECONDS))
+                assertThatThrownBy(() -> running.get(HANGS.toSeconds(), TimeUnit.SECONDS))
                         .isInstanceOf(ExecutionException.class)
                         .hasCauseInstanceOf(IOException.class);
                 assertThatThrownBy(() -> new Socket("127.0.0.1", address.port()).close())
@@ -161,9 +164,14 @@ class ResidentServerLoopbackTest {
         }
     }
 
-    private static ResidentAddress waitForAddress(AddressFile file) throws IOException, InterruptedException {
-        Waits.untilOrFail("the resident address file", Duration.ofSeconds(5), () -> file.read().isPresent());
-        return file.read().orElseThrow();
+    /**
+     * The address of a resident that starts in another thread. A start that fails ends the wait at once; the time only bounds a
+     * resident that hangs, so it is far above what a start takes on a busy machine.
+     */
+    private static ResidentAddress waitForAddress(AddressFile file, BooleanSupplier ended)
+            throws IOException, InterruptedException {
+        Waits.untilOrFail("the resident address file", HANGS, () -> ended.getAsBoolean() || file.read().isPresent());
+        return file.read().orElseThrow(() -> new AssertionError("the resident ended without an address"));
     }
 
     /** The status of a request to the call endpoint of the resident server. */

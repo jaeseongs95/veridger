@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The attention card of the overview: a kind chip narrows the attention list in place (no page navigation) with the rows the
-// server answers; a request that fails says so above the list. The address keeps the chosen kind.
+// server answers; a request that fails says so above the list. The address keeps the chosen kind. Where the list is no grid
+// (the mobile shell), the chip is a plain link to the page of the kind.
 
 import { isSafeInternalHref } from "./dom.js";
-import { replaceAttentionRows } from "./grid.js";
+import { hasWrap, replaceAttentionRows } from "./grid.js";
 
 const isPlainClick = (event) => !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
 
@@ -102,7 +103,6 @@ export function connectAttention(signal) {
   }
 
   async function loadAttentionKind(nextKind) {
-    if (!tableWrap) { return; }
     if (fetchCtrl) { fetchCtrl.abort(); }
     const localCtrl = new AbortController();
     const localSeq = ++requestSeq;
@@ -155,7 +155,7 @@ export function connectAttention(signal) {
 
   chips.forEach((chip) => {
     chip.addEventListener("click", (event) => {
-      if (!isPlainClick(event)) { return; }
+      if (!isPlainClick(event) || !hasWrap(tableWrap)) { return; }
       event.preventDefault();
       const clicked = chip.dataset.attentionKind || "";
       void loadAttentionKind(clicked === activeKind ? "" : clicked);
@@ -163,7 +163,7 @@ export function connectAttention(signal) {
   });
   if (resetChipBtn) {
     resetChipBtn.addEventListener("click", (event) => {
-      if (!isPlainClick(event)) { return; }
+      if (!isPlainClick(event) || !hasWrap(tableWrap)) { return; }
       event.preventDefault();
       void loadAttentionKind("");
     });

@@ -116,6 +116,7 @@ onModalOpen("modal-edit-scopes", (trigger, dialog) => {
   const scopesCsv = trigger.dataset.scopes || "";
   setField("edit-scopes-author", author);
   setField("edit-scopes-project", project);
+  setField("edit-scopes-shown", trigger.dataset.grants || "");
   setText("edit-scopes-author-label", trigger.dataset.authorLabel || author);
   setText("edit-scopes-project-label", trigger.dataset.projectLabel || enrolledProjects.get(project) || project);
   dialog.dataset.authorLabel = trigger.dataset.authorLabel || author;

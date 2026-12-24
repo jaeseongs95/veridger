@@ -209,6 +209,29 @@ class AdminFormScriptsTest {
         assertThat(result.get("text").asString()).contains("I-3").doesNotContain("I-2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1626")
+    @Test
+    @DisplayName("in the mobile shell, whose lists are no grids, an attention chip and the reset link open the page of their address")
+    void withoutAGridTheAttentionLinksOpenTheirPage() throws Exception {
+        String mobile = "<script>document.documentElement.setAttribute('data-view-mode', 'mobile')</script>";
+        JsonNode result = run(mobile + ATTENTION, CARD + """
+                window.fetch = async () => window.t.answer({ kind: "TASK_UNKNOWN", kindLabel: "Unknown", items: items("I-3") });
+                const followed = [];
+                section.addEventListener("click", (event) => {
+                  const kind = new URL(event.target.href).searchParams.get("attentionKind");
+                  followed.push([event.target.id, !event.defaultPrevented, kind].join("|"));
+                  event.preventDefault();
+                });
+                chips[1].click();
+                document.getElementById("attention-filter-reset").click();
+                await settled();
+                return { followed, alerts: card().alerts };
+                """);
+
+        assertThat(texts(result.get("followed"))).containsExactly("|true|TASK_UNKNOWN", "attention-filter-reset|true|");
+        assertThat(result.get("alerts")).isEmpty();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1527")
     @Test
     @DisplayName("the rule enforcement note names the hook version of the page and the authors to wait for, follows the choice, and "

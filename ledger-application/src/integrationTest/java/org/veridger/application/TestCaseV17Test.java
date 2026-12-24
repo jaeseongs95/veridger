@@ -66,8 +66,7 @@ import org.veridger.testing.TestOwners;
 
 /**
  * End-to-end tests of the test case catalog of a project: {@code TestCaseSaveOperation}, multi-milestone
- * {@code test_case_milestone} linkage and {@code linked_seq} stale-result guards, Anti-Gaming hard refusals with admin console
- * overrides, and {@code CommonCodeService} {@code TEST_CASE_KIND} and reserved link token validation.
+ * {@code test_case_milestone} linkage and {@code linked_seq} stale-result guards, and {@code CommonCodeService} {@code TEST_CASE_KIND} and reserved link token validation.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -296,7 +295,7 @@ class TestCaseV17Test {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7389")
     @Test
-    @DisplayName("V17-03: the author may not turn off the test of a case that the milestone or open work needs, but may retire that case or take it off the milestone, met or not, and the history keeps the reason")
+    @DisplayName("V17-03: the author may turn off the test of a case that open work needs and take that case off the milestone, and retire a case that was never run; the history keeps the reason of the unlink and of the retirement")
     void aCaseThatIsNoLongerNeededIsTakenOutOpenly(Scenario s) {
         enable(s);
         String ms1Id = milestoneId(s, MS1);
@@ -304,15 +303,7 @@ class TestCaseV17Test {
         TestCaseSaveResult c2 = TestRuns.newCase(s, "ag::c2", MS1);
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(TestRuns.rule(s, "task", taskIn(s, MS1), "INCLUDE", "CASE", c1.id())));
-        List<TestInput> firstOff = List.of(TestRuns.test(s, "ag::c1", true));
-
-        // turning a test off in the source is refused: first c1 is unmet, then it is met but the only case of the open task
-        for (ValidationReason reason : List.of(ValidationReason.TEST_CASE_UNMET_PROTECTED,
-                ValidationReason.TEST_SCOPE_REDUCED)) {
-            var disable = Expect.failure(() -> TestRuns.sync(s, MS1, firstOff), ValidationCode.VALIDATION_FAILED);
-            assertThat(Expect.firstIssue(disable).reason()).isEqualTo(reason);
-            pass(s, "ag::c1");
-        }
+        assertThat(TestRuns.sync(s, MS1, List.of(TestRuns.test(s, "ag::c1", true))).milestoneDisabled()).isEqualTo(1);
 
         // a case that was never run is retired, and the case that the open task still names leaves the milestone
         assertThat(save(s, change(s, c2.id(), c2.version(), "RETIRED", null)).state()).isEqualTo("RETIRED");
@@ -365,21 +356,21 @@ class TestCaseV17Test {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9916")
     @Test
-    @DisplayName("V17-06: Cross-milestone selector mutation protection, control-char guards, the bounds of a saved case, console link guards and the filter of active milestones")
-    void selectorMutationAntiGamingAndEdgeHardening(Scenario s) {
+    @DisplayName("V17-06: new tags take a case out of the scope of open work in another milestone, control-char guards, the bounds of a saved case, console link guards and the filter of active milestones")
+    void newTagsAcrossMilestonesAndEdges(Scenario s) {
         enable(s);
         String ms1Id = milestoneId(s, MS1);
         String ms2Id = milestoneId(s, MS2);
         ConsoleTestService console = s.bean(ConsoleTestService.class);
         TestCaseSaveResult failing = TestRuns.newCase(s, "critical::fail", MS1, MS2);
 
-        // 1. An open task in MS2 holds the case by its tag: an edit that drops the tag is REFUSED and changes nothing
+        // 1. An open task in MS2 holds the case by its tag: an edit that drops the tag takes the case out, and the task shows it
+        String task = taskIn(s, MS2);
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(TestRuns.rule(s, "task", taskIn(s, MS2), "INCLUDE", "TAG", "critical")));
-        var crossMsTagDrop = Expect.failure(() -> save(s, change(s, failing.id(), failing.version(), null,
-                List.of(TestRuns.tag(s, "evaded")))), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(crossMsTagDrop).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
-        assertThat(TestRuns.tagsOf(s, failing.id())).containsExactly("CRITICAL");
+                List.of(TestRuns.rule(s, "task", task, "INCLUDE", "TAG", "critical")));
+        save(s, change(s, failing.id(), failing.version(), null, List.of(TestRuns.tag(s, "elsewhere"))));
+        assertThat(TestRuns.tagsOf(s, failing.id())).containsExactly("ELSEWHERE");
+        assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(failing.id());
 
         // 2. Control/Bidi characters in the framework or the path of a test are refused
         for (TestInput bad : List.of(
@@ -707,7 +698,7 @@ class TestCaseV17Test {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10058")
     @Test
-    @DisplayName("V17-09a: after a case is created, linked, unlinked, retired or reactivated and after a waiver is approved, the summary of each milestone holds what a count of all its cases gives")
+    @DisplayName("V17-09a: after a case is created, retired, reactivated, unlinked or linked again, the summary of each milestone holds what a count of all its cases gives")
     void theSummaryAfterAChangeOfOneCaseIsTheCountOfAllCases(Scenario s) {
         enable(s);
         s.ensureMilestone(MS2);

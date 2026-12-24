@@ -56,12 +56,6 @@ final class OAuthOperationsLog {
         LOG.warn("oauth dynamic registration refused: live dynamic client limit {} reached", limit);
     }
 
-    static void pendingConsentCapacityReached(String clientId) {
-        LOG.warn("oauth pending consent refused for client {}: capacity limit reached (global={} per_client={})",
-                clientId, OAuthConsentService.MAX_PENDING_CONSENTS_GLOBAL,
-                OAuthConsentService.MAX_PENDING_CONSENTS_PER_CLIENT);
-    }
-
     static void allFamiliesRevoked(int count, String by) {
         LOG.info("oauth all live token families revoked (count={}) by {}", count, by);
     }

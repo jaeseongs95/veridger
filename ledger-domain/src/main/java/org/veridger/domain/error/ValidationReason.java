@@ -180,15 +180,10 @@ public enum ValidationReason {
     /** {0} = the names of the first tests without a case number, {1} = how many more there are: the project refuses them. */
     TEST_CASE_ID_REQUIRED("reason.TEST_CASE_ID_REQUIRED"),
     /**
-     * {0} = the cases not met yet that the change takes from the scope, {1} = the cases of the scope before it, {2} = the cases
-     * left after it: a change would empty the test scope of an open issue or task or take cases from it that are not met.
+     * {0} = the cases of the test scope that are not met yet, {1} = the cases of the scope, {2} = the cases that the task would
+     * keep: open work whose scope holds cases does not move to another project.
      */
     TEST_SCOPE_REDUCED("reason.TEST_SCOPE_REDUCED"),
-    /**
-     * {0} = the case id, {1} = the active milestone name or id: an author or CI session cannot unlink, disable, retire,
-     * or turn off the test of an unmet case on a gated active milestone; pass the test, or the owner retires or unlinks the case.
-     */
-    TEST_CASE_UNMET_PROTECTED("reason.TEST_CASE_UNMET_PROTECTED"),
     /**
      * {0} = what is wrong with an uploaded test file (a problem of the reader, such as {@code DOCTYPE}), {1} = its line (0 when no
      * line applies): the file was refused and nothing of it was published. Nothing of its content is named.
@@ -208,7 +203,7 @@ public enum ValidationReason {
     OAUTH_REDIRECT_HOST_INVALID("reason.OAUTH_REDIRECT_HOST_INVALID"),
     /** An OIDC issuer must be an absolute https URL without query or fragment. */
     CI_OIDC_ISSUER_HTTPS("reason.CI_OIDC_ISSUER_HTTPS"),
-    /** A wildcard-only subject pattern requires at least one other claim rule. */
+    /** A wildcard-only subject pattern requires at least one other claim rule that does not accept every value. */
     CI_OIDC_POLICY_TOO_BROAD("reason.CI_OIDC_POLICY_TOO_BROAD"),
     /** Enabling test_sync requires at least one exact-match protected claim condition. */
     CI_OIDC_SYNC_REQUIRES_PROTECTED("reason.CI_OIDC_SYNC_REQUIRES_PROTECTED"),

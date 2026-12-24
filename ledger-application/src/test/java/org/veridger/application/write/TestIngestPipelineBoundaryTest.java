@@ -599,12 +599,10 @@ class TestIngestPipelineBoundaryTest {
         TestIngestSteps.ManifestStart ciStart = new TestIngestSteps.ManifestStart(CI_AUTHOR, mIngest);
         TestSyncCommand cmd = fromFile("ing-mf");
 
-        // 1. A refusal of what the file holds (a field of a test, an unmet case whose test it turns off) -> failManifest(BAD_FIELD)
+        // 1. A refusal of what the file holds (a field of a test, a number of no case) -> failManifest(BAD_FIELD)
         for (ValidationException ex : List.of(
                 ValidationException.invalid("tests[0].case_kind", ValidationReason.UNKNOWN_VALUE, "FOO"),
-                ValidationException.invalid("tests", ValidationReason.TEST_CASES_NOT_FOUND, "c1", "0"),
-                ValidationException.invalid("tests", ValidationReason.TEST_CASE_UNMET_PROTECTED, "c1", "1.0"),
-                ValidationException.invalid("tests", ValidationReason.TEST_SCOPE_REDUCED, "1", "2", "1"))) {
+                ValidationException.invalid("tests", ValidationReason.TEST_CASES_NOT_FOUND, "c1", "0"))) {
             TestIngestSteps steps = mock(TestIngestSteps.class);
             TestIngestStore store = mock(TestIngestStore.class);
             TestSyncService publisher = mock(TestSyncService.class);

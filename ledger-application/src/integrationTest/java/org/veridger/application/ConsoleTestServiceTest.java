@@ -37,8 +37,6 @@ import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.TransitionCode;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneCaseView;
@@ -49,8 +47,7 @@ import org.veridger.testing.TestOwners;
 
 /**
  * Console mutations and scoped standings for the v17 "Tests" console: test case creation/editing,
- * individual & bulk milestone linking/carry-over, owner Anti-Gaming overrides and case waiver decisions (while
- * preserving MCP agent anti-gaming enforcement), and keyset unmet preview including flaky/unstable
+ * individual & bulk milestone linking/carry-over, and keyset unmet preview including flaky/unstable
  * detection.
  */
 @VeridgerKind("INT")
@@ -192,8 +189,8 @@ class ConsoleTestServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7383")
     @Test
-    @DisplayName("Console owner overrides Anti-Gaming unlinks/retires and keeps the scope membership while MCP agent rules stay enforced")
-    void consoleOwnerOverridesAntiGaming(Scenario s) {
+    @DisplayName("The owner takes an unmet case off the milestone and out of its scopes at the console and links it again")
+    void theOwnerTakesACaseOffAndLinksItAgain(Scenario s) {
         String milestoneId = enableWithMilestone(s);
         TestSyncService sync = s.bean(TestSyncService.class);
         ConsoleTestService console = s.bean(ConsoleTestService.class);
@@ -201,11 +198,6 @@ class ConsoleTestServiceTest {
         HistoryRepository history = s.bean(HistoryRepository.class);
 
         TestRuns.sync(s, MILESTONE, "s::a", "s::b", "s::c");
-
-        // Author attempting to disable unmet s::b is hard-refused by v17 Anti-Gaming
-        var antiGaming = Expect.failure(() -> TestRuns.sync(s, MILESTONE, List.of(TestRuns.test(s, "s::a", false),
-                TestRuns.test(s, "s::b", true), TestRuns.test(s, "s::c", false))), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(antiGaming).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
 
         // Owner at the admin console can unlink unmet s::b cleanly:
         // verifies test_case_state deletion, scope membership removal, summary refresh,

@@ -61,15 +61,6 @@ public class OAuthPendingConsentRepository {
                 .single();
     }
 
-    public long countLiveByClient(String clientId, Instant now) {
-        return jdbc.sql("SELECT COUNT(*) FROM oauth_pending_consent "
-                + "WHERE client_id = :clientId AND consumed_at IS NULL AND expires_at > :now")
-                .param("clientId", clientId)
-                .param("now", UtcTime.toDb(now))
-                .query(Long.class)
-                .single();
-    }
-
     public boolean consume(String consentId, String ownerIdentity, Instant now) {
         return jdbc.sql("UPDATE oauth_pending_consent SET consumed_at = :now "
                 + "WHERE consent_id = :id AND owner_identity = :owner AND consumed_at IS NULL AND expires_at > :now")

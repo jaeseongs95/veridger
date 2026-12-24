@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.abort;
 
 import java.io.IOException;
+import java.io.Serial;
 import java.io.UncheckedIOException;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -18,15 +19,15 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
@@ -63,6 +64,7 @@ import org.veridger.adapter.junit5.VeridgerTestExecutionListener.Config;
 import org.veridger.application.tests.ingest.TestRecord.TestLine;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.testing.Waits;
 import tools.jackson.databind.JsonNode;
 
 @VeridgerKind("UNIT")
@@ -694,36 +696,64 @@ class VeridgerTestExecutionListenerTest {
         assertThatIllegalArgumentException().isThrownBy(() -> new VeridgerTestExecutionListener(defaults, () -> 0L, 0));
     }
 
+    /** A failure whose message is read only when the test lets it: the listener reads it while it records the result. */
+    private static final class HeldFailure extends AssertionError {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        private final transient CountDownLatch reading = new CountDownLatch(1);
+        private final transient CountDownLatch release = new CountDownLatch(1);
+
+        @Override
+        public String getMessage() {
+            reading.countDown();
+            try {
+                assertThat(release.await(30, TimeUnit.SECONDS)).as("released by the test within 30 seconds").isTrue();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return "held";
+        }
+    }
+
+    private static TestIdentifier testNamed(TestPlan plan, String name) {
+        return plan.getRoots().stream().flatMap(root -> plan.getDescendants(root).stream())
+                .filter(id -> id.isTest() && Objects.equals(id.getDisplayName(), name)).findFirst().orElseThrow();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7378")
     @Test
-    @DisplayName("The callbacks may come from several threads at once")
-    void concurrentCallbacks() throws Exception {
-        Path manifest = tmp.resolve("manifest.ndjson");
+    @DisplayName("A result that comes from another thread while one is recorded waits for it, and both are recorded")
+    void aResultWaitsForTheOneBeingRecorded() throws Exception {
         Path results = tmp.resolve("results.ndjson");
-        VeridgerTestExecutionListener listener = listener(manifest, results);
+        VeridgerTestExecutionListener listener = listener(null, results);
         TestPlan plan = LauncherFactory.create().discover(request(OutcomesTestCase.class));
-        List<TestIdentifier> tests = plan.getRoots().stream().flatMap(root -> plan.getDescendants(root).stream())
-                .filter(TestIdentifier::isTest).toList();
+        TestIdentifier failing = testNamed(plan, "fails()");
+        TestIdentifier passing = testNamed(plan, "passes()");
+        HeldFailure failure = new HeldFailure();
 
         listener.testPlanExecutionStarted(plan);
-        CountDownLatch gate = new CountDownLatch(1);
-        try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
-            List<? extends Future<?>> futures = tests.stream().map(test -> pool.submit(() -> {
-                gate.await();
-                listener.executionStarted(test);
-                listener.executionFinished(test, TestExecutionResult.successful());
-                return null;
-            })).toList();
-            gate.countDown();
-            for (Future<?> future : futures) {
-                future.get();
-            }
+        Thread first = Thread.ofPlatform().daemon()
+                .start(() -> listener.executionFinished(failing, TestExecutionResult.failed(failure)));
+        try {
+            assertThat(failure.reading.await(10, TimeUnit.SECONDS)).isTrue();
+            Thread second = Thread.ofPlatform().daemon()
+                    .start(() -> listener.executionFinished(passing, TestExecutionResult.successful()));
+            Waits.untilOrFail("the second result waits for the first", Duration.ofSeconds(10),
+                    () -> second.getState() == Thread.State.BLOCKED);
+            failure.release.countDown();
+            assertThat(second.join(Duration.ofSeconds(10))).isTrue();
+        } finally {
+            failure.release.countDown();
         }
+        assertThat(first.join(Duration.ofSeconds(10))).isTrue();
         listener.testPlanExecutionFinished(plan);
 
-        assertThat(ManifestFiles.tests(manifest)).hasSize(tests.size());
-        assertThat(ManifestFiles.results(results)).hasSize(7).allSatisfy((_, result) ->
-                assertThat(result.outcome()).isEqualTo(TestOutcome.PASS));
+        Map<String, TestCaseResult> byCase = ManifestFiles.results(results);
+        assertThat(byCase).containsOnlyKeys("SHOP-TC-UNIT-0101", "SHOP-TC-UNIT-0102");
+        assertResult(byCase.get("SHOP-TC-UNIT-0101"), TestOutcome.PASS, null);
+        assertResult(byCase.get("SHOP-TC-UNIT-0102"), TestOutcome.FAIL, "held");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7379")

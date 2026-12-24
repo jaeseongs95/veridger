@@ -43,6 +43,7 @@ import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.StatsQueryRepository;
 import org.veridger.database.repository.TaskRepository;
+import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.VerificationQueryRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
@@ -393,7 +394,8 @@ class DetailAndReadServicesBoundaryTest {
                 false, false, "NONE", null, List.of(), 0L, List.of());
         when(mockVer.forTarget(any(), any(), eq("P1"), eq(VerifiedDetailService.RECENT))).thenReturn(stubVer);
 
-        VerifiedDetailService verifiedDetails = new VerifiedDetailService(mockDetails, mockVer);
+        VerifiedDetailService verifiedDetails = new VerifiedDetailService(mockDetails, mockVer,
+                mock(TestScopeDropRepository.class));
         assertThat(verifiedDetails.issue("P1-I-1").detail()).isEqualTo(stubIssue);
         assertThat(verifiedDetails.spec("P1-S-1").detail()).isEqualTo(stubSpec);
         assertThat(verifiedDetails.task("P1-T-1").detail()).isEqualTo(stubTask);

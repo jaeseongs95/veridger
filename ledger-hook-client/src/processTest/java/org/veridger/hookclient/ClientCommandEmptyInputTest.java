@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -21,7 +22,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * A call of a host whose input is empty or blank: the answer of the hook is silence, and the light client gives it without the
- * resident program (it starts none and asks none).
+ * resident program (it starts none and asks none). A command that a person types has no input, and the client asks for none.
  */
 @VeridgerKind("CLI")
 class ClientCommandEmptyInputTest {
@@ -92,6 +93,31 @@ class ClientCommandEmptyInputTest {
             assertThat(state.directory().resolve(StartRecordingStub.MARKER)).as("the program was started").isRegularFile();
         } finally {
             ResidentLauncherLifecycleTest.awaitRuntimeCleanup(home);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1625")
+    @Test
+    @DisplayName("host-key typed in a terminal goes to the resident program without waiting for input")
+    void hostKeyWaitsForNoInput(@TempDir Path dir) throws Exception {
+        ClientSetup setup = ClientSetup.in(dir, StubJar.create(dir, StartRecordingStub.class));
+        ClientCommand command = new ClientCommand(HookClient.of(setup.environment()));
+        // the input of a terminal does not end by itself: a read would wait for the person, so here it fails at once
+        InputStream terminal = new InputStream() {
+            @Override
+            public int read() {
+                throw new AssertionError("host-key waits for input that nobody was asked for");
+            }
+        };
+        try {
+            command.run(new String[] {"host-key", "ledger"}, terminal,
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+
+            assertThat(setup.state().directory().resolve(StartRecordingStub.MARKER)).as("the program was started")
+                    .isRegularFile();
+        } finally {
+            ResidentLauncherLifecycleTest.awaitRuntimeCleanup(setup.home());
         }
     }
 

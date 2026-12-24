@@ -484,10 +484,13 @@ class OidcTrustAndVerifierBoundaryTest {
                 "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
                 .satisfies(refusal("label", ValidationReason.MUST_MATCH, "printable text"));
 
-        // Wildcard-only subject without rules rejected; with rule accepted
-        assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
-                "veridger:demo", " * ", List.of(), false, false, null, null, null), ACTOR))
-                .satisfies(refusal("subject_pattern", ValidationReason.CI_OIDC_POLICY_TOO_BROAD));
+        // Wildcard-only subject without rules, or only with rules that accept every value, rejected
+        for (List<OidcClaimRule> rules : List.of(List.<OidcClaimRule>of(),
+                List.of(new OidcClaimRule("repository", OidcClaimMatch.GLOB, "*", 0)))) {
+            assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
+                    "veridger:demo", " * ", rules, false, false, null, null, null), ACTOR))
+                    .satisfies(refusal("subject_pattern", ValidationReason.CI_OIDC_POLICY_TOO_BROAD));
+        }
 
         // allowSync without protected rule rejected
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",

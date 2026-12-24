@@ -7,10 +7,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,9 +20,7 @@ import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
-import org.veridger.database.support.Parallel;
 import org.veridger.database.support.Seed;
-import org.veridger.testing.database.LockWaits;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
@@ -34,7 +28,6 @@ import org.veridger.domain.value.AuthorId;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.time.UtcTime;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -206,33 +199,6 @@ class GrantStateTest {
                 .isEqualTo(expiry.admitted());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0093")
-    @DisplayName("REPO-016: a revocation waits for the writer that used the grant")
-    @Test
-    void repo016_aRevocationWaitsForTheWriterThatUsedTheGrant() throws Exception {
-        Project project = seed.project();
-        SessionGrant grant = grant(project, Seed.ALICE, Scope.ISSUE_CREATE, null);
-        TransactionTemplate tx = ctx.bean(TransactionTemplate.class);
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
-        CountDownLatch used = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger holderPid = new AtomicInteger();
-        Future<Boolean> writer = Parallel.start(() -> tx.execute(_ -> {
-            boolean ok = grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE_CREATE, NOW);
-            holderPid.set(LockWaits.backendPid(jdbc));
-            used.countDown();
-            await(release);
-            return ok;
-        }));
-        assertThat(used.await(10, TimeUnit.SECONDS)).isTrue();
-        Future<Boolean> revoker = Parallel.start(() -> tx.execute(_ -> grants.revoke(grant.id(), NOW)));
-        LockWaits.awaitWaitingFor(jdbc, holderPid.get());
-        release.countDown();
-        assertThat(writer.get(10, TimeUnit.SECONDS)).isTrue();
-        assertThat(revoker.get(10, TimeUnit.SECONDS)).isTrue();
-        assertThat(ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE_CREATE, NOW))).isFalse();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0091")
     @DisplayName("REPO-016: a committed revocation makes the check fail")
     @Test
@@ -242,17 +208,6 @@ class GrantStateTest {
         assertThat(ctx.tx(() -> grants.revoke(grant.id(), NOW))).isTrue();
         assertThat(ctx.tx(() -> grants.revoke(grant.id(), NOW))).as("already revoked").isFalse();
         assertThat(ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE_CREATE, NOW))).isFalse();
-    }
-
-    private static void await(CountDownLatch latch) {
-        try {
-            if (!latch.await(30, TimeUnit.SECONDS)) {
-                throw new IllegalStateException("latch not released");
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0094")

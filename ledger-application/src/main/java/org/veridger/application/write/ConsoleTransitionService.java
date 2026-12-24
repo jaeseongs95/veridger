@@ -76,7 +76,7 @@ public class ConsoleTransitionService {
     private final WorkRuleCheckGate workRuleCheckGate;
     private final OwnerAuditWriter audit;
 
-    /** Returns the non-blocking work-rule CHECK warning status for an issue or task in the admin console. */
+    /** The required work rules that the verification of an issue or task has not checked; its completion needs a reason. */
     @Transactional(readOnly = true)
     public RuleCheckStatus rulesCheckStatus(String entity, String id) {
         HistoryEntity kind = Tokens.parse("entity", entity, STATEFUL);
@@ -196,22 +196,24 @@ public class ConsoleTransitionService {
 
     /**
      * As {@link #change(OwnerIdentity, String, String, String, Long, String, String)}, with the waiver reason of a completion that
-     * has no passing verification record in a project that requires one ({@link VerificationGate}): the same rule as for an
-     * agent, so the console refuses such a completion without it and records it with it.
+     * has no passing verification record in a project that requires one ({@link VerificationGate}): the console refuses such a
+     * completion without it and records it with it.
      */
     public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id,
             @Nullable Long version, @Nullable String to, @Nullable String reason,
             @Nullable String verificationWaivedReason) {
-        return change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason, null);
+        return change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason, null, null);
     }
 
     /**
-     * As {@link #change(OwnerIdentity, String, String, String, Long, String, String, String)}, with the waiver reason of a
-     * completion whose test scope is not met in a project whose test gate is on ({@link TestGate}).
+     * As {@link #change(OwnerIdentity, String, String, String, Long, String, String, String)}, with the waiver reasons of a
+     * completion whose test scope is not met in a project whose test gate is on ({@link TestGate}), and of one whose
+     * verification did not check every required work rule ({@link WorkRuleCheckGate}).
      */
     public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id,
             @Nullable Long version, @Nullable String to, @Nullable String reason,
-            @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason) {
+            @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason,
+            @Nullable String rulesWaivedReason) {
         Objects.requireNonNull(owner);
         if (to == null || to.isBlank()) {
             throw ValidationException.invalid("to", ValidationReason.REQUIRED);
@@ -219,22 +221,22 @@ public class ConsoleTransitionService {
         if (reason == null || reason.isBlank()) {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
         }
-        RuleCheckStatus ruleWarning = checkWarningBeforeConsoleCompletion(entity, id, to);
+        RuleCheckStatus unchecked = uncheckedRulesOfCompletion(entity, id, to);
         TransitionResult result = operation.runAsConsole(new TransitionCommand(operationKey, entity, id, version, to,
                 reason, EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason, testsWaivedReason,
-                null));
-        if (ruleWarning != null && ruleWarning.hasMissing()) {
-            String missing = ruleWarning.missing().stream()
+                rulesWaivedReason));
+        if (unchecked != null && unchecked.hasMissing()) {
+            String missing = unchecked.missing().stream()
                     .map(m -> m.ruleId() + "@v" + m.verNo())
                     .reduce((a, b) -> a + "," + b).orElse("");
             audit.record(owner, OwnerAction.RULE_GATE_OVERRIDE, id,
-                    "entity=" + entity + ", to=" + to + ", rules_rev=" + ruleWarning.rulesRev() + ", missing="
+                    "entity=" + entity + ", to=" + to + ", rules_rev=" + unchecked.rulesRev() + ", missing="
                             + missing);
         }
         return result;
     }
 
-    private @Nullable RuleCheckStatus checkWarningBeforeConsoleCompletion(String entity, String id, String to) {
+    private @Nullable RuleCheckStatus uncheckedRulesOfCompletion(String entity, String id, String to) {
         Optional<HistoryEntity> kindOpt = Tokens.find(entity, STATEFUL);
         if (kindOpt.isEmpty()) {
             return null;

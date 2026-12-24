@@ -89,7 +89,9 @@ public final class ClientCommand {
                 hook.start();
                 return 0;
             }
-            HookCall call = new HookCall(List.of(arguments), readBounded(in, maxStdinBytes));
+            // only a host sends an input; a command that a person types would wait for the end of the terminal
+            boolean fromHost = arguments.length == 1 && HookCall.HOST_WORDS.contains(arguments[0]);
+            HookCall call = new HookCall(List.of(arguments), fromHost ? readBounded(in, maxStdinBytes) : new byte[0]);
             if (call.answeredBySilence()) {
                 // the answer of the hook is known: no program is started or asked for it
                 return 0;

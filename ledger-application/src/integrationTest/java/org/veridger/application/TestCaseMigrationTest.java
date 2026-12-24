@@ -17,8 +17,8 @@ import org.veridger.application.read.TestReadService;
 import org.veridger.application.read.TestReadService.CaseRow;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
+import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
 import org.veridger.application.write.BatchService;
@@ -235,18 +235,19 @@ class TestCaseMigrationTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9909")
     @Test
     @DisplayName("two requests at the same time give each case one new number")
-    void twoRequestsAtOnce(Scenario s) {
+    void twoRequestsAtOnce(Scenario s) throws Exception {
         TestRuns.enable(s, MILESTONE);
         String one = earlierCase(s, "a::one", MILESTONE);
         String two = earlierCase(s, "a::two", MILESTONE);
         RenumberRequest[] request = {new RenumberRequest(one, "INT"), new RenumberRequest(two, "INT")};
 
-        List<Parallel.Outcome<List<MigrationCase>>> outcomes = Parallel.all(List.of(() -> renumber(s, request),
-                () -> renumber(s, request)));
-
         List<MigrationCase> expected = List.of(new MigrationCase(s.code() + "-TC-INT-0001", "a::one"),
                 new MigrationCase(s.code() + "-TC-INT-0002", "a::two"));
-        assertThat(outcomes).allSatisfy(outcome -> assertThat(outcome.value()).isEqualTo(expected));
+
+        HeldTransaction<List<MigrationCase>> first = HeldTransaction.start(s.ctx(), () -> renumber(s, request));
+
+        assertThat(first.commitBefore(() -> renumber(s, request))).as("the second waits for the first").isEqualTo(expected);
+        assertThat(first.release()).isEqualTo(expected);
         assertThat(s.testCaseCountInProject()).isEqualTo(4);
     }
 

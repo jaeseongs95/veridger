@@ -341,7 +341,8 @@ class WorkRuleLifecycleTest {
                 addDraft("Unpublished pending", "Pending", "SHOULD", List.of("GENERAL"), null, null, 30),
                 TestOwners.OWNER);
 
-        RevertResult reverted = drafts.revertDraftsToRevAsOwner(s.code(), 1L, TestOwners.OWNER);
+        RevertResult reverted = drafts.revertDraftsToRevAsOwner(s.code(), 1L,
+                read.findSet(s.code()).draftRev(), TestOwners.OWNER);
         assertThat(reverted.deletedDrafts()).isEqualTo(1);
         PublishResult afterRevert = publish.publishAsOwner(s.code(), "revert to rev 1", null, TestOwners.OWNER);
         RulesSnapshot snap = read.readRules(s.projectId(), null, null, true, null, "json", null, null);
@@ -354,7 +355,8 @@ class WorkRuleLifecycleTest {
                 addDraft("Rule 3", "Body 3", "SHOULD", List.of("GENERAL"), null, null, 30),
                 TestOwners.OWNER);
         publish.publishAsOwner(s.code(), "add rule 3", null, TestOwners.OWNER);
-        drafts.revertDraftsToRevAsOwner(s.code(), afterRevert.setRevNo(), TestOwners.OWNER);
+        drafts.revertDraftsToRevAsOwner(s.code(), afterRevert.setRevNo(),
+                read.findSet(s.code()).draftRev(), TestOwners.OWNER);
         PublishResult backToRev4 = publish.publishAsOwner(s.code(), "revert add-only rev", null, TestOwners.OWNER);
         assertThat(backToRev4.setSha256()).isEqualTo(afterRevert.setSha256());
 

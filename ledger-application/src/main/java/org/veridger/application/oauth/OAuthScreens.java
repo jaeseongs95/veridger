@@ -654,8 +654,6 @@ public class OAuthScreens {
     private void putExtendedConsoleModel(Map<String, @Nullable Object> model, ConsoleQuery query,
             @Nullable SettingInput settingOverrideForm, YamlCeiling ceiling) {
         model.put("yamlCeiling", ceiling);
-        model.put("maxPendingConsentsGlobal", OAuthConsentService.MAX_PENDING_CONSENTS_GLOBAL);
-        model.put("maxPendingConsentsPerClient", OAuthConsentService.MAX_PENDING_CONSENTS_PER_CLIENT);
         model.put("livePendingConsents", consentService.countLivePendingConsents());
         model.put("liveDynamicClients", adminService.liveDynamicClientCount());
         List<ProjectView> allProjects = choices.projects();

@@ -5,6 +5,7 @@ package org.veridger.cli.install;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
@@ -18,18 +19,23 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.assertj.core.api.AbstractThrowableAssert;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.deploy.DeployLayout;
 import org.veridger.cli.support.RecordingOutput;
+import org.veridger.database.schema.GrantApplier;
 import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 
@@ -142,7 +148,8 @@ class InstallWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7518")
     @Test
-    @DisplayName("failure during setup restores previous jars, config, metadata, and running services on upgrade")
+    @DisplayName("failure during setup of an upgrade without a new schema file restores previous jars, config, metadata, and "
+            + "running services")
     void upgradeFailureAtSetupRestoresPriorState() throws IOException {
         Path root = Files.createDirectory(tempDir.resolve("root"));
         Path jars = createStagedJars(tempDir.resolve("jars"), InstallPlatform.Kind.WINDOWS);
@@ -156,7 +163,8 @@ class InstallWorkflowTest {
                 false, true);
         InstallPlan plan = InstallOptions.buildPlan(options);
 
-        createFile(plan.installedCliJar(), "old-cli");
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        byte[] previousCli = Files.readAllBytes(releaseCli(plan.installedCliJar(), "old", 1));
         createFile(plan.etc().resolve("application.yaml"), "old-app-yaml");
         createFile(plan.lib().resolve(".installed-version"), "17.0.0\n");
         createFile(plan.lib().resolve(".updater-java"), "C:/old/java.exe");
@@ -176,7 +184,7 @@ class InstallWorkflowTest {
                     assertThat(failure.arguments()).containsExactly("schema setup failed");
                 });
 
-        assertThat(Files.readString(plan.installedCliJar())).isEqualTo("old-cli");
+        assertThat(plan.installedCliJar()).hasBinaryContent(previousCli);
         assertThat(Files.readString(plan.etc().resolve("application.yaml"))).isEqualTo("old-app-yaml");
         assertThat(Files.readString(plan.lib().resolve(".installed-version"))).isEqualTo("17.0.0\n");
         assertThat(Files.readString(plan.lib().resolve(".updater-java"))).isEqualTo("C:/old/java.exe");
@@ -215,6 +223,42 @@ class InstallWorkflowTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7851")
+    @Test
+    @DisplayName("an upgrade that fails after it registered another JDBC driver puts the registration of the previous one back")
+    void aFailedUpgradePutsTheDriverRegistrationBack() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        releaseCli(plan.installedCliJar(), "old", 1);
+        Path registration = plan.etc().resolve("driver-state").resolve("jdbc-driver.yaml");
+        createFile(registration, "previous driver");
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = workflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events),
+                stepsWhoseSetupFailsAfterRegistering(registration, events));
+
+        assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class);
+
+        assertThat(events).containsSubsequence("driverRegister", "setup:false", "restoreServices:[veridger]");
+        assertThat(registration).as("the registration that the restored services read").hasContent("previous driver");
+    }
+
+    /** Steps that write the registration of the new driver, as {@code driver-register} does, and then fail in the setup. */
+    private static RecordingSteps stepsWhoseSetupFailsAfterRegistering(Path registration, List<String> events) {
+        return new RecordingSteps(events) {
+            @Override
+            public String driverRegister(InstallPlan p) throws IOException {
+                createFile(registration, "new driver");
+                return super.driverRegister(p);
+            }
+
+            @Override
+            public void setup(InstallPlan p, boolean useProvisionedOwnerPassword) throws IOException {
+                events.add("setup:" + useProvisionedOwnerPassword);
+                throw new IOException("schema setup failed");
+            }
+        };
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7519")
     @Test
     @DisplayName("failure at writeUpdaterMetadata removes newly registered updater and restores prior files")
@@ -228,6 +272,8 @@ class InstallWorkflowTest {
                 "jdbc:postgresql://127.0.0.1:5432/veridger", null, 8765, 8865, null, null,
                 null, "jaeseongs95/veridger", null, null, null, root, false, true);
         InstallPlan plan = InstallOptions.buildPlan(options);
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        releaseCli(plan.installedCliJar(), "old", 1);
 
         List<String> events = new ArrayList<>();
         InstallWorkflow workflow = workflow(platformWhoseMetadataFails(events), new RecordingSteps(events));
@@ -255,7 +301,8 @@ class InstallWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7520")
     @Test
-    @DisplayName("failure at prepareHost, service start, and health check all restore prior state")
+    @DisplayName("failure at prepareHost, service start, and health check of an upgrade without a new schema file all restore "
+            + "prior state")
     void failuresAtPrepareHostStartAndHealthRestoreState() throws IOException {
         for (String stage : List.of("prepareHost", "start", "health")) {
             Path caseDir = Files.createDirectory(tempDir.resolve("case-" + stage));
@@ -268,7 +315,8 @@ class InstallWorkflowTest {
                     "jdbc:postgresql://127.0.0.1:5432/veridger", null, 8765, 8865, null, null,
                     null, "jaeseongs95/veridger", null, null, null, root, false, true);
             InstallPlan plan = InstallOptions.buildPlan(options);
-            createFile(plan.installedCliJar(), "previous-cli");
+            releaseCli(plan.stagedCliJar(), "new", 1);
+            byte[] previousCli = Files.readAllBytes(releaseCli(plan.installedCliJar(), "old", 1));
 
             List<String> events = new ArrayList<>();
             InstallWorkflow workflow = workflow(platformFailingAt(stage, events), stepsFailingAt(stage, events));
@@ -277,7 +325,7 @@ class InstallWorkflowTest {
                     .isInstanceOf(FailureException.class)
                     .satisfies(ex -> assertThat(((FailureException) ex).arguments().getFirst()).contains(stage + " boom"));
 
-            assertThat(Files.readString(plan.installedCliJar())).isEqualTo("previous-cli");
+            assertThat(plan.installedCliJar()).hasBinaryContent(previousCli);
             assertThat(events).contains("restoreServices:[veridger]");
             // services that were started run from the new files: they are stopped before the old files are put back
             assertThat(events.stream().filter("stopServices"::equals).count())
@@ -286,6 +334,29 @@ class InstallWorkflowTest {
                 assertThat(events.lastIndexOf("stopServices")).isGreaterThan(events.indexOf("registerAndStartServices"));
             }
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7864")
+    @ParameterizedTest
+    @ValueSource(strings = {"setup", "start", "health"})
+    @DisplayName("an upgrade with a new schema file that fails from its setup on keeps the new program, leaves the services "
+            + "stopped, and tells the operator to install again or to restore the backup")
+    void anUpgradeThatMayHaveRaisedTheSchemaIsNotPutBack(String stage) throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        releaseCli(plan.stagedCliJar(), "new", 2);
+        releaseCli(plan.installedCliJar(), "old", 1);
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = workflow(platformFailingAt(stage, events), stepsFailingAt(stage, events));
+
+        assertThatInstallFails(workflow, plan).isInstanceOfSatisfying(FailureException.class,
+                failure -> assertThat(failure.arguments().getFirst()).contains(stage + " boom"));
+
+        assertThat(plan.installedCliJar()).as("the program that stays").hasContent("updated-cli");
+        assertThat(events).noneMatch(event -> event.startsWith("restoreServices"));
+        assertThat(events.lastIndexOf("stopServices")).as("the last thing done to the services")
+                .isGreaterThan(events.indexOf("registerAndStartServices"));
+        assertThat(output.warnings()).singleElement().asString()
+                .contains("install again with the same options").contains("restore the backup");
     }
 
     private static RecordingPlatform platformFailingAt(String stage, List<String> events) {
@@ -308,6 +379,14 @@ class InstallWorkflowTest {
                 InstallFiles.writeAtomic(p.installedCliJar(), "updated-cli".getBytes(StandardCharsets.UTF_8));
                 if ("prepareHost".equals(stage)) {
                     throw new IOException("prepareHost boom");
+                }
+            }
+
+            @Override
+            public void setup(InstallPlan p, boolean useProvisionedOwnerPassword) throws IOException {
+                events.add("setup");
+                if ("setup".equals(stage)) {
+                    throw new IOException("setup boom");
                 }
             }
 
@@ -411,6 +490,8 @@ class InstallWorkflowTest {
                 "C:/Program Files/jdk-25/bin/java.exe", jars, winsw, driver, "org.postgresql.Driver",
                 "ledger_owner", "ledger_app", "jdbc:postgresql://127.0.0.1:5432/veridger", null,
                 8765, 8865, null, null, null, "jaeseongs95/veridger", null, null, null, root, false, true));
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        releaseCli(plan.installedCliJar(), "old", 1);
         List<String> events = new ArrayList<>();
         IOException unreadable = new IOException("no Implementation-Version");
         InstallWorkflow workflow = new InstallWorkflow(
@@ -426,7 +507,8 @@ class InstallWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7525")
     @Test
-    @DisplayName("interruption during setup preserves interrupt flag, rolls back, and throws HOST_UPDATE_INTERRUPTED")
+    @DisplayName("interruption during setup without a new schema file preserves interrupt flag, rolls back, and throws "
+            + "HOST_UPDATE_INTERRUPTED")
     void interruptionPreservesFlagAndRollsBack() throws IOException {
         Path root = Files.createDirectory(tempDir.resolve("root"));
         Path jars = createStagedJars(tempDir.resolve("jars"), InstallPlatform.Kind.LINUX);
@@ -437,6 +519,8 @@ class InstallWorkflowTest {
                 "jdbc:postgresql://127.0.0.1:5432/veridger", null, 8765, 8865, null, null,
                 null, "jaeseongs95/veridger", null, null, null, root, false, true);
         InstallPlan plan = InstallOptions.buildPlan(options);
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        releaseCli(plan.installedCliJar(), "old", 1);
 
         List<String> events = new ArrayList<>();
         RecordingSteps steps = new RecordingSteps(events) {
@@ -613,6 +697,32 @@ class InstallWorkflowTest {
         return dir;
     }
 
+    /**
+     * The CLI JAR of a release that ships the schema files V1 to {@code schemaVersion}; {@code release} tells two of them apart.
+     */
+    private static Path releaseCli(Path target, String release, int schemaVersion) throws IOException {
+        ByteArrayOutputStream library = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(library)) {
+            for (int version = 1; version <= schemaVersion; version++) {
+                entry(zip, "db/V" + version + "__file.sql", ("SELECT " + version + ";").getBytes(StandardCharsets.UTF_8));
+            }
+            entry(zip, GrantApplier.TEMPLATE, "GRANT SELECT;".getBytes(StandardCharsets.UTF_8));
+        }
+        ByteArrayOutputStream jar = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(jar)) {
+            entry(zip, "release", release.getBytes(StandardCharsets.UTF_8));
+            entry(zip, "BOOT-INF/lib/ledger-database.jar", library.toByteArray());
+        }
+        InstallFiles.writeAtomic(target, jar.toByteArray());
+        return target;
+    }
+
+    private static void entry(ZipOutputStream zip, String name, byte[] content) throws IOException {
+        zip.putNextEntry(new ZipEntry(name));
+        zip.write(content);
+        zip.closeEntry();
+    }
+
     private static Path createFile(Path target, String content) throws IOException {
         InstallFiles.writeAtomic(target, content.getBytes(StandardCharsets.UTF_8));
         return target;
@@ -725,7 +835,7 @@ class InstallWorkflowTest {
         }
 
         @Override
-        public String driverRegister(InstallPlan plan) {
+        public String driverRegister(InstallPlan plan) throws IOException {
             events.add("driverRegister");
             return "Registered driver.";
         }

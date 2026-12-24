@@ -4,9 +4,14 @@ package org.veridger.cli.deploy;
 
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Pattern;
+import java.util.Arrays;
 import java.util.Locale;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
+import org.veridger.cli.ErrorCode;
+import org.veridger.cli.UsageException;
 import org.veridger.cli.secret.SecretFolder;
+import org.veridger.files.WindowsServiceAccount;
 
 /**
  * Where an installation puts its files, and the names of it. An installation is an <em>instance</em> with a name (the default
@@ -14,7 +19,7 @@ import org.veridger.cli.secret.SecretFolder;
  * {@code <name>-admin}), under <b>one</b> operating system service account that belongs to no person (on Linux the system user
  * {@code <name>}). Its purpose is to keep the secrets of the ledger (the admin token, the database password) away from the
  * accounts the agents run as, so the secret directory is readable by the service account only (on Linux: it is the service user's; on Windows the
- * installing user owns it and the service account LocalService reads it, and nobody else has access). Everything an instance owns
+ * installing user owns it and the service account reads it, and nobody else has access). Everything an instance owns
  * (the service names, the user, the jar directory, the settings and secret directory, the WinSW ids) follows the name, so two
  * instances can live on one host. The jar names are constants, and so is the rule that makes the name; a name is only accepted
  * through {@link DeployParameters}. {@code deploy/install.sh} and {@code deploy/install.cmd}, which create the directories,
@@ -30,10 +35,19 @@ import org.veridger.cli.secret.SecretFolder;
  * @param data     what the installation keeps as data of its own, private to the service account: below it the attachment
  *                 directory ({@link #attachmentDirectory()}); Linux {@code /var/lib/<name>}, Windows {@code <home>/data}
  * @param logs     where the service wrapper writes its logs (Windows; null on Linux, where systemd keeps the journal)
+ * @param serviceAccount the one account that both services run as and that every file of theirs is made for: on Linux a system
+ *                 user and the group of that name, on Windows an account of {@link WindowsServiceAccount}
  */
 public record DeployLayout(Platform platform,
         @Pattern(regexp = DeployForms.NAME, message = DeployOptions.NAME) String name, String lib, String etc, String data,
-        @Nullable String logs) {
+        @Nullable String logs, String serviceAccount) {
+
+    /**
+     * The layout for the default account of the platform: the name of the instance on Linux, {@link #WINDOWS_SERVICE_ACCOUNT}.
+     */
+    public DeployLayout(Platform platform, String name, String lib, String etc, String data, @Nullable String logs) {
+        this(platform, name, lib, etc, data, logs, platform == Platform.WINDOWS ? WINDOWS_SERVICE_ACCOUNT : name);
+    }
 
     /**
      * The operating system families an installation is rendered for; the one thing a render option decides, and only its name.
@@ -53,7 +67,7 @@ public record DeployLayout(Platform platform,
     }
 
     /**
-     * The one service account on Windows: the predefined local account LocalService, which "has minimum privileges on the
+     * The default service account on Windows: the predefined local account LocalService, which "has minimum privileges on the
      * local computer and presents anonymous credentials on the network"
      * (<a href="https://learn.microsoft.com/en-us/windows/win32/services/localservice-account">Microsoft Learn: LocalService Account</a>). It is no person's account, it needs no
      * password, and the installer can create nothing else without a PowerShell script or {@code net user} (see
@@ -65,7 +79,7 @@ public record DeployLayout(Platform platform,
      * which is the same in every language of Windows; no SID form is documented there. It is an argument of the service manager and not
      * an account that the product looks up: the file system finds the account by its SID ({@link org.veridger.files.WellKnownAccount#SERVICE}).
      */
-    public static final String WINDOWS_SERVICE_ACCOUNT = "NT AUTHORITY\\LocalService";
+    public static final String WINDOWS_SERVICE_ACCOUNT = WindowsServiceAccount.LOCAL_SERVICE.accountName();
     public static final String MCP_JAR = "ledger-mcp-server.jar";
     public static final String ADMIN_JAR = "ledger-admin-web.jar";
     public static final String CLI_JAR = "ledger-cli.jar";
@@ -104,7 +118,7 @@ public record DeployLayout(Platform platform,
 
     /**
      * Where the key files of the attachments are kept: {@code <etc>/attachment-keys}, private to the service account like the
-     * secret directory (on Windows: the installing user with everything and LocalService with read; the setting
+     * secret directory (on Windows: the installing user with everything and the service account with read; the setting
      * {@code ledger.attachments.key-directory}); outside the attachment directory, so a backup of the files never carries the
      * keys by itself, and beside the secret directory, not inside it: Spring Boot makes every file below a configuration tree
      * a property, so a key file below any imported tree would be in the {@code Environment} of the process (see
@@ -150,9 +164,34 @@ public record DeployLayout(Platform platform,
         return name + "-admin";
     }
 
-    /** The one service account on Linux: the system user of the name of the instance (no login, not root). */
-    public String serviceUser() {
-        return name;
+    /**
+     * This layout for the account of {@code --service-account}, or this one when none is given.
+     *
+     * @throws UsageException when the account cannot run the services: INVALID_DEPLOY_VALUE for a name that is no name of a
+     *         system user (Linux), SERVICE_ACCOUNT_UNSUPPORTED for an account that is not in {@link WindowsServiceAccount}
+     */
+    public DeployLayout withServiceAccount(@Nullable String account) {
+        if (account == null) {
+            return this;
+        }
+        if (platform == Platform.WINDOWS) {
+            return with(windowsServiceAccount(account).accountName());
+        }
+        if (!account.matches(DeployForms.SYSTEM_USER)) {
+            throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, DeployOptions.SERVICE_ACCOUNT);
+        }
+        return with(account);
+    }
+
+    private DeployLayout with(String account) {
+        return new DeployLayout(platform, name, lib, etc, data, logs, account);
+    }
+
+    /** The account that {@code name} names on Windows; see {@link #withServiceAccount} for the refusal. */
+    static WindowsServiceAccount windowsServiceAccount(String name) {
+        return WindowsServiceAccount.named(name).orElseThrow(() -> new UsageException(ErrorCode.SERVICE_ACCOUNT_UNSUPPORTED,
+                Arrays.stream(WindowsServiceAccount.values()).map(WindowsServiceAccount::accountName)
+                        .collect(Collectors.joining(", "))));
     }
 
     /** A name that ends with {@code -admin} would collide with the admin service of the instance without that ending. */

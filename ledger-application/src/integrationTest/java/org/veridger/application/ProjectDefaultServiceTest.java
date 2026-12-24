@@ -14,15 +14,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -42,6 +36,8 @@ import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.CatalogService.ProjectsQuery;
+import org.veridger.application.support.Expect;
+import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
@@ -282,74 +278,41 @@ class ProjectDefaultServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8511")
     @Test
-    @DisplayName("Concurrent setDefault vs setActive and concurrent default switches never deadlock or leave an inactive default")
-    void concurrentDefaultAndDeactivationNeverDeadlock(Scenario s) throws Exception {
+    @DisplayName("Of setDefault and setActive(false) on one project at the same version, the one that comes second waits for the first and is refused with CONCURRENT_MODIFICATION, so an inactive project is never the default")
+    void defaultAndDeactivationOfOneVersionExcludeEachOther(Scenario s) throws Exception {
         ProjectService projects = s.bean(ProjectService.class);
         CatalogService catalog = s.bean(CatalogService.class);
-        ChoiceLists choices = s.bean(ChoiceLists.class);
+        String id = "race-def-1";
+        projects.add(new ProjectCommand(id, "RD1", "Race One"), TestOwners.OWNER);
 
-        String p1 = "race-def-1";
-        String p2 = "race-def-2";
-        projects.add(new ProjectCommand(p1, "RD1", "Race One"), TestOwners.OWNER);
-        projects.add(new ProjectCommand(p2, "RD2", "Race Two"), TestOwners.OWNER);
+        // 1) the designation first: the project stays active and is the default
+        long version = versionOf(catalog, id);
+        HeldTransaction<Boolean> designating = HeldTransaction.start(s.ctx(), () -> {
+            projects.setDefault(new DefaultCommand(id, true, version), TestOwners.OWNER);
+            return Boolean.TRUE;
+        });
+        assertThat(designating.commitBefore(() -> Expect.outcome(
+                () -> projects.setActive(new ActiveCommand(id, false, version), TestOwners.OWNER))))
+                .contains(ConflictCode.CONCURRENT_MODIFICATION);
+        assertThat(isActive(catalog, id)).isTrue();
+        assertThat(rawDefaultProjectId(s)).contains(id);
 
-        // 1) setDefault(p1, true) vs setActive(p1, false)
-        long v1 = versionOf(catalog, p1);
-        CyclicBarrier b1 = new CyclicBarrier(2);
-        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
-            Future<String> defTask = pool.submit(() -> {
-                b1.await();
-                try {
-                    projects.setDefault(new DefaultCommand(p1, true, v1), TestOwners.OWNER);
-                    return "OK";
-                } catch (ConflictException | ValidationException ex) {
-                    return ex.getClass().getSimpleName();
-                }
-            });
-            Future<String> deactTask = pool.submit(() -> {
-                b1.await();
-                try {
-                    projects.setActive(new ActiveCommand(p1, false, v1), TestOwners.OWNER);
-                    return "OK";
-                } catch (ConflictException ex) {
-                    return ex.getClass().getSimpleName();
-                }
-            });
-            List<String> outcomes = List.of(defTask.get(), deactTask.get());
-            assertThat(outcomes).contains("OK");
-            boolean p1Active = catalog.projects(new ProjectsQuery(10, null, p1, null)).items().getFirst().active();
-            if (!p1Active) {
-                assertThat(rawDefaultProjectId(s)).isEmpty();
-                assertThat(choices.defaultProjectId()).isNull();
-            }
-        }
+        // 2) the deactivation first: the project is inactive and there is no default
+        projects.setDefault(new DefaultCommand(id, false, versionOf(catalog, id)), TestOwners.OWNER);
+        long next = versionOf(catalog, id);
+        HeldTransaction<Boolean> deactivating = HeldTransaction.start(s.ctx(), () -> {
+            projects.setActive(new ActiveCommand(id, false, next), TestOwners.OWNER);
+            return Boolean.TRUE;
+        });
+        assertThat(deactivating.commitBefore(() -> Expect.outcome(
+                () -> projects.setDefault(new DefaultCommand(id, true, next), TestOwners.OWNER))))
+                .contains(ConflictCode.CONCURRENT_MODIFICATION);
+        assertThat(isActive(catalog, id)).isFalse();
+        assertThat(rawDefaultProjectId(s)).isEmpty();
+    }
 
-        // Reactivate p1 if needed, then race setDefault(p1, true) vs setDefault(p2, true)
-        if (!catalog.projects(new ProjectsQuery(10, null, p1, null)).items().getFirst().active()) {
-            projects.setActive(new ActiveCommand(p1, true, versionOf(catalog, p1)), TestOwners.OWNER);
-        }
-        long v1Fresh = versionOf(catalog, p1);
-        long v2Fresh = versionOf(catalog, p2);
-        CyclicBarrier b2 = new CyclicBarrier(2);
-        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
-            List<Future<Boolean>> futures = new ArrayList<>();
-            futures.add(pool.submit(() -> {
-                b2.await();
-                projects.setDefault(new DefaultCommand(p1, true, v1Fresh), TestOwners.OWNER);
-                return Boolean.TRUE;
-            }));
-            futures.add(pool.submit(() -> {
-                b2.await();
-                projects.setDefault(new DefaultCommand(p2, true, v2Fresh), TestOwners.OWNER);
-                return Boolean.TRUE;
-            }));
-            for (Future<Boolean> f : futures) {
-                f.get();
-            }
-            String winner = Objects.requireNonNull(choices.defaultProjectId());
-            assertThat(winner).isIn(p1, p2);
-            projects.setDefault(new DefaultCommand(winner, false, versionOf(catalog, winner)), TestOwners.OWNER);
-        }
+    private static boolean isActive(CatalogService catalog, String projectId) {
+        return catalog.projects(new ProjectsQuery(10, null, projectId, null)).items().getFirst().active();
     }
 
     private static Optional<String> rawDefaultProjectId(Scenario s) {

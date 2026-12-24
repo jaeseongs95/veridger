@@ -85,6 +85,10 @@ class ArchitectureTest {
                     "ANSI SQL (ANSI-004 forbids SELECT FOR UPDATE) requires a row pin on test_ms_summary, which a publication of "
                             + "results writes, so that a completion decided on the results of the milestone waits for a publication "
                             + "that is not committed yet; the completion writes no row of the milestone that could decide the race",
+                    "OidcTrustRepository.java",
+                    "ANSI SQL (ANSI-004 forbids SELECT FOR UPDATE) requires a conditional state pin on test_oidc_trust, so that a "
+                            + "policy that the owner turns off is not used by a call that is under way, without altering the version "
+                            + "that the owner edits against; the call writes no row of the policy that could decide the race",
                     "AdminSessionRepository.java",
                     "ANSI SQL (ANSI-004 forbids SELECT FOR UPDATE) with non-cascading FK from admin_session_token requires "
                             + "locking and re-verifying the parent admin_session_family retention predicate before deleting child tokens"));

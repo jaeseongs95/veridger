@@ -2,16 +2,16 @@
 
 package org.veridger.application.write;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +19,7 @@ import org.springframework.stereotype.Component;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.TestCaseRepository;
+import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.rule.HistoryEntity;
@@ -31,24 +32,23 @@ import org.veridger.domain.rule.TestStanding;
 
 /**
  * Evaluates and maintains {@code test_scope_member} for issues and tasks against the active enabled test cases linked
- * to each milestone, and enforces Anti-Gaming guards whenever a case is unlinked, disabled, retired, or has selector-
- * matched fields mutated. Runs inside the caller's transaction under the project lock.
+ * to each milestone, and records the cases that open work or a milestone loses before they are met. Runs inside the caller's transaction under the project lock.
  */
 @Component
 @RequiredArgsConstructor
 class TestScopes {
 
     /**
-     * Issue states whose test scope is protected against author/CI narrowing: every state but {@code VERIFIED}. An
-     * unverified {@code RESOLVED} may still be returned by a reviewer, and the author can move {@code NOT_AN_ISSUE},
-     * {@code MERGED} or {@code DISPUTED} back to {@code OPEN}, so a scope narrowed in one of those states would reach
-     * the completion gate smaller than it was.
+     * Issue states in which the scope still matters to a reviewer: every state but {@code VERIFIED}. An unverified
+     * {@code RESOLVED} may still be returned, and the author can move {@code NOT_AN_ISSUE}, {@code MERGED} or
+     * {@code DISPUTED} back to {@code OPEN}, so a scope narrowed in one of those states would reach the completion gate
+     * smaller than it was.
      */
     private static final Set<String> OPEN_ISSUE = names(EnumSet.complementOf(EnumSet.of(IssueStatus.VERIFIED)));
 
     /**
-     * Task states whose test scope is protected against author/CI narrowing: every state but {@code VERIFIED}, for the
-     * same reason as {@link #OPEN_ISSUE} ({@code CANCELLED} can be moved back to work).
+     * Task states in which the scope still matters to a reviewer: every state but {@code VERIFIED}, for the same reason as
+     * {@link #OPEN_ISSUE} ({@code CANCELLED} can be moved back to work).
      */
     private static final Set<String> OPEN_TASK = names(EnumSet.complementOf(EnumSet.of(TaskState.VERIFIED)));
 
@@ -57,18 +57,16 @@ class TestScopes {
     }
 
     /**
-     * Summary of protected work that would lose unmet cases or become empty under a candidate mutation: {@code unmetLost} counts
-     * the cases, each once however many scopes lose it.
+     * Some cases of a milestone that were not met before a change, by who counted them: the open issues and tasks whose scope held
+     * them, and the milestone itself.
      */
-    record ScopeReduction(int unmetLost, int beforeSize, int afterSize, List<String> owners) {
-        boolean blocks() {
-            return !owners.isEmpty();
-        }
+    record Owed(String project, String milestone, Map<TestScopeRepository.Owner, List<String>> byOwner) {
     }
 
     private final TestCaseRepository cases;
     private final TestTagRepository tags;
     private final TestScopeRepository scopes;
+    private final TestScopeDropRepository drops;
     private final EntityLookupRepository lookup;
     private final TestGate testGate;
     private final TestStandings standings;
@@ -140,14 +138,14 @@ class TestScopes {
     void refreshMilestone(String project, String milestone) {
         Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> all = scopes.selectorsOfMilestone(project,
                 milestone);
-        if (all.isEmpty()) {
-            return;
+        if (!all.isEmpty()) {
+            List<TestCaseRepository.ScopeCandidate> enabled = cases.scopeCandidatesOfMilestone(project, milestone);
+            Map<String, Set<String>> tagged = tagged(project, all.values());
+            for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e : all.entrySet()) {
+                scopes.replaceMembers(e.getKey(), project, milestone, select(rules(e.getValue()), enabled, tagged));
+            }
         }
-        List<TestCaseRepository.ScopeCandidate> enabled = cases.scopeCandidatesOfMilestone(project, milestone);
-        Map<String, Set<String>> tagged = tagged(project, all.values());
-        for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e : all.entrySet()) {
-            scopes.replaceMembers(e.getKey(), project, milestone, select(rules(e.getValue()), enabled, tagged));
-        }
+        drops.deleteReturned(milestone);
     }
 
     /**
@@ -158,9 +156,6 @@ class TestScopes {
             boolean enabledInMilestone) {
         Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> all = scopes.selectorsOfMilestone(project,
                 milestone);
-        if (all.isEmpty()) {
-            return;
-        }
         boolean activeAndEnabled = enabledInMilestone && c.state() == TestCaseState.ACTIVE;
         for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e : all.entrySet()) {
             if (activeAndEnabled && matchesSingle(rules(e.getValue()), c, tags)) {
@@ -169,6 +164,7 @@ class TestScopes {
                 scopes.removeMember(e.getKey(), c.id());
             }
         }
+        drops.deleteReturned(milestone);
     }
 
     /** Removes a case from all scopes targeting {@code milestone}. */
@@ -177,131 +173,67 @@ class TestScopes {
     }
 
     /**
-     * Checks whether new tags of one case in {@code milestone} would drop an unmet case from, or empty, any open issue/task
-     * scope in that milestone. {@code candidateAfter} is the case after the change and {@code tagsAfter} the codes of its tags
-     * then.
+     * Those of {@code caseIds} that are not met in {@code milestone}, by who counts them. For an owner that a reviewer returned
+     * only a result after the return meets a case. Read it before a change that may take the cases out, and give it to
+     * {@link #recordDropped} after it.
      */
-    ScopeReduction checkSingleCaseReduction(String project, String milestone, TestCaseRepository.Case candidateAfter,
-            Set<String> tagsAfter, TestStanding currentStanding) {
-        List<TestScopeRepository.Owner> holders = scopes.ownersOfCaseInMilestone(project, milestone,
-                candidateAfter.id());
-        if (holders.isEmpty()) {
-            return new ScopeReduction(0, 0, 0, List.of());
+    Owed owed(String project, String milestone, Collection<String> caseIds) {
+        Map<String, TestStanding> now = standings.ofScope(project, milestone, caseIds, null);
+        if (now.isEmpty()) {
+            return new Owed(project, milestone, Map.of());
         }
-        Set<String> open = openOwners(holders);
-        if (open.isEmpty()) {
-            return new ScopeReduction(0, 0, 0, List.of());
-        }
-        Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> selectors = scopes.selectorsOfMilestone(
-                project, milestone);
-        boolean satisfied = currentStanding.satisfied();
-        List<String> blocked = new ArrayList<>();
-        boolean unmet = false;
-        int maxBefore = 0;
-        int minAfter = Integer.MAX_VALUE;
-        for (TestScopeRepository.Owner owner : holders) {
-            if (!open.contains(owner.id())) {
-                continue;
-            }
-            List<TestScopeRepository.Selector> ownerSelectors = selectors.getOrDefault(owner, List.of());
-            if (matchesSingle(rules(ownerSelectors), candidateAfter, tagsAfter)) {
-                continue;
-            }
-            boolean ownerSatisfied = satisfied && satisfiedSinceReturn(project, milestone, owner, candidateAfter.id());
-            int beforeCount = scopes.memberCount(owner);
-            int afterCount = Math.max(0, beforeCount - 1);
-            if (!ownerSatisfied || afterCount == 0) {
-                blocked.add(owner.id());
-                if (!ownerSatisfied) {
-                    unmet = true;
-                }
-                maxBefore = Math.max(maxBefore, beforeCount);
-                minAfter = Math.min(minAfter, afterCount);
-            }
-        }
-        if (blocked.isEmpty()) {
-            return new ScopeReduction(0, 0, 0, List.of());
-        }
-        return new ScopeReduction(unmet ? 1 : 0, maxBefore, minAfter, List.copyOf(blocked));
-    }
-
-    private boolean satisfiedSinceReturn(String project, String milestone, TestScopeRepository.Owner owner,
-            String caseId) {
-        return owedSinceReturn(project, milestone, owner, List.of(caseId)).isEmpty();
-    }
-
-    /** The cases of {@code caseIds} that an open issue or task of {@code milestone} still owes since a reviewer returned it. */
-    Set<String> unmetSinceReturn(String project, String milestone, Collection<String> caseIds) {
-        Map<TestScopeRepository.Owner, Set<String>> members = scopes.membersOfMilestone(milestone);
+        Map<TestScopeRepository.Owner, List<String>> byOwner = new LinkedHashMap<>();
+        byOwner.put(new TestScopeRepository.Owner(HistoryEntity.MILESTONE.name(), milestone), unmet(now.keySet(), now));
+        Map<TestScopeRepository.Owner, List<String>> members = scopes.membersOfMilestone(milestone, now.keySet());
         Set<String> open = openOwners(members.keySet());
-        Set<String> unmet = new HashSet<>();
         members.forEach((owner, held) -> {
-            List<String> asked = held.stream().filter(caseIds::contains).toList();
-            if (open.contains(owner.id()) && !asked.isEmpty()) {
-                unmet.addAll(owedSinceReturn(project, milestone, owner, asked));
+            if (open.contains(owner.id())) {
+                byOwner.put(owner, unmet(held, testGate.returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id())
+                        .map(returned -> standings.ofScope(project, milestone, held, returned)).orElse(now)));
             }
         });
-        return unmet;
+        byOwner.values().removeIf(List::isEmpty);
+        return new Owed(project, milestone, byOwner);
     }
 
-    /** The cases of {@code caseIds} not met by a result after the last return of {@code owner}; none when it was not returned. */
-    private List<String> owedSinceReturn(String project, String milestone, TestScopeRepository.Owner owner,
-            List<String> caseIds) {
-        Optional<Instant> returned = testGate.returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id());
-        if (returned.isEmpty()) {
-            return List.of();
-        }
-        Map<String, TestStanding> since = standings.ofScope(project, milestone, caseIds, returned.orElseThrow());
-        return caseIds.stream().filter(id -> !since.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).toList();
+    private static List<String> unmet(Collection<String> caseIds, Map<String, TestStanding> standing) {
+        return caseIds.stream().filter(id -> !standing.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).toList();
     }
 
     /**
-     * Checks whether replacing the active enabled cases of {@code milestone} with {@code afterEnabled} (as a
-     * {@code test_sync} that turns tests off does) would drop unmet cases from, or empty,
-     * any open issue/task scope in that milestone.
+     * Keeps in sight what the change of {@code historyId} took out before it was met: the cases of {@code owed} that their owner
+     * has no more. A reviewer judges whether that was right. In a batch it is decided when all of it is done, so a case that a
+     * later operation brings back is not recorded, and one that several take out is recorded with the last of them.
      */
-    ScopeReduction checkMilestoneReduction(String project, String milestone,
-            Collection<TestCaseRepository.ScopeCandidate> afterEnabled, Map<String, TestStanding> currentStandings) {
-        Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> selectors = scopes.selectorsOfMilestone(
-                project, milestone);
-        if (selectors.isEmpty()) {
-            return new ScopeReduction(0, 0, 0, List.of());
+    void recordDropped(WriteContext ctx, Owed owed, long historyId) {
+        if (owed.byOwner().isEmpty()) {
+            return;
         }
-        Map<TestScopeRepository.Owner, Set<String>> beforeByOwner = scopes.membersOfMilestone(milestone);
-        Set<String> open = openOwners(selectors.keySet());
-        Map<String, Set<String>> tagged = tagged(project, selectors.values());
-        List<String> blocked = new ArrayList<>();
-        Set<String> allUnmetLost = new HashSet<>();
-        int maxBefore = 0;
-        int minAfter = Integer.MAX_VALUE;
-        for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e : selectors.entrySet()) {
-            TestScopeRepository.Owner owner = e.getKey();
-            Set<String> before = beforeByOwner.getOrDefault(owner, Set.of());
-            if (!open.contains(owner.id()) || before.isEmpty()) {
-                continue;
-            }
-            Set<String> after = select(rules(e.getValue()), afterEnabled, tagged);
-            List<String> lost = before.stream().filter(id -> !after.contains(id)).toList();
-            List<String> unmetLost = List.of();
-            if (!lost.isEmpty()) {
-                Optional<Instant> returned = testGate.returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id());
-                Map<String, TestStanding> ownerStandings = returned.isEmpty()
-                        ? currentStandings
-                        : standings.ofScope(project, milestone, lost, returned.orElseThrow());
-                unmetLost = lost.stream()
-                        .filter(id -> !ownerStandings.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).toList();
-            }
-            if (!unmetLost.isEmpty() || after.isEmpty()) {
-                blocked.add(owner.id());
-                allUnmetLost.addAll(unmetLost);
-                maxBefore = Math.max(maxBefore, before.size());
-                minAfter = Math.min(minAfter, after.size());
-            }
+        BatchBuffer batch = ctx.batch();
+        if (batch == null) {
+            recordDropped(owed, historyId);
+        } else {
+            batch.afterHistory(historyId, realId -> recordDropped(owed, realId));
         }
-        if (blocked.isEmpty()) {
-            return new ScopeReduction(0, 0, 0, List.of());
-        }
-        return new ScopeReduction(allUnmetLost.size(), maxBefore, minAfter, List.copyOf(blocked));
+    }
+
+    private void recordDropped(Owed owed, long historyId) {
+        owed.byOwner().forEach((owner, caseIds) -> {
+            Set<String> kept = Objects.equals(owner.entity(), HistoryEntity.MILESTONE.name())
+                    ? standings.ofScope(owed.project(), owed.milestone(), caseIds, null).keySet()
+                    : scopes.membersAmong(owner, caseIds);
+            List<String> gone = caseIds.stream().filter(id -> !kept.contains(id)).toList();
+            if (!gone.isEmpty()) {
+                drops.replace(owner, owed.project(), owed.milestone(), gone, historyId);
+            }
+        });
+    }
+
+    /** Puts cases into the scope of an owner and takes others out. */
+    void changeMembers(TestScopeRepository.Owner owner, String project, String milestone, List<String> gained,
+            List<String> lost) {
+        scopes.changeMembers(owner, project, milestone, gained, lost);
+        drops.deleteReturned(milestone);
     }
 
     /** The ids among {@code owners} that are issues or tasks still open. */

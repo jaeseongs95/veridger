@@ -226,6 +226,25 @@ class WindowsPlatformTest {
         assertThat(restored()).as("all nine, although one failed").hasSize(9).endsWith(home.resolve("lib"), home);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7861")
+    @Test
+    @DisplayName("the folders, the secrets and the attachment keys get the entries of the given service account")
+    void theFoldersAreMadeForTheGivenServiceAccount() throws IOException {
+        DeployLayout given = DeployTestBeans.parameters(Map.of(DeployOptions.PLATFORM, "windows",
+                DeployOptions.HOME, "C:/ProgramData/veridger", DeployOptions.JAVA, "C:/Program Files/Java/jdk-25/bin/java.exe",
+                DeployOptions.JDBC_URL, "jdbc:postgresql://localhost:5432/ledger", DeployOptions.APP_ACCOUNT, "ledger_app",
+                "service-account", "LocalSystem")).layout();
+
+        platform.prepare(given, tmp, tmp.resolve("jars"), tmp.resolve("driver.jar"), List.of(tmp.resolve("WinSW.exe")));
+
+        verify(access).set(home.resolve("lib"),
+                WindowsAccess.closedWith(SYSTEM, ADMINISTRATORS, SYSTEM, WindowsAccess.READ_EXECUTE));
+        verify(access).set(home.resolve("data"), WindowsAccess.closedWith(SYSTEM, ADMINISTRATORS, SYSTEM, WindowsAccess.MODIFY));
+        List<AclEntry> forSecrets = ServicePrincipalAcl.ownerAndService(INSTALLER, SYSTEM, true);
+        verify(access).set(secrets, forSecrets);
+        verify(access).set(keys, forSecrets);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6344")
     @Test
     @DisplayName("SYS-05 pre-existing home owned by an untrusted account is refused before modifying any ACL")

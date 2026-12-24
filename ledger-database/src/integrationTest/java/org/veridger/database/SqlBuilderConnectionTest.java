@@ -11,13 +11,13 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -57,12 +57,19 @@ class SqlBuilderConnectionTest {
     private static final class CountingDataSource extends DelegatingDataSource {
 
         private final Semaphore permits;
+        private final Runnable atMetadata;
         private final AtomicInteger asks = new AtomicInteger();
         private final AtomicInteger metadataReads = new AtomicInteger();
 
         CountingDataSource(DataSource target, int connections) {
+            this(target, connections, () -> { });
+        }
+
+        /** The same, and {@code atMetadata} runs in each thread that reads the metadata, before the read. */
+        CountingDataSource(DataSource target, int connections, Runnable atMetadata) {
             super(target);
             this.permits = new Semaphore(connections);
+            this.atMetadata = atMetadata;
         }
 
         int asks() {
@@ -95,6 +102,7 @@ class SqlBuilderConnectionTest {
                     (_, method, args) -> {
                         if ("getMetaData".equals(method.getName())) {
                             metadataReads.incrementAndGet();
+                            atMetadata.run();
                         }
                         if ("close".equals(method.getName()) && released.compareAndSet(false, true)) {
                             permits.release();
@@ -127,29 +135,40 @@ class SqlBuilderConnectionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0108")
     @Test
-    @DisplayName("SQB-009 threads that ask at the same moment resolve the product once")
-    void concurrentCallsResolveTheProductOnce() throws Exception {
-        CountingDataSource source = new CountingDataSource(TestDatabase.shared().pool(), 4);
+    @DisplayName("SQB-009 a thread that asks while another one reads the product waits for it and does not read it again; a later call does not ask the database")
+    void aThreadThatWaitsForTheProductDoesNotReadItAgain() throws Exception {
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountingDataSource source = new CountingDataSource(TestDatabase.shared().pool(), 2, () -> {
+            reading.countDown();
+            awaitRelease(release);
+        });
         SqlBuilder builder = new SqlBuilder(source);
-        CountDownLatch start = new CountDownLatch(1);
-        List<Future<String>> results = new ArrayList<>();
-        try (ExecutorService executor = Executors.newFixedThreadPool(8)) {
-            for (int i = 0; i < 8; i++) {
-                results.add(executor.submit(() -> {
-                    start.await();
-                    return builder.generateLimit("?");
-                }));
-            }
-            start.countDown();
-            for (Future<String> result : results) {
-                assertThat(result.get(10, TimeUnit.SECONDS)).isEqualTo(ROW_LIMIT);
-            }
+        FutureTask<String> first = new FutureTask<>(() -> builder.generateLimit("?"));
+        FutureTask<String> second = new FutureTask<>(() -> builder.generateLimit("?"));
+        Thread.ofPlatform().daemon().start(first);
+        try {
+            assertThat(reading.await(10, TimeUnit.SECONDS)).isTrue();
+            Thread waiting = Thread.ofPlatform().daemon().start(second);
+            await().atMost(Duration.ofSeconds(10)).until(() -> waiting.getState() == Thread.State.BLOCKED);
+        } finally {
+            release.countDown();
         }
+        assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(ROW_LIMIT);
+        assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(ROW_LIMIT);
         assertThat(source.metadataReads()).isEqualTo(1);
         // resolved: a later call does not ask the database at all
         int asked = source.asks();
         assertThat(builder.generateLimit("?")).isEqualTo(ROW_LIMIT);
         assertThat(source.asks()).isEqualTo(asked);
+    }
+
+    private static void awaitRelease(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(30, TimeUnit.SECONDS)).as("released by the test within 30 seconds").isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0106")

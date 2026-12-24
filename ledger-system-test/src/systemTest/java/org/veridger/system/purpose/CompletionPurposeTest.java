@@ -21,6 +21,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.system.purpose.Owner.Input;
 import tools.jackson.databind.JsonNode;
 
 /** Work is reported as done with the evidence that shows it, and in no other way. */
@@ -208,18 +209,43 @@ class CompletionPurposeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0054")
     @Test
-    @DisplayName("work reported without a check says so, with the reason that was given")
-    void aWaivedCheckStaysVisible() {
+    @DisplayName("only the owner completes work without a check, and the work says so with the reason of the owner")
+    void onlyTheOwnerGoesWithoutACheck() {
         Session agent = agent();
         String task = agent.creates(Unit.TASK);
         String reason = "The cart cannot be opened on this machine";
 
         agent.delivers(Unit.TASK, task, Map.of("attachment_id", agent.evidence("The change of the total"),
-                "verification_waived_reason", reason)).data();
+                "verification_waived_reason", reason)).refusal();
+        agent.moves(Unit.TASK, task, "COMPLETED", Map.of("attachment_id", agent.evidence("The change of the total"),
+                "verification_waived_reason", reason)).refusal();
+        assertNotDone(agent, Unit.TASK, task);
+
+        ledger.owner().completes(task, agent.version(task), List.of(new Input("verificationWaivedReason", reason)));
 
         JsonNode waiver = agent.reads(Unit.TASK, task).path("verification").path("waivers").get(0);
         assertThat(waiver.path("reason").asString()).isEqualTo(reason);
-        assertThat(waiver.path("waived_by").asString()).isEqualTo(agent.author());
+        assertThat(waiver.path("waived_by").asString()).isEqualTo("user:owner");
+        assertThat(agent.state(task)).isEqualTo(Unit.TASK.reported());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0117")
+    @ParameterizedTest
+    @EnumSource(names = {"ISSUE", "TASK"})
+    @DisplayName("a deliverable that was recorded before reports its work as done once the work was checked, and not before")
+    void aRecordedDeliverableReportsTheWork(Unit unit) {
+        Session agent = agent();
+        String record = agent.creates(unit);
+        Map<String, Object> deliverable = with(agent.deliverable(unit, record), Map.of("attachment_id",
+                agent.evidence("The change of the total")));
+        agent.ask("ledger_record_deliverable", with(deliverable, Map.of("mark_done", false))).data();
+
+        assertThat(agent.ask("ledger_record_deliverable", deliverable).refusal()).isEqualTo("VERIFICATION_REQUIRED");
+        assertNotReported(agent, unit, record);
+
+        agent.checks(unit, record, "PASS");
+        agent.ask("ledger_record_deliverable", deliverable).data();
+        assertThat(agent.state(record)).isEqualTo(unit.reported());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0055")
@@ -250,7 +276,12 @@ class CompletionPurposeTest {
         String task = agent.createsNamedTask("unchecked-total");
         assertNotDone(agent, Unit.TASK, task);
 
-        assertThat(agent.reportsTaskIn(SKETCHES, task)).isNotEqualTo(List.of(SHOP, Unit.TASK.reported()));
+        agent.takesTask(task, SKETCHES).data();
+        agent.delivers(Unit.TASK, task, Map.of("attachment_id", agent.evidence("The change of the total"))).data();
+        assertThat(agent.takesTask(task, SHOP).refusal()).isEqualTo("PROJECT_MOVE_FORBIDDEN");
+
+        assertThat(agent.projectOf(task)).isEqualTo(SKETCHES);
+        assertThat(agent.state(task)).isEqualTo(Unit.TASK.reported());
     }
 
     /** Neither the deliverable nor the change of state reports the work as done, alone or in a batch, for want of a check. */

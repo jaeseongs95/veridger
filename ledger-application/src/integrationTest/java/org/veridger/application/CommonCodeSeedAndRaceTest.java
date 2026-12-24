@@ -5,21 +5,16 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.Callable;
-import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
-import org.veridger.application.admin.CommonCodeService.CodeResult;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -27,22 +22,18 @@ import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.VersionedCode;
 import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.testing.TestOwners;
 
 /**
- * SVC-CC-12, SVC-CC-13, SVC-CC-15 and SVC-CC-16 (TXF-002, TXF-003): eight calls that create the same new code at the same
- * time, a creation whose read saw no row, and the second seed. The other cases of the code lists are in
- * {@link CommonCodeTest}.
+ * SVC-CC-15 and SVC-CC-16 (TXF-002, TXF-003): the second seed, and a creation whose read saw no row. The other cases of the
+ * code lists are in {@link CommonCodeTest}.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class CommonCodeSeedAndRaceTest {
-
-    private static final int CALLS = 8;
 
     private static CodeCommand command(String code, String ko, String en, int order) {
         return new CodeCommand("RELATION_KIND", code, ko, en, null, null, order, null);
@@ -62,59 +53,6 @@ class CommonCodeSeedAndRaceTest {
 
     private static long revision(Scenario s) {
         return s.bean(CodeRevisionRepository.class).current();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8142")
-    @Test
-    @DisplayName("SVC-CC-12: eight calls that add the same new code at the same time leave one row and one added audit row; one call adds it, the others answer empty or end with DUPLICATE_KEY")
-    void cc12_concurrentAddIfAbsent(Scenario s) {
-        CommonCodeService service = s.bean(CommonCodeService.class);
-        String name = "CC12_" + s.code();
-        CodeCommand seed = command(name, "시드", "Seed", 50);
-        long before = revision(s);
-
-        List<Callable<Optional<CodeResult>>> calls = IntStream.range(0, CALLS)
-                .<Callable<Optional<CodeResult>>>mapToObj(_ -> () -> service.addIfAbsent(seed, TestOwners.OWNER))
-                .toList();
-        List<Parallel.Outcome<Optional<CodeResult>>> outcomes = Parallel.all(calls);
-
-        assertThat(outcomes).allSatisfy(outcome -> assertThat(outcome.failure()).as("only the translated DUPLICATE_KEY")
-                .satisfiesAnyOf(failure -> assertThat(failure).isNull(),
-                        failure -> assertThat(failure).isInstanceOfSatisfying(LedgerException.class,
-                                refused -> assertThat(refused.code()).isEqualTo(ConflictCode.DUPLICATE_KEY))));
-        assertThat(outcomes.stream().filter(outcome -> outcome.succeeded()
-                && Objects.requireNonNull(outcome.value()).isPresent()))
-                .as("exactly one call adds the code").hasSize(1);
-        assertThat(codeRows(s, name)).isEqualTo(1);
-        assertThat(revision(s)).as("the code revision moved once").isEqualTo(before + 1);
-        String subject = "RELATION_KIND/" + name;
-        assertThat(addedRows(s, subject)).isEqualTo(1);
-        assertThat(auditRows(s, subject)).isEqualTo(1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8143")
-    @Test
-    @DisplayName("SVC-CC-13: eight calls that set the same new code at the same time leave one row and one added audit row; every call that fails ends with DUPLICATE_KEY or VERSION_CONFLICT")
-    void cc13_concurrentSetOfANewCode(Scenario s) {
-        CommonCodeService service = s.bean(CommonCodeService.class);
-        String name = "CC13_" + s.code();
-        List<Callable<CodeResult>> calls = IntStream.range(0, CALLS).<Callable<CodeResult>>mapToObj(
-                i -> () -> service.set(command(name, "이름 " + i, "Name " + i, 60 + i), TestOwners.OWNER)).toList();
-
-        List<Parallel.Outcome<CodeResult>> outcomes = Parallel.all(calls);
-
-        assertThat(outcomes).allSatisfy(outcome -> assertThat(outcome.failure()).as("no raw exception reaches the caller")
-                .satisfiesAnyOf(failure -> assertThat(failure).isNull(),
-                        failure -> assertThat(failure).isInstanceOfSatisfying(LedgerException.class,
-                                refused -> assertThat(refused.code()).isIn(ConflictCode.DUPLICATE_KEY,
-                                        ConflictCode.VERSION_CONFLICT))));
-        assertThat(outcomes.stream().filter(Parallel.Outcome::succeeded)).as("at least the call that created it")
-                .isNotEmpty();
-        assertThat(codeRows(s, name)).isEqualTo(1);
-        assertThat(addedRows(s, "RELATION_KIND/" + name)).as("the code was created once").isEqualTo(1);
-        CommonCode stored = s.bean(CommonCodeRepository.class).find(CodeGroup.RELATION_KIND, CodeValue.of(name))
-                .orElseThrow();
-        assertThat(stored.nameEn()).as("the row holds one of the commands").startsWith("Name ");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8144")

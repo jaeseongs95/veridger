@@ -929,17 +929,19 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6880")
     @Test
-    @DisplayName("every text of the test gate says that a completion needs a met, non-empty test scope, and that a missing, empty or "
-            + "unmet one needs tests_waived_reason")
+    @DisplayName("every text of the test gate says that a completion needs met cases, and that tests_waived_reason is for work that "
+            + "has none; no text offers an agent a reason in place of a verification record or a rule check")
     void theTestGateNeedsAScope() {
         for (String key : List.of("tool.ledger_transition", "tool.ledger_record_deliverable", "param.mark_done")) {
-            assertThat(en(key)).as(key).contains("test_gate", "a met, non-empty test scope or tests_waived_reason");
-            assertThat(ko(key)).as(key).contains("test_gate", "비어 있지 않고 충족된 테스트 범위 또는 tests_waived_reason");
+            assertThat(en(key)).as(key).contains("test_gate", "tests_waived_reason", "no test case")
+                    .doesNotContain("verification_waived_reason", "rules_waived_reason");
+            assertThat(ko(key)).as(key).contains("test_gate", "tests_waived_reason", "케이스가 없는 일")
+                    .doesNotContain("verification_waived_reason", "rules_waived_reason");
         }
         assertThat(en("tool.ledger_projects")).contains("test_gate that completing issues and tasks needs a met, non-empty test scope");
         assertThat(ko("tool.ledger_projects")).contains("test_gate는 이슈·작업 완료에 비어 있지 않고 충족된 테스트 범위가 필요한지");
-        assertThat(en("param.tests_waived_reason")).contains("an issue or task whose test scope is missing, empty or unmet");
-        assertThat(ko("param.tests_waived_reason")).contains("테스트 범위가 없거나 비었거나 충족되지 않은 이슈·작업");
+        assertThat(en("param.tests_waived_reason")).contains("only while no case is in the test scope");
+        assertThat(ko("param.tests_waived_reason")).contains("테스트 범위에 케이스가 없을 때만");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6881")

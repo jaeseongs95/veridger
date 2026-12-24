@@ -10,7 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.Callable;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -246,26 +247,21 @@ class TestRunRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9987")
     @Test
-    @DisplayName("files of one run that arrive at the same time give the result that they give one after the other")
-    void filesAtTheSameTime() {
+    @DisplayName("a file of a run that arrives while another one is being added waits for it and is then merged with its results")
+    void aFileWaitsForTheOneBeingAdded() throws Exception {
         Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
-        List<TestCaseResult> files = List.of(
-                new TestCaseResult(TestOutcome.PASS, false, 1, 1L, null, 1, List.of(part("a", "[1]", TestOutcome.PASS))),
-                new TestCaseResult(TestOutcome.FAIL, false, 1, 2L, "x", 1, List.of(part("b", "[1]", TestOutcome.FAIL))),
-                new TestCaseResult(TestOutcome.ERROR, false, 1, 3L, "y", 1, List.of(part("a", "[1]", TestOutcome.ERROR))),
-                new TestCaseResult(TestOutcome.SKIP, false, 1, 4L, "z", 1, List.of(part("c", "[1]", TestOutcome.SKIP))));
-        List<Callable<Boolean>> uploads = new ArrayList<>();
-        for (int n = 0; n < files.size(); n++) {
-            int number = n + 1;
-            CaseResult sent = new CaseResult(cases.getFirst(), files.get(n));
-            uploads.add(() -> addShard(run, number, sent));
-        }
+        TestCaseResult linux = new TestCaseResult(TestOutcome.PASS, false, 1, 1L, null, 1, List.of(part("linux", "[1]", TestOutcome.PASS)));
+        TestCaseResult windows = new TestCaseResult(TestOutcome.FAIL, false, 1, 2L, "[1] broke", 1,
+                List.of(part("windows", "[1]", TestOutcome.FAIL)));
 
-        assertThat(Parallel.all(uploads)).containsOnly(true);
+        Future<Boolean> second = ctx.tx(() -> {
+            assertThat(addShard(run, 1, new CaseResult(cases.getFirst(), linux))).isTrue();
+            return Parallel.startBehind(ctx.bean(JdbcClient.class),
+                    () -> addShard(run, 2, new CaseResult(cases.getFirst(), windows)));
+        });
 
-        TestCaseResult expected = files.stream().reduce(TestCaseResult::mergedWith).orElseThrow();
-        assertThat(runs.resultsAmong(run.id(), cases)).containsOnly(Map.entry(cases.getFirst(), expected));
-        assertThat(expected.partCount()).isEqualTo(3);
+        assertThat(second.get(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(runs.resultsAmong(run.id(), cases)).containsOnly(Map.entry(cases.getFirst(), linux.mergedWith(windows)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7472")

@@ -2,9 +2,13 @@
 
 package org.veridger.cli.deploy;
 
+import java.util.List;
+import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.cli.deploy.DeployLayout.Platform;
+import org.veridger.files.WindowsServiceAccount;
 
 /**
  * The settings of an installation, Spring Boot properties in YAML that are the same on every platform: {@code application.yaml}
@@ -15,6 +19,9 @@ import org.jspecify.annotations.Nullable;
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class ServiceSettings {
+
+    /** Where {@link #shared} names the account of the services, when it is not the default of Windows. */
+    private static final String ACCOUNT = "    account: ";
 
     /** What the services and the owner commands share. */
     static String shared(DeployParameters p) {
@@ -33,7 +40,28 @@ final class ServiceSettings {
         Text.line(yaml, "  attachments:");
         Text.line(yaml, "    directory: " + Text.quoted(p.layout().attachmentDirectory()));
         Text.line(yaml, "    key-directory: " + Text.quoted(p.layout().attachmentKeyDirectory()));
+        serviceAccount(yaml, p.layout());
         return yaml.toString();
+    }
+
+    /**
+     * The account that the private files of a Windows installation are made for, so that every process that makes one knows it
+     * (the installing user makes most of them). On Linux the files belong to the service user, who makes them.
+     */
+    private static void serviceAccount(StringBuilder yaml, DeployLayout layout) {
+        if (layout.platform() == Platform.LINUX
+                || Objects.equals(layout.serviceAccount(), DeployLayout.WINDOWS_SERVICE_ACCOUNT)) {
+            return;
+        }
+        Text.line(yaml, "  service:");
+        Text.line(yaml, ACCOUNT + DeployLayout.windowsServiceAccount(layout.serviceAccount()).name());
+    }
+
+    /** The account that a {@link #shared} file of a Windows installation names, by its lines. */
+    static String serviceAccountOf(List<String> shared) {
+        return shared.stream().filter(line -> line.startsWith(ACCOUNT))
+                .map(line -> WindowsServiceAccount.valueOf(line.substring(ACCOUNT.length())).accountName())
+                .findFirst().orElse(DeployLayout.WINDOWS_SERVICE_ACCOUNT);
     }
 
     static String mcp(DeployParameters p) {

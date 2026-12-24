@@ -272,12 +272,11 @@ public class WriteGate {
         authorizeAll(author, List.of(target));
     }
 
-    /** Re-verifies a CI credential against the database for every requested {@code (project, scope)} target. */
+    /** Re-verifies a CI credential for every requested {@code (project, scope)} target and locks its row until the write ends. */
     public void authorizeCi(CiCaller caller, Collection<Target> targets) {
         for (Target target : targets) {
             caller.requireAccess(target.project().value(), target.scope());
-            ciAuth.requireLive(caller.authorId(), caller.credentialId(), target.project().value(),
-                    caller.milestoneId(), target.scope());
+            ciAuth.authorizeWrite(caller, target.project().value(), target.scope());
         }
     }
 

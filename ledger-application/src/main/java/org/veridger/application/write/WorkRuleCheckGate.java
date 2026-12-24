@@ -56,7 +56,7 @@ public class WorkRuleCheckGate {
     private final VerificationRepository verifications;
     private final Clock clock;
 
-    /** Evaluates current CHECK status for an issue or task (used by both completions and owner console warnings). */
+    /** The current CHECK status of an issue or task, which the console shows before a completion. */
     public RuleCheckStatus status(HistoryEntity entity, String targetId, ProjectId projectId) {
         return evaluate(null, entity, targetId, projectId);
     }
@@ -121,16 +121,13 @@ public class WorkRuleCheckGate {
     }
 
     /**
-     * Checks completion of {@code (entity, targetId)} moving to {@code to}. Returns null when allowed without waiver
-     * (or for owner console transitions, which never block), returns a {@link WaiverPlan} when waived, or throws
-     * {@code RULES_UNCHECKED}.
+     * Checks completion of {@code (entity, targetId)} moving to {@code to}. Returns null when every required rule is
+     * checked, a {@link WaiverPlan} when the owner at the admin console gives a reason for the ones that are not, or
+     * throws {@code RULES_UNCHECKED}: the reason of an agent changes nothing.
      */
-    @Nullable WaiverPlan waiverOf(@Nullable WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId,
+    @Nullable WaiverPlan waiverOf(WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId,
             LifecycleState to, @Nullable String waiverReason) {
         if (VerificationGate.isExempt(entity, to)) {
-            return null;
-        }
-        if (ctx != null && ctx.session().console()) {
             return null;
         }
         RuleCheckStatus status = evaluate(ctx, entity, targetId, projectId);
@@ -140,7 +137,7 @@ public class WorkRuleCheckGate {
         List<String> tokens = status.missing().stream()
                 .map(m -> m.ruleId() + "@v" + m.verNo())
                 .toList();
-        if (waiverReason == null) {
+        if (waiverReason == null || !ctx.session().console()) {
             Map<String, List<String>> details = new LinkedHashMap<>();
             details.put("project_id", List.of(projectId.value()));
             details.put("rules_rev", List.of(Long.toString(status.rulesRev())));
@@ -152,19 +149,10 @@ public class WorkRuleCheckGate {
         return new WaiverPlan(status.rulesRev(), String.join(",", tokens), waiverReason);
     }
 
-    /** Records an immutable {@code work_rule_waiver} row bound to {@code historyId} (deferred inside a batch). */
+    /** Records an immutable {@code work_rule_waiver} row bound to {@code historyId}. */
     void recordWaiver(WriteContext ctx, long historyId, HistoryEntity entity, String targetId, ProjectId projectId,
             String toState, WaiverPlan plan) {
-        java.time.Instant now = clock.instant();
-        String by = ctx.author().value();
-        DeliverableTarget kind = DeliverableTarget.of(entity);
-        BatchBuffer batch = ctx.batch();
-        if (batch != null) {
-            batch.afterHistory(historyId, realId -> ackRepo.insertWaiver(realId, projectId.value(), kind,
-                    targetId, toState, plan.rulesRev(), plan.missingRules(), plan.reason(), by, now));
-        } else {
-            ackRepo.insertWaiver(historyId, projectId.value(), kind, targetId, toState, plan.rulesRev(),
-                    plan.missingRules(), plan.reason(), by, now);
-        }
+        ackRepo.insertWaiver(historyId, projectId.value(), DeliverableTarget.of(entity), targetId, toState, plan.rulesRev(),
+                plan.missingRules(), plan.reason(), ctx.author().value(), clock.instant());
     }
 }

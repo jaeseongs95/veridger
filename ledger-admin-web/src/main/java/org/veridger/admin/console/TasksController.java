@@ -74,12 +74,13 @@ public class TasksController {
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
             @RequestParam(required = false) String operationKey,
             @RequestParam(required = false) String verificationWaivedReason,
-            @RequestParam(required = false) String testsWaivedReason, OwnerIdentity owner, HttpServletRequest request,
+            @RequestParam(required = false) String testsWaivedReason,
+            @RequestParam(required = false) String rulesWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
         flash.addAttribute("id", id);
         return FlashKeys.afterOwnerStatusChange(flash, details.changeTaskStatus(owner,
                 new StatusForm(HistoryEntity.TASK, id, version, to, reason, operationKey, verificationWaivedReason,
-                        testsWaivedReason),
+                        testsWaivedReason, rulesWaivedReason),
                 pages.failure(request, "task", Pages.REASON_INPUTS)), "/tasks/detail");
     }
 

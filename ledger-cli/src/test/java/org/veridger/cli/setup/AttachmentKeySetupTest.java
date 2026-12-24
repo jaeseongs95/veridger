@@ -5,12 +5,17 @@ package org.veridger.cli.setup;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assumptions.assumeThat;
 
 import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.UserPrincipal;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -25,6 +30,10 @@ import org.springframework.core.io.FileSystemResource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.SwappedFile;
+import org.veridger.files.AclAccess;
+import org.veridger.files.FileKind;
+import org.veridger.files.ProcessAccount;
+import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 
@@ -210,6 +219,34 @@ class AttachmentKeySetupTest {
         SwappedFile.assertNeverInstalled(temp,
                 folder -> AttachmentKeySetup.write(folder.resolve(AttachmentKeySetup.LOCAL_FILE), "key-6666666666666666"),
                 () -> assertThat(temp.resolve(AttachmentKeySetup.LOCAL_FILE)).content(UTF_8).contains("'key-6666666666666666'"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7850")
+    @Test
+    @DisplayName("the service account can read the local settings that setup writes, new or replaced, and cannot change them")
+    void theServiceAccountReadsTheLocalSettings(@TempDir Path temp) throws IOException {
+        assumeThat(FileKind.of(temp)).isEqualTo(FileKind.ACL);
+        Path etc = Files.createDirectory(temp.resolve("etc"));
+        Path local = etc.resolve(AttachmentKeySetup.LOCAL_FILE);
+        UserPrincipal installer = ProcessAccount.principal(etc.getFileSystem());
+        UserPrincipal service = ServicePrincipalAcl.principal(etc.getFileSystem());
+        // the settings folder of an installation: what is made in it can be read by the service account, and not changed
+        AclAccess.set(etc, ServicePrincipalAcl.ownerAndService(installer, service, true));
+
+        for (String keyId : List.of("key-7777777777777777", "key-8888888888888888")) {
+            AttachmentKeySetup.write(local, keyId);
+
+            assertThat(rightsOf(service, local)).as("rights of the service account on the settings with %s", keyId)
+                    .contains(AclEntryPermission.READ_DATA)
+                    .doesNotContain(AclEntryPermission.WRITE_DATA, AclEntryPermission.APPEND_DATA, AclEntryPermission.DELETE,
+                            AclEntryPermission.WRITE_ACL, AclEntryPermission.WRITE_OWNER);
+        }
+    }
+
+    private static List<AclEntryPermission> rightsOf(UserPrincipal account, Path file) throws IOException {
+        return AclAccess.read(file).stream()
+                .filter(entry -> entry.type() == AclEntryType.ALLOW && Objects.equals(entry.principal(), account))
+                .flatMap(entry -> entry.permissions().stream()).toList();
     }
 
     static Stream<Arguments> existingYamlForms() {

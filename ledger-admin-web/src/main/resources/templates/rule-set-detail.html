@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="activeTab" type="java.lang.String"*/-->
+<!--/*@thymesVar id="addDraftKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="changeDraftKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="decidedProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
 <!--/*@thymesVar id="draftCount" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="draftForm" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
@@ -20,6 +22,7 @@
 <!--/*@thymesVar id="reauthFresh" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="reauthMethod" type="java.lang.String"*/-->
 <!--/*@thymesVar id="reauthReturnTo" type="java.lang.String"*/-->
+<!--/*@thymesVar id="retireDraftKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="revDiff" type="org.veridger.application.workrule.WorkRuleModels.RuleChanges"*/-->
 <!--/*@thymesVar id="revisions" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.SetRevView>"*/-->
 <!--/*@thymesVar id="roles" type="java.util.List<org.veridger.domain.workrule.WorkRuleRole>"*/-->
@@ -145,14 +148,14 @@
           <h3 th:text="${r.title()}">Rule title</h3>
           <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 3)}">Rule body</div>
           <th:block th:if="${ruleSet.state().name() == 'ACTIVE'}">
-            <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+            <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, changeKey=${changeDraftKeys[r.ruleId()]}, retireKey=${retireDraftKeys[r.ruleId()]}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
           </th:block>
         </article>
       </div>
     </section>
 
     <th:block th:if="${ruleSet.state().name() == 'ACTIVE'}">
-      <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, draft=${draftForm}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+      <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, addKey=${addDraftKey}, draft=${draftForm}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
       <th:block th:replace="~{rule-fragments :: draftsCard(drafts=${drafts}, deleteAction=@{/rule-sets/{code}/drafts/delete(code=${ruleSet.setCode()})}, publishTabHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='publish')})}"></th:block>
     </th:block>
   </th:block>
@@ -164,7 +167,7 @@
 
   <!-- TAB 3: Revisions -->
   <th:block th:if="${activeTab == 'revisions'}">
-    <th:block th:replace="~{rule-fragments :: revisionsPanel(revisionRows=${revisions}, fromRev=${fromRev}, toRev=${toRev}, revDiff=${revDiff}, draftCount=${draftCount}, tabUrl=@{/rule-sets/{code}(code=${ruleSet.setCode()})}, revertAction=@{/rule-sets/{code}/revert(code=${ruleSet.setCode()})})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: revisionsPanel(revisionRows=${revisions}, fromRev=${fromRev}, toRev=${toRev}, revDiff=${revDiff}, draftCount=${draftCount}, draftRev=${ruleSet.draftRev()}, tabUrl=@{/rule-sets/{code}(code=${ruleSet.setCode()})}, revertAction=@{/rule-sets/{code}/revert(code=${ruleSet.setCode()})})}"></th:block>
   </th:block>
 
   <!-- TAB 4: Proposals -->

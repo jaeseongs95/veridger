@@ -76,15 +76,12 @@ public sealed interface BatchOp {
             @JsonProperty("reason") String reason, @JsonProperty("evidence_uri") String evidenceUri,
             @JsonProperty("evidence_sha256") String evidenceSha256, @JsonProperty("merged_into") String mergedInto,
             @JsonProperty("attachment_id") String attachmentId,
-            @JsonProperty("verification_waived_reason") String verificationWaivedReason,
-            @JsonProperty("tests_waived_reason") String testsWaivedReason,
-            @JsonProperty("rules_waived_reason") String rulesWaivedReason) implements BatchOp {
+            @JsonProperty("tests_waived_reason") String testsWaivedReason) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.Transition(entity, id, expectedVersion, to, reasonOr(defaultReason), evidenceUri,
-                    evidenceSha256, mergedInto, attachmentId, verificationWaivedReason, testsWaivedReason,
-                    rulesWaivedReason);
+                    evidenceSha256, mergedInto, attachmentId, testsWaivedReason);
         }
     }
 
@@ -97,15 +94,13 @@ public sealed interface BatchOp {
             @JsonProperty("check_result") @Choice(from = CheckResult.class) String checkResult,
             @JsonProperty("checked_at") String checkedAt, @JsonProperty("mark_done") Boolean markDone,
             @JsonProperty("attachment_id") String attachmentId,
-            @JsonProperty("verification_waived_reason") String verificationWaivedReason,
-            @JsonProperty("tests_waived_reason") String testsWaivedReason,
-            @JsonProperty("rules_waived_reason") String rulesWaivedReason) implements BatchOp {
+            @JsonProperty("tests_waived_reason") String testsWaivedReason) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.RecordDeliverable(targetEntity, targetId, kind, deliverableRef,
                     reasonOr(defaultReason), location, summary, checkRef, checkResult, checkedAt, markDone, attachmentId,
-                    verificationWaivedReason, testsWaivedReason, rulesWaivedReason);
+                    testsWaivedReason);
         }
     }
 

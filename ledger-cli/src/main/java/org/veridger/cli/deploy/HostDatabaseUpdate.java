@@ -329,8 +329,9 @@ public final class HostDatabaseUpdate {
      * Ensures the initial attachment encryption key exists and {@code ledger.attachments.active-key-id} is recorded in
      * {@code local.yaml} while keeping {@code <etc>} and {@code local.yaml} read-only to the service account on POSIX hosts.
      * The key file is owned by the service account (mode {@code 0600}); {@code local.yaml} stays owned by the installer/root
-     * with service-group read access (mode {@code 0640}). Idempotent: does nothing when an active key id is already set or
-     * when attachments are not configured.
+     * with service-group read access (mode {@code 0640}). Where the file system has ACLs the installing user owns both, and the
+     * service account ({@link DeployLayout#windowsServiceAccount}) reads them. Idempotent: does nothing when an active key id is
+     * already set or when attachments are not configured.
      */
     static @Nullable String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, @Nullable HostAccounts accounts,
             @Nullable PosixFileWriter posix) throws IOException {
@@ -372,7 +373,7 @@ public final class HostDatabaseUpdate {
         if (Files.exists(keyTarget, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Attachment key target already exists");
         }
-        writeAttachmentKeyFile(keyDir, keyId, isPosix, serviceUser, serviceGroup, posix);
+        writeAttachmentKeyFile(keyDir, keyId, serviceAccount, isPosix, serviceUser, serviceGroup, posix);
         writeLocalYamlActiveKey(etc, keyId, isPosix, serviceGroup, posix);
         return keyId;
     }
@@ -424,8 +425,9 @@ public final class HostDatabaseUpdate {
         }
     }
 
-    private static void writeAttachmentKeyFile(Path keyDir, String keyId, boolean isPosix, @Nullable UserPrincipal serviceUser,
-            @Nullable GroupPrincipal serviceGroup, @Nullable PosixFileWriter posix) throws IOException {
+    private static void writeAttachmentKeyFile(Path keyDir, String keyId, String serviceAccount, boolean isPosix,
+            @Nullable UserPrincipal serviceUser, @Nullable GroupPrincipal serviceGroup, @Nullable PosixFileWriter posix)
+            throws IOException {
         byte[] keyBytes = new byte[ATTACHMENT_KEY_BYTES];
         KEY_RANDOM.nextBytes(keyBytes);
         try {
@@ -433,7 +435,8 @@ public final class HostDatabaseUpdate {
                 Objects.requireNonNull(posix).write(keyDir, keyId, NewFile.of(NewFileMode.PRIVATE)
                         .ownedBy(serviceUser, serviceGroup).over(NewFile.Existing.NOTHING), out -> out.write(keyBytes));
             } else {
-                writePinned(keyDir, keyId, NewFile.ownerOnly(keyDir).over(NewFile.Existing.NOTHING), out -> out.write(keyBytes));
+                writePinned(keyDir, keyId, NewFile.ownerAndService(keyDir, DeployLayout.windowsServiceAccount(serviceAccount))
+                        .over(NewFile.Existing.NOTHING), out -> out.write(keyBytes));
             }
         } finally {
             Arrays.fill(keyBytes, (byte) 0);
@@ -453,7 +456,8 @@ public final class HostDatabaseUpdate {
             Objects.requireNonNull(posix).write(etc, LOCAL_YAML, NewFile.of(NewFileMode.GROUP_READABLE).ownedBy(null, serviceGroup),
                     out -> out.write(bytes));
         } else {
-            writePinned(etc, LOCAL_YAML, NewFile.ownerOnly(etc), out -> out.write(bytes));
+            // the services read this file: where the file system has ACLs it takes the rights that the folder gives
+            writePinned(etc, LOCAL_YAML, NewFile.of(NewFileMode.PRIVATE), out -> out.write(bytes));
         }
     }
 

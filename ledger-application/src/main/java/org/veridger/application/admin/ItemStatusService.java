@@ -81,7 +81,7 @@ public class ItemStatusService {
                 found.reopen());
     }
 
-    /** Returns the non-blocking work-rule CHECK warning status for an issue or task in the console. */
+    /** The required work rules that the verification of an issue or task has not checked; its completion needs a reason. */
     @Transactional(readOnly = true)
     public RuleCheckStatus rulesCheckStatus(String entity, String id) {
         return transitions.rulesCheckStatus(entity, id);
@@ -98,7 +98,7 @@ public class ItemStatusService {
     }
 
     /**
-     * Moves the record as the signed-in owner, with optional verification and test gate waiver reasons.
+     * Moves the record as the signed-in owner, with the waiver reasons of the completion gates.
      *
      * @param version the version the form was rendered with
      */
@@ -106,28 +106,17 @@ public class ItemStatusService {
             @Nullable String to, @Nullable String reason, @Nullable String verificationWaivedReason,
             @Nullable String testsWaivedReason) {
         transitions.change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason,
-                testsWaivedReason);
+                testsWaivedReason, null);
     }
 
     /**
-     * Moves the record as the signed-in owner and returns any unchecked {@code CHECK}-mode rules that were bypassed on
-     * completion (non-blocking warning for the console UI; already audited as {@code RULE_GATE_OVERRIDE}).
+     * Moves the record as the signed-in owner, with the waiver reasons of the completion gates, and returns the required
+     * work rules that the completion went past; {@code RULE_GATE_OVERRIDE} audits them.
      */
     public List<MissingRule> changeWithRuleWarning(OwnerIdentity owner, String operationKey, String entity, String id,
             @Nullable Long version, @Nullable String to, @Nullable String reason,
-            @Nullable String verificationWaivedReason) {
-        return changeWithRuleWarning(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason,
-                null);
-    }
-
-    /**
-     * Moves the record as the signed-in owner with optional verification and test gate waivers and returns any
-     * unchecked {@code CHECK}-mode rules that were bypassed on completion.
-     */
-    public List<MissingRule> changeWithRuleWarning(OwnerIdentity owner, String operationKey, String entity, String id,
-            @Nullable Long version, @Nullable String to, @Nullable String reason,
-            @Nullable String verificationWaivedReason,
-            @Nullable String testsWaivedReason) {
+            @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason,
+            @Nullable String rulesWaivedReason) {
         boolean completing = (Objects.equals(HistoryEntity.ISSUE.token(), entity)
                 && Objects.equals(IssueStatus.RESOLVED.name(), to))
                 || (Objects.equals(HistoryEntity.TASK.token(), entity)
@@ -135,7 +124,7 @@ public class ItemStatusService {
         RuleCheckStatus status = completing ? transitions.rulesCheckStatus(entity, id)
                 : new RuleCheckStatus(false, 0L, List.of());
         transitions.change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason,
-                testsWaivedReason);
+                testsWaivedReason, rulesWaivedReason);
         return status.hasMissing() ? status.missing() : List.of();
     }
 }

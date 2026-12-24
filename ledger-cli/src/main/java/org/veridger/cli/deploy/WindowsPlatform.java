@@ -14,12 +14,14 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.FileKind;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
+import org.veridger.files.WindowsServiceAccount;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliPaths;
 import org.veridger.cli.ErrorCode;
@@ -32,7 +34,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * A personal PC or a Windows server: the services are WinSW configurations ({@link WinswServices}) below one home
- * directory ({@code --home}, for example {@code C:/ProgramData/<name>}), run by the one account LocalService.
+ * directory ({@code --home}, for example {@code C:/ProgramData/<name>}), run by the one service account
+ * ({@link WindowsServiceAccount}, LocalService unless another is given).
  * {@code prepare-host} (run in an elevated prompt) closes the home and its folders to every account but SYSTEM and
  * Administrators and gives the service account in the same step what it needs ({@link WindowsAccess}): read and run the jars
  * (the folders {@code lib} and {@code etc\drivers}: nothing of the services writes there), change the settings folder (where the driver
@@ -100,6 +103,12 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
     }
 
     @Override
+    public Optional<String> installedServiceAccount(DeployLayout layout, @Nullable Path root) throws IOException {
+        List<String> shared = files.renderedLines(hostPath(root, layout.etc() + "/application.yaml"));
+        return shared.isEmpty() ? Optional.empty() : Optional.of(ServiceSettings.serviceAccountOf(shared));
+    }
+
+    @Override
     public List<RenderedFile> serviceDefinitions(DeployParameters p) {
         DeployLayout layout = p.layout();
         Service mcp = Service.mcp(layout);
@@ -134,7 +143,8 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
         host.requireKind(protectedFolders, FileKind.ACL);
         UserPrincipal system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
         UserPrincipal administrators = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
-        UserPrincipal service = accounts.wellKnown(fileSystem, WellKnownAccount.SERVICE);
+        UserPrincipal service = accounts.wellKnown(fileSystem,
+                DeployLayout.windowsServiceAccount(layout.serviceAccount()).account());
         UserPrincipal installer = processUser.current(fileSystem);
         // The folders and what the service account may do in each; the secrets are not among them (see below). The settings
         // folder itself is read-only for the service account so it can never rewrite application.yaml or local.yaml; only the

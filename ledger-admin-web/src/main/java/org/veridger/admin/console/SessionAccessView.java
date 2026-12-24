@@ -61,9 +61,12 @@ public final class SessionAccessView {
         }
     }
 
-    /** Active scopes held by one session on one project, ready for the matrix and for the scope editor. */
+    /**
+     * Active scopes held by one session on one project, ready for the matrix and for the scope editor, which sends
+     * {@code grantIds} back so that a change is made only to the grants it was filled from.
+     */
     public record ProjectGrantRow(String project, Set<String> scopes, @Nullable Instant expiresAt, boolean mixedExpiry,
-            @Nullable String note) {
+            @Nullable String note, String grantIds) {
 
         public String expiresAtIso() {
             return expiresAt == null ? "" : expiresAt.toString();
@@ -184,6 +187,6 @@ public final class SessionAccessView {
         projectGrants.forEach(grant -> scopes.add(grant.scope().token()));
         ProjectGrantTerms shown = ProjectGrantTerms.of(projectGrants);
         return new ProjectGrantRow(project, Collections.unmodifiableSet(scopes), shown.expiresAt(), shown.mixedExpiry(),
-                shown.note());
+                shown.note(), shown.grantIds());
     }
 }

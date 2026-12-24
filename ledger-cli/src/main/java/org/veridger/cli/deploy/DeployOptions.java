@@ -38,6 +38,10 @@ public final class DeployOptions {
      * can live on one host (each with its own ports).
      */
     public static final String NAME = "name";
+    /**
+     * The account that both services run as and that the files of the installation are made for; optional ({@link DeployLayout}).
+     */
+    public static final String SERVICE_ACCOUNT = "service-account";
     /** Not rendered into any file: a directory the files are written below instead of at their own paths. */
     public static final String ROOT = "root";
     /** {@code prepare-host} on Windows: the WinSW executable, copied once for each of the two services; no value on Linux. */
@@ -46,7 +50,8 @@ public final class DeployOptions {
     public static final String CHECK = "check";
 
     /** The options that take a value, in the order of their usage text. */
-    public static final List<String> ALL = List.of(NAME, PLATFORM, HOME, JAVA, JDBC_URL, APP_ACCOUNT, SCHEMA, MCP_PORT, ADMIN_PORT, MCP_HOST, ADMIN_HOST, ROOT);
+    public static final List<String> ALL = List.of(NAME, PLATFORM, HOME, JAVA, JDBC_URL, APP_ACCOUNT, SCHEMA,
+            MCP_PORT, ADMIN_PORT, MCP_HOST, ADMIN_HOST, SERVICE_ACCOUNT, ROOT);
 
     /** Every option of the command, as the set the runner checks the command line against. */
     public static final Set<String> NAMES = Stream.concat(ALL.stream(), Stream.of(CHECK))

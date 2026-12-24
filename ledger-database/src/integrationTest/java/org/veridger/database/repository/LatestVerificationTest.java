@@ -248,7 +248,7 @@ class LatestVerificationTest {
         assertThat(filters).allSatisfy(filter -> assertThat(idsOf(queries.page(filter, ALL, null).rows()))
                 .containsExactly(early.stored().id()));
 
-        Kept later = record(projects.get(1), VerificationVerdict.FAIL, BOB, T0.plusSeconds(800), List.of(task));
+        Kept later = record(projects.get(1), VerificationVerdict.PASS, BOB, T0.plusSeconds(800), List.of(task));
         history(later, HistoryOp.CREATE);
 
         assertThat(filters).allSatisfy(filter -> {

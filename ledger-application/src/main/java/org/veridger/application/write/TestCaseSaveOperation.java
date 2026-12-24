@@ -55,8 +55,8 @@ import org.veridger.domain.value.VisibleText;
  * Creates or updates a single project-owned test case ({@code ledger_test_case_save},
  * {@code ledger_batch(op="test_case_save")}, and owner console edits). Enforces required QA fields
  * ({@code title}, {@code purpose}), active {@code TEST_CASE_KIND} codes, immutable {@code kind} on edit, optimistic
- * locking ({@code expected_version}), incremental scope updates, and Anti-Gaming hard
- * refusals for author/CI channels on gated active milestones.
+ * locking ({@code expected_version}), and incremental scope updates; a case that an edit takes out of
+ * open work or a milestone before it is met is recorded for the reviewer.
  */
 @Component
 public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, TestCaseSaveResult> {
@@ -324,13 +324,11 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         boolean selectorFieldsChanged = tagsChanged || existing.state() != state;
 
         List<TestCaseRepository.CaseMilestone> linked = cases.caseMilestones(project.value(), caseId);
-        Map<String, MilestoneRepository.Stored> msById = new LinkedHashMap<>(linked.size());
         List<TestCaseRepository.CaseMilestone> activeLinked = new ArrayList<>(linked.size());
         Map<String, TestRunRepository.Summary> summaries = new LinkedHashMap<>(linked.size());
         // Pin all linked milestones in canonical ascending id order (Tier 9)
         for (TestCaseRepository.CaseMilestone lm : linked) {
             milestoneRepo.findById(project.value(), lm.milestoneId()).ifPresent(ms -> {
-                msById.put(lm.milestoneId(), ms);
                 if (ms.status().acceptsWork()) {
                     activeLinked.add(lm);
                 }
@@ -349,10 +347,10 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
 
         if (!ctx.session().console() && selectorFieldsChanged) {
             milestones.requireAccepting(project.value(), TestMilestones.recordsTouched(linked, reactivating));
-            if (tagsChanged && !retiring && existing.state() == TestCaseState.ACTIVE) {
-                requireScopesKept(project.value(), updated, TestTags.codes(tags), linked, msById);
-            }
         }
+        List<TestScopes.Owed> owed = selectorFieldsChanged
+                ? activeLinked.stream().map(lm -> scopes.owed(project.value(), lm.milestoneId(), List.of(caseId))).toList()
+                : List.of();
 
         if (!cases.updateCase(updated, expectedVersion)) {
             long current = cases.findCase(project.value(), caseId).map(TestCaseRepository.Case::version).orElse(-1L);
@@ -391,31 +389,10 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
 
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, caseId,
                 HistoryOp.EDIT, changes).withOwner(caseId).withProject(project.value()));
+        owed.forEach(before -> scopes.recordDropped(ctx, before, historyId));
         List<String> milestoneIds = linked.stream().map(TestCaseRepository.CaseMilestone::milestoneId).toList();
         return new TestCaseSaveResult(WriteStatus.COMMITTED, project.value(), caseId, updated.kindCode(), title,
                 state.name(), updated.version(), milestoneIds, historyId, ctx.author().value(), ctx.login());
-    }
-
-    /**
-     * New tags may not take an unmet case out of the test scope of open work, or empty that scope. To retire a case or to take
-     * it off a milestone says so openly and is not refused: the history keeps who did it and why.
-     */
-    private void requireScopesKept(String project, TestCaseRepository.Case updated, Set<String> tagsAfter,
-            List<TestCaseRepository.CaseMilestone> linked, Map<String, MilestoneRepository.Stored> msById) {
-        for (TestCaseRepository.CaseMilestone lm : linked) {
-            if (lm.disabled() || !msById.containsKey(lm.milestoneId())) {
-                continue;
-            }
-            TestStanding standing = standings.ofScope(project, lm.milestoneId(), List.of(updated.id()), null)
-                    .getOrDefault(updated.id(), TestStanding.NOT_RUN);
-            TestScopes.ScopeReduction reduction = scopes.checkSingleCaseReduction(project, lm.milestoneId(), updated,
-                    tagsAfter, standing);
-            if (reduction.blocks()) {
-                throw ValidationException.invalid("tags", ValidationReason.TEST_SCOPE_REDUCED,
-                        Integer.toString(reduction.unmetLost()), Integer.toString(reduction.beforeSize()),
-                        Integer.toString(reduction.afterSize()));
-            }
-        }
     }
 
     /** The text of an optional field after an edit: as it is when the edit does not give it, cleared when it gives a blank one. */

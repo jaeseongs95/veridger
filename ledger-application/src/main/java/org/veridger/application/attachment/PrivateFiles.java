@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.ServiceAccountProperties;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.files.FileProtection;
@@ -32,15 +33,17 @@ import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.WindowsServiceAccount;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
  * The one place that makes what only the service account may use, and reads it: the attachment directory, its sub folders and
  * files, the key directory and the key files. <b>Creation is owner-only</b>, chosen by what the file system supports and never by the
  * name of the operating system: POSIX permissions {@code rwx------} (directory) and {@code rw-------} (file), or on a file system
- * with ACLs an ACL with the entry of the account of this process (everything) and the entry of the service account LocalService
- * (read; the key files that the installing user made are read by the services, {@link ServicePrincipalAcl}); a file system with
- * neither view cannot hold a private file and is refused for a creation.
+ * with ACLs an ACL with the entry of the account of this process (everything) and the entry of the account that the services run
+ * as ({@link ServiceAccountProperties}, read; the key files that the installing user made are read by the services,
+ * {@link ServicePrincipalAcl}); a file system with neither view cannot hold a private file and is refused for a creation.
  *
  * <p><b>Reading and using what exists does not look at who may reach it.</b> The personal edition trusts the whole PC: broad
  * permissions (group and other bits, an ACL entry for Users or Authenticated Users, which a folder on a data volume or under the
@@ -63,6 +66,18 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnAttachments
 public class PrivateFiles {
+
+    private final WindowsServiceAccount serviceAccount;
+
+    @Autowired
+    public PrivateFiles(ServiceAccountProperties service) {
+        this.serviceAccount = service.account();
+    }
+
+    /** For services that run as the default account. */
+    public PrivateFiles() {
+        this.serviceAccount = WindowsServiceAccount.LOCAL_SERVICE;
+    }
 
     /**
      * The attributes a new directory or file is created with, so that it is private from its first moment.
@@ -401,9 +416,9 @@ public class PrivateFiles {
     }
 
     /** The service account as a principal of the file system. */
-    private static UserPrincipal serviceAccount(FileSystem fileSystem) {
+    private UserPrincipal serviceAccount(FileSystem fileSystem) {
         try {
-            return ServicePrincipalAcl.principal(fileSystem);
+            return ServicePrincipalAcl.principal(fileSystem, serviceAccount);
         } catch (UserPrincipalNotFoundException unknown) {
             throw unsafe("the service account is not known to the file system", unknown);
         } catch (IOException failure) {

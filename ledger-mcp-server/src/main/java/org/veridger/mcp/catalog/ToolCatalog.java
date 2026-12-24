@@ -65,9 +65,9 @@ import tools.jackson.databind.json.JsonMapper;
  * {@link SyncMcpAnnotationProviders#toolSpecifications}, gives the definitions here.
  *
  * <p>The codes live in the database and other processes change them. {@link #refreshIfChanged()} reads the
- * {@code code_revision}; when it moved, only the tools whose definition really changed are registered again, which
- * announces {@code list_changed} to the open sessions. A tool is replaced in one step, never removed first, so a
- * client that lists the tools meanwhile gets the old or the new definition and never a partial list.
+ * {@code code_revision}; when it moved, only the tools whose definition really changed are touched, and
+ * {@code list_changed} is announced to the open sessions. A code changes the schema of a tool only, and the schema is switched in
+ * place: a client that lists the tools meanwhile gets the old or the new definition and never a partial list.
  *
  * <p>The server is injected lazily: a bean that asks for it while the context is still being built would see the server
  * without any tool.

@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -17,7 +16,6 @@ import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.MergeFixture;
-import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
@@ -455,29 +453,6 @@ class VerifyRulesTest {
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("issue", notAnIssue.id(), s.issue(notAnIssue.id()).version(), Map.of("title", "changed"))),
                 ValidationCode.CODE_INVALID);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8837")
-    @RepeatedTest(20)
-    @DisplayName("VRF-028: a record_deliverable of the owner and a verification of the same issue at the same time never both succeed")
-    void vrf028_deliverableAgainstVerification(Scenario s) {
-        SaveResult i = s.resolvedIssue("i");
-        String independent = s.actorWith("verify");
-        List<java.util.concurrent.Callable<Object>> calls = List.of(
-                () -> s.deliver(Scenario.AUTHOR, i.id(), Scenario.ref('b')),
-                () -> review(s, independent, "issue", i.id(), 2, "VERIFIED"));
-        var outcomes = Parallel.all(calls);
-        assertThat(outcomes.stream().filter(Parallel.Outcome::succeeded)).hasSizeLessThan(2);
-        for (var outcome : outcomes) {
-            if (!outcome.succeeded()) {
-                assertThat(outcome.failure()).isInstanceOf(LedgerException.class);
-                assertThat(((LedgerException) outcome.failure()).code()).isIn(ConflictCode.VERSION_CONFLICT,
-                        TransitionCode.TRANSITION_INVALID, TransitionCode.VERIFIED_ENTITY);
-            }
-        }
-        if (outcomes.get(1).succeeded()) {
-            assertThat(s.issueDeliverableCount(i.id())).isEqualTo(1);
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8838")

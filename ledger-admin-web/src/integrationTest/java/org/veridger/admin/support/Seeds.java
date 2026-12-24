@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -29,6 +30,7 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.VerificationRepository;
+import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.GrantSets;
@@ -68,6 +70,11 @@ public class Seeds {
     private final ObjectProvider<AttachmentFlow> uploads;
     private final AttachmentRepository archived;
     private final VerificationRepository verifications;
+
+    /** What the permission editor of the only project of a session sends as shown when the page is opened now. */
+    public String shownGrants(String author) {
+        return grants.live(author).stream().map(SessionGrant::id).sorted().map(String::valueOf).collect(Collectors.joining(","));
+    }
 
     /** Moves the clock on by a second, so rows made one after the other have different times. */
     public void tick() {

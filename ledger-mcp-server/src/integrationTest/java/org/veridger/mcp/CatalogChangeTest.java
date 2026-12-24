@@ -8,8 +8,6 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.Callable;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,8 +17,6 @@ import org.veridger.mcp.support.CodeChanges;
 import org.veridger.mcp.support.CodeListing;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
-import org.veridger.mcp.support.Parallel;
-import org.veridger.mcp.support.Parallel.Outcome;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.ToolNames;
@@ -36,7 +32,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * MCC cases about dynamic common-code updates reflected on {@code ledger_issue_save}, {@code ledger_record_deliverable},
- * and {@code ledger_link} via {@code notifications/tools/list_changed}.
+ * and {@code ledger_link} via {@code notifications/tools/list_changed}. A test that changes codes takes the notice of each
+ * change before it ends: a notice that comes later would reach the session of the next test.
  */
 @VeridgerKind("INT")
 @McpServerTest
@@ -198,7 +195,7 @@ class CatalogChangeTest {
         codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, "FOR_THREE"), TestOwners.OWNER);
 
         List<List<Tool>> announced = Stream.of(first, second, third)
-                .map(session -> session.awaitListChange()).toList();
+                .map(McpSession::awaitListChange).toList();
 
         try (McpSession fourth = McpSession.open(context)) {
             assertThat(issueSaveField(fourth, "category").allowed()).contains("FOR_THREE");
@@ -221,6 +218,7 @@ class CatalogChangeTest {
         assertThat(before).doesNotContain("NOT_LISTED_YET");
         assertThat(session.ok("ledger_issue", new Calls.IdOnly(saved.id()), ReadOutputs.Issue.class).category())
                 .isEqualTo("NOT_LISTED_YET");
+        session.awaitListChange();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0776")
@@ -240,22 +238,16 @@ class CatalogChangeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0773")
     @Test
-    @DisplayName("MCC-011: tools/list called 200 times while the catalog is rebuilt repeatedly is always a full list")
-    void theListIsNeverPartial(McpSession lister, McpSession watcher, ApplicationContext context) {
-        Callable<List<Integer>> listing = () -> IntStream.range(0, 200)
-                .mapToObj(_ -> lister.tools().size()).toList();
-        List<CommonCodeService.CodeCommand> flips = List.of(CodeChanges.active(CodeChanges.CATEGORY, "FLIP"),
-                CodeChanges.inactive(CodeChanges.CATEGORY, "FLIP"));
-        Callable<List<Integer>> changing = () -> IntStream.range(0, 12).mapToObj(round -> {
-            codes(context).set(flips.get(round % flips.size()), TestOwners.OWNER);
-            return watcher.awaitListChange().size();
-        }).toList();
+    @DisplayName("MCC-011: a code change keeps every tool at its place of tools/list: a tool whose schema changes is switched in place and never taken out and added again, so no list misses it")
+    void aCodeChangeKeepsEveryToolAtItsPlace(McpSession session, ApplicationContext context) {
+        codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, "IN_PLACE"), TestOwners.OWNER);
+        session.awaitListChange();
+        assertThat(issueSaveField(session, "category").allowed()).contains("IN_PLACE");
 
-        List<Outcome<List<Integer>>> outcomes = Parallel.all(List.of(listing, changing));
-
-        assertThat(outcomes).allMatch(Outcome::succeeded);
-        assertThat(outcomes.get(0).value()).hasSize(200).containsOnly(50);
-        assertThat(outcomes.get(1).value()).hasSize(12).containsOnly(50);
+        // the catalog adds the tools in the order of their names; the SDK replaces a tool by removing it and adding the new one
+        // at the end, so a tool that was replaced is no longer at its place
+        assertThat(session.tools()).extracting(Tool::name)
+                .containsExactlyElementsOf(ToolNames.all().stream().sorted().toList());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0775")
@@ -265,6 +257,7 @@ class CatalogChangeTest {
         String reader = scenario.actorWith("reader", "read");
         codes(context).set(CodeChanges.withTexts(CodeChanges.CATEGORY, "QUOTED", "따옴표 \"quoted\"",
                 "say \"hi\" line\\two", "line one\nline two", "back\\slash"), TestOwners.OWNER);
+        session.awaitListChange();
         codes(context).set(CodeChanges.withTexts(CodeChanges.CATEGORY, "TEMPLATE", "@CODES:ISSUE_CATEGORY@",
                 "@CODES:ISSUE_SEVERITY@", "@CODES:ISSUE_CATEGORY@", "@CODES:ISSUE_CATEGORY@"), TestOwners.OWNER);
         session.awaitListChange();

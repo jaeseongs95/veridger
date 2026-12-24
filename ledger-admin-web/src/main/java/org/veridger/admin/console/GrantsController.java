@@ -75,9 +75,12 @@ public class GrantsController {
     public record RevokeForm(@Nullable String author, @Nullable String project, @Nullable String scope, @Nullable String returnTo) {
     }
 
-    /** Synchronizes the active scopes of one author on one project in a single transaction. */
+    /**
+     * Synchronizes the active scopes of one author on one project in a single transaction; {@code shownGrants} names the grants
+     * that the form was filled from.
+     */
     public record SyncForm(@Nullable String author, @Nullable String project, @Nullable List<String> scopes, @Nullable String expiresAt, @Nullable String note,
-            @Nullable String returnTo) {
+            @Nullable String shownGrants, @Nullable String returnTo) {
     }
 
     /** Gives a session another name. */
@@ -164,7 +167,7 @@ public class GrantsController {
             RedirectAttributes flash) {
         GrantsFilter shown = GrantsFilter.returnedTo(form.returnTo());
         SyncResult result = grants.sync(
-                new SyncCommand(form.author(), form.project(), form.scopes(), form.expiresAt(), form.note()),
+                new SyncCommand(form.author(), form.project(), form.scopes(), form.expiresAt(), form.note(), form.shownGrants()),
                 shown.narrowing(), actor, recovery(request, shown, SYNC_INPUTS, "syncForm", form));
         flash.addFlashAttribute("flashKey", FlashKeys.grantSync(result));
         flash.addFlashAttribute("focusTarget", GrantPages.editButton(form.project()));
