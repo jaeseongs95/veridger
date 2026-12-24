@@ -11,7 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.net.URI;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -40,6 +40,8 @@ import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Seeds;
+import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
@@ -90,6 +92,8 @@ class MilestoneWorkspaceTest {
     private ProjectAttributeService attributes;
     @Autowired
     private TestSyncService testSync;
+    @Autowired
+    private GrantService grants;
 
     static Stream<Arguments> itemForms() {
         return Stream.of(
@@ -675,6 +679,8 @@ class MilestoneWorkspaceTest {
         var project = seeds.project();
         attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
                 TestOwners.OWNER);
+        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync", "test_upload"), null, null),
+                TestOwners.OWNER);
         String here = milestoneNamed(project, "runs-here");
         milestoneNamed(project, "runs-elsewhere");
         String own = run(project, "runs-here");
@@ -686,9 +692,11 @@ class MilestoneWorkspaceTest {
         assertThat(runs).contains(own, "1–1 of 1").doesNotContain(foreign);
         assertThat(html(browser, tab.replace("PUBLISHED", "FAILED_IMPORT"))).contains("Nothing matches.").doesNotContain(own);
 
-        Matcher link = Pattern.compile("href=\"(/tests/runs/[^\"]*+)\"").matcher(runs);
+        Matcher link = Pattern.compile("href=\"(/tests/runs/[^\"?]*+)\\?from=([^\"]*+)\"").matcher(runs);
         assertThat(link.find()).as("the link to the run").isTrue();
-        String back = html(browser, URI.create(link.group(1).replace("&amp;", "&")).toString());
+        String from = URLDecoder.decode(link.group(2), StandardCharsets.UTF_8);
+        String back = browser.perform(browser.get(link.group(1)).param("from", from)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString();
         assertThat(back).containsPattern("href=\"/milestones/workspace\\?[^\"]*" + Pattern.quote(here) + "[^\"]*runState=PUBLISHED");
     }
 

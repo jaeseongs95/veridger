@@ -416,6 +416,7 @@ class MilestoneDialogScriptTest {
                     r.before = window.scrollY;
                     await replaced;
                     r.after = window.scrollY;
+                    r.end = document.documentElement.scrollHeight - window.innerHeight;
                     r.regionKept = region.isConnected && region === awm.q("#ui-toast");
                     r.politeness = region.getAttribute("aria-live");
                     const inView = (element) => {
@@ -467,7 +468,8 @@ class MilestoneDialogScriptTest {
             JsonNode result = outcome.getKey();
             assertThat(result.get("posts").asInt()).isEqualTo(1);
             assertThat(result.get("before").asDouble()).as("the list is longer than the window").isGreaterThan(1000);
-            assertThat(result.get("after").asDouble()).as("the place is kept").isEqualTo(result.get("before").asDouble());
+            assertThat(result.get("after").asDouble()).as("the place is kept, or the end of a page that became shorter")
+                    .isEqualTo(Math.min(result.get("before").asDouble(), result.get("end").asDouble()));
             assertThat(result.get("alert").asString()).isEqualTo(outcome.getValue());
             assertThat(result.get("alertInView").asBoolean()).as("the result at the top of the page is out of view").isFalse();
             assertThat(texts(result.get("toasts"))).containsExactly(outcome.getValue());

@@ -82,6 +82,14 @@ public class MilestonePages {
         return Map.of("project", project, "tab", statusTab);
     }
 
+    /** One hidden field of a form. */
+    public record HiddenField(String name, String value) {}
+
+    /** The hidden fields that send {@code parameters} along. */
+    public List<HiddenField> hiddenFields(Map<String, String> parameters) {
+        return parameters.entrySet().stream().map(entry -> new HiddenField(entry.getKey(), entry.getValue())).toList();
+    }
+
     /** The readiness states in the order in which the question before a change names them. */
     public List<String> confirmedStates() {
         return List.of(MilestoneReadinessState.BLOCKED.name(), MilestoneReadinessState.READY_TO_CLOSE.name(),

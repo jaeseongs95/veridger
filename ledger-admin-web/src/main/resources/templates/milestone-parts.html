@@ -22,8 +22,8 @@
 </div>
 
 <!-- what the forms of a page send along, so a write comes back to the same rows -->
-<th:block th:fragment="sentAlong(parameters)">
-  <input th:each="name : ${parameters.keySet()}" type="hidden" th:name="${name}" th:value="${parameters.get(name)}">
+<th:block th:fragment="sentAlong(parameters)" th:with="fields=${@milestonePages.hiddenFields(parameters)}">
+  <input th:each="field : ${fields}" type="hidden" th:name="${field.name()}" th:value="${field.value()}">
 </th:block>
 
 <!-- the button that opens a menu of actions; the menu follows it -->
@@ -38,7 +38,7 @@
 <form th:fragment="statusForm(action, parameters, milestoneId, target, label, look, role)" method="post" th:action="${action}"
       data-spa-preserve-scroll data-milestone-single-form th:attr="data-target-status=${target}">
   <th:block th:replace="~{milestone-parts :: sentAlong(${parameters})}"></th:block>
-  <input th:unless="${parameters.containsKey('milestoneId')}" type="hidden" name="milestoneId" th:value="${milestoneId}">
+  <input th:unless="${#maps.containsKey(parameters, 'milestoneId')}" type="hidden" name="milestoneId" th:value="${milestoneId}">
   <input type="hidden" name="status" th:value="${target}">
   <input type="hidden" name="force" value="false">
   <button type="submit" th:class="${look}" th:attr="role=${role}" th:text="${label}">Close</button>
