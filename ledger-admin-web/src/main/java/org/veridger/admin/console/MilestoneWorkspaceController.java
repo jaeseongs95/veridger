@@ -27,7 +27,7 @@ import org.veridger.domain.value.ProjectId;
 
 /** One milestone: how far it is, and its issues, tasks, specifications, release criteria, test cases and test runs. */
 @Controller
-@RequestMapping(MilestonePages.WORKSPACE)
+@RequestMapping(MilestonePages.WORKSPACE_PATH)
 @RequiredArgsConstructor
 public class MilestoneWorkspaceController {
 

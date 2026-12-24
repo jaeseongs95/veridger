@@ -214,7 +214,7 @@ public class TestPages {
         filters.put("unmetOnly", unmetOnly ? "true" : null);
         filters.put("outcome", filter.outcome());
         filters.put("q", filter.q());
-        filters.put("from", ListPages.isListOf(MilestonePages.WORKSPACE, from) ? from : null);
+        filters.put("from", ListPages.isListOf(MilestonePages.WORKSPACE_PATH, from) ? from : null);
         String nextCursor = nextCursorOf(page.attributes().get("resultsPage"));
         model.put("paging", Paging.of(path, filters, filter.limit(), filter.cursor(), filter.back(), nextCursor));
         return new PageModel(model, page.sessions());
@@ -222,7 +222,7 @@ public class TestPages {
 
     /** The page of the milestone the run was opened from, or the runs of its milestone. */
     private static @Nullable String backToRuns(PageModel page, @Nullable String project, @Nullable String from) {
-        if (ListPages.isListOf(MilestonePages.WORKSPACE, from)) {
+        if (ListPages.isListOf(MilestonePages.WORKSPACE_PATH, from)) {
             return from;
         }
         return project != null && page.attributes().get("run") instanceof RunItemView run
