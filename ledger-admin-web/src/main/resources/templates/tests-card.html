@@ -60,7 +60,7 @@
       <p class="hint" th:text="#{testsCard.dropped.hint}">The reviewer judges whether each was right to go.</p>
       <ul class="link-list" aria-labelledby="tests-card-dropped">
         <li th:each="d : ${tc.dropped()}">
-          <!--/*@thymesVar id="d" type="org.veridger.database.repository.TestScopeDropRepository.Drop"*/-->
+          <!--/*@thymesVar id="d" type="org.veridger.application.admin.DroppedTestView"*/-->
           <a class="code" th:href="@{/tests/{id}(id=${d.caseId()})}" th:text="${d.caseId()}">TC</a>
           <span th:text="${d.title()}">title</span>
           <span class="muted"><span th:text="${@sessionNames.label(d.droppedBy(), d.droppedAt())}">by</span> · <th:block th:replace="~{fragments :: time(${d.droppedAt()})}"></th:block></span>

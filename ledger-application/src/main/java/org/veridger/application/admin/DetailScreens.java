@@ -86,7 +86,7 @@ public class DetailScreens {
             String projectId, @Nullable String milestoneId, @Nullable String milestoneName, int members, int met,
             int unmet, boolean blocks, List<ScopeSelectorView> selectors,
             List<UnmetScopeCaseView> unmetPreview, boolean hasMoreUnmet,
-            List<TestCompletionWaiverView> completionWaivers, List<TestScopeDropRepository.Drop> dropped) {
+            List<TestCompletionWaiverView> completionWaivers, List<DroppedTestView> dropped) {
     }
 
     /** How many verification records of a record the card of its page shows: the latest and three before it. */
@@ -281,7 +281,7 @@ public class DetailScreens {
     private static Stream<String> testAuthors(@Nullable TestsCardView card) {
         return card == null ? Stream.empty()
                 : Stream.concat(card.completionWaivers().stream().map(TestCompletionWaiverView::waivedBy),
-                        card.dropped().stream().map(TestScopeDropRepository.Drop::droppedBy));
+                        card.dropped().stream().map(DroppedTestView::droppedBy));
     }
 
     private @Nullable TestsCardView testsCard(HistoryEntity entity, String id, String projectId) {
@@ -300,7 +300,7 @@ public class DetailScreens {
                 .map(w -> new TestCompletionWaiverView(w.historyId(), w.toState(), w.members(),
                         w.unmet(), w.reason(), w.waivedBy(), w.waivedAt()))
                 .toList();
-        List<TestScopeDropRepository.Drop> dropped = testScopeDrops.ofOwner(owner, projectId);
+        List<DroppedTestView> dropped = testScopeDrops.ofOwner(owner, projectId).stream().map(DroppedTestView::of).toList();
         if (selectors.isEmpty()) {
             return new TestsCardView(true, true, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
                     attrs.testGate(), List.of(), List.of(), false, completionWaivers, dropped);

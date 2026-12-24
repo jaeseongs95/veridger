@@ -256,9 +256,9 @@
             <td role="cell"><span class="milestone-cell-label" th:text="#{milestones.dropped.what}">Taken out of</span>
               <ul class="plain-list">
                 <li th:each="d : ${c.drops()}">
-                  <span th:if="${d.owner().entity() == 'MILESTONE'}" th:text="#{milestones.dropped.milestone}">This milestone</span>
-                  <a th:if="${d.owner().entity() == 'ISSUE'}" class="code" th:href="@{/issues/{id}(id=${d.owner().id()})}" th:text="${d.owner().id()}">I</a>
-                  <a th:if="${d.owner().entity() == 'TASK'}" class="code" th:href="@{/tasks/detail(id=${d.owner().id()})}" th:text="${d.owner().id()}">T</a>
+                  <span th:if="${d.ownerKind() == 'MILESTONE'}" th:text="#{milestones.dropped.milestone}">This milestone</span>
+                  <a th:if="${d.ownerKind() == 'ISSUE'}" class="code" th:href="@{/issues/{id}(id=${d.ownerId()})}" th:text="${d.ownerId()}">I</a>
+                  <a th:if="${d.ownerKind() == 'TASK'}" class="code" th:href="@{/tasks/detail(id=${d.ownerId()})}" th:text="${d.ownerId()}">T</a>
                   <span class="muted"><span th:text="${@sessionNames.label(d.droppedBy(), d.droppedAt())}">by</span> · <th:block th:replace="~{fragments :: time(${d.droppedAt()})}"></th:block></span>
                   <div class="prewrap" th:text="${d.reason()}">reason</div>
                 </li>

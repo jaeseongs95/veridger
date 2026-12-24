@@ -78,7 +78,7 @@ public class MilestoneWorkspaceScreens {
     }
 
     /** A test case that a milestone, or work in it, lost before it was met: what each of them lost it by. */
-    public record DroppedCase(String caseId, String title, List<TestScopeDropRepository.Drop> drops) {
+    public record DroppedCase(String caseId, String title, List<DroppedTestView> drops) {
     }
 
     /** The test cases of a milestone: whether the project keeps them, whether they keep a milestone from being closed, counts. */
@@ -190,7 +190,7 @@ public class MilestoneWorkspaceScreens {
     private PageModel pageOf(Map<String, @Nullable Object> model) {
         return model.get("droppedCases") instanceof List<?> dropped
                 ? new PageModel(model, pageSessions.of(dropped.stream().map(DroppedCase.class::cast)
-                        .flatMap(c -> c.drops().stream()).map(TestScopeDropRepository.Drop::droppedBy)))
+                        .flatMap(c -> c.drops().stream()).map(DroppedTestView::droppedBy)))
                 : PageModel.of(model);
     }
 
@@ -334,8 +334,9 @@ public class MilestoneWorkspaceScreens {
                 .orElse("");
         List<String> found = testScopeDrops.casePage(milestoneId, contains, after, PAGE_SIZE + 1);
         List<String> page = found.size() > PAGE_SIZE ? found.subList(0, PAGE_SIZE) : found;
-        Map<String, List<TestScopeDropRepository.Drop>> byCase = testScopeDrops.ofMilestone(milestoneId, page).stream()
-                .collect(Collectors.groupingBy(TestScopeDropRepository.Drop::caseId, LinkedHashMap::new, Collectors.toList()));
+        Map<String, List<DroppedTestView>> byCase = testScopeDrops.ofMilestone(milestoneId, page).stream()
+                .map(DroppedTestView::of)
+                .collect(Collectors.groupingBy(DroppedTestView::caseId, LinkedHashMap::new, Collectors.toList()));
         model.put("droppedCases", byCase.entrySet().stream()
                 .map(e -> new DroppedCase(e.getKey(), e.getValue().getFirst().title(), e.getValue())).toList());
         model.put("total", contains == null ? dropped : null);

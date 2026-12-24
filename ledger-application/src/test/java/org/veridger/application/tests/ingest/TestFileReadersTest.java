@@ -13,6 +13,7 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -162,11 +163,8 @@ class TestFileReadersTest {
     void theLastAttemptCounts(String attempts, TestOutcome outcome, boolean flaky) throws IOException {
         String cases = Stream.of(attempts.split(",")).map(attempt -> """
                 <testcase classname="A" name="t"><properties><property name="veridger.case_id" value="SHOP-TC-UNIT-0001"/></properties>%s</testcase>
-                """.formatted(switch (attempt) {
-                    case "FAIL" -> "<failure message=\"wrong\"/>";
-                    case "ERROR" -> "<error message=\"wrong\"/>";
-                    default -> "";
-                })).collect(Collectors.joining());
+                """.formatted(Map.of("FAIL", "<failure message=\"wrong\"/>", "ERROR", "<error message=\"wrong\"/>")
+                        .getOrDefault(attempt, ""))).collect(Collectors.joining());
 
         assertThat(merged("<testsuite>" + cases + "</testsuite>")).singleElement().extracting(ResultLine::result)
                 .satisfies(result -> {
