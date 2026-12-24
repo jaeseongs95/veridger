@@ -549,7 +549,8 @@ public final class DevToolsBrowser implements AutoCloseable {
                 try {
                     process.get(LIFETIME.toSeconds(), TimeUnit.SECONDS);
                 } finally {
-                    http.close();
+                    // The browser has ended. close() would wait without a limit for a WebSocket that the JDK left open.
+                    http.shutdownNow();
                 }
             }
         } catch (InterruptedException e) {
