@@ -16,8 +16,10 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public enum WellKnownAccount {
 
-    /** The predefined local account that the services run as (LocalService): no person's account, no password. */
+    /** The predefined local account that the services run as by default (LocalService): no person's account, no password. */
     SERVICE("S-1-5-19"),
+    /** The predefined local account that acts as the computer on the network (NetworkService). */
+    NETWORK_SERVICE("S-1-5-20"),
     /** The local system (LocalSystem). */
     SYSTEM("S-1-5-18"),
     /** The built-in group of the administrators of the computer. */

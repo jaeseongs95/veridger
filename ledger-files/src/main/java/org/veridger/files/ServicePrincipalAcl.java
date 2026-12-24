@@ -44,11 +44,19 @@ public final class ServicePrincipalAcl {
     }
 
     /**
-     * Looks up the predefined service account principal ({@link WellKnownAccount#SERVICE}, which services run as when reading
-     * secrets and attachment keys created by the installing user) on {@code fileSystem}, by the name this host gives it.
+     * Looks up the default service account principal ({@link WindowsServiceAccount#LOCAL_SERVICE}) on {@code fileSystem}, by the
+     * name this host gives it.
      */
     public static UserPrincipal principal(FileSystem fileSystem) throws IOException {
-        return principal(fileSystem, WellKnownAccount.SERVICE, WellKnownAccounts.host());
+        return principal(fileSystem, WindowsServiceAccount.LOCAL_SERVICE);
+    }
+
+    /**
+     * Looks up the account that the services run as, which reads the secrets and the attachment keys that the installing user
+     * created, on {@code fileSystem}, by the name this host gives it.
+     */
+    public static UserPrincipal principal(FileSystem fileSystem, WindowsServiceAccount service) throws IOException {
+        return principal(fileSystem, service.account(), WellKnownAccounts.host());
     }
 
     /** Looks up a well-known account on {@code fileSystem} by the name that {@code accounts} gives it. */

@@ -5,6 +5,7 @@ package org.veridger.cli.deploy;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assumptions.assumeThat;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -12,11 +13,14 @@ import java.io.IOException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -39,8 +43,11 @@ import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.cli.support.RequiresOwnerOnlyStorage;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.database.schema.GrantApplier;
+import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
+import org.veridger.files.ProcessAccount;
+import org.veridger.files.ServicePrincipalAcl;
 import org.yaml.snakeyaml.error.YAMLException;
 import org.veridger.testing.Waits;
 
@@ -53,7 +60,8 @@ class HostDatabaseUpdateBoundaryTest {
     private static final String URL = "jdbc:postgresql://127.0.0.1/ledger";
     private static final String APP = "ledger_app";
     private static final String OWNER = "ledger_owner";
-    private static final String SERVICE_ACCOUNT = "veridger";
+    /** The service account of Windows; on a file system with POSIX permissions no case of this class comes to look it up. */
+    private static final String SERVICE_ACCOUNT = "NT AUTHORITY\\LocalService";
     private static final String MARKER = ".schema-updates";
     /** Only keeps a broken update from hanging the build: no case waits for it to pass. */
     private static final Duration STALL_GUARD = Duration.ofSeconds(60);
@@ -614,7 +622,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path dirOnlyEtc = Files.createDirectory(temp.resolve("dir-only-etc"));
         Files.writeString(dirOnlyEtc.resolve("application.yaml"),
                 "ledger.attachments.directory: '" + attDir.toString().replace('\\', '/') + "'\n");
-        assertThat(HostDatabaseUpdate.initAttachmentKey(dirOnlyEtc, "veridger", false, null, null)).isNull();
+        assertThat(HostDatabaseUpdate.initAttachmentKey(dirOnlyEtc, SERVICE_ACCOUNT, false, null, null)).isNull();
 
         // Directory set with blank key-directory -> returns null
         Files.writeString(dirOnlyEtc.resolve("application.yaml"), """
@@ -623,7 +631,7 @@ class HostDatabaseUpdateBoundaryTest {
                     directory: '%s'
                     key-directory: '   '
                 """.formatted(attDir.toString().replace('\\', '/')));
-        assertThat(HostDatabaseUpdate.initAttachmentKey(dirOnlyEtc, "veridger", false, null, null)).isNull();
+        assertThat(HostDatabaseUpdate.initAttachmentKey(dirOnlyEtc, SERVICE_ACCOUNT, false, null, null)).isNull();
 
         // Blank directory with key-directory set -> returns null
         Files.writeString(dirOnlyEtc.resolve("application.yaml"), """
@@ -632,7 +640,7 @@ class HostDatabaseUpdateBoundaryTest {
                     directory: '   '
                     key-directory: '%s'
                 """.formatted(keyDir.toString().replace('\\', '/')));
-        assertThat(HostDatabaseUpdate.initAttachmentKey(dirOnlyEtc, "veridger", false, null, null)).isNull();
+        assertThat(HostDatabaseUpdate.initAttachmentKey(dirOnlyEtc, SERVICE_ACCOUNT, false, null, null)).isNull();
 
         // Existing target file or link at generated key id is refused before modifying local.yaml
         Path collisionEtc = Files.createDirectory(temp.resolve("collision-etc"));
@@ -644,7 +652,7 @@ class HostDatabaseUpdateBoundaryTest {
                     active-key-id: '   '
                 """.formatted(attDir.toString().replace('\\', '/'), keyDir.toString().replace('\\', '/')));
         Path existingKey = Files.writeString(keyDir.resolve("key-fixed0000000001"), "occupied", UTF_8);
-        assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(collisionEtc, "veridger", false, null, null,
+        assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(collisionEtc, SERVICE_ACCOUNT, false, null, null,
                 () -> "key-fixed0000000001"))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("already exists");
@@ -655,7 +663,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path outsideKey = Files.createDirectory(temp.resolve("outside-key-dir"));
         createDirectoryLink(linkedKeyTarget, outsideKey);
         try {
-            assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(collisionEtc, "veridger", false, null, null,
+            assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(collisionEtc, SERVICE_ACCOUNT, false, null, null,
                     () -> "key-fixed0000000002"))
                     .isInstanceOf(IOException.class)
                     .hasMessageContaining("already exists");
@@ -666,7 +674,7 @@ class HostDatabaseUpdateBoundaryTest {
 
         // Blank active-key-id with empty local.yaml creates key and writes without leading blank line
         Files.writeString(collisionEtc.resolve("local.yaml"), "", UTF_8);
-        String createdEmpty = HostDatabaseUpdate.initAttachmentKey(collisionEtc, "veridger", false, null, null,
+        String createdEmpty = HostDatabaseUpdate.initAttachmentKey(collisionEtc, SERVICE_ACCOUNT, false, null, null,
                 () -> "key-fixed0000000003");
         assertThat(createdEmpty).isEqualTo("key-fixed0000000003");
         assertThat(Files.readString(collisionEtc.resolve("local.yaml"), UTF_8))
@@ -682,7 +690,7 @@ class HostDatabaseUpdateBoundaryTest {
                     key-directory: '%s'
                 """.formatted(attDir.toString().replace('\\', '/'), keyDir.toString().replace('\\', '/')));
         Files.writeString(noNewlineEtc.resolve("local.yaml"), "ledger.admin.sign-in: token", UTF_8);
-        String createdNoNl = HostDatabaseUpdate.initAttachmentKey(noNewlineEtc, "veridger", false, null, null,
+        String createdNoNl = HostDatabaseUpdate.initAttachmentKey(noNewlineEtc, SERVICE_ACCOUNT, false, null, null,
                 () -> "key-fixed0000000004");
         assertThat(createdNoNl).isEqualTo("key-fixed0000000004");
         assertThat(Files.readString(noNewlineEtc.resolve("local.yaml"), UTF_8))
@@ -802,24 +810,24 @@ class HostDatabaseUpdateBoundaryTest {
 
         // local.yaml ending with `...` document end marker
         Files.writeString(settings.resolve("local.yaml"), "ledger:\n  admin:\n    sign-in: token\n...\n");
-        String firstKey = HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false,
+        String firstKey = HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false,
                 null, null, () -> "key-docend00000001");
         assertThat(firstKey).isEqualTo("key-docend00000001");
         String written = Files.readString(settings.resolve("local.yaml"));
         assertThat(written).contains("...\n---\n# Added by setup:");
 
         // Subsequent call must cleanly read back the appended key without YAML syntax error or conflict
-        String secondRead = HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false,
+        String secondRead = HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false,
                 null, null, () -> "key-docend00000002");
         assertThat(secondRead).isEqualTo("key-docend00000001");
 
         // Multi-document local.yaml with blank active-key-id appends cleanly and subsequent reads do not self-conflict
         Files.writeString(settings.resolve("local.yaml"),
                 "ledger.attachments.active-key-id: '   '\n---\nledger.admin.sign-in: token\n");
-        String multiDocKey = HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false,
+        String multiDocKey = HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false,
                 null, null, () -> "key-docend00000003");
         assertThat(multiDocKey).isEqualTo("key-docend00000003");
-        String multiDocReread = HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false,
+        String multiDocReread = HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false,
                 null, null, () -> "key-docend00000004");
         assertThat(multiDocReread).isEqualTo("key-docend00000003");
     }
@@ -841,12 +849,12 @@ class HostDatabaseUpdateBoundaryTest {
             round++;
             Files.writeString(settings.resolve("local.yaml"), current);
             String created = "key-marker000000" + round + "0";
-            assertThat(HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false, null, null, () -> created))
+            assertThat(HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false, null, null, () -> created))
                     .as("local.yaml:%n%s", current).isEqualTo(created);
             assertThat(Files.readString(settings.resolve("local.yaml")))
                     .startsWith(current)
                     .contains("\n---\n# Added by setup:");
-            assertThat(HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false, null, null,
+            assertThat(HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false, null, null,
                     () -> "key-marker00000099")).as("the key is read back").isEqualTo(created);
         }
     }
@@ -856,11 +864,42 @@ class HostDatabaseUpdateBoundaryTest {
     @DisplayName("initAttachmentKey preserves YAMLException cause when local.yaml contains invalid YAML syntax")
     void initAttachmentKeyPreservesYamlExceptionCause() throws IOException {
         Files.writeString(settings.resolve("local.yaml"), "ledger:\n  attachments: [unterminated\n");
-        assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false,
+        assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false,
                 null, null, () -> "key-bad000000001"))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("Invalid YAML syntax in local.yaml")
                 .hasCauseInstanceOf(YAMLException.class);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10086")
+    @Test
+    @DisplayName("init-attachment-key makes the local settings and the attachment key readable for the service account on a file "
+            + "system with ACLs, and lets it change neither")
+    void theServiceAccountReadsTheNewKeyAndTheSettings() throws IOException {
+        assumeThat(FileKind.of(temp)).isEqualTo(FileKind.ACL);
+        Path attachments = Files.createDirectory(temp.resolve("attachments"));
+        Path keys = Files.createDirectory(settings.resolve("attachment-keys"));
+        UserPrincipal installer = ProcessAccount.principal(temp.getFileSystem());
+        UserPrincipal service = ServicePrincipalAcl.principal(temp.getFileSystem());
+        // the settings folder of an installation: what is made in it can be read by the service account, and not changed
+        AclAccess.set(settings, ServicePrincipalAcl.ownerAndService(installer, service, true));
+        Files.writeString(settings.resolve("application.yaml"), """
+                ledger:
+                  attachments:
+                    directory: '%s'
+                    key-directory: '%s'
+                """.formatted(attachments.toString().replace('\\', '/'), keys.toString().replace('\\', '/')));
+
+        String keyId = HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false, null, null, () -> "key-fixed");
+
+        assertThat(keyId).isEqualTo("key-fixed");
+        for (Path file : List.of(settings.resolve("local.yaml"), keys.resolve("key-fixed"))) {
+            assertThat(AclAccess.read(file).stream()
+                    .filter(entry -> entry.type() == AclEntryType.ALLOW && Objects.equals(entry.principal(), service))
+                    .flatMap(entry -> entry.permissions().stream())).as("rights of the service account on %s", file)
+                    .contains(AclEntryPermission.READ_DATA)
+                    .doesNotContain(AclEntryPermission.WRITE_DATA, AclEntryPermission.DELETE, AclEntryPermission.WRITE_ACL);
+        }
     }
 
     private static void writeMigrationJar(Path target, String... migrations) throws IOException {

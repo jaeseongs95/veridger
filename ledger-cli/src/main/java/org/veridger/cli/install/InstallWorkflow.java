@@ -13,6 +13,7 @@ import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.deploy.DeployLayout;
+import org.veridger.cli.deploy.UpdateMigrationCatalog;
 
 /**
  * Coordinates the complete server installation transaction:
@@ -31,8 +32,11 @@ import org.veridger.cli.deploy.DeployLayout;
  *   <li>Register and start services, then verify loopback {@code /healthz} endpoints.</li>
  * </ol>
  *
- * <p>On any failure or interruption from the stop of the services on, the services that ran before, backed-up files, and
+ * <p>On a failure or interruption from the stop of the services on, the services that ran before, backed-up files, and
  * prior updater state are restored while preserving the original root failure (rollback errors are attached as suppressed).
+ * When the setup of a program that adds schema files ({@link UpdateMigrationCatalog#addsMigrations}) has begun, nothing is put
+ * back: the previous servers refuse a schema that was raised or whose migration failed. The new program stays, its services are
+ * stopped, and the operator is told to install again or to restore the backup.
  * A stop that fails stops the installation: no file is replaced below a service that still runs.
  */
 final class InstallWorkflow {
@@ -80,6 +84,7 @@ final class InstallWorkflow {
             throw new FailureException(ErrorCode.HOST_UPDATE_FAILED, failure, describe(failure));
         }
 
+        boolean schemaChanging = false;
         boolean updaterRegistered = false;
         boolean servicesStarted = false;
         InstallBackup backup = null;
@@ -88,6 +93,8 @@ final class InstallWorkflow {
             steps.requireFreePorts(plan);
             backup = backupFactory.capture(plan);
             verifyStagedInputs(plan);
+            // asked while the previous JARs are still in place
+            boolean addsMigrations = UpdateMigrationCatalog.addsMigrations(plan.lib(), plan.jars());
             platform.ensureServiceUser(plan);
             steps.prepareHost(plan);
 
@@ -101,6 +108,7 @@ final class InstallWorkflow {
             if (plan.automaticSchemaUpdates()) {
                 steps.hostUpdateProvision(plan);
             }
+            schemaChanging = addsMigrations;
             steps.setup(plan, plan.automaticSchemaUpdates());
 
             Path updaterSource = plan.updaterSource();
@@ -122,13 +130,13 @@ final class InstallWorkflow {
             output.info("install: done. Check the MCP server with: " + platform.mcpCheckHint(plan));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            rollback(plan, backup, updaterRegistered, servicesStarted, previouslyRunning, interrupted);
+            recover(plan, backup, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, interrupted);
             throw new FailureException(ErrorCode.HOST_UPDATE_INTERRUPTED, interrupted);
         } catch (CliException failure) {
-            rollback(plan, backup, updaterRegistered, servicesStarted, previouslyRunning, failure);
+            recover(plan, backup, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, failure);
             throw failure;
         } catch (IOException | RuntimeException failure) {
-            rollback(plan, backup, updaterRegistered, servicesStarted, previouslyRunning, failure);
+            recover(plan, backup, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, failure);
             throw new FailureException(ErrorCode.HOST_UPDATE_FAILED, failure, describe(failure));
         } finally {
             if (backup != null) {
@@ -170,7 +178,7 @@ final class InstallWorkflow {
         }
     }
 
-    private void rollback(InstallPlan plan, @Nullable InstallBackup backup, boolean updaterRegistered,
+    private void recover(InstallPlan plan, @Nullable InstallBackup backup, boolean schemaChanging, boolean updaterRegistered,
             boolean servicesStarted, Set<String> previouslyRunning, Throwable primaryFailure) {
         if (servicesStarted) {
             // the new services may run from the files that are put back next, and Windows locks the jars they run from
@@ -182,6 +190,12 @@ final class InstallWorkflow {
                 }
                 primaryFailure.addSuppressed(stopFailure);
             }
+        }
+        if (schemaChanging) {
+            output.warn("install: the database schema may have been raised, so the previous program is not put back: the new "
+                    + "program stays and its services are stopped. Fix the cause and install again with the same options, or "
+                    + "restore the backup of the database and the previous release.");
+            return;
         }
         if (updaterRegistered && (backup == null || !backup.updaterExistedBefore())) {
             try {

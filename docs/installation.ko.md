@@ -75,6 +75,7 @@
 | `ledger.attachments.allowed-directories` | 관리 웹 | 첨부 화면에서 새 업로드용으로 선택할 수 있는 서버 절대 경로 목록 |
 | `ledger.attachments.key-directory` | 서버, CLI | 키 파일을 두는 위치로 `directory` 밖이어야 합니다(안이면 시작이 실패합니다). 설치 프로그램이 비밀 디렉터리 안이 아니라 그 옆인 `<settings folder>/attachment-keys`로 정합니다 |
 | `ledger.attachments.active-key-id` | 서버, CLI | 새 업로드를 쓰는 키입니다. `setup`이 `local.yaml`에 적습니다. 키 파일이 없으면 서버가 시작하지 않습니다 |
+| `ledger.service.account` | 서버, CLI | Windows에서 비공개 파일(비밀, 첨부 키, OAuth 서명 키)을 읽을 수 있게 할 계정입니다. `LOCAL_SERVICE`(기본), `NETWORK_SERVICE`, `LOCAL_SYSTEM` 가운데 하나입니다. 설치기가 `--service-account`에 따라 `application.yaml`에 적으므로 직접 정하지 않습니다 |
 | `ledger.attachments.max-file-bytes` | 서버, CLI | 파일 하나의 최대 크기, 기본 64MB |
 | `ledger.attachments.staging-budget-bytes` | 서버, CLI | 열린 업로드 전체가 선언할 수 있는 크기, 기본 512MB |
 | `ledger.attachments.attachment-budget-bytes` | 서버, CLI | 보관 첨부 전체(와 열린 업로드)가 가질 수 있는 크기, 기본 10GB. 넘으면 새 `artifact_begin`을 거절하고 있는 첨부는 지우지 않습니다 |
@@ -118,9 +119,9 @@ Docker Engine과 Compose v2 기반 Linux 컨테이너 배포는 [Docker 및 Comp
 
 - **서비스 계정 하나.** MCP 서버와 관리 웹은 어떤 사람에게도 속하지 않는 운영체제 계정 하나로 실행합니다. Linux는 시스템 사용자 `veridger`(로그인 없음,
   root 아님), Windows는 내장 계정 LocalService(비밀번호 없음)입니다. 목적은 장부의 비밀인 관리 토큰과 데이터베이스 비밀번호를 그 컴퓨터에서 일하는 사람의
-  계정과 그 아래에서 도는 에이전트로부터 떼어 놓는 것이며, 비밀 디렉터리는 서비스 계정만 읽을 수 있습니다(Windows에서는 설치한 사용자와, 읽기만 하는 LocalService가 읽고 다른 누구도 읽지 못합니다). 비밀은 용도마다 폴더 하나에 두고 각 서비스는 자기 폴더와 공통 폴더만 읽어 들이므로, MCP 서버의 프로세스는 더 이상 관리 토큰이나 OpenID Connect 클라이언트 비밀을 설정에 가지지 않습니다(첨부의 키 파일도 어느 서비스의 속성도 아닙니다). 이것이 하지 못하는 일도 있습니다. 두 서비스는 같은 운영체제 사용자로 실행되므로 파일 권한이 한 서비스가 다른 서비스의 폴더를 읽는 것을 막지는 못합니다. 개인판은 설치 대상 전체를 신뢰하며, 이번 변경은 어떤 프로세스도 다른 용도의 비밀을 자기 환경에 싣지 않게 하는 것입니다. 한 설치를 인스턴스라고 부르며 서비스 이름은 그것을
+  계정과 그 아래에서 도는 에이전트로부터 떼어 놓는 것이며, 비밀 디렉터리는 서비스 계정만 읽을 수 있습니다(Windows에서는 설치한 사용자와, 읽기만 하는 서비스 계정이 읽고 다른 누구도 읽지 못합니다). 비밀은 용도마다 폴더 하나에 두고 각 서비스는 자기 폴더와 공통 폴더만 읽어 들이므로, MCP 서버의 프로세스는 더 이상 관리 토큰이나 OpenID Connect 클라이언트 비밀을 설정에 가지지 않습니다(첨부의 키 파일도 어느 서비스의 속성도 아닙니다). 이것이 하지 못하는 일도 있습니다. 두 서비스는 같은 운영체제 사용자로 실행되므로 파일 권한이 한 서비스가 다른 서비스의 폴더를 읽는 것을 막지는 못합니다. 개인판은 설치 대상 전체를 신뢰하며, 이번 변경은 어떤 프로세스도 다른 용도의 비밀을 자기 환경에 싣지 않게 하는 것입니다. 한 설치를 인스턴스라고 부르며 서비스 이름은 그것을
   따릅니다. 인스턴스는 `--name=<name>`이 다른 이름을 주지 않으면 `veridger`이고, 서비스는 `<name>`과 `<name>-admin`입니다(기본값은 `veridger`와
-  `veridger-admin`). Linux 사용자, 디렉터리(`/opt/<name>`, `/etc/<name>`, Windows는 `C:\ProgramData\<name>`), WinSW id가 이름을 따르므로, 두 번째
+  `veridger-admin`). Linux 사용자(`--service-account=<account>`로 다른 계정을 주지 않은 경우), 디렉터리(`/opt/<name>`, `/etc/<name>`, Windows는 `C:\ProgramData\<name>`), WinSW id가 이름을 따르므로, 두 번째
   인스턴스에는 자기 `--name=<name>`과 자기 포트만 있으면 됩니다.
 - **데이터베이스 계정 둘.** 설치 전에 원하는 PostgreSQL 도구로 만들어 둡니다(계정 생성은 제품에 속하지 않습니다). 앱 계정은 두 서버와 `ledger-cli`의
   소유자 명령이 함께 쓰며, `migrate`가 `ledger-database/src/main/resources/db-templates/dml-grants.sql`의 최소 권한을 부여합니다(DDL 없음, 이력에
@@ -145,7 +146,9 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   설정 기록(`application.yaml`과 서비스별 파일 하나씩이 한 디렉터리에 놓입니다. 운영자의 설정은 그곳의 `local.yaml`에 두며, 마지막에 읽고 교체하지 않습니다),
   Linux 서비스 사용자 생성(`useradd`)과 Java 실행 확인(`runuser`), 비밀 저장(앱 계정 데이터베이스 비밀번호 숨김 입력, 한 번 표시되는 `ledger.admin.token`과
   `ledger.mcp.token`, 복사본 `ledger.admin.agent-token`), 드라이버 등록, DDL 계정 `setup` 실행(스키마, 부여, 시드 코드. 첫 설정 참조), 호스트 업데이터 설치,
-  두 서비스 등록과 시작(`systemctl`, WinSW, `sc.exe`, `schtasks.exe`), 상태 확인, 실패 시 롤백까지 모두 처리합니다.
+  두 서비스 등록과 시작(`systemctl`, WinSW, `sc.exe`, `schtasks.exe`), 상태 확인, 실패 시 롤백까지 모두 처리합니다. 릴리스에 새 스키마 파일이 있으면
+  `setup`부터의 실패는 되돌리지 않습니다. 올라간 스키마에서는 이전 프로그램이 실행될 수 없기 때문입니다. 새 프로그램은 그대로 있고 서비스는 멈춘 채로 있으며,
+  설치기가 그 사실을 알립니다. 원인을 고친 뒤 같은 옵션으로 설치기를 다시 실행하거나, 데이터베이스 백업과 이전 릴리스를 복구합니다.
   Java 25 확인은 JVM이 합니다. jar는 Java 25용으로 컴파일되어 다른 런타임은 읽지 못합니다. 설치기는 Java, JDBC 드라이버, WinSW를
   내려받거나 설치하지 않습니다. `--jars`를 생략할 때만 릴리스 파일을 내려받으며, 그때에도 `SHA256SUMS`의 서명과 모든 SHA-256
   해시를 검증하기 전에는 내려받은 파일을 실행하지 않습니다(릴리스 검증 참조). 더 새로운 jar로 다시 실행하면 업그레이드입니다. 파일과 서비스는 교체되고, 스키마와 권한은 다시 적용되며, 비밀·토큰·데이터는 유지됩니다. 새 주 버전은 직전 주 버전의 마지막 릴리스에서만 업그레이드하며(18.x는 17.0.2, 스키마 버전 `V56`에서), `migrate`는 더 오래된 데이터베이스를 아무것도 바꾸기 전에 거부합니다. 더 오래된 설치가 먼저 거쳐야 할 릴리스는 [업그레이드 경로](compatibility.ko.md#업그레이드-경로)에 있습니다. 중간에 멈춘 실행도 같은 방법으로 고칩니다. 같은 옵션으로 다시 실행하면 됩니다(비밀을 저장하는 명령은
@@ -161,7 +164,7 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
 | `--jars=<dir>` | 선택: jar 세 개가 있는 디렉터리. 생략하면 릴리스 jar를 내려받고 `SHA256SUMS`의 서명과 모든 해시를 검증합니다(릴리스 검증 참조). `SHA256SUMS` 또는 `SHA256SUMS.sig`가 있는 디렉터리도 같은 방식으로 검증하며, 직접 빌드한 jar 디렉터리에는 둘 다 없으므로 그대로 사용합니다 |
 | `--pg-dump=<path>` | 선택. 호스트에 설치된 `pg_dump` 절대 경로를 지정하여 PostgreSQL 스키마 자동 업데이트를 활성화합니다 |
 | `--updater=<file>` | 선택. 스테이징하고 설치할 호스트 업데이터 스크립트 경로(기본값은 설치기 옆이나 `--jars` 안의 사본) |
-| `--service-account=<account>` | 선택. `ledger-cli.jar install`에 전달할 서비스 계정 재지정(기본값은 Linux에서 인스턴스 이름, Windows에서 LocalService) |
+| `--service-account=<account>` | 선택. 두 서비스를 실행하고 그 폴더, 비밀, 키의 권한을 받는 계정 하나입니다. 기본값은 Linux에서 인스턴스와 이름이 같은 시스템 사용자, Windows에서 `NT AUTHORITY\LocalService`입니다. Linux에서는 시스템 사용자 이름이면 됩니다(영문자, 숫자, `_`, `-`로 31자까지. 사용자가 없으면 사용자와 그룹을 만듭니다). Windows에서는 `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService`, `LocalSystem` 가운데 하나이며, 다른 계정은 설치기가 비밀번호를 받을 방법이 없으므로 아무것도 바꾸기 전에 거절합니다([Windows 설치기의 알려진 한계](#windows-설치기의-알려진-한계) 참조). 첫 설치 때 정하고 이후 실행마다 같은 값을 줍니다. 설치된 계정과 다른 계정은 거절합니다 |
 | `--non-interactive` | 선택. 대화형 질의 없이 `ledger-cli.jar install`을 실행하며, 필수 값이 빠지면 묻지 않고 실패합니다 |
 | `--version=<tag>` | 선택: `--jars` 생략 시 내려받을 릴리스 태그(`vX.Y.Z` 또는 `latest`), 기본값은 스크립트가 속한 릴리스입니다(릴리스의 설치기는 그 릴리스에 고정되며, `latest`는 직접 지정해야 하고 같은 방식으로 검증합니다) |
 | `--repo=<owner/name>` | 선택: `--jars` 생략 시 릴리스를 내려받을 GitHub 저장소, 기본값 `jaeseongs95/veridger` |
@@ -350,6 +353,7 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 
 - **직접 빌드한 jar는 검증하지 않습니다.** `SHA256SUMS`와 그 서명이 없는 jar 디렉터리는 그대로 설치합니다(직접 빌드한 것은 서명되어 있지 않습니다). 설치기를 실행하기 전에 관리자만 바꿀 수 있는 폴더로 빌드하거나 jar를 복사하고, 또는 서명된 릴리스를 설치합니다(`--download`, 또는 릴리스 파일이 든 jar 디렉터리).
 - **설치기 자신은 놓인 곳에서 실행됩니다.** `install.cmd`는 실행 중에 자기 파일을 읽으므로, 관리자 권한 없는 사용자 프로그램도 바꿀 수 있는 폴더(다운로드 폴더, 바탕 화면)에 둔 사본은 그 폴더만큼만 안전합니다. `install.cmd`와 `veridger-updater.cmd`를 관리자만 바꿀 수 있는 폴더(예: `C:\Program Files` 아래의 새 폴더)에 두고 그곳에서 실행합니다.
+- **서비스 계정은 내장 계정입니다.** `--service-account`는 `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService`, `LocalSystem`(컴퓨터의 모든 권한을 가집니다)을 받습니다. 일반 계정은 비밀번호가 필요한데 설치기에는 받을 방법이 없습니다. 가상 계정(`NT SERVICE\<service>`)은 서비스 하나에 속하지만 두 서비스는 계정 하나를 함께 쓰고, 도메인의 관리형 서비스 계정은 도메인 관리자가 준비하는 계정입니다. 설치기는 둘 다 설정하지 않습니다.
 - **인자에 쓸 수 없는 문자가 있습니다.** `install.cmd`, `install-hook.cmd`, `veridger-updater.cmd`는 인자가 비어 있거나 너무 길 때, `& | < > ^ % !` 가운데 하나나 안쪽 따옴표가 있을 때, 백슬래시로 끝날 때 `refused argument`로 멈춥니다. JDBC URL에 그런 문자가 필요하면 `--jdbc-url`을 빼고 설치기의 질문에 답합니다.
 
 릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하는 대화형 설치는 `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]`로 실행합니다(기본값은 스크립트의 릴리스). Windows 기본 시스템 도구(`curl.exe`, 선택 기능인 OpenSSH 클라이언트의 `OpenSSH\ssh-keygen.exe`, `certutil.exe`, `icacls.exe`, `whoami.exe`, `net.exe`)만 씁니다. 설치기는 관리 웹 업데이트를 위한 호스트 업데이터 스크립트(`veridger-updater.cmd`)도 작업 스케줄러에 함께 등록합니다.
@@ -366,7 +370,7 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 
 마이그레이션 시작 후 실패하면 JAR 디렉터리의 `.schema-update-in-progress`에 백업 위치와 대상 버전이 기록됩니다. 백업 폴더의 `backup.log`와 `migration.log`를 확인해 대상 버전의 마이그레이션을 완료하거나 백업과 일치하는 DB 및 JAR를 복원합니다. DB와 두 서비스가 일치하는 버전으로 정상 동작할 때 복구 표시를 제거합니다. 주 버전 변경에는 기존 설치 절차를 적용합니다.
 
-모든 것은 `C:\ProgramData\<name>`에 놓입니다. 두 서비스는 LocalService로 실행하고, 실패하면 다시 시작하며(WinSW 설정), 로그는 `logs` 폴더에 씁니다.
+모든 것은 `C:\ProgramData\<name>`에 놓입니다. 두 서비스는 LocalService(`--service-account=<account>`를 주면 이 절의 LocalService 자리에 그 계정이 들어갑니다)로 실행하고, 실패하면 다시 시작하며(WinSW 설정), 로그는 `logs` 폴더에 씁니다.
 `prepare-host`는 폴더를 SYSTEM과 Administrators 외 모든 계정에게 닫고 같은 단계에서 LocalService에 필요한 접근을 줍니다(Java가 ACL로 하며 `icacls`는 쓰지 않습니다).
 jar는 읽고 실행하고, 설정, 로그, 데이터는 바꿀 수 있습니다. 비밀은 설치한 사용자의 것입니다. 비밀 폴더, 그 아래의 용도별 폴더, 키 폴더 `attachment-keys`, 그 안에 만드는 비밀은 설치한 사용자(전체)와
 LocalService(읽기만)의 ACL로 만들어지고 다른 누구에게도 접근이 없으므로, 서비스는 읽을 수 있고 에이전트가 실행되는 계정은 읽을 수 없습니다.

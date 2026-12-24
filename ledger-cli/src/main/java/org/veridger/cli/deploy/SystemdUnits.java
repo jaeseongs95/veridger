@@ -2,6 +2,8 @@
 
 package org.veridger.cli.deploy;
 
+import java.util.List;
+import java.util.Optional;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -20,6 +22,13 @@ import org.jspecify.annotations.Nullable;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class SystemdUnits {
 
+    private static final String USER = "User=";
+
+    /** The account that a unit of this class names, by its lines. */
+    static Optional<String> serviceAccountOf(List<String> unit) {
+        return unit.stream().filter(line -> line.startsWith(USER)).map(line -> line.substring(USER.length())).findFirst();
+    }
+
     /**
      * @param after         the units this one starts after
      * @param readWritePath the one path the service may write, or null (the whole file system is read-only for it)
@@ -35,8 +44,8 @@ final class SystemdUnits {
         Text.line(unit, "");
         Text.line(unit, "[Service]");
         Text.line(unit, "Type=simple");
-        Text.line(unit, "User=" + p.layout().serviceUser());
-        Text.line(unit, "Group=" + p.layout().serviceUser());
+        Text.line(unit, USER + p.layout().serviceAccount());
+        Text.line(unit, "Group=" + p.layout().serviceAccount());
         Text.line(unit, "ExecStart=" + p.java() + " " + service.arguments(p.layout()));
         Text.line(unit, "SuccessExitStatus=143");
         Text.line(unit, "Restart=on-failure");

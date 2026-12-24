@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.seed.InstallDefaults;
@@ -120,6 +121,21 @@ class DeployRendererTest {
                 + "optional:file:/etc/veridger/driver-state/jdbc-driver.yaml,"
                 + "optional:configtree:/etc/veridger/secrets/common/,optional:configtree:/etc/veridger/secrets/"
                 + ("mcp.yaml".equals(settingsFile) ? "mcp" : "admin") + "/");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7858")
+    @ParameterizedTest
+    @ValueSource(strings = {MCP_UNIT, ADMIN_UNIT})
+    @DisplayName("each unit runs as the given service account and its group, while the paths keep the name of the instance")
+    void eachUnitRunsAsTheGivenServiceAccount(String path) {
+        Map<String, String> values = values();
+        values.put("service-account", "ledger-svc");
+
+        String unit = file(render(values), path);
+
+        assertThat(unit.lines().filter(line -> line.startsWith("User=") || line.startsWith("Group=")))
+                .containsExactly("User=ledger-svc", "Group=ledger-svc");
+        assertThat(unit).contains("/etc/veridger/application.yaml", "/opt/veridger/");
     }
 
     static Stream<Arguments> units() {
@@ -430,6 +446,18 @@ class DeployRendererTest {
         assertThat(List.of(yaml(file(files, HOME + "/etc/mcp.yaml")).getPropertyNames())).containsExactlyInAnyOrder(
                 "server.port", "ledger.mcp.allowed-hosts[0]", "ledger.mcp.allowed-hosts[1]");
         assertThat(files).noneMatch(f -> f.content().contains("User=") || f.content().contains("nginx"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7859")
+    @Test
+    @DisplayName("the shared settings of Windows name the service account that was given, for every process that "
+            + "makes a private file")
+    void theWindowsSettingsNameTheGivenServiceAccount() throws IOException {
+        Map<String, String> values = personalPc();
+        values.put("service-account", "NT AUTHORITY\\NetworkService");
+
+        assertThat(yaml(file(render(values), HOME + "/etc/application.yaml")).getProperty("ledger.service.account"))
+                .isEqualTo("NETWORK_SERVICE");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6295")

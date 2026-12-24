@@ -3,6 +3,7 @@
 package org.veridger.files;
 
 import java.io.IOException;
+import java.nio.file.FileSystem;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.GroupPrincipal;
@@ -71,11 +72,25 @@ public record NewFile(String permissions, boolean exact, @Nullable UserPrincipal
      * says so where the file system has POSIX permissions, and an ACL with that account alone where it has ACLs.
      */
     public static NewFile ownerOnly(Path directory) throws IOException {
+        return privateFile(directory, null);
+    }
+
+    /**
+     * As {@link #ownerOnly}, and where the file system has ACLs the account that the services run as reads the file too: a
+     * secret that the installing user keeps for them.
+     */
+    public static NewFile ownerAndService(Path directory, WindowsServiceAccount service) throws IOException {
+        return privateFile(directory, service);
+    }
+
+    private static NewFile privateFile(Path directory, @Nullable WindowsServiceAccount service) throws IOException {
         NewFile file = of(NewFileMode.PRIVATE);
         if (FileKind.of(directory) != FileKind.ACL) {
             return file;
         }
-        FileProtection acl = new FileProtection.Acl(ProcessAccount.principal(directory.getFileSystem()));
+        FileSystem fileSystem = directory.getFileSystem();
+        UserPrincipal reader = service == null ? null : ServicePrincipalAcl.principal(fileSystem, service);
+        FileProtection acl = new FileProtection.Acl(ProcessAccount.principal(fileSystem), reader, false);
         return file.protectedBy(new Protection() {
             @Override
             public FileAttribute<?>[] fileAttributes() {

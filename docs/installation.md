@@ -78,6 +78,7 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.attachments.allowed-directories` | admin web | list of server absolute paths selectable on the Attachments page for new uploads |
 | `ledger.attachments.key-directory` | servers, CLI | where the key files are kept, outside `directory` (the start fails when it is inside); the installer sets it to `<settings folder>/attachment-keys`, beside the secret directory and not inside it |
 | `ledger.attachments.active-key-id` | servers, CLI | the key that new uploads are written with; `setup` writes it into `local.yaml`; the server does not start without the key file |
+| `ledger.service.account` | servers, CLI | Windows: the account that the private files (secrets, attachment keys, OAuth signing keys) are made readable for: `LOCAL_SERVICE` (default), `NETWORK_SERVICE` or `LOCAL_SYSTEM`. The installer writes it into `application.yaml` from `--service-account`; do not set it yourself |
 | `ledger.attachments.max-file-bytes` | servers, CLI | the largest file, default 64MB |
 | `ledger.attachments.staging-budget-bytes` | servers, CLI | what all open uploads may declare together, default 512MB |
 | `ledger.attachments.attachment-budget-bytes` | servers, CLI | what all kept attachments (and the open uploads) may hold together, default 10GB; over it a new `artifact_begin` is refused and nothing is deleted |
@@ -125,14 +126,15 @@ What every target has in common:
 - **One service account.** The MCP server and the admin web run as one operating system account that belongs to no person: on
   Linux the system user `veridger` (no login, not root), on Windows the predefined account LocalService (no password). Its purpose
   is to keep the secrets of the ledger, the admin token and the database password, away from the account of the person who works on
-  the machine and from the agents that run under it: the secret directory is readable by the service account only (on Windows: by the installing user and, read only, by LocalService, and by nobody else). The secrets are
+  the machine and from the agents that run under it: the secret directory is readable by the service account only (on Windows: by the installing user and, read only, by the service account, and by nobody else). The secrets are
   kept in one folder per use and each service imports only its own and the common one. The process of the MCP server therefore no
   longer holds the admin token or the OpenID Connect client secret in its settings, and no key file of the attachments is a property
   of either service. What this does not do: the two services run as one operating system user, so the file permissions do not keep one service from
   reading the folder of the other; the personal edition trusts the whole installation target, and the change is that no process
   carries a secret of another use in its environment. The two
   services of an installation, called an instance, are named after it: the instance is `veridger` unless `--name=<name>` gives
-  another name, and its services are `<name>` and `<name>-admin` (`veridger` and `veridger-admin` by default). The Linux user, the
+  another name, and its services are `<name>` and `<name>-admin` (`veridger` and `veridger-admin` by default). The Linux user
+  (unless `--service-account=<account>` gives another), the
   directories (`/opt/<name>`, `/etc/<name>`, on Windows `C:\ProgramData\<name>`) and the WinSW ids follow the name. A second instance
   therefore needs only its own `--name=<name>` and its own ports.
 - **Two database accounts**, created beforehand with the PostgreSQL tools of your choice (creating an account is not part of the
@@ -165,7 +167,10 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   (the database password of the application account via hidden input, `ledger.admin.token` and `ledger.mcp.token`, shown once, and
   `ledger.admin.agent-token`), registering the driver, running `setup` with the DDL account (the schema, the grants and the seed codes,
   see First setup), installing the host updater, registering and starting the two services (`systemctl`, WinSW, `sc.exe` and
-  `schtasks.exe`), checking health, and rolling back on failure.
+  `schtasks.exe`), checking health, and rolling back on failure. When the release brings new schema files, a failure from `setup` on is
+  not rolled back, because the earlier program cannot run on a raised schema: the new program stays, the services stay stopped, and
+  the installer says so. Fix the cause and run the installer again with the same options, or restore the database backup and the
+  earlier release.
   The Java 25 check is the JVM's own: the jars are compiled for Java 25, and no other runtime loads them. The installer never
   downloads or installs Java, the JDBC driver or WinSW. It downloads the release files only when `--jars` is omitted, and then
   it runs nothing of them before the signature of `SHA256SUMS` and every SHA-256 digest have been verified (see Verifying a
@@ -187,7 +192,7 @@ The options of `deploy/install.sh` are given as `--name=value`; the ones it does
 | `--repo=<owner/name>` | optional: GitHub repository to download releases from when `--jars` is omitted, default `jaeseongs95/veridger` |
 | `--pg-dump=<path>` | optional: enable automatic PostgreSQL schema updates using this absolute path to `pg_dump` |
 | `--updater=<file>` | optional: path to the host updater script to stage and install (defaults to the copy beside the installer or in `--jars`) |
-| `--service-account=<account>` | optional: service account override used by `ledger-cli.jar install` (defaults to the instance name on Linux and LocalService on Windows) |
+| `--service-account=<account>` | optional: the one account that both services run as and that their folders, secrets and keys are made for, default the system user named after the instance on Linux and `NT AUTHORITY\LocalService` on Windows. On Linux any system user name (letters, digits, `_` and `-`, at most 31 characters; the user and its group are created when the user does not exist). On Windows `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService` or `LocalSystem`; every other account is refused before anything changes, because the installer has no way to take its password (see [Known limits of the Windows installer](#known-limits-of-the-windows-installer)). Choose it at the first installation and give the same value at every later run: another account than the installed one is refused |
 | `--non-interactive` | optional: run `ledger-cli.jar install` without interactive prompts; fail instead of asking when required values are missing |
 | `--driver-jar=<file>` | the JDBC driver jar |
 | `--driver-class=<class>` | the driver class, which must accept the JDBC URL (for the PostgreSQL JDBC driver, `org.postgresql.Driver`) |
@@ -394,6 +399,7 @@ The JDBC driver is yours: no signature of Veridger covers it, and you are respon
 
 - **Jars you built yourself are not checked.** A jars directory without `SHA256SUMS` and its signature is installed as it is (a build of your own is not signed). Build into, or copy the jars to, a folder that only administrators can change before you run the installer, or install a signed release (`--download`, or a jars directory with the files of a release).
 - **The installer itself runs from where it is.** `install.cmd` reads itself while it runs, so a copy in a folder that programs of your user without administrator rights can change (the Downloads folder, the desktop) is only as safe as that folder. Put `install.cmd` and `veridger-updater.cmd` in a folder that only administrators can change (for example a new folder below `C:\Program Files`) and run them from there.
+- **The service account is a built-in one.** `--service-account` takes `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService` or `LocalSystem` (which has every privilege on the computer). An ordinary account needs a password that the installer has no way to take. A virtual account (`NT SERVICE\<service>`) belongs to one service, while the two services share one account, and a managed service account of a domain is prepared by the administrator of the domain; the installer sets up neither.
 - **Some characters are refused in an argument.** `install.cmd`, `install-hook.cmd` and `veridger-updater.cmd` stop with `refused argument` when an argument is empty or too long, has one of `& | < > ^ % !`, has a quote inside, or ends with a backslash. When the JDBC URL needs such a character, leave out `--jdbc-url` and answer the question of the installer.
 
 For an interactive installation that downloads the release and verifies the signature of `SHA256SUMS` and every digest, run `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]` (the default is the release of the script). It uses native Windows system tools only (`curl.exe`, `OpenSSH\ssh-keygen.exe` from the optional OpenSSH Client feature, `certutil.exe`, `icacls.exe`, `whoami.exe` and `net.exe`). The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
@@ -410,7 +416,7 @@ For an update within the current major version, the admin web first reads the sc
 
 If an update fails after migration begins, the recovery marker `.schema-update-in-progress` in the installation's JAR directory points to the backup and the target version. Examine `backup.log` and `migration.log` there. Recover either by completing the target migration and verifying both services, or by restoring the dump to a compatible database and restoring the matching JARs. Remove the marker only after the database and applications are running a consistent version. Major-version upgrades still use the documented installation procedure.
 
-Everything lives in `C:\ProgramData\<name>`. Both services run as LocalService, restart after a failure (the WinSW
+Everything lives in `C:\ProgramData\<name>`. Both services run as LocalService (or the account of `--service-account=<account>`, which then takes its place in this section), restart after a failure (the WinSW
 configuration), and write their logs to the `logs` folder. `prepare-host` closes the folders to every account but SYSTEM and
 Administrators and gives LocalService its access in the same step (Java, with ACLs, no `icacls`): it reads and runs the jars and
 changes the settings, the logs and the data. The secrets are the installing user's: the folder of the secrets, its folders of the uses, the folder `attachment-keys` and each secret made in

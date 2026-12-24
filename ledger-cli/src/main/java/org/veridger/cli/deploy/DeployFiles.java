@@ -103,6 +103,18 @@ public final class DeployFiles {
         return targets;
     }
 
+    /**
+     * The lines of a file that an earlier run of this command rendered; none when there is no such file or somebody
+     * else wrote it.
+     */
+    List<String> renderedLines(Path file) throws IOException {
+        if (!Files.isRegularFile(file)) {
+            return List.of();
+        }
+        List<String> lines = Files.readAllLines(file, StandardCharsets.ISO_8859_1);
+        return lines.stream().anyMatch(line -> line.contains(Text.MARKER)) ? lines : List.of();
+    }
+
     private List<Path> targets(HostPaths paths, @Nullable Path root, List<RenderedFile> files) {
         List<Path> targets = new ArrayList<>();
         for (RenderedFile file : files) {

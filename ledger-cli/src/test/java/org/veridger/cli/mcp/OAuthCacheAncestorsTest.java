@@ -34,6 +34,7 @@ class OAuthCacheAncestorsTest {
         case EVERYONE -> "Everyone";
         case AUTHENTICATED_USERS -> "NT AUTHORITY\\Authenticated Users";
         case USERS -> "BUILTIN\\Users";
+        default -> throw new IllegalArgumentException("no name in the table: " + account);
     };
 
     private static final UserPrincipal CURRENT = principal("PC\\me");

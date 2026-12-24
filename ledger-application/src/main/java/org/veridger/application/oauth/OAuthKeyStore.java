@@ -26,7 +26,9 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.veridger.application.ServiceAccountProperties;
 import org.veridger.attestation.AttestationException;
 import org.veridger.attestation.Ed25519Jws;
 import org.veridger.attestation.PublicKeys;
@@ -41,6 +43,7 @@ import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PrivateFolder;
 import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.WindowsServiceAccount;
 
 /**
  * Non-transactional owner-only disk store and in-memory holder for Ed25519 OAuth 2.1 signing keys.
@@ -76,6 +79,17 @@ public class OAuthKeyStore {
     }
 
     private final AtomicReference<Snapshot> snapshot = new AtomicReference<>(new Snapshot(null, Map.of()));
+    private final WindowsServiceAccount serviceAccount;
+
+    @Autowired
+    public OAuthKeyStore(ServiceAccountProperties service) {
+        this.serviceAccount = service.account();
+    }
+
+    /** For services that run as the default account. */
+    public OAuthKeyStore() {
+        this.serviceAccount = WindowsServiceAccount.LOCAL_SERVICE;
+    }
 
     /**
      * Ensures {@code keyDirectory} exists with owner-only permissions, loads any existing {@code *.ed25519} key files,
@@ -330,15 +344,15 @@ public class OAuthKeyStore {
     }
 
     /** The protection of what is kept at {@code path}, chosen by the volume that holds it. */
-    private static FileProtection protectionOf(Path path) throws IOException {
+    private FileProtection protectionOf(Path path) throws IOException {
         return FileProtection
                 .select(path, aclSystem -> new FileProtection.Acl(processUser(aclSystem), serviceAccount(aclSystem), true))
                 .orElseThrow(() -> unsafe("the volume has neither POSIX permissions nor ACLs"));
     }
 
-    private static UserPrincipal serviceAccount(FileSystem fileSystem) {
+    private UserPrincipal serviceAccount(FileSystem fileSystem) {
         try {
-            return ServicePrincipalAcl.principal(fileSystem);
+            return ServicePrincipalAcl.principal(fileSystem, serviceAccount);
         } catch (UserPrincipalNotFoundException unknown) {
             throw unsafe("the service account is not known to the file system", unknown);
         } catch (IOException failure) {

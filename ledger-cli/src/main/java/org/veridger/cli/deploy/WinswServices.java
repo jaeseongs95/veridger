@@ -16,7 +16,7 @@ import org.veridger.files.ServiceFileText;
  * {@code executable}, {@code arguments}, {@code logpath}, {@code log}, {@code onfailure}, {@code resetfailure},
  * {@code startmode}. Restarting after a failure is WinSW's {@code onfailure}; the account the service runs as is not set
  * here but by {@code sc.exe config} in {@code deploy/install.cmd}, because it is the one account of the installation
- * ({@link DeployLayout#WINDOWS_SERVICE_ACCOUNT}). WinSW itself is obtained by the operator and passed to the installer, like
+ * ({@link DeployLayout#serviceAccount()}). WinSW itself is obtained by the operator and passed to the installer, like
  * the JDBC driver: the product bundles and downloads nothing.
  *
  * <p>Paths are written with backslashes only where Windows needs them (the executable and the log directory); the arguments

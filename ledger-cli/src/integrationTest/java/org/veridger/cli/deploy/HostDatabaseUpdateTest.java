@@ -70,7 +70,7 @@ class HostDatabaseUpdateTest {
     private static final String URL = "jdbc:postgresql://127.0.0.1/ledger";
     private static final String APP = "ledger_app";
     private static final String OWNER = "ledger_owner";
-    private static final String SERVICE_ACCOUNT = "veridger";
+    private static final String SERVICE_ACCOUNT = "NT AUTHORITY\\LocalService";
     private static final int LAST_VERSION_OF_17_0_2 = 56;
     private static final String MARKER = ".schema-updates";
     private static final String SETTINGS = "application.yaml";
@@ -550,7 +550,7 @@ class HostDatabaseUpdateTest {
         byte[] sentinel = new byte[] {1, 2, 3, 4};
         Files.write(existingKey, sentinel);
         org.assertj.core.api.Assertions.assertThatThrownBy(
-                () -> HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false, null, null,
+                () -> HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false, null, null,
                         () -> "key-0123456789abcdef"))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("already exists");
@@ -610,7 +610,7 @@ class HostDatabaseUpdateTest {
         writeAttachmentSettings(settings.resolve(SETTINGS), attDir, keyDir);
 
         SwappedFile.assertNeverInstalled(settings,
-                etc -> HostDatabaseUpdate.initAttachmentKey(etc, "veridger", false, null, null),
+                etc -> HostDatabaseUpdate.initAttachmentKey(etc, SERVICE_ACCOUNT, false, null, null),
                 () -> assertThat(settings.resolve(LOCAL)).content().contains("ledger.attachments.active-key-id: 'key-"));
     }
 

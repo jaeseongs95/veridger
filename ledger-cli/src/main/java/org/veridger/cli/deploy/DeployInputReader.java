@@ -70,7 +70,8 @@ final class DeployInputReader {
         Platform platform = platforms.named(values.getOrDefault(DeployOptions.PLATFORM, Platform.LINUX.option()))
                 .orElseThrow(() -> new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, DeployOptions.PLATFORM));
         DeployLayout layout = platforms.of(platform).layout(
-                values.getOrDefault(DeployOptions.NAME, defaults.instanceName()), values.get(DeployOptions.HOME));
+                values.getOrDefault(DeployOptions.NAME, defaults.instanceName()), values.get(DeployOptions.HOME))
+                .withServiceAccount(values.get(DeployOptions.SERVICE_ACCOUNT));
         DeployParameters parameters = new DeployParameters(layout, require(values.get(DeployOptions.JAVA)),
                 require(values.get(DeployOptions.JDBC_URL)), require(values.get(DeployOptions.APP_ACCOUNT)),
                 values.getOrDefault(DeployOptions.SCHEMA, SchemaProperties.DEFAULT_NAME),

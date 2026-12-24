@@ -9,6 +9,7 @@ import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
@@ -70,14 +71,23 @@ final class LinuxPlatform implements ServicePlatform {
     }
 
     @Override
+    public Optional<String> installedServiceAccount(DeployLayout layout, @Nullable Path root) throws IOException {
+        return SystemdUnits.serviceAccountOf(files.renderedLines(hostPath(root, unitFile(Service.mcp(layout)))));
+    }
+
+    private static String unitFile(Service service) {
+        return DeployLayout.UNIT_DIRECTORY + "/" + service.name() + ".service";
+    }
+
+    @Override
     public List<RenderedFile> serviceDefinitions(DeployParameters p) {
         DeployLayout layout = p.layout();
         Service mcp = Service.mcp(layout);
         Service admin = Service.admin(layout);
         return List.of(
-                new RenderedFile(DeployLayout.UNIT_DIRECTORY + "/" + mcp.name() + ".service",
+                new RenderedFile(unitFile(mcp),
                         SystemdUnits.unit(p, mcp, "network-online.target", layout.attachmentDirectory())),
-                new RenderedFile(DeployLayout.UNIT_DIRECTORY + "/" + admin.name() + ".service",
+                new RenderedFile(unitFile(admin),
                         SystemdUnits.unit(p, admin, "network-online.target " + mcp.name() + ".service",
                                 layout.driverStateDirectory() + " " + layout.updateDirectory())));
     }
@@ -103,8 +113,8 @@ final class LinuxPlatform implements ServicePlatform {
         // the volumes and then the accounts are checked before the first change: a host that has not both is refused with
         // nothing done
         host.requireKind(changed, FileKind.POSIX);
-        UserPrincipal user = accounts.user(fileSystem, layout.serviceUser());
-        GroupPrincipal group = accounts.group(fileSystem, layout.serviceUser());
+        UserPrincipal user = accounts.user(fileSystem, layout.serviceAccount());
+        GroupPrincipal group = accounts.group(fileSystem, layout.serviceAccount());
         for (Path path : changed) {
             host.save(path).ifPresent(saved::add);
         }
