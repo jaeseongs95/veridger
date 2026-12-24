@@ -170,6 +170,7 @@ Both put the adapter on the class path of the test tasks. The annotations must a
 | Init script | `veridgerTests` | Purpose |
 |---|---|---|
 | `-Pveridger.adapter.jar` | `adapterJar` | The adapter; required, and the build fails when it is no file |
+| none | `adapterFiles` | Instead of `adapterJar`: the adapter as a file collection that the build makes or resolves itself |
 | `-Pveridger.suite` | `suite` | Suite of the files |
 | `-Pveridger.variant` | `variant` | Environment of the run |
 | `-Pveridger.source.roots` | `sourceRoots` | Test source folders, relative to the root project (default: those of every source set) |
@@ -179,6 +180,7 @@ Both put the adapter on the class path of the test tasks. The annotations must a
 - The project root is the folder of the root project.
 - `veridgerDiscoverTests` covers every test task, each with its own classes, class path, and tags (`veridgerDiscover<Task>Cases`), and joins them into one manifest.
 - Each test task writes files of its own. The task `test` writes the named files. Every other task writes beside them, `<project>-<task>-<name>` with the init script and `<task>-<name>` with `veridger-tests.gradle`.
+- A task with several test JVMs (`maxParallelForks`, `forkEvery`) still writes one file. Each JVM writes its own part to `build/veridger/parts/<task>`, and `veridgerJoin<Task>Files` joins the parts after the tests, also when a test failed. When a JVM did not finish writing, no file is made and the build warns.
 - In a build of several projects the init script names the files of `test` in the same way, and `veridgerDiscoverTests` writes `<project>-<name>`. `<project>` is `root` for the root project, and `:app:core` becomes `_app_core`.
 - In these names, a character other than an ASCII letter, a digit, or `.` is written as `~` and four hexadecimal digits (`a_b` is `a~005Fb`). Of two names that differ only in the case of letters, the second ends in `~2`.
 - A test task that is created after all projects are evaluated fails the build, because it would be left out.

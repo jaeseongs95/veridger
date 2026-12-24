@@ -170,6 +170,7 @@ class CartTest {
 | init 스크립트 | `veridgerTests` | 용도 |
 |---|---|---|
 | `-Pveridger.adapter.jar` | `adapterJar` | 어댑터. 필수이며 파일이 아니면 빌드가 실패함 |
+| 없음 | `adapterFiles` | `adapterJar` 대신 씀. 빌드가 직접 만들거나 가져오는 어댑터의 파일 모음 |
 | `-Pveridger.suite` | `suite` | 파일의 suite |
 | `-Pveridger.variant` | `variant` | 실행 환경 |
 | `-Pveridger.source.roots` | `sourceRoots` | 시험 소스 폴더. 루트 프로젝트 기준 상대 경로(기본값: 모든 소스 세트의 폴더) |
@@ -179,6 +180,7 @@ class CartTest {
 - 프로젝트 루트는 루트 프로젝트의 폴더입니다.
 - `veridgerDiscoverTests`는 모든 시험 태스크를 다룹니다. 태스크마다 자기 클래스, 클래스패스, 태그로 찾고(`veridgerDiscover<Task>Cases`) 매니페스트 하나로 합칩니다.
 - 시험 태스크는 각자의 파일에 씁니다. 태스크 `test`는 지정한 파일에 쓰고, 다른 태스크는 그 옆에 씁니다. 이름은 init 스크립트면 `<project>-<task>-<name>`, `veridger-tests.gradle`이면 `<task>-<name>`입니다.
+- 한 태스크의 시험 JVM이 여럿이어도(`maxParallelForks`, `forkEvery`) 파일은 하나입니다. JVM마다 `build/veridger/parts/<task>`에 자기 조각을 쓰고, 시험이 끝나면 `veridgerJoin<Task>Files`가 합칩니다. 실패한 시험이 있어도 합칩니다. 끝까지 쓰지 못한 JVM이 있으면 파일을 만들지 않고 경고합니다.
 - 프로젝트가 여럿인 빌드에서는 init 스크립트가 `test`의 파일도 같은 방식으로 이름 짓고, `veridgerDiscoverTests`는 `<project>-<name>`에 씁니다. `<project>`는 루트 프로젝트이면 `root`이고, `:app:core`는 `_app_core`가 됩니다.
 - 이 이름에서 ASCII 영문자, 숫자, `.`이 아닌 문자는 `~`와 네 자리 16진수로 적습니다(`a_b`는 `a~005Fb`). 대소문자만 다른 두 이름 가운데 뒤의 것은 `~2`로 끝납니다.
 - 모든 프로젝트의 평가가 끝난 뒤에 만든 시험 태스크는 빠지게 되므로 빌드를 실패시킵니다.

@@ -186,6 +186,9 @@ gradle.allprojects { proj ->
             def discoverNames = veridgerDistinctNames(readTaskNames) { String name ->
                 "veridgerDiscover${name.capitalize()}Cases".toString()
             }
+            def joinNames = veridgerDistinctNames(readTaskNames) { String name ->
+                "veridgerJoin${name.capitalize()}Files".toString()
+            }
             // The named file for the task test of a single-project build; a file of its own for every other task.
             def targetOf = { String propValue, String taskName ->
                 return proj.rootProject.subprojects.isEmpty() && taskName == 'test'
@@ -195,13 +198,17 @@ gradle.allprojects { proj ->
             testTasks.each { Test testTask ->
                 testTask.classpath = testTask.classpath + adapterFiles
                 List<String> expectedFiles = []
+                def partsDir = new File(outDir, "parts/${fileNames.get(testTask.name)}")
+                List<String> joinArgs = ["--parts=${partsDir.absolutePath}".toString(), "--tool=veridger-gradle-adapter"]
                 if (manifestOutProp) {
                     expectedFiles.add(targetOf(manifestOutProp, testTask.name).absolutePath)
                     testTask.systemProperty('veridger.manifest.out', expectedFiles.last())
+                    joinArgs.add("--manifest-out=${expectedFiles.last()}".toString())
                 }
                 if (resultsOutProp) {
                     expectedFiles.add(targetOf(resultsOutProp, testTask.name).absolutePath)
                     testTask.systemProperty('veridger.results.out', expectedFiles.last())
+                    joinArgs.add("--results-out=${expectedFiles.last()}".toString())
                 }
                 if (manifestOutProp || resultsOutProp) {
                     testTask.systemProperty('veridger.project.root', projectRootDir)
@@ -216,14 +223,25 @@ gradle.allprojects { proj ->
                     if (sourceRoots) {
                         testTask.systemProperty('veridger.source.roots', sourceRoots)
                     }
-                    testTask.doLast { Task finished ->
-                        expectedFiles.each { String path ->
-                            if (!new File(path).isFile()) {
-                                finished.logger.warn("Veridger: the tests ran, but the adapter did not write ${path}; run the "
-                                        + "task with --info to see why in the output of the test JVM")
-                            }
-                        }
+                    // Every test JVM of the task (maxParallelForks, forkEvery) writes files of its own; the task below joins them.
+                    testTask.systemProperty('veridger.parts.dir', partsDir.absolutePath)
+                    testTask.outputs.dir(partsDir).withPropertyName('veridgerParts')
+                    testTask.doFirst {
+                        partsDir.deleteDir()
+                        partsDir.mkdirs()
                     }
+                    def joinTask = proj.tasks.register(joinNames.get(testTask.name), JavaExec) { JavaExec join ->
+                        join.description = "Joins what the test JVMs of the task ${testTask.name} wrote into its Veridger files."
+                        join.mainClass.set('org.veridger.adapter.junit5.VeridgerRunParts')
+                        join.classpath = adapterFiles
+                        join.javaLauncher.set(testTask.javaLauncher)
+                        join.inputs.files(partsDir).withPropertyName('parts')
+                        join.outputs.files(expectedFiles)
+                        join.args(joinArgs)
+                        join.onlyIf('the tests ran') { partsDir.isDirectory() }
+                    }
+                    // also after tests that failed: their results count most
+                    testTask.finalizedBy(joinTask)
                 }
                 def includeTags = new LinkedHashSet<String>()
                 def excludeTags = new LinkedHashSet<String>()
