@@ -171,10 +171,10 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   it runs nothing of them before the signature of `SHA256SUMS` and every SHA-256 digest have been verified (see Verifying a
   release). Running it again with newer jars is the upgrade: files and services are replaced, the schema and the grants are applied
   again, and secrets, tokens and data are kept. A new major version upgrades only from the last release of the previous one (18.x from
-  17.0.2, schema version `V56`: run its `migrate` once first if your installation is below `V56`), and `migrate` refuses an older database before it changes anything; see the
-  [upgrade path](compatibility.md#upgrade-path). A run that stopped half way is repaired the same way: run it again with the same
-  options (the commands that store secrets do not need the database). The settings directory is `ledger.secrets.home` of the tool; the
-  services read the same sources through `spring.config.import`.
+  17.0.2, schema version `V56`), and `migrate` refuses an older database before it changes anything; the
+  [upgrade path](compatibility.md#upgrade-path) lists the releases that an older installation steps through first. A run that stopped
+  half way is repaired the same way: run it again with the same options (the commands that store secrets do not need the database).
+  The settings directory is `ledger.secrets.home` of the tool; the services read the same sources through `spring.config.import`.
 
 The options of `deploy/install.sh` are given as `--name=value`; the ones it does not read itself go on to `render-deploy`:
 
