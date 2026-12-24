@@ -57,6 +57,24 @@ Quality Gate가 지키는 80%의 최저선만 있으며, 이 값을 넘긴 것�
 `./gradlew check testTimeSummary`는 시험을 실행한 뒤 모듈·묶음별 시간과 가장 느린 시험 클래스를 출력합니다
 (`build/reports/test-times/summary.txt`에도 씁니다). 시험을 실행한 뒤에는 `./gradlew testTimeSummary`만 실행해도 그 실행이 남긴 결과를 요약합니다.
 
+### 장부에 올릴 시험 파일
+
+이 저장소의 시험은 제품이 배포하는 어댑터를 붙여 실행합니다. 그래서 평소처럼 시험을 돌리면 장부가 받는 파일, 곧 어느 시험이 어느
+테스트케이스를 확인하는지와 케이스마다의 결과가 남습니다. 어디로도 보내지는 않습니다.
+
+```sh
+./gradlew check veridgerTestList veridgerTestResults
+```
+
+| `build/veridger`의 파일 | 쓰는 태스크 |
+|---|---|
+| `java-manifest.ndjson` | `veridgerTestList`. 어떤 시험을 실행했든 모든 모듈의 컴파일된 시험에서 만듭니다 |
+| `java-results.ndjson` | `veridgerTestResults`. 시험 태스크마다 마지막 실행의 결과를 모읍니다. 어떤 커밋의 결과로 쓰려면 그 커밋에서 `check`를 먼저 실행합니다 |
+| `js-manifest.ndjson`, `js-results.ndjson` | JavaScript 어댑터의 시험을 실행하는 `:ledger-test-adapter:repositoryScanTest` |
+| `python-manifest.ndjson`, `python-results.ndjson` | pytest 어댑터의 시험을 실행하는 같은 태스크 |
+
+파일의 형식은 [테스트 클라이언트 어댑터](test-adapters.ko.md)에 있습니다.
+
 ### 시험 데이터베이스
 
 모듈 시험에는 실행 중인 PostgreSQL 18 이상이 필요합니다. `dev/test-db/compose.yaml`은 Ubuntu CI 작업과 같은 서버 이미지, 계정,

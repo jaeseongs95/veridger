@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The tests of this repository write their files for the ledger with the adapter that the product ships: each test task of each
+// module leaves the list of its tests and the result of each test case in build/veridger. The convention plugin of the modules
+// applies this script; the tasks veridgerTestList and veridgerTestResults of the root project join the files of all modules.
+
+apply from: "${rootDir}/adapters/gradle/veridger-tests.gradle"
+
+configurations {
+    veridgerAdapter {
+        canBeConsumed = false
+        transitive = false
+    }
+}
+dependencies {
+    veridgerAdapter project(path: ':ledger-test-adapter')
+}
+veridgerTests {
+    adapterFiles = configurations.veridgerAdapter
+    suite = 'java'
+}

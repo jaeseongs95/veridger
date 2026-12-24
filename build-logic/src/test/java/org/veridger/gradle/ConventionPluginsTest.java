@@ -27,6 +27,8 @@ class ConventionPluginsTest {
     void aProjectWithVerificationMetadata() throws IOException {
         Files.writeString(Files.createDirectory(folder.resolve("gradle")).resolve("verification-metadata.xml"),
                 "<verification-metadata/>");
+        // the test adapter is applied from the repository, which this folder is not
+        Files.writeString(folder.resolve("gradle/veridger-tests.gradle"), "");
         project = ProjectBuilder.builder().withName("sample").withProjectDir(folder.toFile()).build();
     }
 
