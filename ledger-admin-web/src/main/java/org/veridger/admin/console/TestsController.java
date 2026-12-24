@@ -27,24 +27,41 @@ import org.veridger.application.admin.TestScreens.NewCaseForm;
 import org.veridger.application.admin.TestScreens.NewTagForm;
 import org.veridger.application.admin.TestScreens.RenameTagForm;
 import org.veridger.application.admin.TestScreens.RunDetailRequest;
-import org.veridger.application.admin.TestScreens.TagListRequest;
 import org.veridger.application.admin.TestScreens.TagStateForm;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
  * The tabs of the "Tests" area: project-owned test cases ({@code /tests}, {@code /tests/{id}},
- * {@code /tests/new}), their tags ({@code /tests/tags}), and test runs ({@code /tests/runs}, {@code /tests/runs/{id}}).
+ * {@code /tests/new}), their tags (a dialog of the list), and test runs ({@code /tests/runs}, {@code /tests/runs/{id}}).
  */
 @Controller
 @RequiredArgsConstructor
 public class TestsController {
 
-    /** Filter and cursor parameters for {@code GET /tests}. */
+    /** Filter and cursor parameters for {@code GET /tests}; {@code manageTags} opens the dialog of the tags. */
     public record CasesFilter(@Nullable String project, @Nullable String milestoneId, @Nullable String kind, @Nullable String state, @Nullable String priority,
-            @Nullable Boolean withoutTest, @Nullable String q, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
+            @Nullable String tag, @Nullable Boolean withoutTest, @Nullable String q, @Nullable Integer limit, @Nullable String cursor,
+            @Nullable String back, @Nullable Boolean manageTags) {
+
+        private static final Set<String> PARAMETERS = Set.of("project", "milestoneId", "kind", "state", "priority", "tag",
+                "withoutTest", "q", "limit", "cursor", "back");
+
+        /**
+         * The list of {@code project} that a form of the tags goes back to, with their dialog open: the address the form
+         * carried when it is a page of that list ({@link ReturnTo#parse}), else its first page.
+         */
+        static CasesFilter returnedTo(@Nullable String returnTo, @Nullable String project) {
+            return ReturnTo.parse(returnTo, TestPages.CASES, PARAMETERS)
+                    .filter(page -> Objects.equals(page.first("project"), project))
+                    .map(page -> new CasesFilter(project, page.first("milestoneId"), page.first("kind"), page.first("state"),
+                            page.first("priority"), page.first("tag"), "true".equals(page.first("withoutTest")), page.first("q"),
+                            page.limit(), page.first("cursor"), page.first("back"), true))
+                    .orElse(new CasesFilter(project, null, null, null, null, null, null, null, null, null, null, true));
+        }
+
         CaseListRequest request() {
-            return new CaseListRequest(project, milestoneId, kind, state, priority, Boolean.TRUE.equals(withoutTest), q,
+            return new CaseListRequest(project, milestoneId, kind, state, priority, tag, Boolean.TRUE.equals(withoutTest), q,
                     Paging.limitOf(limit), cursor);
         }
     }
@@ -57,32 +74,11 @@ public class TestsController {
         }
     }
 
-    /** Cursor parameters for {@code GET /tests/tags}. */
-    public record TagsFilter(@Nullable String project, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
-
-        private static final Set<String> PARAMETERS = Set.of("project", "limit", "cursor", "back");
-
-        /**
-         * The page of the tags of {@code project} that a form goes back to: the address the form carried when it is a page of
-         * them ({@link ReturnTo#parse}), else their first page.
-         */
-        static TagsFilter returnedTo(@Nullable String returnTo, @Nullable String project) {
-            return ReturnTo.parse(returnTo, TestPages.TAGS_PATH, PARAMETERS)
-                    .filter(page -> Objects.equals(page.first("project"), project))
-                    .map(page -> new TagsFilter(project, page.limit(), page.first("cursor"), page.first("back")))
-                    .orElse(new TagsFilter(project, null, null, null));
-        }
-
-        TagListRequest request() {
-            return new TagListRequest(project, Paging.limitOf(limit), cursor);
-        }
-    }
-
-    /** Form binding for the forms of {@code /tests/tags}: {@code state} is only in the forms that retire a tag or bring it back. */
+    /** Form binding for the forms of the tags: {@code state} is only in the forms that retire a tag or bring it back. */
     public record TagInput(@Nullable String project, @Nullable String code, @Nullable String name, @Nullable String state,
             @Nullable Long expectedVersion, @Nullable String operationKey, @Nullable String returnTo) {
-        TagsFilter shown() {
-            return TagsFilter.returnedTo(returnTo, project);
+        CasesFilter shown() {
+            return CasesFilter.returnedTo(returnTo, project);
         }
     }
 
@@ -198,44 +194,39 @@ public class TestsController {
         return FlashKeys.redirect(flash, testPages.caseSpecFlashKey(remove), "/tests/{id}");
     }
 
-    @GetMapping("/tests/tags")
-    ModelAndView tags(@ModelAttribute("filter") TagsFilter filter) {
-        return pages.page("tests-tags", testPages.tags(filter, screens.tags(filter.request())));
-    }
-
     @PostMapping("/tests/tags")
     String createTag(@ModelAttribute TagInput input, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        TagsFilter shown = input.shown();
+        CasesFilter shown = input.shown();
         String code = screens.createTag(owner,
                 new NewTagForm(input.project(), input.code(), input.name(), input.operationKey()), shown.request(),
-                pages.failureFrom(request, "tests-tags", TAG_INPUTS, view -> testPages.tags(shown, view)));
+                pages.failureFrom(request, "tests-cases", TAG_INPUTS, view -> testPages.refusedTags(shown, view)));
         return FlashKeys.redirect(flash, new FlashKeys.FlashMessage("tests.tags.created", List.of(code)),
-                testPages.tagsHref(new TagsFilter(input.project(), shown.limit(), null, null)));
+                testPages.casesHref(shown));
     }
 
     @PostMapping("/tests/tags/rename")
     String renameTag(@ModelAttribute TagInput input, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        TagsFilter shown = input.shown();
+        CasesFilter shown = input.shown();
         String code = screens.renameTag(owner,
                 new RenameTagForm(input.project(), input.code(), input.name(), input.expectedVersion(), input.operationKey()),
                 shown.request(),
-                pages.failureFrom(request, "tests-tags", TAG_INPUTS, view -> testPages.tags(shown, view)));
+                pages.failureFrom(request, "tests-cases", TAG_INPUTS, view -> testPages.refusedTags(shown, view)));
         return FlashKeys.redirect(flash, new FlashKeys.FlashMessage("tests.tags.renamed", List.of(code)),
-                testPages.tagsHref(shown));
+                testPages.casesHref(shown));
     }
 
     @PostMapping("/tests/tags/state")
     String changeTagState(@ModelAttribute TagInput input, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        TagsFilter shown = input.shown();
+        CasesFilter shown = input.shown();
         TestTagState state = screens.changeTagState(owner,
                 new TagStateForm(input.project(), input.code(), input.state(), input.expectedVersion(), input.operationKey()),
-                shown.request(), pages.failureFrom(request, "tests-tags", view -> testPages.tags(shown, view)));
+                shown.request(), pages.failureFrom(request, "tests-cases", view -> testPages.refusedTags(shown, view)));
         return FlashKeys.redirect(flash,
                 new FlashKeys.FlashMessage(testPages.tagStateFlashKey(state), List.of(String.valueOf(input.code()))),
-                testPages.tagsHref(shown));
+                testPages.casesHref(shown));
     }
 
     @GetMapping("/tests/runs/{id}")

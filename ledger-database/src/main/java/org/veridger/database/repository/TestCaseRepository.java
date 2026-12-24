@@ -101,14 +101,15 @@ public class TestCaseRepository {
 
     /**
      * What a page of the catalog holds: the cases that match every part that is given. {@code specId} is a specification the case
-     * checks, {@code withoutTest} keeps the cases that no test checks, and {@code contains} is a text in the id, the title or the
+     * checks, {@code tagCode} a tag it carries, {@code withoutTest} keeps the cases that no test checks, and {@code contains} is a text in the id, the title or the
      * purpose, whatever its case.
      */
     public record CaseFilter(@Nullable String milestoneId, @Nullable String kindCode, @Nullable TestCaseState state,
-            @Nullable TestCasePriority priority, @Nullable String specId, boolean withoutTest, @Nullable String contains) {
+            @Nullable TestCasePriority priority, @Nullable String specId, @Nullable String tagCode, boolean withoutTest,
+            @Nullable String contains) {
 
         /** Every case of the project. */
-        public static final CaseFilter ALL = new CaseFilter(null, null, null, null, null, false, null);
+        public static final CaseFilter ALL = new CaseFilter(null, null, null, null, null, null, false, null);
     }
 
     static final String CASE_COLUMNS = "id, project_id, kind_code, kind_seq, case_no, title, purpose, preconditions, "
@@ -239,6 +240,11 @@ public class TestCaseRepository {
             sql.append(" JOIN test_case_spec tcs ON tcs.project_id = tc.project_id AND tcs.case_id = tc.id"
                     + " AND tcs.spec_id = :spec");
             params.put("spec", filter.specId());
+        }
+        if (filter.tagCode() != null) {
+            sql.append(" JOIN test_case_tag tct ON tct.project_id = tc.project_id AND tct.case_id = tc.id"
+                    + " AND tct.tag_code = :tag");
+            params.put("tag", filter.tagCode());
         }
         sql.append(" WHERE tc.project_id = :project AND tc.case_no > :after");
         if (filter.kindCode() != null) {

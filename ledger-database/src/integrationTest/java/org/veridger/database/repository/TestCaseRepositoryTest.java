@@ -196,7 +196,7 @@ class TestCaseRepositoryTest {
     }
 
     private static CaseFilter withoutTest(@Nullable String milestoneId) {
-        return new CaseFilter(milestoneId, null, TestCaseState.ACTIVE, null, null, true, null);
+        return new CaseFilter(milestoneId, null, TestCaseState.ACTIVE, null, null, null, true, null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9976")
@@ -210,13 +210,13 @@ class TestCaseRepositoryTest {
         ctx.txVoid(() -> List.of(stored.getFirst(), stored.getLast()).forEach(c -> ctx.bean(TestCaseSpecRepository.class)
                 .link(new TestCaseSpecRepository.Link(project, c.id(), spec, "claude:a", T0))));
 
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, spec, false, null), 0, 10))
+        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, spec, null, false, null), 0, 10))
                 .extracting(Case::caseNo).containsExactly(1L, 3L);
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, TestCaseState.ACTIVE, null, spec, false, null), 0, 10))
+        assertThat(catalog.casePage(project, new CaseFilter(null, null, TestCaseState.ACTIVE, null, spec, null, false, null), 0, 10))
                 .extracting(Case::caseNo).containsExactly(1L);
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, null, false, "PURPOSE 2"), 0, 10))
+        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, null, null, false, "PURPOSE 2"), 0, 10))
                 .extracting(Case::caseNo).containsExactly(2L);
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, null, false, "pkg.Suite"), 0, 10))
+        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, null, null, false, "pkg.Suite"), 0, 10))
                 .as("the reference of an earlier release").isEmpty();
     }
 

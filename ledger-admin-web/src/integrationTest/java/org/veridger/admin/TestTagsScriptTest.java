@@ -142,9 +142,11 @@ class TestTagsScriptTest {
         String focused = "document.activeElement.id + '=' + document.activeElement.value";
         try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1280, 800)) {
             signIn(browser, "en-US");
-            browser.open("http://127.0.0.1:" + port + "/tests/tags?project=" + project.project());
+            browser.open("http://127.0.0.1:" + port + "/tests?project=" + project.project());
 
-            focus(browser, "#tag-code");
+            focus(browser, "main [data-modal-open=\"modal-test-tags\"]");
+            browser.press(Key.ENTER);
+            assertThat(text(browser, "document.activeElement.id")).as("the focus in the dialog").isEqualTo("tag-code");
             browser.type("smoke");
             browser.press(Key.TAB);
             browser.type("Smoke test");
@@ -154,13 +156,11 @@ class TestTagsScriptTest {
             retype(browser, "SMOKE");
             send(browser, Key.ENTER);
             assertThat(text(browser, "document.querySelector('.version-list li').innerText")).contains("Smoke test", "SMOKE", "Active");
-            assertThat(text(browser, "document.querySelector('.global-alerts .alert-success').innerText")).isEqualTo("Tag SMOKE added.");
+            assertThat(text(browser, "document.querySelector('dialog[open] .alert-success').innerText")).isEqualTo("Tag SMOKE added.");
 
             tag(project, "SLOW", "Slow test");
             browser.reload();
-            focus(browser, ".milestone-add-details > summary");
-            browser.press(Key.ENTER);
-            browser.press(Key.TAB);
+            assertThat(text(browser, "document.activeElement.id")).isEqualTo("tag-code");
             browser.type("OTHER");
             browser.press(Key.TAB);
             browser.type("Slow test");
@@ -184,7 +184,10 @@ class TestTagsScriptTest {
             focus(browser, ".version-list li:nth-child(2) button[name=\"state\"]");
             send(browser, Key.SPACE);
             assertThat(text(browser, "document.querySelector('.version-list li:nth-child(2)').innerText")).contains("Retired", "Use again");
-            assertThat(text(browser, "document.getElementById('ui-toast').innerText")).isEqualTo("Tag SMOKE retired.");
+            assertThat(text(browser, "document.querySelector('dialog[open] .alert-success').innerText")).isEqualTo("Tag SMOKE retired.");
+            browser.press(Key.ESCAPE);
+            assertThat(text(browser, "String(document.querySelector('dialog[open]')) + document.activeElement.dataset.modalOpen"))
+                    .as("the focus after the dialog").isEqualTo("nullmodal-test-tags");
             assertThat(browser.runtimeExceptions()).isEmpty();
             assertThat(browser.cspViolations()).isEmpty();
         }

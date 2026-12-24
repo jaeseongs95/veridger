@@ -124,7 +124,7 @@ class TestsConsoleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7887")
     @Test
-    @DisplayName("Tests and verifications are two entries of the menu; disabled projects hide test tabs and render disabled empty state; enabled projects show the 3-tab nav and 404 removed plan routes")
+    @DisplayName("Tests and verifications are two entries of the menu; a project without test cases renders its empty state without the tags; a project with them offers the tags in a dialog, and the removed pages are gone")
     void disabledAndEnabledNavigationAndLocales() throws Exception {
         Seeded off = seeds.project();
         Seeded on = testsProject(true);
@@ -136,26 +136,28 @@ class TestsConsoleTest {
         assertThat(verifications).contains("<a href=\"/verifications\" aria-current=\"page\">", "<a href=\"/tests\">")
                 .doesNotContain("href=\"/tests?project=");
 
-        // Disabled project on /tests, /tests/tags, /tests/new renders empty state + /projects link
-        for (String path : List.of("/tests", "/tests/tags", "/tests/new")) {
+        // Disabled project on /tests, /tests/new renders empty state + /projects link
+        for (String path : List.of("/tests", "/tests/new")) {
             String html = owner.perform(owner.get(path + "?project=" + off.project())).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
-            assertThat(html).contains("id=\"tests-disabled-state\"", "href=\"/projects\"");
+            assertThat(html).contains("id=\"tests-disabled-state\"", "href=\"/projects\"").doesNotContain("modal-test-tags");
         }
 
-        // Enabled project shows both tabs and Korean labels on Accept-Language: ko
+        // Enabled project shows the dialog of the tags and Korean labels on Accept-Language: ko
         String enHtml = owner.perform(owner.get("/tests?project=" + on.project())).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(enHtml).contains("<a href=\"/tests\" aria-current=\"page\">", "<a href=\"/verifications\">", "href=\"/tests?project=" + on.project() + "\"",
-                "href=\"/tests/tags?project=" + on.project() + "\"")
-                .doesNotContain("href=\"/verifications?project=", "href=\"/tests/runs");
+        assertThat(enHtml).contains("<a href=\"/tests\" aria-current=\"page\">", "<a href=\"/verifications\">",
+                "data-modal-open=\"modal-test-tags\"")
+                .doesNotContain("href=\"/tests/tags", "href=\"/verifications?project=", "href=\"/tests/runs");
 
         String koHtml = owner.perform(owner.get("/tests?project=" + on.project())
                 .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(koHtml).contains("<span>테스트</span>", "<span>검증</span>", "케이스", "태그").doesNotContain("면제·운영");
+        assertThat(koHtml).contains("<span>테스트</span>", "<span>검증</span>", "태그 관리", "<label for=\"tag\">태그</label>").doesNotContain("면제·운영");
 
         // Removed v16 plan routes and the removed waiver tab return 404
+        assertThat(owner.perform(owner.get("/tests/tags?project=" + on.project())).andReturn().getResponse().getStatus())
+                .isIn(404, 405);
         owner.perform(owner.get("/tests/waivers?project=" + on.project())).andExpect(status().isNotFound());
         owner.perform(owner.get("/tests/runs?project=" + on.project())).andExpect(status().isNotFound());
         owner.perform(owner.get("/tests/plans?project=" + on.project())).andExpect(status().isNotFound());
