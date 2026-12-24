@@ -211,7 +211,8 @@ class LatestVerificationTest {
     @DisplayName("under any filters the list, its pages and the counts hold the records that match; those of the latest records only hold the ones that a completion of a target is decided on")
     void theListIsWhatACompletionIsDecidedOn(long seed) {
         Random random = new Random(seed);
-        List<Kept> all = records(random);
+        // one transaction: the records are read when all of them are there
+        List<Kept> all = ctx.tx(() -> records(random));
         Map<Target, String> decidedOn = decidedOn();
         assertThat(decidedOn).isNotEmpty();
         for (int n = 0; n < 200; n++) {

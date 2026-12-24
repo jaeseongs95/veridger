@@ -19,7 +19,6 @@ import org.veridger.database.schema.LedgerSchemaGuardConfiguration;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
-import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -93,7 +92,7 @@ public final class SchemaFiles {
      * last file of 17.0.2, the release that {@code UpgradePath} upgrades from), then every later file. The files of the steps are
      * written below {@code dir}.
      */
-    public static void upgradeFromV54(TestSchema schema, Path dir, Instant at) {
+    public static void upgradeFromV54(SchemaCopy schema, Path dir, Instant at) {
         for (int version : new int[] {55, 56}) {
             String files = shippedUpTo(dir.resolve("v" + version), version).toUri().toString();
             assertThat(migrator(schema.dataSource(), schema.name(), files, at).migrate()).containsExactly(version);

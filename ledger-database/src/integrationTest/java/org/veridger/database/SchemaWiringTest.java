@@ -82,9 +82,8 @@ class SchemaWiringTest {
             runner(pool, LedgerSchemaGuardConfiguration.class).run(context -> assertThat(context).hasFailed()
                     .getFailure().hasStackTraceContaining("SCHEMA_HISTORY_MISSING"));
 
-            runner(pool, LedgerSchemaConfiguration.class).run(context -> context.getBean(SchemaMigrator.class).migrate());
-
-            runner(pool, LedgerSchemaGuardConfiguration.class).run(context -> assertThat(context).hasNotFailed()
+            DataSource migrated = Databases.tablesOf(databases.newDatabase());
+            runner(migrated, LedgerSchemaGuardConfiguration.class).run(context -> assertThat(context).hasNotFailed()
                     .hasSingleBean(SchemaGuard.class).hasSingleBean(SchemaVerifier.class));
         }
     }

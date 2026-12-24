@@ -35,7 +35,7 @@ import org.veridger.database.support.Databases;
 import org.veridger.database.support.QueryRows;
 import org.veridger.database.support.SchemaFiles;
 import org.veridger.domain.rule.OwnerAction;
-import org.veridger.database.support.UpgradeSchema;
+import org.veridger.database.support.SchemaCopy;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchemaServices;
@@ -101,7 +101,7 @@ class CriterionVersionArchiveTest {
     @Test
     @DisplayName("CVL-01: a V38 database with projects, milestones, a criterion and audit rows migrates to V39 with every row unchanged and an empty archive; the audit CHECK written again takes every earlier operation and the two new ones (CRIT_LINK_RESTORED, CRIT_LINK_DISCARDED) and refuses an unknown one")
     void anEarlierDatabaseMigratesAndTheAuditCheckTakesTheNewOperations() {
-        try (UpgradeSchema schema = UpgradeSchema.at(38)) {
+        try (SchemaCopy schema = SchemaCopy.at(38)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
             seedLedger(jdbc);
@@ -154,7 +154,7 @@ class CriterionVersionArchiveTest {
     @Test
     @DisplayName("CVL-02: the archive keeps its rules by itself: one row per project, criterion and version name; the criterion, the project and a milestone of that same project must exist; the source is BACKUP (no history row) or HISTORY_KEEP / HISTORY (with one); the version name is not empty")
     void theArchiveKeepsItsRules() {
-        try (UpgradeSchema schema = UpgradeSchema.at(39)) {
+        try (SchemaCopy schema = SchemaCopy.at(39)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
             seedLedger(jdbc);
@@ -190,7 +190,7 @@ class CriterionVersionArchiveTest {
     void theApplicationAccountMayOnlyReadTheArchive() {
         TestDatabase database = TestDatabase.shared();
         String account = database.settings().appUser();
-        try (UpgradeSchema schema = UpgradeSchema.at(38)) {
+        try (SchemaCopy schema = SchemaCopy.at(38)) {
             // the grants of an installation before this file: the lines of the template for the tables that V38 has
             Map<String, TreeSet<String>> before = QueryRows.grantAsInstalled(schema, account, _ -> true);
             assertThat(before).containsKey("milestone_criterion").doesNotContainKey("criterion_version_link");
@@ -237,7 +237,7 @@ class CriterionVersionArchiveTest {
     @Test
     @DisplayName("CVL-04: the archive repository inserts a row with every value, reads it back by project and by criterion, tells whether a row of a key exists (case of the name included), and reads the criterion LINK / UNLINK history rows in order, of one project or of all; audited() finds an audit row only of its operation and exact subject")
     void theArchiveRepositoryReadsAndWritesWhatItIsGiven() {
-        try (UpgradeSchema schema = UpgradeSchema.at(39)) {
+        try (SchemaCopy schema = SchemaCopy.at(39)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
             seedLedger(jdbc);

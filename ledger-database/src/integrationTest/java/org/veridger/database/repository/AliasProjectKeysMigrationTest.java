@@ -20,8 +20,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -105,12 +103,13 @@ class AliasProjectKeysMigrationTest {
         return jdbc.sql(sql).query((rs, _) -> rs.getString(1)).list();
     }
 
-    private void assertRefused(String checks, String rows) {
+    private void assertRefused(String checks, String rows, String of) {
         List<List<String>> before = state();
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class, migrator::migrate);
-        assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
-        assertThat(refused.args()).containsExactly("59", FILE, checks, rows);
-        assertThat(state()).as("nothing is changed and no attempt is recorded").isEqualTo(before);
+        assertThat(refused).as(of).isNotNull();
+        assertThat(refused.code()).as(of).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
+        assertThat(refused.args()).as(of).containsExactly("59", FILE, checks, rows);
+        assertThat(state()).as("%s: nothing is changed and no attempt is recorded", of).isEqualTo(before);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9838")
@@ -121,21 +120,25 @@ class AliasProjectKeysMigrationTest {
         alias("a", "a-2", "b-1");
         alias("b", "a-1", "b-2");
 
-        assertRefused("test_case_alias.case_other_project=2", "2");
+        assertRefused("test_case_alias.case_other_project=2", "2", "two aliases");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9839")
-    @ParameterizedTest
-    @ValueSource(ints = {0x20, 0x09, 0x1F, 0xA0, 0x034F, 0x115F, 0x1160, 0x2007, 0x2800, 0x3000, 0x3164, 0xFFA0})
+    @Test
     @DisplayName("a kind, title or purpose of nothing but characters that show nothing stops the upgrade before the file, with the number of such cases")
-    void aBlankTextStopsTheUpgrade(int codePoint) {
-        String blank = Character.toString(codePoint);
-        testCase("a", 3, blank + " " + blank, "a title", "a purpose");
-        testCase("a", 4, "UNIT", blank, "a purpose");
-        testCase("b", 3, "UNIT", "a title", blank);
-        testCase("b", 4, "UNIT", blank + "x" + blank, "a purpose");
+    void aBlankTextStopsTheUpgrade() {
+        // a refused upgrade leaves the database as it was, so one database takes every character in turn
+        for (int codePoint : new int[] {0x20, 0x09, 0x1F, 0xA0, 0x034F, 0x115F, 0x1160, 0x2007, 0x2800, 0x3000, 0x3164, 0xFFA0}) {
+            String blank = Character.toString(codePoint);
+            testCase("a", 3, blank + " " + blank, "a title", "a purpose");
+            testCase("a", 4, "UNIT", blank, "a purpose");
+            testCase("b", 3, "UNIT", "a title", blank);
+            testCase("b", 4, "UNIT", blank + "x" + blank, "a purpose");
 
-        assertRefused("test_case.blank_text=3", "3");
+            assertRefused("test_case.blank_text=3", "3", "U+%04X".formatted(codePoint));
+
+            jdbc.sql("DELETE FROM test_case WHERE kind_seq > 2").update();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9840")
@@ -145,7 +148,7 @@ class AliasProjectKeysMigrationTest {
         alias("a", "a-1", "b-1");
         testCase("b", 3, "UNIT", "\u00A0", HANGUL_FILLER);
 
-        assertRefused("test_case_alias.case_other_project=1, test_case.blank_text=1", "2");
+        assertRefused("test_case_alias.case_other_project=1, test_case.blank_text=1", "2", "one row of each check");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9841")

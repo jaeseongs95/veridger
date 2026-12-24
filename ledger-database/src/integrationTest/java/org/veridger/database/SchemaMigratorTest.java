@@ -20,9 +20,9 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -65,6 +65,7 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
+import org.veridger.testplatform.database.ClonedDatabase;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.ClassPathResource;
@@ -113,6 +114,17 @@ class SchemaMigratorTest {
         TestSchema created = databases.newSchema();
         schema = created.name();
         pool = created.dataSource();
+    }
+
+    /**
+     * Starts the test in a database that the shipped files up to {@code last} made, instead of an empty schema; answers the folder of
+     * those files, to which the test adds the later ones.
+     */
+    private Path startAt(int last) {
+        ClonedDatabase copy = databases.newDatabaseAt(last);
+        schema = Objects.requireNonNull(copy.schema(), "copy schema");
+        pool = Databases.tablesOf(copy);
+        return SchemaFiles.shippedUpTo(temp.resolve("d" + directories++), last);
     }
 
     /** A directory of schema files, written as UTF-8 exactly as given. */
@@ -221,14 +233,7 @@ class SchemaMigratorTest {
     @Test
     @DisplayName("a V33 database with a token, an OpenID Connect and a passkey session family and a revoked one migrates to V34: every family keeps its row and has no credential binding, the revoked one keeps its reason, and the new reason SIGN_IN_CHANGED is accepted while an unknown reason is still refused; a full token digest fits, and the policy keeps its lifetime with no salt yet")
     void v33AdminSessionFamiliesMigrateWithoutABindingInV34() {
-        var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
-        Map<String, String> baseline = new LinkedHashMap<>();
-        for (var file : shipped) {
-            if (file.version() <= 33) {
-                baseline.put(file.fileName(), file.text());
-            }
-        }
-        migrator(files(baseline)).migrate();
+        Path dir = startAt(33);
         JdbcClient jdbc = JdbcClient.create(pool);
         java.sql.Timestamp ts = java.sql.Timestamp.from(T0);
         java.sql.Timestamp later = java.sql.Timestamp.from(T0.plusSeconds(86_400));
@@ -242,13 +247,8 @@ class SchemaMigratorTest {
                        ('f-revoked', 'passkey:owner', 'owner', 'PASSKEY', 'Chrome / Windows', :hash, :ts, :ts, :later, :ts, 'self', 'LOGOUT')
                 """).param("hash", "0".repeat(64)).param("ts", ts).param("later", later).update();
 
-        Map<String, String> withV34 = new LinkedHashMap<>(baseline);
-        for (var file : shipped) {
-            if (file.version() == 34) {
-                withV34.put(file.fileName(), file.text());
-            }
-        }
-        migrator(files(withV34)).migrate();
+        SchemaFiles.shippedUpTo(dir, 34);
+        migrator(dir).migrate();
 
         assertThat(jdbc.sql("""
                 SELECT family_id, sign_in_method, credential_binding, revocation_reason FROM admin_session_family
@@ -275,15 +275,7 @@ class SchemaMigratorTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0222")
     @Test
     void v14BackfillsProjectNamesFromCodesWithoutChangingExistingFields() throws IOException {
-        var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
-        Map<String, String> throughV13 = new LinkedHashMap<>();
-        for (var file : shipped) {
-            if (file.version() <= 13) {
-                throughV13.put(file.fileName(), file.text());
-            }
-        }
-        Path dir = files(throughV13);
-        migrator(dir).migrate();
+        Path dir = startAt(13);
         JdbcClient jdbc = JdbcClient.create(pool);
         jdbc.sql("INSERT INTO project (id, code, title, next_issue_no, version, created_by) "
                 + "VALUES ('old', 'OLD', 'Original description', 7, 2, 'user:owner')").update();
@@ -300,15 +292,7 @@ class SchemaMigratorTest {
     @Test
     @DisplayName("V27 starts the counters of the upload quota gate at the sums of the kept files and of the open uploads")
     void v27BackfillsTheQuotaCountersFromTheRowsOfAnExistingDatabase() throws IOException {
-        var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
-        Map<String, String> throughV26 = new LinkedHashMap<>();
-        for (var file : shipped) {
-            if (file.version() <= 26) {
-                throughV26.put(file.fileName(), file.text());
-            }
-        }
-        Path dir = files(throughV26);
-        migrator(dir).migrate();
+        Path dir = startAt(26);
         JdbcClient jdbc = JdbcClient.create(pool);
         jdbc.sql("INSERT INTO attachment_file (attachment_id, seq, file_name, media_type, size_bytes, content_sha256) VALUES "
                 + "('a1', 0, 'a.txt', 'text/plain', 100, '" + "a".repeat(64) + "'), "
@@ -489,16 +473,8 @@ class SchemaMigratorTest {
     @Test
     void mcr01_theDataChecksOfASecondRunnerWaitForTheClaimOfTheFirst() throws Exception {
         List<MigrationFile> shipped = shippedFiles();
-        Map<String, String> throughV58 = new LinkedHashMap<>();
-        Map<String, String> all = new LinkedHashMap<>();
-        for (MigrationFile file : shipped) {
-            if (file.version() <= 58) {
-                throughV58.put(file.fileName(), file.text());
-            }
-            all.put(file.fileName(), file.text());
-        }
-        migrator(files(throughV58)).migrate();
-        Path dir = files(all);
+        Path dir = startAt(58);
+        SchemaFiles.shippedUpTo(dir, Integer.MAX_VALUE);
         List<Integer> pending = shipped.stream().map(MigrationFile::version).filter(v -> v > 58).toList();
         JdbcClient jdbc = JdbcClient.create(pool);
         String secondWaitsFor;
@@ -548,20 +524,12 @@ class SchemaMigratorTest {
     @Test
     void twoRunnersFromTheLastFileOf1702DropTheCheckOfTheHistoryOnce() {
         List<MigrationFile> shipped = shippedFiles();
-        Map<String, String> throughV56 = new LinkedHashMap<>();
-        Map<String, String> all = new LinkedHashMap<>();
-        for (MigrationFile file : shipped) {
-            if (file.version() <= 56) {
-                throughV56.put(file.fileName(), file.text());
-            }
-            all.put(file.fileName(), file.text());
-        }
-        migrator(files(throughV56)).migrate();
+        Path dir = startAt(56);
+        SchemaFiles.shippedUpTo(dir, Integer.MAX_VALUE);
         JdbcClient jdbc = JdbcClient.create(pool);
         // as 17.0.2 created the table
         jdbc.sql("ALTER TABLE schema_history ADD CONSTRAINT ck_schema_history_outcome CHECK (outcome IN ('SUCCEEDED', 'FAILED'))")
                 .update();
-        Path dir = files(all);
         Callable<List<Integer>> runner = runnersThatDropTheCheckTogether(dir);
         List<Integer> applied = Parallel.all(List.of(runner, runner)).stream().flatMap(List::stream).sorted().toList();
         assertThat(applied).as("each version after 56 is applied once, by one of the two")

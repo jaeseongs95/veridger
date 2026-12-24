@@ -29,7 +29,7 @@ import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.QueryRows;
 import org.veridger.database.support.SchemaFiles;
-import org.veridger.database.support.UpgradeSchema;
+import org.veridger.database.support.SchemaCopy;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.testing.database.TestDatabase;
@@ -138,7 +138,7 @@ class OAuthUpgradeTest {
     @Test
     @DisplayName("OCV-06: a V34 database with sessions, owner audit rows of every earlier operation, host keys and admin sessions migrates to V35 with every row unchanged; the owner audit and counter CHECK lists accept every earlier value and the new ones and still refuse an unknown one")
     void v34DataSurvivesTheUpgradeAndTheChecksTakeOldAndNewValues() {
-        try (UpgradeSchema schema = UpgradeSchema.at(34)) {
+        try (SchemaCopy schema = SchemaCopy.at(34)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
             seedV34(jdbc);
@@ -182,7 +182,7 @@ class OAuthUpgradeTest {
     void theUpgradeGrantsLeastPrivilege() {
         TestDatabase database = TestDatabase.shared();
         String account = database.settings().appUser();
-        try (UpgradeSchema schema = UpgradeSchema.at(34)) {
+        try (SchemaCopy schema = SchemaCopy.at(34)) {
             Map<String, TreeSet<String>> before = QueryRows.grantAsInstalled(schema, account,
                     table -> !table.startsWith("oauth_"));
             assertThat(before).as("the 14.1 grants").containsKey("owner_audit").doesNotContainKeys("oauth_client");
@@ -214,7 +214,7 @@ class OAuthUpgradeTest {
     @Test
     @DisplayName("upgrading from V39 to V40 preserves existing oauth_auth_code rows and widens client_state to 4096 characters")
     void v39ToV40UpgradePreservesAuthCodesAndWidensClientState() {
-        try (UpgradeSchema schema = UpgradeSchema.at(39)) {
+        try (SchemaCopy schema = SchemaCopy.at(39)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
 
@@ -273,7 +273,7 @@ class OAuthUpgradeTest {
     @Test
     @DisplayName("upgrading from V40 to V41 preserves owner_audit rows, accepts OAUTH_CLIENT_EDITED and all earlier actions, and still refuses unknown actions")
     void v40ToV41UpgradeAllowsOAuthClientEditedAudit() {
-        try (UpgradeSchema schema = UpgradeSchema.at(40)) {
+        try (SchemaCopy schema = SchemaCopy.at(40)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
 
@@ -325,7 +325,7 @@ class OAuthUpgradeTest {
     @Test
     @DisplayName("upgrading from V41 to V42 creates oauth_token_policy singleton row and accepts OAUTH_TTL_SET audit action")
     void v41ToV42UpgradeCreatesOAuthTokenPolicyAndAllowsAudit() {
-        try (UpgradeSchema schema = UpgradeSchema.at(41)) {
+        try (SchemaCopy schema = SchemaCopy.at(41)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
 
@@ -379,7 +379,7 @@ class OAuthUpgradeTest {
     @Test
     @DisplayName("upgrading from V49 to V51 creates CI auth and OAuth admin tables, seeds test_ci_gate=N and oauth_setting=ON, and allows all new audit actions")
     void v49ToV51UpgradeCreatesCiAuthAndOAuthAdminTables() {
-        try (UpgradeSchema schema = UpgradeSchema.at(49)) {
+        try (SchemaCopy schema = SchemaCopy.at(49)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
 

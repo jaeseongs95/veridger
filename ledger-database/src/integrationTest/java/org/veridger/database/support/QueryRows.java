@@ -88,7 +88,7 @@ public final class QueryRows {
      * Gives {@code account} what it had in an installation of the version that {@code schema} is at: the use of the schema and the
      * lines of the grant template for its tables that satisfy {@code includeTable}. Answers the table rights it then has.
      */
-    public static Map<String, TreeSet<String>> grantAsInstalled(UpgradeSchema schema, String account,
+    public static Map<String, TreeSet<String>> grantAsInstalled(SchemaCopy schema, String account,
             Predicate<String> includeTable) {
         schema.allowUsage(account);
         DataSource owner = schema.dataSource();
