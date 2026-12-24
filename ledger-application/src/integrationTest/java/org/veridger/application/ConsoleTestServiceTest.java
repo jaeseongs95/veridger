@@ -54,7 +54,7 @@ import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.testing.TestOwners;
 
 /**
- * Console mutations and scoped standings for the v17 "Tests & Verifications" console: test case creation/editing,
+ * Console mutations and scoped standings for the v17 "Tests" console: test case creation/editing,
  * individual & bulk milestone linking/carry-over, owner Anti-Gaming overrides and case waiver decisions (while
  * preserving MCP agent SAME_SESSION and TEST_REVIEW enforcement), and keyset unmet preview including flaky/unstable
  * detection.
@@ -273,28 +273,28 @@ class ConsoleTestServiceTest {
                         "APPROVED", Scenario.REASON, null, null, null)),
                 TransitionCode.SAME_SESSION);
 
-        // Stale version rejected on console too
-        Expect.fails(() -> console.decideWaiver(TestOwners.OWNER, Scenario.uuid(), w1.waiverId(), "APPROVED",
-                w1.version() + 99, OWNER_REASON), ConflictCode.VERSION_CONFLICT);
+        // A stale version is refused
+        Expect.fails(() -> decide(s, w1.waiverId(), w1.version() + 99, "APPROVED"), ConflictCode.VERSION_CONFLICT);
 
-        // Owner approves w1 and rejects w2 at the admin console
-        TransitionResult approvedW1 = console.decideWaiver(TestOwners.OWNER, Scenario.uuid(), w1.waiverId(), "APPROVED",
-                w1.version(), OWNER_REASON);
+        // The reviewer approves w1 and rejects w2
+        TransitionResult approvedW1 = decide(s, w1.waiverId(), w1.version(), "APPROVED");
         assertThat(approvedW1.to()).isEqualTo("APPROVED");
         assertThat(approvedW1.login()).isEqualTo("ledger_reviewer");
         assertThat(waivers.find(w1.waiverId()).orElseThrow().state()).isEqualTo(TestWaiverState.APPROVED);
-        HistoryEntry waiverHistory = history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE, w1.caseId())
-                .getLast();
-        assertThat(waiverHistory.evidenceUri()).startsWith(ConsoleTransitionService.EVIDENCE_PREFIX);
 
-        TransitionResult rejectedW2 = console.decideWaiver(TestOwners.OWNER, Scenario.uuid(), w2.waiverId(), "REJECTED",
-                w2.version(), OWNER_REASON);
+        TransitionResult rejectedW2 = decide(s, w2.waiverId(), w2.version(), "REJECTED");
         assertThat(rejectedW2.to()).isEqualTo("REJECTED");
         assertThat(waivers.find(w2.waiverId()).orElseThrow().state()).isEqualTo(TestWaiverState.REJECTED);
 
         // Retiring the first case at the console expires its approved waiver
         changeState(s, w1.caseId(), TestCaseState.RETIRED);
         assertThat(waivers.find(w1.waiverId()).orElseThrow().state()).isEqualTo(TestWaiverState.EXPIRED);
+    }
+
+    /** The verdict of the reviewer on a waiver. */
+    private static TransitionResult decide(Scenario s, String waiverId, long version, String verdict) {
+        return s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), "test_waiver",
+                waiverId, version, verdict, Scenario.REASON, null, null, null));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9595")
@@ -357,7 +357,6 @@ class ConsoleTestServiceTest {
     void unmetPreviewAndScopedStandings(Scenario s) {
         String milestoneId = enableWithMilestone(s);
         TestSyncService sync = s.bean(TestSyncService.class);
-        ConsoleTestService console = s.bean(ConsoleTestService.class);
         TestStandings standings = s.bean(TestStandings.class);
 
         TestRuns.sync(s, MILESTONE, "k::pass", "k::waived", "k::fail", "k::notrun", "k::flaky_ok", "k::unstable");
@@ -367,8 +366,7 @@ class ConsoleTestServiceTest {
                 List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE,
                         TestRuns.caseId(s, "k::waived"), "NOT_RUN", null, null, "not applicable")))
                 .results().getFirst();
-        console.decideWaiver(TestOwners.OWNER, Scenario.uuid(), waived.waiverId(), "APPROVED", waived.version(),
-                OWNER_REASON);
+        decide(s, waived.waiverId(), waived.version(), "APPROVED");
 
         // 3 runs: k::unstable passes on retry 3 times (>= UNSTABLE_LIMIT), k::flaky_ok passes on retry only once
         for (int run = 1; run <= 3; run++) {

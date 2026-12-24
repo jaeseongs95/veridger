@@ -118,32 +118,6 @@ class TestWaiverRepositoryTest {
                 .containsExactlyInAnyOrder(w("w-old"), w("w-later"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7483")
-    @Test
-    @DisplayName("a page of waivers is the newest requested first, a tie by id descending, filtered by milestone and state, and goes "
-            + "on after a (time, id) key")
-    void waiversArePaged() {
-        ask(w("w-1"), milestone, cases.get(0), T0);
-        ask(w("w-2"), milestone, cases.get(1), T0.plusSeconds(10));
-        ask(w("w-3"), milestone, cases.get(2), T0.plusSeconds(10));
-        ask(w("w-4"), later, cases.get(0), T0.plusSeconds(20));
-        decide(w("w-1"), TestWaiverState.APPROVED);
-
-        assertThat(waivers.waiverPage(project, null, null, null, null, 10)).extracting(Waiver::id)
-                .containsExactly(w("w-4"), w("w-3"), w("w-2"), w("w-1"));
-        assertThat(waivers.waiverPage(project, null, null, null, null, 2)).extracting(Waiver::id).containsExactly(w("w-4"), w("w-3"));
-        assertThat(waivers.waiverPage(project, null, null, T0.plusSeconds(10), w("w-3"), 10)).extracting(Waiver::id)
-                .containsExactly(w("w-2"), w("w-1"));
-        assertThat(waivers.waiverPage(project, null, null, T0.plusSeconds(10), null, 10)).as("half a key is no key")
-                .hasSize(4);
-        assertThat(waivers.waiverPage(project, milestone, null, null, null, 10)).extracting(Waiver::id)
-                .containsExactly(w("w-3"), w("w-2"), w("w-1"));
-        assertThat(waivers.waiverPage(project, milestone, TestWaiverState.REQUESTED, null, null, 10)).extracting(Waiver::id)
-                .containsExactly(w("w-3"), w("w-2"));
-        assertThat(waivers.waiverPage(project, null, TestWaiverState.APPROVED, null, null, 10)).extracting(Waiver::id)
-                .containsExactly(w("w-1"));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7484")
     @Test
     @DisplayName("the waivers of a case are the newest first, at most as many as asked for; the approved cases among some are those "

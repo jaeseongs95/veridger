@@ -548,7 +548,7 @@ class TestScopeReviewTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10011")
     @ParameterizedTest(name = "{0}")
     @EnumSource(value = MilestoneStatus.class, names = {"CLOSED", "ARCHIVED"})
-    @DisplayName("a waiver asked for in a milestone that is closed or archived now can be neither decided by a reviewer nor taken back by its author; the waiver and the summary of the milestone stay as they are, and the owner decides it in the console")
+    @DisplayName("a waiver asked for in a milestone that is closed or archived now can be neither decided by a reviewer nor taken back by its author; the waiver and the summary of the milestone stay as they are")
     void aWaiverOfAnInactiveMilestoneStays(MilestoneStatus inactive, Scenario s) {
         enable(s);
         sync(s, "w::one", "w::two");
@@ -569,8 +569,6 @@ class TestScopeReviewTest {
 
         assertThat(waivers.find(asked.waiverId())).contains(stored);
         assertThat(runs.summary(s.projectId(), milestoneId)).contains(summary);
-        assertThat(s.bean(ConsoleTestService.class).decideWaiver(TestOwners.OWNER, Scenario.uuid(), asked.waiverId(),
-                "REJECTED", asked.version(), Scenario.REASON).to()).isEqualTo("REJECTED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10012")

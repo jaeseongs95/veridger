@@ -2,12 +2,15 @@
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="after" type="java.lang.String"*/-->
 <!--/*@thymesVar id="beforeReleaseRules" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleItemView>"*/-->
+<!--/*@thymesVar id="carryOverKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="caseSources" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
 <!--/*@thymesVar id="categories" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
 <!--/*@thymesVar id="creating" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="form" type="org.veridger.application.admin.MilestoneService.ItemForm"*/-->
 <!--/*@thymesVar id="itemId" type="java.lang.String"*/-->
 <!--/*@thymesVar id="kind" type="java.lang.String"*/-->
 <!--/*@thymesVar id="kinds" type="java.util.List<org.veridger.domain.rule.HistoryEntity>"*/-->
+<!--/*@thymesVar id="linkCasesKey" type="java.lang.String"*/-->
 <!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
 <!--/*@thymesVar id="milestoneTests" type="org.veridger.application.admin.MilestoneScreens.MilestoneTestsView"*/-->
 <!--/*@thymesVar id="operationKey" type="java.lang.String"*/-->
@@ -92,9 +95,14 @@
   <section th:if="${milestoneTests != null and milestoneTests.enabled()}" id="milestone-tests" class="card" aria-labelledby="milestone-tests-heading">
     <div class="card-header">
       <h2 id="milestone-tests-heading" th:text="#{milestones.tests.title}">Test coverage &amp; waivers</h2>
-      <a class="button secondary btn-sm"
-         th:href="@{/tests/waivers(project=${project}, milestoneId=${milestone.id()})}"
-         th:text="#{milestones.tests.openWaivers}">Open coverage &amp; waivers</a>
+      <div class="page-header-actions">
+        <a class="button secondary btn-sm" th:href="@{/tests(project=${project}, milestoneId=${milestone.id()})}"
+           th:text="#{milestones.tests.viewCases}">View linked cases</a>
+        <button th:if="${milestone.status().acceptsWork()}" type="button" class="secondary btn-sm"
+                data-modal-open="modal-link-cases" th:text="#{milestones.tests.linkAll}">Link all active cases</button>
+        <button th:if="${milestone.status().acceptsWork() and !caseSources.isEmpty()}" type="button" class="secondary btn-sm"
+                data-modal-open="modal-carry-over" th:text="#{milestones.tests.carryOver}">Carry over from milestone</button>
+      </div>
     </div>
     <p th:unless="${milestoneTests.hasCases()}" id="milestone-tests-empty" class="hint" th:text="#{milestones.tests.noCases}">No linked test cases yet.</p>
     <th:block th:if="${milestoneTests.hasCases()}">
@@ -116,7 +124,7 @@
           </li>
         </ul>
         <p th:if="${milestoneTests.hasMoreUnmet()}" class="hint">
-          <a th:href="@{/tests/waivers(project=${project}, milestoneId=${milestone.id()})}" th:text="#{milestones.tests.moreUnmet}">View all in coverage &amp; waivers</a>
+          <a th:href="@{/tests(project=${project}, milestoneId=${milestone.id()})}" th:text="#{milestones.tests.moreUnmet}">View all in coverage &amp; waivers</a>
         </p>
       </th:block>
       <p th:if="${milestoneTests.unmet() == 0 and milestoneTests.members() > 0}" class="hint" th:text="#{milestones.tests.allMet}">All linked test cases are met or waived.</p>
@@ -272,6 +280,66 @@
     </form>
   </section>
   <th:block th:replace="~{fragments :: milestoneLifecycleModal(@{/milestones/workspace/status}, @{/milestones/workspace/status}, ${project}, null, ${kind})}"></th:block>
+
+  <dialog th:if="${milestoneTests != null and milestoneTests.enabled() and milestone.status().acceptsWork()}" id="modal-link-cases"
+          class="modal-dialog" aria-labelledby="modal-link-cases-title">
+    <div class="modal-header">
+      <h2 id="modal-link-cases-title" th:text="#{milestones.tests.linkAll}">Link cases</h2>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p class="hint" th:text="#{milestones.tests.linkAllConfirm(${milestone.name()})}">The cases will be linked to this milestone.</p>
+      <form method="post" th:action="@{/milestones/workspace/cases/link-all}" class="form-wide">
+        <input type="hidden" name="project" th:value="${project}">
+        <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
+        <input type="hidden" name="kind" th:value="${kind}">
+        <input type="hidden" name="operationKey" th:value="${linkCasesKey}">
+        <div class="modal-footer">
+          <div class="modal-footer-actions">
+            <button type="button" class="secondary" data-modal-close data-initial-focus th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" th:text="#{milestones.tests.linkAllSubmit}">Confirm</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog th:if="${milestoneTests != null and milestoneTests.enabled() and milestone.status().acceptsWork() and !caseSources.isEmpty()}" id="modal-carry-over"
+          class="modal-dialog" aria-labelledby="modal-carry-over-title">
+    <div class="modal-header">
+      <h2 id="modal-carry-over-title" th:text="#{milestones.tests.carryOver}">Link cases</h2>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p class="hint" th:text="#{milestones.tests.carryOverConfirm(${milestone.name()})}">The cases will be linked to this milestone.</p>
+      <form method="post" th:action="@{/milestones/workspace/cases/carry-over}" class="form-wide">
+        <input type="hidden" name="project" th:value="${project}">
+        <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
+        <input type="hidden" name="kind" th:value="${kind}">
+        <input type="hidden" name="operationKey" th:value="${carryOverKey}">
+        <div class="form-field">
+          <label for="carry-from" th:text="#{milestones.tests.source}">Source milestone</label>
+          <select id="carry-from" name="fromMilestoneId" required>
+            <option th:each="m : ${caseSources}" th:value="${m.id()}" th:text="${m.name()}">1.0.0</option>
+          </select>
+        </div>
+        <div class="modal-footer">
+          <div class="modal-footer-actions">
+            <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" th:text="#{milestones.tests.carryOverSubmit}">Confirm</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
 <template th:remove="all">

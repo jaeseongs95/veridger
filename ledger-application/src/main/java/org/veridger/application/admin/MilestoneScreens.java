@@ -14,6 +14,8 @@ import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.MilestoneService.Readiness;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleReadService;
+import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
+import org.veridger.application.write.ConsoleTestService;
 import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
@@ -45,19 +47,25 @@ public class MilestoneScreens {
             List<UnmetCaseView> unmetPreview, boolean hasMoreUnmet) {
     }
 
+    /** How many test cases an action linked to the milestone, and how many were linked to it already. */
+    public record CasesLinked(int linkedCount, int skippedCount) {
+    }
+
     private final ChoiceLists choices;
     private final MilestoneService milestones;
     private final ProjectAttributeService attributes;
     private final TestStandings testStandings;
     private final WorkRuleReadService workRules;
+    private final ConsoleTestService consoleTests;
 
     public MilestoneScreens(ChoiceLists choices, MilestoneService milestones, ProjectAttributeService attributes,
-            TestStandings testStandings, WorkRuleReadService workRules) {
+            TestStandings testStandings, WorkRuleReadService workRules, ConsoleTestService consoleTests) {
         this.choices = choices;
         this.milestones = milestones;
         this.attributes = attributes;
         this.testStandings = testStandings;
         this.workRules = workRules;
+        this.consoleTests = consoleTests;
     }
 
     @Transactional(readOnly = true)
@@ -136,6 +144,35 @@ public class MilestoneScreens {
         milestones.changeItemLink(project, milestoneId, kind, itemId, !remove);
     }
 
+    /** Links every active test case of the project to the milestone. */
+    public CasesLinked linkAllCases(OwnerIdentity owner, String project, String milestoneId, HistoryEntity kind,
+            @Nullable String operationKey, FailurePage<PageModel> failure) {
+        showCaseForms(project, milestoneId, kind, "linkCasesKey", operationKey, failure);
+        return linked(consoleTests.bulkLinkActiveCases(owner, project, milestoneId, FormOperationKey.required(operationKey)));
+    }
+
+    /** Links the active test cases of another milestone of the project to the milestone. */
+    public CasesLinked carryOverCases(OwnerIdentity owner, String project, String milestoneId, HistoryEntity kind,
+            String fromMilestoneId, @Nullable String operationKey, FailurePage<PageModel> failure) {
+        showCaseForms(project, milestoneId, kind, "carryOverKey", operationKey, failure);
+        return linked(consoleTests.carryOverCases(owner, project, fromMilestoneId, milestoneId,
+                FormOperationKey.required(operationKey)));
+    }
+
+    private static CasesLinked linked(BulkLinkResult result) {
+        return new CasesLinked(result.linkedCount(), result.skippedCount());
+    }
+
+    /** A refusal shows the workspace again; the refused form keeps the key it sent. */
+    private void showCaseForms(String project, String milestoneId, HistoryEntity kind, String keyName,
+            @Nullable String operationKey, FailurePage<PageModel> failure) {
+        failure.show(() -> {
+            Map<String, @Nullable Object> model = workspaceModel(project, milestoneId, kind, null);
+            model.put(keyName, FormOperationKey.forForm(operationKey));
+            return PageModel.of(model);
+        });
+    }
+
     private Map<String, @Nullable Object> pageModel(@Nullable String requested, String statusTab) {
         ProjectChoice choice = choices.project(requested);
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
@@ -168,13 +205,17 @@ public class MilestoneScreens {
     private Map<String, @Nullable Object> workspaceModel(String project, String milestoneId, HistoryEntity kind,
             @Nullable String after) {
         var result = milestones.items(project, milestoneId, kind, after, PAGE_SIZE);
-        Readiness summary = findReadiness(milestones.readiness(project, true), milestoneId);
+        List<Readiness> all = milestones.readiness(project, true);
+        Readiness summary = findReadiness(all, milestoneId);
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("project", project);
         model.put("projectName", choices.projectName(project));
         model.put("workspace", result);
         model.put("readiness", summary);
         model.put("milestoneTests", milestoneTests(project, milestoneId));
+        model.put("caseSources", all.reversed().stream().filter(entry -> !Objects.equals(entry.id(), milestoneId)).toList());
+        model.put("linkCasesKey", FormOperationKey.fresh());
+        model.put("carryOverKey", FormOperationKey.fresh());
         model.put("beforeReleaseRules", workRules.beforeReleaseChecklist(project));
         model.put("kind", kind.token());
         model.put("kinds", KINDS);

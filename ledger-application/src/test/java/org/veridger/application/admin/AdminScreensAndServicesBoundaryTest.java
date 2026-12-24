@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -246,59 +247,30 @@ class AdminScreensAndServicesBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6007")
     @Test
-    @DisplayName("VerificationScreens covers blank/null/explicit project selections, testsEnabled combinations, and empty projects")
-    void verificationScreensCoversProjectAndTestsTabCombinations() {
+    @DisplayName("The verification list selects the project that was asked for, and the first active one when none was; a project that does not exist stays unselected")
+    void verificationListSelectsTheProjectAskedFor() {
         ChoiceLists choices = mock(ChoiceLists.class);
         VerificationReadService verifications = mock(VerificationReadService.class);
         PageSessions pageSessions = mock(PageSessions.class);
-        AttachmentPanels attachmentPanels = mock(AttachmentPanels.class);
         when(verifications.list(any())).thenReturn(new VerificationReadService.ListPage(List.of(), false, null, 0, 0, 0, 0));
         when(pageSessions.of(any())).thenReturn(List.of());
+        VerificationScreens screens = new VerificationScreens(choices, verifications, pageSessions,
+                mock(AttachmentPanels.class), mock(ConsoleRetractionService.class), FIXED_CLOCK);
 
-        VerificationScreens screens = new VerificationScreens(choices, verifications, pageSessions, attachmentPanels,
-                mock(ConsoleRetractionService.class), FIXED_CLOCK);
-
-        ProjectView enabledProj = new ProjectView("P1", "P1", "One", "One", true, 1L, true, Map.of(), true, true);
-        ProjectView disabledProj = new ProjectView("P2", "P2", "Two", "Two", true, 1L, true, Map.of(), false, false);
-
-        // 1. Blank project + empty project list -> testsDisabledNotice = false, showTestTabs = false
         when(choices.projects()).thenReturn(List.of());
-        var emptyScreen = screens.verifications(new VerificationScreens.VerificationRequest(
-                "   ", null, null, null, null, 20, null, null, null, false));
-        assertThat(emptyScreen.data().get("showTestTabs")).isEqualTo(false);
-        assertThat(emptyScreen.data().get("testsDisabledNotice")).isEqualTo(false);
+        assertThat(choiceFor(screens, "   ").selected()).isNull();
 
-        // 2. Null project + one enabled project -> showTestTabs = true, testsNavProject = "P1"
-        when(choices.projects()).thenReturn(List.of(disabledProj, enabledProj));
-        var anyEnabled = screens.verifications(new VerificationScreens.VerificationRequest(
-                null, null, null, null, null, 20, null, "all", null, false));
-        assertThat(anyEnabled.data().get("showTestTabs")).isEqualTo(true);
-        assertThat(anyEnabled.data().get("testsNavProject")).isEqualTo("P1");
-        assertThat(anyEnabled.data().get("testsDisabledNotice")).isEqualTo(false);
+        when(choices.projects()).thenReturn(List.of(
+                new ProjectView("P1", "P1", "One", "One", true, 1L, false, Map.of(), true, true),
+                new ProjectView("P2", "P2", "Two", "Two", true, 1L, false, Map.of(), false, false)));
+        assertThat(choiceFor(screens, null).selected()).isEqualTo("P1");
+        assertThat(Objects.requireNonNull(choiceFor(screens, "P2").selectedProject()).id()).isEqualTo("P2");
+        assertThat(choiceFor(screens, "MISSING").selectedProject()).isNull();
+    }
 
-        // 3. Null project + only disabled project -> showTestTabs = false, testsDisabledNotice = true
-        when(choices.projects()).thenReturn(List.of(disabledProj));
-        var onlyDisabled = screens.verifications(new VerificationScreens.VerificationRequest(
-                null, null, null, null, null, 20, null, "all", null, false));
-        assertThat(onlyDisabled.data().get("showTestTabs")).isEqualTo(false);
-        assertThat(onlyDisabled.data().get("testsDisabledNotice")).isEqualTo(true);
-
-        // 4. Explicit project: enabled, disabled, and missing
-        when(choices.projects()).thenReturn(List.of(enabledProj, disabledProj));
-        var explicitEnabled = screens.verifications(new VerificationScreens.VerificationRequest(
-                "P1", null, null, null, null, 20, null, "all", null, false));
-        assertThat(explicitEnabled.data().get("showTestTabs")).isEqualTo(true);
-        assertThat(explicitEnabled.data().get("testsNavProject")).isEqualTo("P1");
-
-        var explicitDisabled = screens.verifications(new VerificationScreens.VerificationRequest(
-                "P2", null, null, null, null, 20, null, "all", null, false));
-        assertThat(explicitDisabled.data().get("showTestTabs")).isEqualTo(false);
-        assertThat(explicitDisabled.data().get("testsDisabledNotice")).isEqualTo(true);
-
-        var explicitMissing = screens.verifications(new VerificationScreens.VerificationRequest(
-                "MISSING", null, null, null, null, 20, null, "all", null, false));
-        assertThat(explicitMissing.data().get("showTestTabs")).isEqualTo(false);
-        assertThat(explicitMissing.data().get("testsDisabledNotice")).isEqualTo(true);
+    private static ChoiceLists.ProjectChoice choiceFor(VerificationScreens screens, @Nullable String project) {
+        return screens.verifications(new VerificationScreens.VerificationRequest(project, null, null, null, null, 20, null,
+                "all", null, false)).choice();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7594")
@@ -319,7 +291,8 @@ class AdminScreensAndServicesBoundaryTest {
                         List.of(), null));
         when(milestones.readiness("P1", true)).thenReturn(List.of());
 
-        MilestoneScreens screens = new MilestoneScreens(choices, milestones, attributes, testStandings, workRules);
+        MilestoneScreens screens = new MilestoneScreens(choices, milestones, attributes, testStandings, workRules,
+                mock(org.veridger.application.write.ConsoleTestService.class));
         when(attributes.of("P1")).thenReturn(new ProjectAttributes("P1", List.of(), List.of()));
         PageModel noAttrsPage = screens.workspace("P1", "m-1", HistoryEntity.TASK, null);
         assertThat(noAttrsPage.attributes().get("beforeReleaseRules")).isEqualTo(List.of());

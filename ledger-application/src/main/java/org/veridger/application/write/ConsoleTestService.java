@@ -11,14 +11,11 @@ import org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand
 import org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteResult.TestTagResult;
-import org.veridger.application.write.WriteResult.TransitionResult;
-import org.veridger.domain.error.ValidationException;
-import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * Console mutations for test cases and their tags, milestone links, bulk linking/carry-over, and test case waiver decisions.
+ * Console mutations for test cases and their tags, milestone links, and bulk linking/carry-over.
  */
 @Service
 @Transactional
@@ -26,24 +23,12 @@ public class ConsoleTestService {
 
     private static final String REASON_TAG = "Test case tag changed by the owner at the admin console";
 
-    private final TestReviewOperation review;
     private final ConsoleTestCaseOperation cases;
     private final TestTagOperation tags;
 
-    public ConsoleTestService(TestReviewOperation review, ConsoleTestCaseOperation cases, TestTagOperation tags) {
-        this.review = review;
+    public ConsoleTestService(ConsoleTestCaseOperation cases, TestTagOperation tags) {
         this.cases = cases;
         this.tags = tags;
-    }
-
-    /** Approves or rejects a requested test case waiver as the signed-in owner (reviewer channel). */
-    public TransitionResult decideWaiver(OwnerIdentity owner, String operationKey, @Nullable String waiverId,
-            @Nullable String decision, @Nullable Long expectedVersion, @Nullable String reason) {
-        Objects.requireNonNull(owner);
-        requireDecisionInputs(decision, reason);
-        return review.runAsConsole(new TransitionCommand(operationKey, TestReviewOperation.WAIVER, waiverId, expectedVersion,
-                decision, Objects.requireNonNull(reason), ConsoleTransitionService.EVIDENCE_PREFIX + owner.value(),
-                null, null, null));
     }
 
     /** Creates a new test case in a project's catalog (and optionally links it to active milestones). */
@@ -107,14 +92,5 @@ public class ConsoleTestService {
         Objects.requireNonNull(owner);
         return tags.runAsConsole(new TestTagCommand(operationKey, projectId, action.token(), code, name, expectedVersion,
                 REASON_TAG));
-    }
-
-    private static void requireDecisionInputs(@Nullable String decision, @Nullable String reason) {
-        if (decision == null || decision.isBlank()) {
-            throw ValidationException.invalid("to", ValidationReason.REQUIRED);
-        }
-        if (reason == null || reason.isBlank()) {
-            throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
-        }
     }
 }

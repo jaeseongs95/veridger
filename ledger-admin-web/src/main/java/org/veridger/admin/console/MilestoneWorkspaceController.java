@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.MilestoneScreens;
+import org.veridger.application.admin.MilestoneScreens.CasesLinked;
 import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
@@ -62,11 +63,35 @@ public class MilestoneWorkspaceController {
         return saved(project, milestoneId, kind, FlashKeys.milestoneSingleStatus(changed), redirect);
     }
 
+    @PostMapping("/cases/link-all")
+    String linkAllCases(@RequestParam String milestoneId, @RequestParam String project,
+            @RequestParam(defaultValue = "spec") String kind, @RequestParam(required = false) String operationKey,
+            OwnerIdentity owner, HttpServletRequest request, RedirectAttributes redirect) {
+        CasesLinked linked = screens.linkAllCases(owner, project, milestoneId, kind(kind), operationKey,
+                pages.failure(request, VIEW));
+        return saved(project, milestoneId, kind, FlashKeys.linkedCases("milestones.tests.allLinked", linked), redirect);
+    }
+
+    @PostMapping("/cases/carry-over")
+    String carryOverCases(@RequestParam String milestoneId, @RequestParam String project,
+            @RequestParam(defaultValue = "spec") String kind, @RequestParam String fromMilestoneId,
+            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes redirect) {
+        CasesLinked linked = screens.carryOverCases(owner, project, milestoneId, kind(kind), fromMilestoneId, operationKey,
+                pages.failure(request, VIEW));
+        return saved(project, milestoneId, kind, FlashKeys.linkedCases("milestones.tests.carriedOver", linked), redirect);
+    }
+
     private static HistoryEntity kind(String token) {
         return Tokens.parse("entity", token, MilestoneScreens.KINDS.toArray(HistoryEntity[]::new));
     }
 
     private static String saved(String project, String milestoneId, String kind, String message,
+            RedirectAttributes redirect) {
+        return saved(project, milestoneId, kind, FlashKeys.FlashMessage.of(message), redirect);
+    }
+
+    private static String saved(String project, String milestoneId, String kind, FlashKeys.FlashMessage message,
             RedirectAttributes redirect) {
         redirect.addAttribute("milestoneId", milestoneId);
         redirect.addAttribute("project", project);

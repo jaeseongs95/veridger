@@ -44,7 +44,6 @@
 <!--/*@thymesVar id="statusFormFailed" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="syncForm" type="org.veridger.admin.console.GrantsController.SyncForm"*/-->
 <!--/*@thymesVar id="tagChoices" type="java.util.List<org.veridger.application.admin.TestScreens.TagChoiceView>"*/-->
-<!--/*@thymesVar id="testsDisabledNotice" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="testsNavProject" type="java.lang.String"*/-->
 <head th:fragment="head(title)">
   <meta charset="utf-8">
@@ -120,6 +119,10 @@
       <div>
         <div class="nav-group-label" th:text="#{nav.group.quality}">Quality</div>
         <ul class="nav-list">
+          <li><a th:href="@{/tests}" th:attr="aria-current=${active == 'tests'} ? 'page'">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 2v7.5a2 2 0 0 1-.2.9L4.7 20.6a1 1 0 0 0 .9 1.4h12.8a1 1 0 0 0 .9-1.4L14.2 10.4a2 2 0 0 1-.2-.9V2"></path><path d="M8.5 2h7"></path><path d="M7 16h10"></path></svg>
+            <span th:text="#{nav.tests}">Tests</span>
+          </a></li>
           <li><a th:href="@{/verifications}" th:attr="aria-current=${active == 'verifications'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3 8-8"></path><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"></path></svg>
             <span th:text="#{nav.verifications}">Verifications</span>
@@ -307,32 +310,19 @@
   </nav>
 </th:block>
 
-<nav th:fragment="testsNav(activeTab)" class="view-switch" th:attr="aria-label=#{nav.verifications}">
-  <th:block th:if="${#bools.isTrue(showTestTabs)}">
-    <a class="button secondary btn-sm"
-       th:with="href=${@links.projectHref('/tests', testsNavProject)}" th:href="${href}"
-       th:attr="aria-current=${activeTab == 'cases'} ? 'page'"
-       th:text="#{tests.tab.cases}">Cases</a>
-    <a class="button secondary btn-sm"
-       th:with="href=${@links.projectHref('/tests/tags', testsNavProject)}" th:href="${href}"
-       th:attr="aria-current=${activeTab == 'tags'} ? 'page'"
-       th:text="#{tests.tab.tags}">Tags</a>
-    <a class="button secondary btn-sm"
-       th:with="href=${@links.projectHref('/tests/runs', testsNavProject)}" th:href="${href}"
-       th:attr="aria-current=${activeTab == 'runs'} ? 'page'"
-       th:text="#{tests.tab.runs}">Runs</a>
-    <a class="button secondary btn-sm"
-       th:with="href=${@links.projectHref('/tests/waivers', testsNavProject)}" th:href="${href}"
-       th:attr="aria-current=${activeTab == 'waivers'} ? 'page'"
-       th:text="#{tests.tab.waivers}">Waivers</a>
-  </th:block>
+<nav th:fragment="testsNav(activeTab)" th:if="${#bools.isTrue(showTestTabs)}" class="view-switch" th:attr="aria-label=#{nav.tests}">
   <a class="button secondary btn-sm"
-     th:with="href=${@links.projectHref('/verifications', testsNavProject)}" th:href="${href}"
-     th:attr="aria-current=${activeTab == 'verifications'} ? 'page'"
-     th:text="#{tests.tab.verifications}">Verifications</a>
-  <a th:if="${#bools.isTrue(testsDisabledNotice)}" class="button secondary btn-sm"
-     th:href="@{/projects}"
-     th:text="#{tests.disabled.enableLink}">Enable test cases in Projects</a>
+     th:with="href=${@links.projectHref('/tests', testsNavProject)}" th:href="${href}"
+     th:attr="aria-current=${activeTab == 'cases'} ? 'page'"
+     th:text="#{tests.tab.cases}">Cases</a>
+  <a class="button secondary btn-sm"
+     th:with="href=${@links.projectHref('/tests/tags', testsNavProject)}" th:href="${href}"
+     th:attr="aria-current=${activeTab == 'tags'} ? 'page'"
+     th:text="#{tests.tab.tags}">Tags</a>
+  <a class="button secondary btn-sm"
+     th:with="href=${@links.projectHref('/tests/runs', testsNavProject)}" th:href="${href}"
+     th:attr="aria-current=${activeTab == 'runs'} ? 'page'"
+     th:text="#{tests.tab.runs}">Runs</a>
 </nav>
 
 <div th:fragment="footer" th:remove="tag">

@@ -3,33 +3,16 @@
 package org.veridger.admin.console;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Function;
-import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.TestsController.RunResultsFilter;
-import org.veridger.admin.console.TestsController.WaiversFilter;
-import org.veridger.application.admin.ChoiceLists.ProjectChoice;
-import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.TestScreens;
-import org.veridger.application.admin.TestScreens.ListView;
-import org.veridger.application.admin.TestScreens.WaiverDecisionOutcome;
-import org.veridger.application.admin.TestScreens.WaiverItemView;
 import org.veridger.application.read.Page;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
@@ -37,7 +20,6 @@ import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestWaiverState;
-import org.veridger.domain.value.OwnerIdentity;
 
 @VeridgerKind("UNIT")
 class TestPagesBoundaryTest {
@@ -123,57 +105,5 @@ class TestPagesBoundaryTest {
         PageModel rdNoFilters = testPages.runDetail("ACME-TR-0001",
                 new RunResultsFilter(false, null, null, null, null, null, null), rawRunPage);
         assertThat(rdNoFilters.attributes().get("hasFilters")).isEqualTo(false);
-
-        // Flash keys for waiver decisions.
-        assertThat(testPages.waiverDecisionFlashKey("APPROVED")).isEqualTo("tests.waivers.approved");
-        assertThat(testPages.waiverDecisionFlashKey("REJECTED")).isEqualTo("tests.waivers.rejected");
-
-        // waiversRedirect: with project+milestone, project only, neither, with/without fragment.
-        assertThat(testPages.waiversRedirect("P1", "M1", true))
-                .isEqualTo("redirect:/tests/waivers?project=P1&milestoneId=M1#waivers-section");
-        assertThat(testPages.waiversRedirect("P1", null, false))
-                .isEqualTo("redirect:/tests/waivers?project=P1");
-        assertThat(testPages.waiversRedirect(null, null, true))
-                .isEqualTo("redirect:/tests/waivers#waivers-section");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7317")
-    @Test
-    @DisplayName("a decided waiver goes back to the waivers of its milestone, and a refused decision shows that page again")
-    void aWaiverDecisionGoesBackToTheWaiversOfItsMilestone() {
-        WaiversFilter ret = WaiversFilter.forReturn("P1", "M1");
-        assertThat(ret.project()).isEqualTo("P1");
-        assertThat(ret.milestoneId()).isEqualTo("M1");
-
-        TestScreens screens = mock(TestScreens.class);
-        AtomicReference<@Nullable PageModel> recoveredPage = new AtomicReference<>();
-        TestsController controller = new TestsController(screens, new TestPages(new Links()),
-                pagesRecoveringInto(recoveredPage));
-        OwnerIdentity owner = new OwnerIdentity("owner");
-        ListView<WaiverItemView> fakeView = new ListView<>(new ProjectChoice(List.of(), "P1"), true, Map.of(),
-                new Page<>(List.of(), false, null), List.of());
-        org.mockito.ArgumentCaptor<FailurePage<ListView<WaiverItemView>>> failureCaptor =
-                org.mockito.ArgumentCaptor.captor();
-        when(screens.decideWaiver(eq(owner), any(), anyInt(), failureCaptor.capture()))
-                .thenReturn(new WaiverDecisionOutcome("P1", "M1", "APPROVED"));
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        RedirectAttributesModelMap flash = new RedirectAttributesModelMap();
-        String viewName = controller.decideWaiver("w1", "APPROVED", 0L, "ok", "op1", "P1", "M1", owner, request, flash);
-        assertThat(viewName).isEqualTo("redirect:/tests/waivers?project=P1&milestoneId=M1#waivers-section");
-        assertThat(flash.getFlashAttributes().get("flashKey")).isEqualTo("tests.waivers.approved");
-        failureCaptor.getValue().show(() -> fakeView);
-        assertThat(Objects.requireNonNull(recoveredPage.get()).attributes()).containsEntry("testsEnabled", true);
-    }
-
-    /** Pages that hand the page of a refused form, which marks its reason, to {@code recoveredPage}. */
-    private static Pages pagesRecoveringInto(AtomicReference<@Nullable PageModel> recoveredPage) {
-        return new Pages(mock(SessionNames.class), new SafeMarkdown()) {
-            @Override
-            public <T> FailurePage<T> failureFrom(jakarta.servlet.http.HttpServletRequest req, String view,
-                    Map<String, String> inputs, Function<T, PageModel> present) {
-                assertThat(inputs).containsEntry("reason", "reason");
-                return page -> recoveredPage.set(present.apply(page.get()));
-            }
-        };
     }
 }

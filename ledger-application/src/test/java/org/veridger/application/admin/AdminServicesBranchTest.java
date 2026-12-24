@@ -436,7 +436,8 @@ class AdminServicesBranchTest {
         MilestoneScreens msScreens = new MilestoneScreens(choiceLists, service,
                 mock(ProjectAttributeService.class),
                 mock(org.veridger.application.tests.TestStandings.class),
-                mock(org.veridger.application.workrule.WorkRuleReadService.class));
+                mock(org.veridger.application.workrule.WorkRuleReadService.class),
+                mock(org.veridger.application.write.ConsoleTestService.class));
         java.util.List<@Nullable String> recoveredTabs = new java.util.ArrayList<>();
         FailurePage<PageModel> captureTab = supplier -> recoveredTabs.add((String) supplier.get().attributes().get("statusTab"));
         assertThat(msScreens.changeStatus("p1", "mid-1", "ACTIVE", false, null, OWNER, captureTab).unchangedCount())

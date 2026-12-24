@@ -26,7 +26,6 @@ import { connectListFilters } from "./list-filters.js";
 import { connectStatusChange } from "./status-change.js";
 import { connectUpdates } from "./updates.js";
 import { connectAttention } from "./attention.js";
-import "./tests-waivers.js";
 
 startShell();
 

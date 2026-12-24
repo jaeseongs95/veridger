@@ -167,7 +167,7 @@ class ControlTextTest {
                 }
             }
         }
-        assertThat(fields).as("fields with a least length").isGreaterThanOrEqualTo(6);
+        assertThat(fields).as("fields with a least length").isGreaterThanOrEqualTo(5);
         assertThat(untold).isEmpty();
     }
 

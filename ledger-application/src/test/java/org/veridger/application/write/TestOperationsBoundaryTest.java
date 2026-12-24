@@ -689,35 +689,13 @@ class TestOperationsBoundaryTest {
         assertThatThrownBy(() -> waiverApprove.execute().apply(ctx(REVIEWER, Channel.REVIEWER)))
                 .satisfies(failedWith(ConflictCode.VERSION_CONFLICT, "test_waiver", wUuid, "0", "0"));
 
-        // 2. ConsoleTestService, ConsoleTestCaseOperation, TestMilestones, TestGate boundaries.
+        // 2. ConsoleTestCaseOperation, TestMilestones, TestGate boundaries.
         TestCaseSaveOperation saveOp = mock(TestCaseSaveOperation.class);
         LinkOperation linkOp = mock(LinkOperation.class);
         MilestoneRepository msRepo = mock(MilestoneRepository.class);
         ConsoleTestCaseOperation consoleCases = new ConsoleTestCaseOperation(rows, saveOp, linkOp, milestones,
                 cases, runs, milestonePin, scopes, standings, history, CLOCK);
-        ConsoleTestService consoleSvc = new ConsoleTestService(reviewOp, consoleCases, mock(TestTagOperation.class));
         OwnerIdentity ownerId = OwnerIdentity.of("admin");
-        assertThatThrownBy(() -> consoleSvc.decideWaiver(ownerId, "op", wUuid, null, 0L, "r"))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("to");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
-                });
-        assertThatThrownBy(() -> consoleSvc.decideWaiver(ownerId, "   ", wUuid, "   ", 0L, "r"))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("to");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
-                });
-        assertThatThrownBy(() -> consoleSvc.decideWaiver(ownerId, "op", wUuid, "APPROVED", 0L, null))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("reason");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
-                });
-        assertThatThrownBy(() -> consoleSvc.decideWaiver(ownerId, "   ", wUuid, "APPROVED", 0L, "   "))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("reason");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
-                });
-
         // ConsoleTestCaseOperation.create leaves blank tags out and carryOverCases rejects identical milestones.
         TestCaseSaveResult createdRes = new TestCaseSaveResult(WriteStatus.COMMITTED, "P1", "ACME-TC-MANUAL-0001",
                 "MANUAL", "T1", "ACTIVE", 0L, List.of(), 1L, "owner", "owner");

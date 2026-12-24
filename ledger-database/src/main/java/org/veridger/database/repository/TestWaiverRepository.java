@@ -69,36 +69,6 @@ public class TestWaiverRepository {
                 .param("states", states.stream().map(Enum::name).toList()).query((rs, _) -> row(rs)).list();
     }
 
-    /**
-     * Keyset page of waivers of a project (optionally filtered by milestone and state), newest requested first
-     * ({@code requested_at DESC, id DESC}), before {@code (beforeAt, beforeId)} when non-null, at most {@code limit}.
-     */
-    public List<Waiver> waiverPage(String project, @Nullable String milestone, @Nullable TestWaiverState state,
-            @Nullable Instant beforeAt, @Nullable String beforeId, int limit) {
-        StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM test_case_waiver WHERE project_id = :project");
-        if (milestone != null) {
-            sql.append(" AND milestone_id = :milestone");
-        }
-        if (state != null) {
-            sql.append(" AND state = :state");
-        }
-        if (beforeAt != null && beforeId != null) {
-            sql.append(" AND (requested_at < :beforeAt OR (requested_at = :beforeAt AND id < :beforeId))");
-        }
-        sql.append(" ORDER BY requested_at DESC, id DESC");
-        var spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("project", project)
-                .param("row_count", limit);
-        if (milestone != null) {
-            spec = spec.param("milestone", milestone);
-        }
-        if (state != null) {
-            spec = spec.param("state", state.name());
-        }
-        if (beforeAt != null && beforeId != null) {
-            spec = spec.param("beforeAt", UtcTime.toDb(beforeAt)).param("beforeId", beforeId);
-        }
-        return spec.query((rs, _) -> row(rs)).list();
-    }
 
     /** Waivers of one case in a project, newest requested first, at most {@code limit}. */
     public List<Waiver> ofCase(String project, String caseId, int limit) {

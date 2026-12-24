@@ -14,7 +14,7 @@
 <!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
 <head th:replace="~{fragments :: head(${run.id()})}"><title>Ledger admin</title></head>
 <body>
-<th:block th:replace="~{fragments :: header('verifications')}"></th:block>
+<th:block th:replace="~{fragments :: header('tests')}"></th:block>
 <main id="main">
   <nav class="breadcrumb" th:attr="aria-label=#{tests.runs.title}">
     <a th:href="${backHref}" th:text="#{tests.runs.back}">Back to test runs</a>

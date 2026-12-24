@@ -25,7 +25,7 @@
 <!--/*@thymesVar id="typedSpecId" type="java.lang.String"*/-->
 <head th:replace="~{fragments :: head(${testCase.id()})}"><title>Ledger admin</title></head>
 <body>
-<th:block th:replace="~{fragments :: header('verifications')}"></th:block>
+<th:block th:replace="~{fragments :: header('tests')}"></th:block>
 <main id="main">
   <nav class="breadcrumb" th:attr="aria-label=#{tests.cases.title}">
     <a th:href="${backHref}" th:text="#{tests.cases.back}">Back to test cases</a>

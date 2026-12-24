@@ -19,7 +19,7 @@
       </p>
       <p class="hint">
         <span th:text="#{milestones.column}">Milestone</span>:
-        <a th:href="@{/tests/waivers(project=${tc.projectId()}, milestoneId=${tc.milestoneId()})}"
+        <a th:href="@{/milestones/workspace(project=${tc.projectId()}, milestoneId=${tc.milestoneId()})}"
            th:text="${tc.milestoneName()}">1.0.0</a>
       </p>
       <div th:if="${tc.members() > 0}" class="version-readiness-items">

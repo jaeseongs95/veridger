@@ -11,7 +11,7 @@
 <!--/*@thymesVar id="testsEnabled" type="java.lang.Boolean"*/-->
 <head th:replace="~{fragments :: head(#{tests.cases.add})}"><title>Ledger admin</title></head>
 <body>
-<th:block th:replace="~{fragments :: header('verifications')}"></th:block>
+<th:block th:replace="~{fragments :: header('tests')}"></th:block>
 <main id="main" class="record-page">
   <nav class="breadcrumb" th:attr="aria-label=#{tests.cases.title}">
     <a th:href="@{/tests(project=${choice.selected()})}" th:text="#{tests.cases.back}">Back to test cases</a>

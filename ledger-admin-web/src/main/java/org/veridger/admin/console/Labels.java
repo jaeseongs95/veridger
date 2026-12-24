@@ -309,6 +309,7 @@ public class Labels {
             Map.entry("sessions", "nav.sessions"),
             Map.entry("updates", "nav.updates"),
             Map.entry("oauth", "nav.oauth"),
+            Map.entry("tests", "nav.tests"),
             Map.entry("verifications", "nav.verifications"),
             Map.entry("rule-sets", "nav.rule-sets"),
             Map.entry("error", "nav.error"));

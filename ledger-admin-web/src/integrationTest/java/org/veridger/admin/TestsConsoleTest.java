@@ -4,7 +4,6 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -29,7 +28,6 @@ import org.veridger.admin.console.Links;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
-import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
@@ -45,29 +43,27 @@ import org.veridger.application.write.TestResultsCommand.PartInput;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
-import org.veridger.application.write.WriteResult.TestWaiverResult;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestTagState;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.TestRunId;
 import org.veridger.testing.TestOwners;
 
 /**
- * End-to-end MockMvc tests for the v17 "Tests & Verifications" console: 5-tab navigation (Cases, Tags, Runs, Waivers,
- * Verifications), removed plan routes (404), project-owned test case registration/editing/multi-milestone linking,
- * prior_id 302 redirect, bulk-link/carry-over operations, case waiver decisions with auth/CSRF, FAILED_IMPORT ingest
+ * End-to-end MockMvc tests for the "Tests" console: 3-tab navigation (Cases, Tags,
+ * Runs), removed plan routes (404), project-owned test case registration/editing/multi-milestone linking,
+ * prior_id 302 redirect, bulk-link/carry-over operations, FAILED_IMPORT ingest
  * diagnostics, detail-page tests-card + test gate refusal/waiver, SafeMarkdown + XSS escaping, and ko/en locales.
  */
 @VeridgerKind("INT")
@@ -106,11 +102,7 @@ class TestsConsoleTest {
     @Autowired
     private TestIngestRepository ingests;
     @Autowired
-    private TestWaiverRepository waivers;
-    @Autowired
     private IdAllocator ids;
-    @Autowired
-    private EnrolmentCodes enrolmentCodes;
     @Autowired
     private org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
@@ -132,40 +124,40 @@ class TestsConsoleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7887")
     @Test
-    @DisplayName("Disabled projects hide test tabs and render disabled empty state; enabled projects show the 5-tab nav and 404 removed plan routes")
+    @DisplayName("Tests and verifications are two entries of the menu; disabled projects hide test tabs and render disabled empty state; enabled projects show the 3-tab nav and 404 removed plan routes")
     void disabledAndEnabledNavigationAndLocales() throws Exception {
         Seeded off = seeds.project();
         Seeded on = testsProject(true);
         Browser owner = Browser.signedIn(mvc);
 
-        // Disabled project on /verifications hides test tabs and links to /projects
-        String verOff = owner.perform(owner.get("/verifications?project=" + off.project())).andExpect(status().isOk())
+        // The verification records are an entry of their own, without the tabs of the tests
+        String verifications = owner.perform(owner.get("/verifications?project=" + on.project())).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(verOff).contains("Tests &amp; Verifications", "href=\"/projects\"")
-                .doesNotContain("href=\"/tests/waivers?project=" + off.project());
+        assertThat(verifications).contains("<a href=\"/verifications\" aria-current=\"page\">", "<a href=\"/tests\">")
+                .doesNotContain("href=\"/tests?project=");
 
-        // Disabled project on /tests, /tests/tags, /tests/waivers, /tests/runs, /tests/new renders empty state + /projects link
-        for (String path : List.of("/tests", "/tests/tags", "/tests/waivers", "/tests/runs", "/tests/new")) {
+        // Disabled project on /tests, /tests/tags, /tests/runs, /tests/new renders empty state + /projects link
+        for (String path : List.of("/tests", "/tests/tags", "/tests/runs", "/tests/new")) {
             String html = owner.perform(owner.get(path + "?project=" + off.project())).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             assertThat(html).contains("id=\"tests-disabled-state\"", "href=\"/projects\"");
         }
 
-        // Enabled project shows all 5 tabs and Korean labels on Accept-Language: ko
+        // Enabled project shows all 3 tabs and Korean labels on Accept-Language: ko
         String enHtml = owner.perform(owner.get("/tests?project=" + on.project())).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(enHtml).contains("Tests &amp; Verifications", "href=\"/tests?project=" + on.project() + "\"",
+        assertThat(enHtml).contains("<a href=\"/tests\" aria-current=\"page\">", "<a href=\"/verifications\">", "href=\"/tests?project=" + on.project() + "\"",
                 "href=\"/tests/tags?project=" + on.project() + "\"",
-                "href=\"/tests/waivers?project=" + on.project() + "\"",
-                "href=\"/tests/runs?project=" + on.project() + "\"",
-                "href=\"/verifications?project=" + on.project() + "\"");
+                "href=\"/tests/runs?project=" + on.project() + "\"")
+                .doesNotContain("href=\"/verifications?project=");
 
         String koHtml = owner.perform(owner.get("/tests?project=" + on.project())
                 .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(koHtml).contains("테스트·검증", "케이스", "태그", "면제·운영", "실행", "검증 기록");
+        assertThat(koHtml).contains("<span>테스트</span>", "<span>검증</span>", "케이스", "태그", "실행").doesNotContain("면제·운영");
 
-        // Removed v16 plan routes return 404
+        // Removed v16 plan routes and the removed waiver tab return 404
+        owner.perform(owner.get("/tests/waivers?project=" + on.project())).andExpect(status().isNotFound());
         owner.perform(owner.get("/tests/plans?project=" + on.project())).andExpect(status().isNotFound());
         owner.perform(owner.get("/tests/revisions/" + on.code() + "-TP-0001")).andExpect(status().isNotFound());
     }
@@ -287,101 +279,54 @@ class TestsConsoleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7379")
     @Test
-    @DisplayName("Waivers & milestone operations: empty state, bulk-link/carry-over, waiver approve/reject, and auth/CSRF enforcement")
-    void waiversBulkOperationsAndSecurity() throws Exception {
+    @DisplayName("The page of a milestone links every active case and carries cases over from another milestone, on an active milestone and for the owner alone")
+    void aMilestoneTakesTheCases() throws Exception {
         Seeded project = testsProject(true);
         String emptyMsId = addMilestone(project, "empty-ms");
         String msId = addMilestone(project, MILESTONE);
         String targetMsId = addMilestone(project, MILESTONE_NEXT);
         Browser owner = Browser.signedIn(mvc);
 
-        // Empty milestone on /tests/waivers and milestone workspace
+        // Empty milestone
         String emptyWsHtml = owner.perform(owner.get("/milestones/workspace?project=" + project.project()
                 + "&milestoneId=" + emptyMsId)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(emptyWsHtml).contains("id=\"milestone-tests-empty\"", "No test cases linked");
 
         // Two cases of MILESTONE
-        String moduleOne = seeds.testCase(project, "UNIT", "Module one check", MILESTONE);
+        seeds.testCase(project, "UNIT", "Module one check", MILESTONE);
         seeds.testCase(project, "UNIT", "Module two check", MILESTONE);
 
-        // Milestone workspace shows unmet cases and links to /tests/waivers
-        String wsHtml = owner.perform(owner.get("/milestones/workspace?project=" + project.project()
-                + "&milestoneId=" + msId)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        // The page shows the unmet cases, the way to all of them, and both actions; its own milestone is no source
+        String workspace = "/milestones/workspace?project=" + project.project() + "&milestoneId=";
+        String wsHtml = owner.perform(owner.get(workspace + msId)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
         assertThat(wsHtml).contains("id=\"milestone-tests\"", "2 unmet tests", "Module one check",
-                "/tests/waivers?project=" + project.project());
+                "/tests?project=" + project.project() + "&amp;milestoneId=" + msId, "data-modal-open=\"modal-link-cases\"",
+                "data-modal-open=\"modal-carry-over\"", "<option value=\"" + targetMsId + "\"")
+                .doesNotContain("<option value=\"" + msId + "\"");
 
-        // Carry over cases from MILESTONE to MILESTONE_NEXT via /tests/waivers/carry-over
-        String waiversPath = "/tests/waivers?project=" + project.project() + "&milestoneId=" + msId;
-        String waiversCsrf = owner.csrfOf(waiversPath);
-        owner.perform(owner.form("/tests/waivers/carry-over", Form.of(
-                "project", project.project(),
-                "fromMilestoneId", msId,
-                "toMilestoneId", targetMsId,
-                "operationKey", UUID.randomUUID().toString()), waiversCsrf))
-                .andExpect(status().is3xxRedirection());
+        String csrf = owner.csrfOf(workspace + targetMsId);
+        MultiValueMap<String, String> carryOver = Form.of("project", project.project(), "milestoneId", targetMsId,
+                "fromMilestoneId", msId, "operationKey", UUID.randomUUID().toString());
+        Browser anon = new Browser(mvc);
+        anon.perform(anon.form("/milestones/workspace/cases/carry-over", carryOver, anon.csrfOf("/login"))
+                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
+        assertThat(cases.milestoneLinks(project.project(), targetMsId)).isEmpty();
+
+        MvcResult carried = owner.perform(owner.form("/milestones/workspace/cases/carry-over", carryOver, csrf))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        assertThat((Object[]) carried.getFlashMap().get("flashArgs")).containsExactly(2, 0);
         assertThat(cases.milestoneLinks(project.project(), targetMsId)).hasSize(2);
 
-        // Bulk-link all active cases to emptyMsId via /tests/waivers/bulk-link
-        owner.perform(owner.form("/tests/waivers/bulk-link", Form.of(
-                "project", project.project(),
-                "milestoneId", emptyMsId,
-                "operationKey", UUID.randomUUID().toString()), waiversCsrf))
+        owner.perform(owner.form("/milestones/workspace/cases/link-all", Form.of("project", project.project(),
+                "milestoneId", emptyMsId, "operationKey", UUID.randomUUID().toString()), csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(cases.milestoneLinks(project.project(), emptyMsId)).hasSize(2);
 
-        // Request case waiver and verify XSS escaping + auth/CSRF enforcement on decision POST
-        TestWaiverResult w = (TestWaiverResult) batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(),
-                List.of(new BatchOpInput.TestWaiver(project.project(), "request", null, MILESTONE, moduleOne,
-                        "NOT_RUN", null, null, "waive <script>w</script>")))
-                .results().getFirst();
-        String waiversHtml = owner.perform(owner.get(waiversPath)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(waiversHtml).contains("&lt;script&gt;w&lt;/script&gt;", "Approve", "Reject")
-                .doesNotContain("<script>w</script>");
-
-        String decisionPath = "/tests/waivers/" + w.waiverId() + "/decision";
-        MultiValueMap<String, String> decisionForm = Form.of(
-                "decision", "APPROVED",
-                "expectedVersion", Long.toString(w.version()),
-                "reason", REASON,
-                "returnProject", "tampered-other-project",
-                "returnMilestoneId", "nonexistent-milestone",
-                "operationKey", UUID.randomUUID().toString());
-
-        Browser anon = new Browser(mvc);
-        anon.perform(anon.form(decisionPath, decisionForm, anon.csrfOf("/login")).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isUnauthorized());
-
-        Browser enrolling = new Browser(mvc);
-        enrolling.signInWithCode(enrolmentCodes.issue()).andExpect(status().is3xxRedirection());
-        enrolling.perform(enrolling.form(decisionPath, decisionForm, enrolling.csrfOf("/passkeys"))
-                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden());
-
-        owner.perform(owner.form(decisionPath, decisionForm, null).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_REJECTED"));
-
-        // Invalid short reason recovers with 400 preserving input
-        String shortReasonHtml = owner.perform(owner.form(decisionPath, Form.of(
-                "decision", "APPROVED",
-                "expectedVersion", Long.toString(w.version()),
-                "reason", "short",
-                "returnProject", project.project(),
-                "returnMilestoneId", msId,
-                "operationKey", UUID.randomUUID().toString()), waiversCsrf))
-                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(shortReasonHtml).contains("Could not save the form", "short");
-
-        // Owner approves waiver -> redirects to /tests/waivers
-        owner.perform(owner.form(decisionPath, decisionForm, waiversCsrf))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/tests/waivers?project=" + project.project() + "#waivers-section"));
-        assertThat(waivers.find(w.waiverId()).orElseThrow().state()).isEqualTo(TestWaiverState.APPROVED);
-
-        // Filtered waivers view by waiverState
-        String filteredWaivers = owner.perform(owner.get("/tests/waivers?project=" + project.project()
-                + "&waiverState=APPROVED")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(filteredWaivers).contains("Module one check");
+        // A closed milestone offers neither action
+        milestones.changeStatus(project.project(), emptyMsId, MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        assertThat(owner.perform(owner.get(workspace + emptyMsId)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString()).contains("id=\"milestone-tests\"").doesNotContain("modal-link-cases", "modal-carry-over");
 
         // Unknown run returns 404
         owner.perform(owner.get("/tests/runs/" + project.code() + "-TR-9999")).andExpect(status().isNotFound());
@@ -500,9 +445,9 @@ class TestsConsoleTest {
         assertThat(links.historyItemHref("test_case", project.code() + "-TC-000001"))
                 .isEqualTo("/tests/" + project.code() + "-TC-000001");
 
-        // Regression: /tests, /tests/new, /tests/waivers, /tests/runs include data-project-reload on project select
+        // Regression: /tests, /tests/new, /tests/runs include data-project-reload on project select
         Seeded secondProject = testsProject(false);
-        for (String path : List.of("/tests", "/tests/new", "/tests/waivers", "/tests/runs")) {
+        for (String path : List.of("/tests", "/tests/new", "/tests/runs")) {
             String pageHtml = owner.perform(owner.get(path + "?project=" + project.project()))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
             assertThat(pageHtml).as("%s project select uses explicit reload without inline onchange", path)
@@ -647,15 +592,15 @@ class TestsConsoleTest {
                 .andExpect(status().is4xxClientError());
 
         // 5. Bulk-link second run is idempotent (linked=0, skipped=1)
-        String waiversCsrf = owner.csrfOf("/tests/waivers?project=" + project.project());
-        MvcResult firstBulk = owner.perform(owner.form("/tests/waivers/bulk-link", Form.of(
+        String workspaceCsrf = owner.csrfOf("/milestones/workspace?project=" + project.project() + "&milestoneId=" + msId);
+        MvcResult firstBulk = owner.perform(owner.form("/milestones/workspace/cases/link-all", Form.of(
                 "project", project.project(), "milestoneId", msId,
-                "operationKey", UUID.randomUUID().toString()), waiversCsrf))
+                "operationKey", UUID.randomUUID().toString()), workspaceCsrf))
                 .andExpect(status().is3xxRedirection()).andReturn();
         assertThat((Object[]) firstBulk.getFlashMap().get("flashArgs")).containsExactly(1, 0);
-        MvcResult secondBulk = owner.perform(owner.form("/tests/waivers/bulk-link", Form.of(
+        MvcResult secondBulk = owner.perform(owner.form("/milestones/workspace/cases/link-all", Form.of(
                 "project", project.project(), "milestoneId", msId,
-                "operationKey", UUID.randomUUID().toString()), waiversCsrf))
+                "operationKey", UUID.randomUUID().toString()), workspaceCsrf))
                 .andExpect(status().is3xxRedirection()).andReturn();
         assertThat((Object[]) secondBulk.getFlashMap().get("flashArgs")).containsExactly(0, 1);
 
@@ -670,11 +615,11 @@ class TestsConsoleTest {
                 "milestoneId", msId), null)).andExpect(status().isForbidden());
         owner.perform(owner.form(caseLocation + "/specs", Form.of(
                 "specId", project.code() + "-S-0001"), null)).andExpect(status().isForbidden());
-        owner.perform(owner.form("/tests/waivers/bulk-link", Form.of(
+        owner.perform(owner.form("/milestones/workspace/cases/link-all", Form.of(
                 "project", project.project(), "milestoneId", msId,
                 "operationKey", UUID.randomUUID().toString()), null)).andExpect(status().isForbidden());
-        owner.perform(owner.form("/tests/waivers/carry-over", Form.of(
-                "project", project.project(), "fromMilestoneId", msId, "toMilestoneId", msId,
+        owner.perform(owner.form("/milestones/workspace/cases/carry-over", Form.of(
+                "project", project.project(), "fromMilestoneId", msId, "milestoneId", msId,
                 "operationKey", UUID.randomUUID().toString()), null))
                 .andExpect(status().isForbidden());
     }

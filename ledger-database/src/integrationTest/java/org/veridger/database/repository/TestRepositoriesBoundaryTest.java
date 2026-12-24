@@ -231,8 +231,6 @@ class TestRepositoriesBoundaryTest {
             waivers.insert(new TestWaiverRepository.Waiver(w2, pid, msId, c2, TestWaiverKind.FLAKY, "r2",
                     TestWaiverState.REQUESTED, Seed.ALICE.value(), T0.plusSeconds(10), null, null, null, 0));
         });
-        assertThat(waivers.waiverPage(pid, msId, TestWaiverState.REQUESTED, T0.plusSeconds(10), w2, 10))
-                .extracting(TestWaiverRepository.Waiver::id).containsExactly(w1);
         assertThat(ctx.tx(() -> waivers.decide(w1, 99L, new TestWaiverRepository.Decision(TestWaiverState.APPROVED,
                 Seed.BOB.value(), T0, "stale")))).isFalse();
 
